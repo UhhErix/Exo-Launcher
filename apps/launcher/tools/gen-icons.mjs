@@ -23,7 +23,7 @@ const fnv = (text) => {
   }
   return h.toString(16).padStart(16, '0');
 };
-const read = (p) => fs.readFileSync(p, 'utf8');
+const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 const num = (v) => Number(v || 0);
 const fmt = (n) => {
   const v = Math.round(n * 1000) / 1000;

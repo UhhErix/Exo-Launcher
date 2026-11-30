@@ -471,7 +471,7 @@ pub static SOURCES: &[(&str, &str, u64)] = &[
     ("help.svg", include_str!("../../assets/icons/help.svg"), 0x1f82a4be772d4ead),
     ("home-fill.svg", include_str!("../../assets/icons/home-fill.svg"), 0x92000cb3733e64c8),
     ("home.svg", include_str!("../../assets/icons/home.svg"), 0x892d3f0576d79e64),
-    ("icons.yaml", include_str!("../../assets/icons/icons.yaml"), 0x5ca6a5db0bda5c70),
+    ("icons.yaml", include_str!("../../assets/icons/icons.yaml"), 0xb2ef4694149d1a9d),
     ("image-fill.svg", include_str!("../../assets/icons/image-fill.svg"), 0x8bd524326a466cc9),
     ("image-upload-fill.svg", include_str!("../../assets/icons/image-upload-fill.svg"), 0xdca7a2c0365ca0d1),
     ("image-upload.svg", include_str!("../../assets/icons/image-upload.svg"), 0xdca7a2c0365ca0d1),
