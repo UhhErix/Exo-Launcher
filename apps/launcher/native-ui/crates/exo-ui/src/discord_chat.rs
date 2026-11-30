@@ -5185,27 +5185,21 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
         .hit()
         .child(
-            Btn::quiet("dc-lb-copy", "Copy image")
-                .icon(icon_copy(16.0, FG))
-                .compact()
+            IconBtn::quiet("dc-lb-copy", "Copy image", icon_copy(16.0, FG))
                 .disabled(orig_copy.is_empty())
                 .on_press(move |st: &mut AppState| {
                     st.discord_image_action("copy", &orig_copy);
                 }),
         )
         .child(
-            Btn::quiet("dc-lb-save", "Save image")
-                .icon(icon_download(16.0, FG))
-                .compact()
+            IconBtn::quiet("dc-lb-save", "Save image", icon_download(16.0, FG))
                 .disabled(orig_save.is_empty())
                 .on_press(move |st: &mut AppState| {
                     st.discord_image_action("save", &orig_save);
                 }),
         )
         .child(
-            Btn::quiet("dc-lb-open", "Open original")
-                .icon(icon_external(16.0, FG))
-                .compact()
+            IconBtn::quiet("dc-lb-open", "Open original", icon_external(16.0, FG))
                 .disabled(orig_open.is_empty())
                 .on_press(move |st: &mut AppState| {
                     st.open_external_url(&orig_open);
@@ -5680,6 +5674,7 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
             icon_search(16.0, FG),
         )
         .checked_icon(exo_kit::icon_search_filled(16.0, FG))
+        .selected_look()
         .checked(search_open)
         .on_press(|s: &mut AppState| s.toggle_discord_search_drawer())
     } else {
@@ -5727,16 +5722,11 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
         .gap(exo_kit::CONTROL_GAP)
         .center_y()
         .child(
-            Btn::quiet("dc-hdr-pins", "Pinned")
-                .aria_label("Pinned messages")
-                .icon(icon_pin(16.0, FG))
+            IconBtn::quiet("dc-hdr-pins", "Pinned messages", icon_pin(16.0, FG))
+                .checked_icon(exo_kit::icon_pin_filled(16.0, FG))
+                .selected_look()
                 .checked(pins_open)
-                .on_press(|s: &mut AppState| s.toggle_discord_pins_drawer())
-                .fill(if pins_open {
-                    exo_kit::segment_selected()
-                } else {
-                    control_fill()
-                }),
+                .on_press(|s: &mut AppState| s.toggle_discord_pins_drawer()),
         )
         .child(search)
 }

@@ -130,19 +130,19 @@ fn surface(node: El, kind: BtnKind, ground: Ground, interactive: bool) -> El {
     }
 }
 
-fn drawn_kind(kind: BtnKind, checked: Option<bool>) -> BtnKind {
-    match (kind, checked) {
-        (BtnKind::Quiet | BtnKind::Plain, Some(true)) => BtnKind::Primary,
+fn drawn_kind(kind: BtnKind, checked: Option<bool>, selected_look: bool) -> BtnKind {
+    match (kind, checked, selected_look) {
+        (BtnKind::Quiet | BtnKind::Plain, Some(true), true) => BtnKind::Primary,
         _ => kind,
     }
 }
 
-fn state_icon(icon: El, checked_icon: Option<El>, on: bool, ink: Color) -> El {
-    if on {
-        checked_icon.unwrap_or(icon).color(ink)
-    } else {
-        icon
-    }
+fn state_icon(icon: El, checked_icon: Option<El>, checked: bool, on: bool, ink: Color) -> El {
+    let icon = match checked_icon {
+        Some(twin) if checked => twin,
+        _ => icon,
+    };
+    if on { icon.color(ink) } else { icon }
 }
 
 fn interaction(node: El, interactive: bool, busy: bool, disabled: bool) -> El {
@@ -176,6 +176,7 @@ pub struct Btn {
     aria_label: Option<String>,
     icon: Option<El>,
     checked_icon: Option<El>,
+    selected_look: bool,
     trailing: Option<El>,
     ground: Ground,
     disabled: bool,
@@ -194,6 +195,7 @@ impl Btn {
             aria_label: None,
             icon: None,
             checked_icon: None,
+            selected_look: false,
             trailing: None,
             ground: Ground::current(),
             disabled: false,
@@ -247,6 +249,11 @@ impl Btn {
         self
     }
 
+    pub fn selected_look(mut self) -> Self {
+        self.selected_look = true;
+        self
+    }
+
     pub fn trailing(mut self, trailing: El) -> Self {
         self.trailing = Some(trailing);
         self
@@ -292,8 +299,9 @@ impl Btn {
 
     pub fn build(self) -> El {
         let interactive = self.interactive();
-        let kind = drawn_kind(self.kind, self.checked);
+        let kind = drawn_kind(self.kind, self.checked, self.selected_look);
         let on = kind != self.kind;
+        let checked = self.checked == Some(true);
         let ink = ink(kind);
         let h = self.size.height();
         let pad = if self.kind == BtnKind::Primary && self.size == BtnSize::Hero {
@@ -324,7 +332,7 @@ impl Btn {
         if self.busy {
             node = node.child(spinner(format!("{}-spinner", self.key), 14.0, ink));
         } else if let Some(ic) = self.icon {
-            node = node.child(state_icon(ic, self.checked_icon, on, ink));
+            node = node.child(state_icon(ic, self.checked_icon, checked, on, ink));
         }
         node.child(text(self.label).font(self.size.font()).color(ink))
             .children(self.trailing)
@@ -382,6 +390,7 @@ pub struct IconBtn {
     label: String,
     icon: El,
     checked_icon: Option<El>,
+    selected_look: bool,
     ground: Ground,
     disabled: bool,
     busy: bool,
@@ -399,6 +408,7 @@ impl IconBtn {
             label: label.into(),
             icon,
             checked_icon: None,
+            selected_look: false,
             ground: Ground::current(),
             disabled: false,
             busy: false,
@@ -477,14 +487,20 @@ impl IconBtn {
         self
     }
 
+    pub fn selected_look(mut self) -> Self {
+        self.selected_look = true;
+        self
+    }
+
     fn interactive(&self) -> bool {
         !self.disabled && !self.busy
     }
 
     pub fn build(self) -> El {
         let interactive = self.interactive();
-        let kind = drawn_kind(self.kind, self.checked);
+        let kind = drawn_kind(self.kind, self.checked, self.selected_look);
         let on = kind != self.kind;
+        let checked = self.checked == Some(true);
         let ink = ink(kind);
         let mut node = el()
             .key(self.key.clone())
@@ -507,7 +523,7 @@ impl IconBtn {
         if self.busy {
             node.child(spinner(format!("{}-spinner", self.key), 14.0, ink))
         } else {
-            node.child(state_icon(self.icon, self.checked_icon, on, ink))
+            node.child(state_icon(self.icon, self.checked_icon, checked, on, ink))
         }
     }
 

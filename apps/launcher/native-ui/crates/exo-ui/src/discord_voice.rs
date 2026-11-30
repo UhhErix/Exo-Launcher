@@ -246,40 +246,37 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                 .gap(6.0)
                 .center_y()
                 .child(
-                    Btn::quiet(
+                    IconBtn::quiet(
                         "dc-stream-mute",
-                        if mix.stream_muted { "Unmute" } else { "Mute" },
+                        if mix.stream_muted {
+                            "Unmute stream"
+                        } else {
+                            "Mute stream"
+                        },
+                        icon_volume(16.0, FG),
                     )
-                    .aria_label(if mix.stream_muted {
-                        "Unmute stream"
-                    } else {
-                        "Mute stream"
-                    })
-                    .compact()
+                    .checked_icon(icon_volume_off(16.0, FG))
+                    .selected_look()
                     .checked(mix.stream_muted)
-                    .icon(if mix.stream_muted {
-                        icon_volume_off(16.0, bad())
-                    } else {
-                        icon_volume(16.0, FG)
-                    })
                     .on_press(move |s: &mut AppState| {
                         s.set_discord_user_mix(&uid_mute, None, None, Some(!mix.stream_muted));
                     }),
                 )
                 .child(
-                    Btn::quiet("dc-stream-fs", if fs { "Compact" } else { "Expand" })
-                        .compact()
-                        .checked(fs)
-                        .icon(icon_maximize(16.0, FG))
-                        .on_press(|s: &mut AppState| {
+                    IconBtn::quiet(
+                        "dc-stream-fs",
+                        if fs { "Compact stream" } else { "Expand stream" },
+                        icon_maximize(16.0, FG),
+                    )
+                    .selected_look()
+                    .checked(fs)
+                    .on_press(|s: &mut AppState| {
                             s.discord.voice_ui.fullscreen_stream =
                                 !s.discord.voice_ui.fullscreen_stream;
                         }),
                 )
                 .child(
-                    Btn::quiet("dc-stream-stop", "Stop")
-                        .compact()
-                        .icon(icon_close(16.0, FG))
+                    IconBtn::quiet("dc-stream-stop", "Stop watching", icon_close(16.0, FG))
                         .on_press(|s: &mut AppState| s.stop_watching_discord_stream()),
                 ),
         );
@@ -1647,10 +1644,7 @@ pub fn call_dock(s: &AppState) -> Option<El> {
                 .center_y()
                 .child(status)
                 .child(
-                    Btn::quiet("dc-dock-leave", "Leave")
-                        .compact()
-                        .aria_label("Leave, leave call")
-                        .icon(icon_phone_off(16.0, FG))
+                    IconBtn::quiet("dc-dock-leave", "Leave call", icon_phone_off(16.0, bad()))
                         .on_press(|s: &mut AppState| s.leave_discord_voice()),
                 ),
         );
@@ -1658,6 +1652,7 @@ pub fn call_dock(s: &AppState) -> Option<El> {
         let tool = |key: &'static str, label: &'static str, on: bool, icon: El, twin: El| {
             exo_kit::IconBtn::quiet(key, label, icon)
                 .checked_icon(twin)
+                .selected_look()
                 .checked(on)
                 .build()
         };
@@ -2381,20 +2376,9 @@ pub fn voice_stage_view(
                     .color(FG),
             )
     } else {
-        let leave_btn = if compact_bar {
-            IconBtn::destructive(
-                "dc-voice-leave",
-                "Leave call",
-                icon_phone_off(20.0, PRIMARY_FG),
-            )
+        let leave_btn = IconBtn::destructive("dc-voice-leave", "Leave call", icon_phone_off(20.0, bad()))
             .on_press(|s: &mut AppState| s.leave_discord_voice())
-            .size(40.0, 40.0)
-        } else {
-            Btn::destructive("dc-voice-leave", "Leave call")
-                .icon(icon_phone_off(20.0, PRIMARY_FG))
-                .on_press(|s: &mut AppState| s.leave_discord_voice())
-                .h(40.0)
-        };
+            .size(40.0, 40.0);
 
         row()
             .key("dc-voice-bar")

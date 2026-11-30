@@ -97,7 +97,6 @@ const SPEAKING_RING_GAP: f32 = 2.0;
 const STAGE_TITLE_MAX_W: f32 = 360.0;
 const TILE_LOGO_W: f32 = 180.0;
 const ACTIVE_COMPACT_H: f32 = 56.0;
-const ME_PILL_CHROME: f32 = 16.0 + exo_kit::CONTROL_ICON_GAP + 2.0 * 3.0;
 const TILE_LOGO_H: f32 = 56.0;
 const PROFILE_BANNER_H: f32 = 104.0;
 pub(crate) const NARROW_HEAD_W: f32 = 760.0;
@@ -1689,48 +1688,26 @@ fn server_rail(s: &AppState, sc: f32, scale: f32) -> El {
 struct MePill {
     key: &'static str,
     label: &'static str,
-    aria: &'static str,
     on: Option<bool>,
     hint: Option<&'static str>,
 }
 
-fn me_pills_named() -> bool {
-    let per = (LIST_W - 2.0 * CONTROL_GAP) / 3.0;
-    let font = exo_kit::type_control();
-    ["Mute", "Deafen", "Settings"]
-        .iter()
-        .all(|l| rune::text::measure(l, &[], font, None).0 + ME_PILL_CHROME <= per)
-}
-
-fn pill_toggle(pill: MePill, icon: El, named: bool) -> El {
-    let help = match (named, pill.hint) {
-        (true, hint) => hint.map(str::to_string),
-        (false, Some(hint)) => Some(format!("{}. {hint}", pill.label)),
-        (false, None) => Some(pill.label.to_string()),
+fn pill_toggle(pill: MePill, icon: El, twin: Option<El>) -> El {
+    let help = match pill.hint {
+        Some(hint) => format!("{}. {hint}", pill.label),
+        None => pill.label.to_string(),
     };
-    let node = if named {
-        let mut btn = Btn::quiet(pill.key, pill.label)
-            .aria_label(pill.aria)
-            .icon(icon);
-        if let Some(on) = pill.on {
-            btn = btn.checked(on);
-        }
-        btn.build().grow(1.0).min_w(0.0).px(0.0)
-    } else {
-        let mut btn = IconBtn::quiet(pill.key, pill.aria, icon).tooltip(false);
-        if let Some(on) = pill.on {
-            btn = btn.checked(on);
-        }
-        btn.build()
-    };
-    match help {
-        Some(h) => node.help(h),
-        None => node,
+    let mut btn = IconBtn::quiet(pill.key, pill.label, icon).tooltip(false);
+    if let Some(twin) = twin {
+        btn = btn.checked_icon(twin);
     }
+    if let Some(on) = pill.on {
+        btn = btn.selected_look().checked(on);
+    }
+    btn.build().help(help)
 }
 
 fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
-    let named = me_pills_named();
     let me = s.discord.home.me.as_ref();
     let name = me.map(|m| m.name.as_str()).unwrap_or("Discord");
     let st = me.and_then(|m| m.status.as_deref()).unwrap_or("online");
@@ -1830,17 +1807,12 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
     let mute = pill_toggle(
         MePill {
             key: "dc-me-mute",
-            label: "Mute",
-            aria: "Mute microphone",
+            label: if muted { "Unmute" } else { "Mute" },
             on: Some(muted),
             hint: Some("Right-click or Shift+F10 to choose a microphone"),
         },
-        if muted {
-            icon_mic_off(16.0, bad())
-        } else {
-            icon_mic(16.0, FG)
-        },
-        named,
+        icon_mic(16.0, FG),
+        Some(icon_mic_off(16.0, FG)),
     )
     .on_press(|s: &mut AppState| s.toggle_discord_mute())
     .on_secondary_press(|s: &mut AppState, _x, _y| {
@@ -1854,17 +1826,12 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
     let deafen = pill_toggle(
         MePill {
             key: "dc-me-deafen",
-            label: "Deafen",
-            aria: "Deafen",
+            label: if deaf { "Undeafen" } else { "Deafen" },
             on: Some(deaf),
             hint: Some("Right-click or Shift+F10 to choose speakers"),
         },
-        if deaf {
-            icon_headphones_off(16.0, bad())
-        } else {
-            icon_headphones(16.0, FG)
-        },
-        named,
+        icon_headphones(16.0, FG),
+        Some(icon_headphones_off(16.0, FG)),
     )
     .on_press(|s: &mut AppState| s.toggle_discord_deafen())
     .on_secondary_press(|s: &mut AppState, _x, _y| {
@@ -1879,12 +1846,11 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         MePill {
             key: "dc-me-settings",
             label: "Settings",
-            aria: "Settings for Discord",
             on: None,
             hint: None,
         },
         icon_sliders(16.0, FG),
-        named,
+        None,
     )
     .on_press(|s: &mut AppState| s.open_discord_settings(DiscordSettingsPage::Account));
 
@@ -2324,26 +2290,13 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
         }),
     );
 
-    let new_dm = row()
-        .key("dc-dm-new-btn")
-        .role("button")
-        .label("New direct message")
-        .h(24.0)
-        .px(4.0)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_TAG)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .hit()
-        .press_on_down()
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .dc_focus(RADIUS_TAG)
-        .on_press(|s: &mut AppState| s.open_create_dm_dialog())
-        .child(icon_plus(16.0, fg_secondary()))
-        .child(text("New").font(type_section()).color(fg_secondary()));
+    let new_dm = IconBtn::plain(
+        "dc-dm-new-btn",
+        "New direct message",
+        icon_plus(16.0, fg_secondary()),
+    )
+    .compact()
+    .on_press(|s: &mut AppState| s.open_create_dm_dialog());
 
     let active_dm_id = if s.discord.place == DiscordPlace::Messages {
         s.discord.active_dm_id.as_deref()
@@ -3195,12 +3148,13 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                 .truncate()
         }));
 
-    let invite = Btn::quiet("dc-server-invite", "Invite")
-        .compact()
-        .ground(Ground::from_media(on_art))
-        .aria_label(format!("Invite people to {}", guild.name))
-        .icon(icon_user_plus(16.0, FG))
-        .on_press(move |s: &mut AppState| {
+    let invite = IconBtn::quiet(
+        "dc-server-invite",
+        format!("Invite people to {}", guild.name),
+        icon_user_plus(16.0, FG),
+    )
+    .ground(Ground::from_media(on_art))
+    .on_press(move |s: &mut AppState| {
             if let Some(ch) = s
                 .discord
                 .channels_by_guild
@@ -3363,17 +3317,6 @@ fn friend_art(s: &AppState, friend: &DiscordFriend, wide: bool, scale: f32) -> R
         scale,
         s.current_cache_room(),
     )
-}
-
-fn friend_dm_id(s: &AppState, friend: &DiscordFriend) -> Option<String> {
-    friend.dm_id.clone().or_else(|| {
-        s.discord
-            .home
-            .dms
-            .iter()
-            .find(|d| !d.group && d.user_id.as_deref() == Some(friend.id.as_str()))
-            .map(|d| d.id.clone())
-    })
 }
 
 fn friend_detail(friend: &DiscordFriend) -> String {
@@ -3567,29 +3510,14 @@ fn friend_row(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El {
     if is_friend {
         let uid_dm = uid.clone();
         let mut acts = row().gap(CONTROL_GAP).center_y().child(
-            pill(
+            IconBtn::quiet(
                 format!("dc-fr-msg-{}", friend.id),
-                "Message",
                 format!("Message {}", friend.name),
                 icon_chat(16.0, FG),
             )
+            .compact()
             .on_press(move |s: &mut AppState| s.open_dm_with_friend(&uid_dm)),
         );
-        if let Some(dm_id) = friend_dm_id(s, friend) {
-            let uid_call = uid.clone();
-            acts = acts.child(
-                pill(
-                    format!("dc-fr-call-{}", friend.id),
-                    "Call",
-                    format!("Call {}", friend.name),
-                    icon_phone(16.0, FG),
-                )
-                .on_press(move |s: &mut AppState| {
-                    s.open_dm_with_friend(&uid_call);
-                    s.join_discord_voice(None, &dm_id);
-                }),
-            );
-        }
         let uid_more = friend.id.clone();
         let more_key = format!("dc-fr-more-{}", friend.id);
         acts = acts.child(
@@ -3601,7 +3529,6 @@ fn friend_row(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El {
             .expanded(menu_open_on(s, &more_key))
             .compact()
             .build()
-            .hover_alone()
             .on_press(move |s: &mut AppState| {
                 if let Some(f) = s.discord.friends.iter().find(|f| f.id == uid_more) {
                     s.open_context_menu_at_element(
@@ -4535,8 +4462,7 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
             let middle = el();
             let dm_id_vid = dm.id.clone();
             let call = if in_call {
-                Btn::destructive("dc-dm-leave", "Leave call")
-                    .icon(icon_phone_off(16.0, bad()))
+                IconBtn::quiet("dc-dm-leave", "Leave call", icon_phone_off(16.0, bad()))
                     .on_press(|s: &mut AppState| s.leave_discord_voice())
             } else {
                 Btn::quiet("dc-dm-call", "Call")
@@ -4544,10 +4470,12 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                     .icon(icon_phone(16.0, FG))
                     .on_press(move |s: &mut AppState| s.join_discord_voice(None, &dm_id))
             };
-            let video = Btn::quiet("dc-dm-video", "Video")
-                .aria_label("Video, start a video call")
-                .icon(exo_kit::icon_camera(16.0, FG))
-                .disabled(in_call)
+            let video = IconBtn::quiet(
+                "dc-dm-video",
+                "Video call",
+                exo_kit::icon_camera(16.0, FG),
+            )
+            .disabled(in_call)
                 .on_press(move |s: &mut AppState| s.join_discord_voice(None, &dm_id_vid));
             let tools = row()
                 .gap(CONTROL_GAP)
@@ -6555,9 +6483,9 @@ mod tests {
                 );
                 assert_eq!(
                     rt.presented("dc-me-mute")
-                        .map(|(r, _)| r[2] > exo_kit::CONTROL_H + 0.5),
-                    Some(!large),
-                    "{tag}: named pills at normal text, icon circles at Large"
+                        .map(|(r, _)| r[2] <= exo_kit::CONTROL_H + 0.5),
+                    Some(true),
+                    "{tag}: the user controls are icon circles at every width"
                 );
             }
         }

@@ -355,6 +355,7 @@ fn toggles_row(ground: Ground) -> El {
             IconBtn::quiet("g-toggle-cam-on", "Camera", icon_video(16.0, FG))
                 .checked_icon(icon_video_filled(16.0, FG))
                 .checked(true)
+                .selected_look()
                 .ground(ground)
                 .build(),
         )
@@ -366,6 +367,7 @@ fn toggles_row(ground: Ground) -> El {
             )
             .checked_icon(icon_screen_share_filled(16.0, FG))
             .checked(true)
+            .selected_look()
             .ground(ground)
             .build(),
         )
@@ -381,6 +383,7 @@ fn toggles_row(ground: Ground) -> El {
                 .icon(icon_pin(16.0, FG))
                 .checked_icon(icon_pin_filled(16.0, FG))
                 .checked(true)
+                .selected_look()
                 .ground(ground)
                 .build(),
         )
