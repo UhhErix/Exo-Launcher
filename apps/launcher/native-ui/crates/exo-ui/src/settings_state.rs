@@ -652,6 +652,14 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         ],
     },
     SettingsIndexEntry {
+        id: "about-account-signin",
+        label: "Sign in to Exo",
+        section: SettingsSection::Account,
+        page_label: "Account",
+        scroll_key: Some("set-acct-email"),
+        keywords: &["sign in", "log in", "create account", "sync", "exo account"],
+    },
+    SettingsIndexEntry {
         id: "about-account-sync",
         label: "Sync",
         section: SettingsSection::Account,
@@ -1705,6 +1713,7 @@ pub enum ReportPhase {
 pub struct SettingsUiState {
     pub highlight_row: Option<(&'static str, f64)>,
     pub reveal: Option<String>,
+    pub reveal_focus: Option<&'static str>,
 
     pub picking_folder: bool,
     pub folder_error: Option<String>,
@@ -1799,6 +1808,7 @@ pub struct SettingsUiState {
     pub account_sessions: Option<Vec<ExoAccountSession>>,
     pub account_sessions_note: Option<String>,
     pub account_session_confirm_remove: Option<String>,
+    pub passkey_confirm_remove: Option<String>,
     pub account_export_note: Option<String>,
     pub account_delete_open: bool,
     pub account_delete_pass: TextEdit,
@@ -1884,6 +1894,7 @@ impl Default for SettingsUiState {
         Self {
             highlight_row: None,
             reveal: None,
+            reveal_focus: None,
             picking_folder: false,
             folder_error: None,
             download_hours_open: false,
@@ -1969,6 +1980,7 @@ impl Default for SettingsUiState {
             account_sessions: None,
             account_sessions_note: None,
             account_session_confirm_remove: None,
+            passkey_confirm_remove: None,
             account_export_note: None,
             account_delete_open: false,
             account_delete_pass: TextEdit::new("").secure(),
@@ -2334,12 +2346,26 @@ impl AppState {
         }
     }
 
+    pub fn wp4_clear_typed_passwords(&mut self) {
+        for typed in [
+            &mut self.wp4.account_current_pass,
+            &mut self.wp4.account_new_pass,
+            &mut self.wp4.account_code_pass,
+            &mut self.wp4.account_delete_pass,
+            &mut self.wp4.account_passkey_reauth_pw,
+        ] {
+            *typed = TextEdit::new("").secure();
+        }
+        self.wp4.account_passkey_reauth_needed = false;
+    }
+
     pub fn wp4_jump_to_setting(&mut self, entry: &'static SettingsIndexEntry) {
         self.pc.settings_section = entry.section.tab();
         self.pc.settings_query.text.clear();
         self.pc.settings_query.sync_invariants();
         self.wp4.highlight_row = Some((entry.id, self.wp4_now_secs() + 1.8));
         self.wp4.reveal = Some(entry.reveal_key());
+        self.wp4.reveal_focus = Some(entry.id);
     }
 
     pub fn wp4_open_url(&self, url: &str) {
@@ -3447,12 +3473,14 @@ impl AppState {
         self.wp4.caches_busy = true;
         self.wp4.caches_done = false;
         self.wp4.caches_error = None;
-        std::thread::Builder::new()
-            .name("exo-art-cache-clear".into())
-            .spawn(|| {
-                exo_rpc::remote_art::clear_default_cache();
-            })
-            .ok();
+        if let Some(dir) = self.remote_cache_dir.clone() {
+            std::thread::Builder::new()
+                .name("exo-art-cache-clear".into())
+                .spawn(move || {
+                    exo_rpc::remote_art::clear_cache_dir(&dir);
+                })
+                .ok();
+        }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             let rpc2 = rpc.clone();
@@ -3603,7 +3631,7 @@ impl AppState {
                         match res {
                             Ok(r) if r.ok => {
                                 s.wp4.account_passkey_reauth_needed = false;
-                                s.wp4.account_passkey_reauth_pw = TextEdit::new("");
+                                s.wp4.account_passkey_reauth_pw = TextEdit::new("").secure();
                                 s.wp4.account_passkey_note = Some(
                                     "Passkey added. Password and recovery code remain available."
                                         .into(),

@@ -34,6 +34,8 @@ mod glass_proof;
 mod gpu_tuning;
 #[cfg(test)]
 mod historical_bug_proptests;
+#[cfg(all(test, windows))]
+mod host_recorder;
 mod hud_overlay;
 mod hw_sensors;
 mod image_cache;
@@ -50,6 +52,8 @@ mod music_sound;
 mod native_autopilot;
 mod native_media;
 mod notice;
+#[cfg(test)]
+mod overlay_order_tests;
 mod palette;
 mod pc;
 mod pc_actions;
@@ -68,9 +72,13 @@ mod report;
 mod select_bar;
 mod settings;
 mod settings_account;
+#[cfg(all(test, windows))]
+mod settings_call_tests;
 #[cfg(test)]
 mod settings_host_tests;
 mod settings_privacy;
+#[cfg(test)]
+mod settings_review_tests;
 mod settings_shell;
 #[cfg(test)]
 mod settings_stage_proof;

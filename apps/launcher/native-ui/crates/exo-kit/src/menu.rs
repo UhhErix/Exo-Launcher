@@ -5,9 +5,10 @@ use crate::material::{Ground, Material, Shape, Shaped, material};
 use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
     DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, MENU_PAD, MENU_ROW_GAP, MENU_ROW_H, MENU_ROW_PAD_X,
-    MOTION_IN, MOTION_OUT, PALETTE_TILE, RADIUS_FLOAT, RADIUS_MENU_ROW, RADIUS_PALETTE_TILE,
-    ROW_PRESS_SCALE, TRANSPARENT, bad, danger_hover_fill, fg_secondary, fg_tertiary, hairline,
-    hover_fill, palette_tile_fill, pressed_fill, type_label, type_menu,
+    MOTION_IN, MOTION_OUT, PALETTE_DETAIL_SHARE, PALETTE_TILE, PALETTE_W, RADIUS_FLOAT,
+    RADIUS_MENU_ROW, RADIUS_PALETTE_TILE, ROW_PRESS_SCALE, TRANSPARENT, bad, danger_hover_fill,
+    fg_secondary, fg_tertiary, hairline, hover_fill, palette_tile_fill, pressed_fill, scaled,
+    type_label, type_menu,
 };
 use rune::{
     Align, Cursor, El, Key, Pixels, ScrollSpec, Side, SurfaceFit, Tx, Vec2, col, el, row, text,
@@ -337,10 +338,11 @@ pub fn palette_row(
     key: impl Into<String>,
     leading: El,
     label: impl Into<String>,
-    trailing: Option<String>,
+    detail: Option<String>,
     selected: bool,
 ) -> El {
     let label = label.into();
+    let detail_max = scaled(PALETTE_W) * PALETTE_DETAIL_SHARE;
     row()
         .key(key)
         .role("option")
@@ -371,7 +373,8 @@ pub fn palette_row(
                 .min_w(0.0)
                 .truncate(),
         )
-        .children(trailing.map(menu_hint))
+        .children(detail.map(|d| menu_hint(d).max_w(detail_max).min_w(0.0).truncate()))
+        .children(selected.then(|| menu_hint("Enter")))
 }
 
 pub fn menu_rows<S: 'static>(

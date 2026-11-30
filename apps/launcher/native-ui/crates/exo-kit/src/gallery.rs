@@ -1,6 +1,7 @@
 use crate::art::{AmbientHero, CoverTile, Lift, art_image, meta_line, meta_spans, shelf};
 use crate::button::{
-    Btn, Chip, IconBtn, ToolPill, back_icon, back_pill, chip_row, discount_tag, was_price,
+    Btn, Chip, IconBtn, ToolPill, back_icon, back_pill, chip_row, chip_strip, discount_tag,
+    was_price,
 };
 use crate::chart::trace_chart;
 use crate::components::{bar_capsule, info_chip, pager, progress_bar, top_tab};
@@ -216,6 +217,24 @@ fn controls_column(s: &Gallery) -> El {
                 ),
         )
         .child(label("Chips, tags, status"))
+        .child(
+            col().w(300.0).child(chip_strip(
+                "g-chip-strip",
+                [
+                    "Elden Ring",
+                    "Cyberpunk 2077",
+                    "Ghost of Tsushima",
+                    "Hades II",
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, game)| {
+                    Chip::new(format!("g-strip-{i}"), game, i == 0)
+                        .ground(ground)
+                        .build()
+                }),
+            )),
+        )
         .child(chip_row([
             Chip::new("g-chip-all", "All", true).ground(ground).build(),
             Chip::new("g-chip-inst", "Installed", false)
@@ -868,7 +887,7 @@ fn floating_column(s: &Gallery) -> El {
                     None => palette_tile(icon_play(16.0, FG)),
                 },
                 "Elden Ring",
-                Some("Enter".into()),
+                Some("Installed".into()),
                 true,
             ))
             .child(menu_section_label("Actions"))

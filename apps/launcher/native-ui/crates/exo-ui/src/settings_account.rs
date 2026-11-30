@@ -11,7 +11,15 @@ use exo_kit::{
     modal_card_transition, modal_scrim_transition, pressed_fill, scaled, scrim_fill, type_body,
     type_control, type_detail, type_section, type_title,
 };
-use rune::{Cursor, El, PasswordInput, TextEdit, col, edit_access, el, row, text, text_input};
+use rune::{Cursor, El, PasswordInput, TextEdit, Tx, col, edit_access, el, row, text, text_input};
+
+pub(crate) fn passkey_name(item: &exo_rpc::ExoAccountPasskeyRow) -> &str {
+    if item.label.is_empty() {
+        "Windows passkey"
+    } else {
+        item.label.as_str()
+    }
+}
 
 fn link_btn(
     key: &'static str,
@@ -197,7 +205,7 @@ fn password_field(
     placeholder: &'static str,
     disabled: bool,
     access: fn(&mut AppState) -> &mut TextEdit,
-    submit: fn(&mut AppState),
+    submit: fn(&mut AppState, &mut Tx),
 ) -> El {
     text_field(
         PasswordInput::new(value, type_body())
@@ -207,7 +215,7 @@ fn password_field(
             .placeholder(placeholder, fg_secondary())
             .disabled(disabled)
             .on_edit(access)
-            .on_submit(move |s: &mut AppState, _| submit(s))
+            .on_submit(move |s: &mut AppState, tx| submit(s, tx))
             .build()
             .w_full(),
     )
@@ -313,6 +321,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
         .expanded(password_open)
         .on_press(move |s: &mut AppState| {
             s.wp4.account_security_error = None;
+            s.wp4_clear_typed_passwords();
             s.wp4.account_security_form = if password_open {
                 AccountSecurityForm::None
             } else {
@@ -334,7 +343,15 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                 "",
                 busy,
                 |s| &mut s.wp4.account_current_pass,
-                |s| s.wp4_account_change_password(),
+                |s, tx| {
+                    if s.wp4.account_current_pass.text.is_empty()
+                        || s.wp4.account_new_pass.text.is_empty()
+                    {
+                        tx.focus("set-acct-new-pass", true);
+                    } else {
+                        s.wp4_account_change_password();
+                    }
+                },
             ),
         ));
         security.push(field_row(
@@ -346,7 +363,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                 "At least 12 characters",
                 busy,
                 |s| &mut s.wp4.account_new_pass,
-                |s| s.wp4_account_change_password(),
+                |s, _| s.wp4_account_change_password(),
             ),
         ));
         if let Some(ref err) = s.wp4.account_security_error {
@@ -406,12 +423,12 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                 "Confirm account password",
                 password_field(
                     "set-acct-passkey-reauth-pw",
-                    "Account password",
+                    "Confirm account password",
                     &s.wp4.account_passkey_reauth_pw,
                     "",
                     s.wp4.account_passkey_busy,
                     |s| &mut s.wp4.account_passkey_reauth_pw,
-                    |s| s.wp4_account_passkey_register(),
+                    |s, _| s.wp4_account_passkey_register(),
                 ),
             ));
         }
@@ -429,11 +446,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
             } else {
                 None
             };
-            let name = if item.label.is_empty() {
-                "Windows passkey"
-            } else {
-                item.label.as_str()
-            };
+            let name = passkey_name(item);
             security.push(set_row(
                 &format!("about-account-passkey-{}", item.id),
                 name,
@@ -443,7 +456,9 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                 Btn::destructive(format!("set-acct-passkey-remove-{}", item.id), "Remove")
                     .aria_label(format!("Remove passkey {name}"))
                     .disabled(s.wp4.account_passkey_busy)
-                    .on_press(move |s: &mut AppState| s.wp4_account_passkey_delete(pid.clone())),
+                    .on_press(move |s: &mut AppState| {
+                        s.wp4.passkey_confirm_remove = Some(pid.clone());
+                    }),
             ));
         }
     }
@@ -467,6 +482,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
         .expanded(recovery_open)
         .on_press(move |s: &mut AppState| {
             s.wp4.account_security_error = None;
+            s.wp4_clear_typed_passwords();
             s.wp4.account_security_form = if recovery_open {
                 AccountSecurityForm::None
             } else {
@@ -487,7 +503,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                 "",
                 busy,
                 |s| &mut s.wp4.account_code_pass,
-                |s| s.wp4_account_new_recovery_code(),
+                |s, _| s.wp4_account_new_recovery_code(),
             ),
         ));
         if let Some(ref err) = s.wp4.account_security_error {
@@ -603,6 +619,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
             }
             .expanded(del_open)
             .on_press(|s: &mut AppState| {
+                s.wp4_clear_typed_passwords();
                 s.wp4.account_delete_open = !s.wp4.account_delete_open;
                 s.wp4.account_delete_error = None;
             }),
@@ -621,7 +638,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                 "",
                 busy,
                 |s| &mut s.wp4.account_delete_pass,
-                |s| s.wp4_delete_account(),
+                |s, _| s.wp4_delete_account(),
             ),
         ));
         if let Some(ref err) = s.wp4.account_delete_error {

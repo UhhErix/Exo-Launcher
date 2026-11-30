@@ -500,16 +500,11 @@ fn result_row(
         Some(ref detail) => format!("{}, {}", item.title, detail),
         None => item.title.clone(),
     };
-    let trailing = if selected {
-        Some("Enter".to_string())
-    } else {
-        detail
-    };
     let row = palette_row(
         format!("command-palette-{}", item.id),
         leading,
         item.title,
-        trailing,
+        detail,
         selected,
     )
     .label(label)
@@ -919,6 +914,99 @@ mod tests {
             }),
             "command-palette must paint its own quad with the still panel fill above Void: {sheet_fills:?}"
         );
+    }
+
+    #[test]
+    fn the_highlighted_row_keeps_its_detail_and_a_long_server_never_squeezes_the_title() {
+        let long = "The Extremely Long Server Name That Goes On And On For Exactly One Hundred Characters Of Text Okay!!";
+        assert_eq!(long.len(), 100);
+        let two_generals = || {
+            let mut s = AppState::with_demo_games();
+            s.palette_extras.channels = [("g1", "c1", "Night Owls"), ("g2", "c2", long)]
+                .into_iter()
+                .map(|(guild, id, server)| PaletteChannelItem {
+                    id: id.into(),
+                    guild_id: guild.into(),
+                    name: "general".into(),
+                    server: server.into(),
+                })
+                .collect();
+            s.palette_open = true;
+            s.palette_query.text = "general".into();
+            s.palette_query.sync_invariants();
+            s
+        };
+        let items = two_generals().palette_results();
+        let at = |server: &str| {
+            items
+                .iter()
+                .position(|i| i.title == "general" && i.detail.as_deref() == Some(server))
+                .unwrap_or_else(|| panic!("channel in {server}"))
+        };
+        let (short_row, long_row) = (at("Night Owls"), at(long));
+        for selected in [short_row, long_row] {
+            let mut s = two_generals();
+            s.palette_index = selected;
+            let mut rt = rune::Runtime::new(
+                s,
+                crate::shell::view,
+                (1440.0, 900.0),
+                rune::Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let elements = rt.elements();
+            for (index, server) in [(short_row, "Night Owls"), (long_row, long)] {
+                let key = format!("command-palette-{}", items[index].id);
+                let root = elements
+                    .iter()
+                    .position(|e| e.key.as_deref() == Some(key.as_str()))
+                    .unwrap_or_else(|| panic!("{key} on screen"));
+                let inside = |mut i: usize| loop {
+                    match elements[i].parent {
+                        Some(p) if p == root => break true,
+                        Some(p) => i = p,
+                        None => break false,
+                    }
+                };
+                let words: Vec<(String, [f32; 4])> = (0..elements.len())
+                    .filter(|&i| inside(i))
+                    .filter_map(|i| elements[i].text.clone().map(|t| (t, elements[i].rect)))
+                    .collect();
+                let find = |word: &str| words.iter().find(|(t, _)| t == word).map(|(_, r)| *r);
+                let detail = find(server).unwrap_or_else(|| panic!("{key}: {words:?}"));
+                let title = find("general").expect("title");
+                let row_w = elements[root].rect[2];
+                assert!(
+                    detail[2] <= row_w * 0.42,
+                    "{key}: detail takes {} of {row_w}",
+                    detail[2]
+                );
+                assert!(
+                    title[2] >= 50.0 && title[0] + title[2] <= detail[0] + 0.5,
+                    "{key}: title {title:?} squeezed by {detail:?}"
+                );
+                match find("Enter") {
+                    Some(enter) => {
+                        assert_eq!(
+                            index, selected,
+                            "{key}: only the highlighted row says Enter"
+                        );
+                        assert!(detail[0] + detail[2] <= enter[0] + 0.5);
+                        assert!(
+                            enter[0] + enter[2] <= elements[root].rect[0] + row_w + 0.5,
+                            "{key}: Enter leaves the row"
+                        );
+                    }
+                    None => assert_ne!(index, selected, "{key}: highlighted row lost Enter"),
+                }
+                assert_eq!(
+                    elements[root].label.as_deref(),
+                    Some(format!("general, {server}").as_str())
+                );
+            }
+        }
     }
 
     #[test]

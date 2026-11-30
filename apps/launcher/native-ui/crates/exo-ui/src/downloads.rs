@@ -1,11 +1,12 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::AppState;
 use exo_kit::{
-    Btn, COVER_RATIO, DOWNLOAD_ART_W, DOWNLOADS_W, EmptyTone, FG, IconBtn, ListRow, PAGE_X,
-    PRIMARY_FG, RADIUS_SMALL, SHEET_BODY_PAD_Y, SHEET_HEAD_X, SHEET_SECTION_GAP, Switch, TOP_BAR_H,
-    art_image, bad, close_group_focused, controls, empty_state, fg_secondary, fg_tertiary,
-    icon_chevron_down, icon_chevron_up, icon_pause, icon_play, modal_host, progress_bar_fill,
-    rows_of, scaled, section_head, sheet_header, spinner, type_body, type_detail,
+    Btn, COVER_RATIO, ConfirmDialog, DOWNLOAD_ART_W, DOWNLOADS_W, EmptyTone, FG, IconBtn, ListRow,
+    PAGE_X, PRIMARY_FG, RADIUS_SMALL, SHEET_BODY_PAD_Y, SHEET_HEAD_X, SHEET_SECTION_GAP, Switch,
+    TOP_BAR_H, art_image, bad, close_group_focused, controls, empty_state, fg_secondary,
+    fg_tertiary, icon_chevron_down, icon_chevron_up, icon_pause, icon_play, modal_host,
+    progress_bar_fill, rows_of, scaled, section_head, sheet_header, spinner, type_body,
+    type_detail,
 };
 use exo_rpc::{ActionResult, HostEvent, InstallProgress};
 use rune::{El, col, el, row, text};
@@ -97,6 +98,7 @@ pub struct DownloadsState {
     pub loading: bool,
     pub list: Option<DownloadsList>,
     pub busy_key: Option<String>,
+    pub confirm_cancel: Option<String>,
     pub error: Option<String>,
     last_progress_sig: Option<ProgressDisplaySig>,
 }
@@ -187,7 +189,6 @@ impl AppState {
             .starts_with("steam:")
             .then(|| crate::notice::NoticeActionSpec {
                 label: "Open Steam downloads".into(),
-                primary: false,
                 danger: false,
                 busy: false,
                 confirm: None,
@@ -218,6 +219,7 @@ impl AppState {
 
     pub fn close_downloads(&mut self) {
         self.downloads.open = false;
+        self.downloads.confirm_cancel = None;
         self.downloads.last_progress_sig = None;
     }
 
@@ -443,9 +445,7 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
         )
     } else {
         Some(
-            Btn::quiet("dl-pause-all", "Pause all downloads")
-                .icon(icon_pause(16.0, FG))
-                .disabled(busy_all)
+            IconBtn::quiet("dl-pause-all", "Pause all downloads", icon_pause(16.0, FG))
                 .busy(busy_all)
                 .on_press(|s: &mut AppState| s.downloads_pause_all()),
         )
@@ -537,11 +537,13 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
                 if line.can_pause {
                     let gid = line.game_id.clone();
                     acts.push(
-                        Btn::quiet(format!("dl-pause-{}", line.game_id), "Pause")
-                            .aria_label(format!("Pause {}", line.title))
-                            .icon(icon_pause(16.0, FG))
-                            .disabled(busy)
-                            .on_press(move |s: &mut AppState| s.downloads_pause(gid.clone())),
+                        IconBtn::quiet(
+                            format!("dl-pause-{}", line.game_id),
+                            format!("Pause {}", line.title),
+                            icon_pause(16.0, FG),
+                        )
+                        .disabled(busy)
+                        .on_press(move |s: &mut AppState| s.downloads_pause(gid.clone())),
                     );
                 }
                 let gid_stop = line.game_id.clone();
@@ -549,7 +551,9 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
                     Btn::destructive(format!("dl-stop-{}", line.game_id), "Cancel")
                         .aria_label(format!("Cancel download of {}", line.title))
                         .disabled(busy)
-                        .on_press(move |s: &mut AppState| s.downloads_cancel(gid_stop.clone())),
+                        .on_press(move |s: &mut AppState| {
+                            s.downloads.confirm_cancel = Some(gid_stop.clone());
+                        }),
                 );
                 download_row(s, scale, line, busy, prog, acts)
             })
@@ -601,11 +605,13 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
                 let gid_res = line.game_id.clone();
                 let gid_rm = line.game_id.clone();
                 let acts = vec![
-                    Btn::quiet(format!("dl-resume-{}", line.game_id), "Resume")
-                        .aria_label(format!("Resume {}", line.title))
-                        .icon(icon_play(16.0, FG))
-                        .disabled(busy)
-                        .on_press(move |s: &mut AppState| s.downloads_resume(gid_res.clone())),
+                    IconBtn::quiet(
+                        format!("dl-resume-{}", line.game_id),
+                        format!("Resume {}", line.title),
+                        icon_play(16.0, FG),
+                    )
+                    .disabled(busy)
+                    .on_press(move |s: &mut AppState| s.downloads_resume(gid_res.clone())),
                     Btn::quiet(format!("dl-prm-{}", line.game_id), "Remove")
                         .aria_label(format!("Remove {} from the queue", line.title))
                         .disabled(busy)
@@ -619,7 +625,13 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
 
     let (card_w, card_h) = sheet_bounds(s);
 
-    vec![
+    let confirm = s.downloads.confirm_cancel.as_ref().and_then(|id| {
+        let line = lines
+            .iter()
+            .find(|l| l.game_id == *id && l.state == "running")?;
+        Some(cancel_dialog(id.clone(), &line.title))
+    });
+    let mut out = vec![
         modal_host("downloads-sheet", |s: &mut AppState| s.close_downloads())
             .label("Downloads")
             .width(card_w)
@@ -630,7 +642,26 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
             .body_gap(SHEET_SECTION_GAP)
             .children(body)
             .build(),
-    ]
+    ];
+    out.extend(confirm);
+    out
+}
+
+fn cancel_dialog(game_id: String, title: &str) -> El {
+    ConfirmDialog::new(
+        "dl-cancel",
+        format!("Cancel the download of {title}?"),
+        "Cancel download",
+        |s: &mut AppState, _| s.downloads.confirm_cancel = None,
+        move |s: &mut AppState, _| {
+            s.downloads.confirm_cancel = None;
+            s.downloads_cancel(game_id.clone());
+        },
+    )
+    .body("The download stops and what has downloaded so far is thrown away.")
+    .cancel_label("Keep downloading")
+    .destructive(true)
+    .build()
 }
 
 #[cfg(test)]

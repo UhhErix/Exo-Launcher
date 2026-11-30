@@ -11,7 +11,7 @@ macro_rules! host_json {
     };
 }
 
-const SIZE: (f32, f32) = (1280.0, 800.0);
+pub(crate) const SIZE: (f32, f32) = (1280.0, 800.0);
 const STALE: &str = "An earlier problem";
 
 type Snap = fn(&AppState) -> String;
@@ -26,7 +26,7 @@ const NOTIFY: Snap = |s| {
     )
 };
 
-fn connected(section: SettingsSection) -> AppState {
+pub(crate) fn connected(section: SettingsSection) -> AppState {
     let mut s = app_settings(section);
     s.status = HostStatus::Connected;
     s.settings.app_version = Some("4.2.0".into());
@@ -35,7 +35,7 @@ fn connected(section: SettingsSection) -> AppState {
     s
 }
 
-fn general() -> AppState {
+pub(crate) fn general() -> AppState {
     let mut s = connected(SettingsSection::General);
     s.media.music_service = MusicService::YouTube;
     s.pc.backup = Some(host_json!({"ok": true, "last": null}));
@@ -53,7 +53,7 @@ fn general_busy() -> AppState {
     s
 }
 
-fn library_without_stores() -> AppState {
+pub(crate) fn library_without_stores() -> AppState {
     let mut s = connected(SettingsSection::Library);
     s.settings.default_install_root = Some("D:\\Games".into());
     s.settings.riot_id = None;
@@ -63,7 +63,7 @@ fn library_without_stores() -> AppState {
     s
 }
 
-fn library_with_stores() -> AppState {
+pub(crate) fn library_with_stores() -> AppState {
     let mut s = connected(SettingsSection::Library);
     s.settings.riot_id = Some("Moonpetal#EUW".into());
     s.wp4.riot_editing = false;
@@ -109,7 +109,7 @@ fn ingame_reading() -> AppState {
     s
 }
 
-fn ingame_ready() -> AppState {
+pub(crate) fn ingame_ready() -> AppState {
     let mut s = ingame_reading();
     s.media.capture_status = Some(host_json!({
         "ok": true, "present": true,
@@ -124,7 +124,7 @@ fn ingame_ready() -> AppState {
     s
 }
 
-fn signed_out() -> AppState {
+pub(crate) fn signed_out() -> AppState {
     let mut s = connected(SettingsSection::Account);
     s.wp4.account_overview = Some(host_json!({"signedIn": false, "accountAsked": true}));
     s.wp4.account_passkeys = Some(host_json!({"supported": true, "passkeys": []}));
@@ -145,7 +145,7 @@ fn signed_out_busy() -> AppState {
     s
 }
 
-fn sync_error() -> AppState {
+pub(crate) fn sync_error() -> AppState {
     let mut s = connected(SettingsSection::Account);
     s.wp4.account_overview = Some(host_json!({
         "signedIn": true, "email": "juniper@example.com", "accountAsked": true,
@@ -166,13 +166,13 @@ fn sync_error() -> AppState {
     s
 }
 
-fn about() -> AppState {
+pub(crate) fn about() -> AppState {
     let mut s = connected(SettingsSection::About);
     s.status = HostStatus::Standalone;
     s
 }
 
-fn step(rt: &mut Runtime<AppState>, at: &mut f64) {
+pub(crate) fn step(rt: &mut Runtime<AppState>, at: &mut f64) {
     for _ in 0..2 {
         *at += 1.0 / 60.0;
         rt.frame(*at);
@@ -180,7 +180,7 @@ fn step(rt: &mut Runtime<AppState>, at: &mut f64) {
     }
 }
 
-fn press(rt: &mut Runtime<AppState>, key: &str, at: &mut f64) {
+pub(crate) fn press(rt: &mut Runtime<AppState>, key: &str, at: &mut f64) {
     rt.update(|_, tx| tx.scroll_key_to(key.to_string(), 80.0));
     step(rt, at);
     let (x, y) = rt
@@ -228,7 +228,7 @@ fn controls(rt: &Runtime<AppState>) -> Vec<Control> {
         .collect()
 }
 
-fn words(rt: &Runtime<AppState>) -> String {
+pub(crate) fn words(rt: &Runtime<AppState>) -> String {
     rt.elements()
         .into_iter()
         .filter_map(|e| e.text)
@@ -646,7 +646,7 @@ fn account_with_a_sync_error_every_control_acts() {
                 format!("{:?}", s.wp4.account_passkey_note)
             }),
             ("set-acct-passkey-remove-pk1", |s| {
-                format!("{:?}", s.wp4.account_passkey_note)
+                format!("{:?}", s.wp4.passkey_confirm_remove)
             }),
             ("set-acct-rec-toggle", |s| {
                 format!("{:?}", s.wp4.account_security_form)

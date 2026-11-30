@@ -604,7 +604,11 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                             16.0,
                             if buffering { FG } else { fg_tertiary() },
                         ))
-                        .hint("Ctrl+Alt+F10")
+                        .hint(if buffering {
+                            "Ctrl+Alt+F10"
+                        } else {
+                            crate::captures::replay_unavailable_reason(s)
+                        })
                         .disabled(!buffering)
                         .on_select(|s: &mut AppState, _| s.capture_act("saveReplay")),
                 ),
