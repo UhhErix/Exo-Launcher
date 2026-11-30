@@ -1463,4 +1463,107 @@ public sealed class SystemTuningTests : IDisposable
         Assert.False(_system.MemoryCompressionOn);
         Assert.False(Make().Read().Items.Single(i => i.Key == MemCompressionKey).On);
     }
+
+    private void SaveOff(params string[] off) =>
+        File.WriteAllText(SavedPath, System.Text.Json.JsonSerializer.Serialize(
+            new Saved([.. off], new Dictionary<string, Was>(), new Dictionary<string, DateTimeOffset>(), [], MigrationVersion: CurrentMigrationVersion)));
+
+    private List<string> SavedOff() =>
+        System.Text.Json.JsonSerializer.Deserialize<Saved>(File.ReadAllText(SavedPath))!.Off;
+
+    [Fact]
+    public async Task Auto_tune_leaves_a_best_settings_item_the_player_turned_off_and_keeps_it_in_off()
+    {
+        _system.Tweaked();
+        _system.OnRun = _system.Take;
+        SaveOff(SchedulingKey);
+
+        Assert.Null(await Make().ApplyAutoAsync());
+
+        Assert.Equal(0x18, _system.Dwords[(PriorityControl, Separation)]);
+        Assert.Contains(SchedulingKey, SavedOff());
+        Assert.True(Make().Read().Items.Single(i => i.Key == SchedulingKey).Off);
+        Assert.NotEmpty(_system.Runs);
+    }
+
+    [Fact]
+    public async Task Auto_tune_applies_a_best_settings_item_that_is_not_off()
+    {
+        _system.Tweaked();
+        _system.OnRun = _system.Take;
+
+        Assert.Null(await Make().ApplyAutoAsync());
+
+        Assert.Equal(Programs, _system.Dwords[(PriorityControl, Separation)]);
+    }
+
+    [Fact]
+    public async Task Auto_tune_does_not_apply_services_or_memory_compression_the_player_turned_off()
+    {
+        _system.SupportsDeepPlaybook = true;
+        _system.TotalMemKb = 33_554_432L;
+        _system.MemoryCompressionOn = true;
+        _system.Services["SysMain"] = (2, false);
+        _system.OnRun = _system.Take;
+        SaveOff(ServicesKey, MemCompressionKey);
+
+        Assert.Null(await Make().ApplyAutoAsync());
+
+        Assert.Equal((2, false), _system.Services["SysMain"]);
+        Assert.True(_system.MemoryCompressionOn);
+        Assert.Contains(ServicesKey, SavedOff());
+        Assert.Contains(MemCompressionKey, SavedOff());
+        Assert.DoesNotContain(_system.Runs, run => run.Any(l => l.Contains("sc.exe config SysMain", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [Fact]
+    public async Task Auto_tune_still_applies_services_and_memory_compression_when_they_are_not_off()
+    {
+        _system.SupportsDeepPlaybook = true;
+        _system.TotalMemKb = 33_554_432L;
+        _system.MemoryCompressionOn = true;
+        _system.Services["SysMain"] = (2, false);
+        _system.OnRun = _system.Take;
+
+        Assert.Null(await Make().ApplyAutoAsync());
+
+        Assert.Equal((3, false), _system.Services["SysMain"]);
+        Assert.False(_system.MemoryCompressionOn);
+        Assert.Empty(SavedOff());
+    }
+
+    [Fact]
+    public async Task Turning_memory_compression_off_is_remembered_so_auto_tune_does_not_set_it_again()
+    {
+        _system.SupportsDeepPlaybook = true;
+        _system.TotalMemKb = 33_554_432L;
+        _system.OnRun = _system.Take;
+        Assert.Null(await Make().ApplyAsync([MemCompressionKey]));
+        Assert.Null(await Make().TurnOffAsync(MemCompressionKey));
+        Assert.True(_system.MemoryCompressionOn);
+        Assert.Contains(MemCompressionKey, SavedOff());
+
+        Assert.Null(await Make().ApplyAutoAsync());
+
+        Assert.True(_system.MemoryCompressionOn);
+        Assert.Contains(MemCompressionKey, SavedOff());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Auto_tune_never_applies_a_gated_or_opt_in_item_even_when_it_is_requested(bool antiCheatInstalled)
+    {
+        _system.SupportsDeepPlaybook = true;
+        _system.Dwords[(Hvci, "Enabled")] = 1;
+        if (antiCheatInstalled) _system.Keys.Add(@"SYSTEM\CurrentControlSet\Services\vgk");
+        _system.OnRun = _system.Take;
+
+        Assert.Null(await Make().ApplyAutoAsync([IntegrityKey, CpuMitigationsKey, MpoOffKey, GpuPstateKey, VrrKey, MouseAccelKey, BootLatencyKey, SvcHostSplitKey]));
+
+        Assert.Empty(_system.Runs);
+        Assert.Equal(1, _system.Dwords[(Hvci, "Enabled")]);
+        Assert.False(_system.Dwords.ContainsKey((MemoryManagement, FeatureOverrideValue)));
+        Assert.False(_system.Dwords.ContainsKey((DwmKey, OverlayTestModeValue)));
+    }
 }
