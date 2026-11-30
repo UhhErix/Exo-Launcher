@@ -6,21 +6,22 @@ use crate::material::{Ground, Material, Shape, material};
 use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
     BG, CHANGED_DOT, CHANGED_DOT_GAP, CHANGED_INLINE_GAP, COLUMN_GAP, CONTROL_GAP, CONTROL_H,
-    DIALOG_MAX_W, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, LABEL_VALUE_GAP, LIST_ROW_PAD_X,
-    METRIC_DETAIL_GAP, METRIC_HIT_X, METRIC_HIT_Y, METRIC_LIST_DETAIL_GAP, METRIC_PAD_X,
-    METRIC_PAD_X_DENSE, METRIC_UNIT_GAP, METRIC_UNIT_W, MOTION_IN, MOTION_OUT, OPEN_LINE_HEIGHT,
-    PAGE_BOTTOM, PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X, PANEL_PAD_BOTTOM,
-    PANEL_PAD_TOP, PANEL_PAD_X, PENDING_BAR_H, RADIUS_FIELD, RADIUS_PILL, ROW_GAP, ROW_MIN_H,
-    ROW_MIN_H_OPEN, ROW_PAD_Y_OPEN, ROW_PRESS_SCALE, SECTION_HEAD_PAD, SECTION_HEAD_TO_ROWS,
-    SECTION_STATUS_GAP, TOAST_H, TOP_BAR_H, bad, fg_secondary, fg_tertiary, focus_ring_color, good,
-    hairline, hairline_strong, hover_fill, pressed_fill, scaled, scrim_fill, selected_fill,
-    type_body, type_control, type_dialog_title, type_label, type_metric, type_metric_list,
-    type_metric_list_unit, type_metric_unit, type_page_title, type_page_title_compact,
-    type_panel_title, type_row_title, type_section, type_title, warn,
+    DEVICE_CATEGORY_LH, DIALOG_MAX_W, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, LABEL_VALUE_GAP,
+    LIST_ROW_PAD_X, METRIC_DETAIL_GAP, METRIC_HIT_X, METRIC_HIT_Y, METRIC_LIST_DETAIL_GAP,
+    METRIC_LIST_UNIT_GAP, METRIC_PAD_X, METRIC_PAD_X_DENSE, METRIC_UNIT_GAP, METRIC_UNIT_W,
+    MOTION_IN, MOTION_OUT, OPEN_LINE_HEIGHT, OPEN_ROW_BLEED, PAGE_BOTTOM, PAGE_SCROLL_FADE_BOTTOM,
+    PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X, PANEL_PAD_BOTTOM, PANEL_PAD_TOP, PANEL_PAD_X,
+    PENDING_BAR_H, RADIUS_FIELD, RADIUS_PILL, ROW_GAP, ROW_MIN_H, ROW_MIN_H_OPEN, ROW_PAD_Y_OPEN,
+    ROW_PRESS_SCALE, SECTION_HEAD_PAD, SECTION_HEAD_TO_ROWS, SECTION_STATUS_GAP, TOAST_H,
+    TOP_BAR_H, bad, fg_secondary, fg_tertiary, focus_ring_color, good, hairline, hairline_strong,
+    hover_fill, pressed_fill, scaled, scrim_fill, selected_fill, type_body, type_control,
+    type_dialog_title, type_label, type_metric, type_metric_list, type_metric_list_unit,
+    type_metric_unit, type_page_title, type_page_title_compact, type_panel_title, type_row_title,
+    type_section, type_title, warn,
 };
 use rune::{
-    Align, Color, Cursor, El, Live, LiveText, ScrollFade, ScrollPos, ScrollSpec, TextStyle, Tx,
-    col, el, row, text,
+    Align, Color, Cursor, El, Key, Live, LiveText, ScrollFade, ScrollPos, ScrollSpec, TextStyle,
+    Tx, col, el, row, text,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -1008,8 +1009,10 @@ impl LiveMetric {
     fn place_unit(&self) {
         let value = self.value.get();
         let figure = figure_style(self.compact);
-        self.unit_at
-            .set([rune::text::advance(&value, figure) + METRIC_UNIT_GAP, 0.0]);
+        self.unit_at.set([
+            rune::text::advance(&value, figure) + unit_gap(self.compact),
+            0.0,
+        ]);
     }
 }
 
@@ -1026,6 +1029,22 @@ fn unit_style(compact: bool) -> TextStyle {
         type_metric_list_unit()
     } else {
         type_metric_unit()
+    }
+}
+
+fn unit_gap(compact: bool) -> f32 {
+    if compact {
+        METRIC_LIST_UNIT_GAP
+    } else {
+        METRIC_UNIT_GAP
+    }
+}
+
+fn caption_style(compact: bool) -> TextStyle {
+    if compact {
+        crate::tokens::type_detail().lh(crate::tokens::scaled(DEVICE_CATEGORY_LH))
+    } else {
+        open_line(crate::tokens::type_detail())
     }
 }
 
@@ -1120,11 +1139,12 @@ impl Metric {
             |words: &str, style: TextStyle| rune::text::measure(words, &[], style, None).0;
         let figure = figure_style(self.compact);
         let unit = self.unit.as_deref().map_or(0.0, |unit| {
-            METRIC_UNIT_GAP + measured(unit, unit_style(self.compact))
+            unit_gap(self.compact) + measured(unit, unit_style(self.compact))
         });
-        let detail = self.detail.as_deref().map_or(0.0, |detail| {
-            measured(detail, open_line(crate::tokens::type_detail()))
-        });
+        let detail = self
+            .detail
+            .as_deref()
+            .map_or(0.0, |detail| measured(detail, caption_style(self.compact)));
         (measured(&self.value, figure) + unit)
             .max(measured(&self.label, open_line(type_label())))
             .max(detail)
@@ -1168,7 +1188,7 @@ impl Metric {
                 ))
             }
             None => {
-                line.gap(METRIC_UNIT_GAP)
+                line.gap(unit_gap(self.compact))
                     .child(keyed(
                         text(self.value.clone())
                             .font(figure())
@@ -1184,21 +1204,17 @@ impl Metric {
 
     pub fn build(mut self) -> El {
         let value_line = self.value_line();
+        let caption = caption_style(self.compact);
         let detail = match (self.live.as_ref(), self.detail.take()) {
             (Some(live), _) => Some(
                 text("")
                     .live_text(&live.detail)
-                    .font(open_line(crate::tokens::type_detail()))
+                    .font(caption)
                     .color(fg_tertiary())
                     .w_full()
                     .truncate_fade(),
             ),
-            (None, Some(d)) => Some(
-                text(d)
-                    .font(open_line(crate::tokens::type_detail()))
-                    .color(fg_tertiary())
-                    .truncate(),
-            ),
+            (None, Some(d)) => Some(text(d).font(caption).color(fg_tertiary()).truncate()),
             (None, None) => None,
         };
         let detail = detail.map(|d| match self.key {
@@ -1293,6 +1309,8 @@ pub fn open_row<S: 'static>(
     on_press: impl Fn(&mut S) + 'static,
 ) -> El {
     let key = key.into();
+    let on_press = Rc::new(on_press);
+    let on_return = Rc::clone(&on_press);
     let surface = el()
         .key(key.clone())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -1302,21 +1320,51 @@ pub fn open_row<S: 'static>(
         .focusable(true)
         .cursor(Cursor::Pointer)
         .radius(RADIUS_FIELD)
-        .focus_fill(hover_fill())
         .press(pressed_fill())
         .hover_motion(MOTION_IN, MOTION_OUT)
         .motion(MOTION_OUT)
-        .on_press(on_press);
+        .on_press(move |s: &mut S| on_press(s))
+        .on_key(move |s: &mut S, event, _| {
+            let opens = event.key == Key::Enter;
+            if opens {
+                on_return(s);
+            }
+            opens
+        });
     col()
         .key(format!("{key}-row"))
-        .mx(-LIST_ROW_PAD_X)
-        .px(LIST_ROW_PAD_X)
+        .mx(-OPEN_ROW_BLEED)
+        .px(OPEN_ROW_BLEED)
         .radius(RADIUS_FIELD)
         .hit()
+        .hover_group_shared(key)
         .hover(hover_fill())
         .hover_motion(MOTION_IN, MOTION_OUT)
         .child(crate::focus::focus_rings(surface, RADIUS_FIELD))
         .child(content)
+}
+
+pub fn open_list(rows: Vec<(String, El)>) -> El {
+    let (keys, rows): (Vec<String>, Vec<El>) = rows.into_iter().unzip();
+    let mut list = col().w_full().child(row_rule(None, keys.first()));
+    for (at, row) in rows.into_iter().enumerate() {
+        list = list
+            .child(row)
+            .child(row_rule(keys.get(at), keys.get(at + 1)));
+    }
+    list
+}
+
+fn row_rule(above: Option<&String>, below: Option<&String>) -> El {
+    let mut rule = divider();
+    for key in [above, below].into_iter().flatten() {
+        rule = el()
+            .w_full()
+            .h(1.0)
+            .hover_group_shared(key.clone())
+            .child(rule.group_opacity(1.0, 0.0));
+    }
+    rule.a11y_hidden()
 }
 
 fn metric_cells(metrics: Vec<El>, pad: f32) -> El {

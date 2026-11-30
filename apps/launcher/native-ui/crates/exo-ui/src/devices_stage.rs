@@ -370,34 +370,30 @@ pub(crate) fn segmented(
 pub(crate) fn port_advice(port: &PeripheralPort) -> Option<(&'static str, &'static str)> {
     match port.better.as_deref() {
         Some("free") => Some((
-            "Plug into a motherboard USB port",
-            "Move to a processor USB port for full speed.",
+            "Use a processor USB port",
+            "A free processor port gives it full speed.",
         )),
         Some("hub") => Some((
             "Plug in without the hub",
-            "Plug straight into the PC instead of a hub.",
+            "Plugged straight into the PC, it gets full speed.",
         )),
         _ => None,
     }
 }
 
-pub(crate) fn port_advice_row(
-    key: &str,
-    port: Option<&PeripheralPort>,
-    device: Option<&str>,
-) -> Option<El> {
-    let port = port?;
+pub(crate) fn port_advice_words(port: &PeripheralPort) -> Option<(&'static str, String)> {
     let (title, how) = port_advice(port)?;
     let now = crate::devices_audio::port_words(port);
-    let detail = format!("{how} It’s on: {now}.");
+    Some((title, format!("{how} Now: {now}.")))
+}
+
+pub(crate) fn port_advice_row(key: &str, port: Option<&PeripheralPort>) -> Option<El> {
+    let (title, detail) = port_advice_words(port?)?;
     Some(
         ListRow::new(title)
             .key(key)
             .icon(status_dot(Tone::Warn, STATUS_DOT, None))
-            .detail(Some(match device {
-                Some(device) => format!("{device}: {detail}"),
-                None => detail,
-            }))
+            .detail(Some(detail))
             .build(),
     )
 }

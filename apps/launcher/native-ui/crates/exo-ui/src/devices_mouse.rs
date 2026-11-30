@@ -450,9 +450,9 @@ fn format_hz(hz: u16) -> String {
 
 fn port_class_words(class: UsbPortClass) -> (&'static str, Tone) {
     match class {
-        UsbPortClass::CpuDirect => ("CPU-direct USB", Tone::Good),
+        UsbPortClass::CpuDirect => ("Processor USB", Tone::Good),
         UsbPortClass::Chipset => ("Chipset USB", Tone::Warn),
-        UsbPortClass::ExternalHub => ("External hub", Tone::Bad),
+        UsbPortClass::ExternalHub => ("Through a hub", Tone::Bad),
         UsbPortClass::Unknown => ("USB port", Tone::Neutral),
     }
 }
@@ -575,7 +575,7 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
 
     let mut sections = Vec::new();
     let mut advice = Vec::new();
-    advice.extend(port_advice_row("dev-port-advice", dev.port.as_ref(), None));
+    advice.extend(port_advice_row("dev-port-advice", dev.port.as_ref()));
     if let Some(ref err) = ui.write_error {
         advice.push(
             ListRow::new("Changes paused")
@@ -673,7 +673,7 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
             .detail(Some(if ui.dirty_flash {
                 "Active now — save to keep these settings after unplugging."
             } else {
-                "Your onboard mouse memory matches these settings."
+                "The mouse’s memory matches these settings."
             }))
             .control(controls(save_controls))
             .build(),
@@ -837,7 +837,7 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
     ];
     let polling = segmented(
         "mouse-poll",
-        "Polling rate",
+        "Polling",
         cfg.polling_hz.to_string(),
         caps.polling_rates_hz
             .iter()
@@ -851,7 +851,7 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
             }
         },
     );
-    let polling_row = ListRow::new("Polling rate").changed(was(&|c| Some(format_hz(c.polling_hz))));
+    let polling_row = ListRow::new("Polling").changed(was(&|c| Some(format_hz(c.polling_hz))));
     let mut motion_rows = vec![if narrow_column(s) {
         polling_row.below(Some(polling)).build()
     } else {
@@ -1155,7 +1155,7 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
             }),
         ])));
     }
-    sections.push(detail_section("Per-game auto-switch", None, auto_rows));
+    sections.push(detail_section("Game profiles", None, auto_rows));
 
     let (port_label, port_tone) = port_class_words(active.usb_topology.port_class);
     let mut diag_rows = vec![device_row(
@@ -1209,11 +1209,7 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
             Some(value_words("Built in", Tone::Good)),
         ));
     }
-    sections.push(detail_section(
-        "Hardware health and diagnostics",
-        None,
-        diag_rows,
-    ));
+    sections.push(detail_section("Diagnostics", None, diag_rows));
     sections.extend(sample);
 
     let battery = active.battery_pct.or(dev.battery.map(|x| {
@@ -1231,18 +1227,18 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
                 .detail(if b <= 20 { "Charge soon" } else { "Remaining" }),
         );
     }
-    metrics.push(Metric::new("DPI", format_thousands(active_dpi as usize)).detail(stage_name));
     metrics.push(
-        Metric::new("Polling", format_thousands(usize::from(cfg.polling_hz)))
-            .unit("Hz")
-            .detail(format!("Lift-off {}", cfg.lod.label())),
+        Metric::new("Sensitivity", format_thousands(active_dpi as usize))
+            .unit("DPI")
+            .detail(stage_name),
     );
+    metrics.push(Metric::new("Polling", format_thousands(usize::from(cfg.polling_hz))).unit("Hz"));
 
     let connection = if active.is_mock {
         if active.battery_pct.is_some() {
             "Wireless".to_string()
         } else {
-            "Wired".to_string()
+            "Wired · USB".to_string()
         }
     } else {
         crate::pc_devices::connection_line(dev)

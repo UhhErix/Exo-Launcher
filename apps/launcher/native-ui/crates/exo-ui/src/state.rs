@@ -1806,6 +1806,7 @@ impl AppState {
         if self.settings_open {
             self.hide_settings();
         }
+        self.pc.advice_for = None;
         let prev_room = self.room;
         let prev_cache_room = Self::cache_room_for(self.room);
         let next_cache_room = Self::cache_room_for(room);

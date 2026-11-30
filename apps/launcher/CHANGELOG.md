@@ -1,7 +1,8 @@
 # Changelog
 
 ## Unreleased
-- **The quiet Exo look is back.** Exo's monochrome look is back on a near-black “Void” background, with the new Katagami typeface and original icons. Settings is one roomy column again, Devices cards are bigger, PC spec popovers and Discord menus are fixed so menus no longer appear behind chats, the opening animation plays again, and concentric corners and balanced pill buttons complete the look. _Checked in code only._
+- **Devices shows what matters.** Each device is one row with how it's connected and up to three live figures, and pressing anywhere on it opens its page. The microphone has its own row and page, a slower USB port shows in amber with **Show me how**, product pictures are gone, device pages are two columns of plain settings, and each thing has one name throughout. _Checked in code only._
+- **The quiet Exo look is back.** Exo's monochrome look is back on a near-black “Void” background, with the new Katagami typeface and original icons. Settings is one roomy column again, PC spec popovers and Discord menus are fixed so menus no longer appear behind chats, the opening animation plays again, and concentric corners and balanced pill buttons complete the look. _Checked in code only._
 - **Version numbers are back.** Exo shows its real version (4.x) in Settings › About, What's New, Setup and Windows' Installed apps. _Checked in code only._
 
 ## 4.1.0 — November 29, 2026

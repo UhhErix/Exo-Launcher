@@ -1771,7 +1771,7 @@ fn polling_panel(s: &AppState, card: &PeripheralCard) -> Section {
     );
 
     let mut rows = vec![device_row(
-        "Polling rate",
+        "Polling",
         ui.polling
             .as_ref()
             .filter(|p| p.changes)
@@ -2225,7 +2225,7 @@ fn port_panel(port: &exo_rpc::PeripheralPort) -> Section {
     }
     if port.better.as_deref() == Some("free") {
         rows.push(device_row(
-            "Use a free port on the processor’s own USB",
+            "Use a free processor USB port",
             None,
             None,
             None,
@@ -2297,7 +2297,7 @@ fn layers_panel(s: &AppState, layers: &exo_rpc::ControllerLayers) -> Section {
     if rows.is_empty() && layers.steam_play_station.is_none() {
         rows.push(device_row("Nothing in the way", None, None, None));
     }
-    detail_section("Between it and your games", None, rows)
+    detail_section("In your games", None, rows)
 }
 
 fn calibrate_dialog_overlay(s: &AppState, card: &PeripheralCard, edge: bool) -> Option<El> {
@@ -3032,7 +3032,7 @@ pub fn controller_page(s: &AppState, card: &PeripheralCard, display_name: String
             tone: crate::pc_devices::device_tone(card),
             meta: meta.join(" · "),
             metrics,
-            advice: port_advice_row("dev-port-advice", card.port.as_ref(), None)
+            advice: port_advice_row("dev-port-advice", card.port.as_ref())
                 .into_iter()
                 .collect(),
             sections,

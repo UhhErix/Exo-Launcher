@@ -1,8 +1,9 @@
 use crate::devices_stage::{
     DetailPage, Section, detail_page, detail_section, device_row, device_switch_press, footnote,
-    note_row, port_advice, port_advice_row, slider_width, value_words,
+    note_row, port_advice_row, slider_width, value_words,
 };
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
+use crate::pc_devices::{noise_removal, on_off};
 use crate::state::{AppState, HostStatus, InputMode, NoticeTone};
 use exo_kit::{
     Btn, CONTROL_GAP, FG, MENU_PAD, MENU_ROW_H, MENU_ROW_PAD_X, MOTION_IN, MOTION_OUT, Metric,
@@ -129,47 +130,18 @@ impl AudioEqUiState {
 }
 
 pub fn port_words(port: &PeripheralPort) -> String {
-    let hubs = if port.hubs == 1 {
-        "a hub".to_string()
-    } else {
-        format!("{} hubs", port.hubs)
+    let base = match port.r#where.as_deref() {
+        Some("cpu") => "Processor USB",
+        Some("chipset") => "Chipset USB",
+        Some("addin") => "Add-in card USB",
+        Some("dock") => return "Through a dock".into(),
+        Some("bluetooth") => return "Bluetooth".into(),
+        _ => return "Unknown".into(),
     };
-    match port.r#where.as_deref() {
-        Some("cpu") => {
-            if port.hubs > 0 {
-                format!("Processor’s own USB, through {hubs}")
-            } else {
-                "Processor’s own USB".into()
-            }
-        }
-        Some("chipset") => {
-            if port.hubs > 0 {
-                format!("Through {hubs} and the chipset")
-            } else {
-                "Through the chipset".into()
-            }
-        }
-        Some("addin") => {
-            if port.hubs > 0 {
-                format!("Through {hubs} and an extra USB chip")
-            } else {
-                "On an extra USB chip".into()
-            }
-        }
-        Some("dock") => "Through a dock".into(),
-        Some("bluetooth") => "Bluetooth".into(),
-        _ => "Unknown".into(),
-    }
-}
-
-pub fn port_short(port: &PeripheralPort) -> Option<String> {
-    let via = if port.hubs > 0 { " via hub" } else { "" };
-    match port.r#where.as_deref() {
-        Some("cpu") => Some(format!("Processor USB{via}")),
-        Some("chipset") => Some(format!("Motherboard chipset USB{via}")),
-        Some("addin") => Some(format!("Add-in card USB{via}")),
-        Some("dock") => Some("Dock".into()),
-        _ => None,
+    match port.hubs {
+        0 => base.into(),
+        1 => format!("{base}, through a hub"),
+        hubs => format!("{base}, through {hubs} hubs"),
     }
 }
 
@@ -355,6 +327,34 @@ pub fn filter_headphones<'a>(list: &'a [EqHeadphone], query: &str) -> Vec<&'a Eq
 }
 
 impl AppState {
+    pub(crate) fn use_audio_endpoint(&mut self, id: &str, input: bool) {
+        let current = if input {
+            &mut self.pc.audio_mic_id
+        } else {
+            &mut self.pc.audio_output_id
+        };
+        if current.as_deref() == Some(id) {
+            return;
+        }
+        let switched = current.replace(id.to_string()).is_some();
+        if !switched {
+            return;
+        }
+        self.pc.audio_ui.audio_change_gen = self.pc.audio_ui.audio_change_gen.wrapping_add(1);
+        if let Some(audio) = self.pc.audio.as_mut() {
+            if input {
+                audio.mic = None;
+            } else {
+                audio.output = None;
+            }
+        }
+        if input {
+            self.pc.audio_ui.mic_formats = None;
+        } else {
+            self.pc.audio_ui.output_formats = None;
+        }
+    }
+
     pub fn open_audio_device_page(&mut self) {
         self.pc.audio_ui.open_picker = None;
         self.pc.audio_ui.headphone_picker_open = false;
@@ -699,7 +699,8 @@ impl AppState {
                 }
                 Err(_) => {
                     handle.update(|s, _| {
-                        s.pc.audio_ui.eq_load_error = Some("Exo EQ didn’t load. Try again.".into());
+                        s.pc.audio_ui.eq_load_error =
+                            Some("The equalizer didn’t load. Try again.".into());
                     });
                 }
             });
@@ -746,14 +747,14 @@ impl AppState {
         if needs_reenable {
             self.push_rich_notice(RichNoticeSpec {
                 key_id: Some(SYSTEM_EQ_REENABLE_NOTICE_KEY.into()),
-                title: Some("System-wide EQ paused".into()),
-                where_label: Some("Audio".into()),
+                title: Some("Equalizer paused".into()),
+                where_label: Some("Devices".into()),
                 text: reason_text.into(),
                 tone: NoticeTone::Neutral,
                 sticky: Some(true),
                 lasting: true,
                 action: Some(NoticeActionSpec {
-                    label: "Re-enable system EQ".into(),
+                    label: "Turn on again".into(),
                     primary: true,
                     danger: false,
                     busy: false,
@@ -853,9 +854,9 @@ impl AppState {
                     match res {
                         Ok(next) => {
                             let err = if !next.ok {
-                                next.message
-                                    .clone()
-                                    .or_else(|| Some("Exo EQ didn’t answer. Try again.".into()))
+                                next.message.clone().or_else(|| {
+                                    Some("The equalizer didn’t answer. Try again.".into())
+                                })
                             } else {
                                 None
                             };
@@ -867,8 +868,10 @@ impl AppState {
                             }
                         }
                         Err(_) => {
-                            s.pc.audio_ui.eq_row_error =
-                                Some((row.into(), "Exo EQ didn’t answer. Try again.".into()));
+                            s.pc.audio_ui.eq_row_error = Some((
+                                row.into(),
+                                "The equalizer didn’t answer. Try again.".into(),
+                            ));
                         }
                     }
                     if mine == s.pc.audio_ui.eq_seq {
@@ -1005,18 +1008,18 @@ fn eq_error_for(s: &AppState, row_name: &str) -> Option<String> {
 fn reenable_reason_detail(reason: Option<&str>) -> &'static str {
     match reason {
         Some("protected-audiodg-reset") => {
-            "Windows reset Exo’s audio effect after an update. Re-enable system-wide EQ to restore it."
+            "Windows reset Exo’s audio effect after an update. Turn the equalizer on again to restore it."
         }
         Some("audiodg-rejected") => {
-            "Windows Audio rejected Exo’s equalizer. Re-enable it to reapply the settings and restart Audio."
+            "Windows rejected the equalizer. Turn it on again to apply the settings and restart Windows audio."
         }
         Some("endpoint-reset") => {
-            "Windows reset this output’s audio settings. Re-enable system-wide EQ to reconnect it."
+            "Windows reset this output’s sound settings. Turn the equalizer on again to reconnect it."
         }
         Some("effects-off") => {
-            "Windows turned audio enhancements off for this output. Re-enable system-wide EQ when ready."
+            "Windows turned audio enhancements off for this output. Turn the equalizer on again when ready."
         }
-        _ => "System-wide EQ needs to be re-enabled after a Windows audio change.",
+        _ => "A Windows audio change turned the equalizer off. Turn it on again.",
     }
 }
 
@@ -1024,7 +1027,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
     let Some(eq) = s.pc.audio_ui.eq.as_ref() else {
         let err = s.pc.audio_ui.eq_load_error.clone()?;
         return Some(vec![device_row(
-            "Exo EQ couldn’t load",
+            "Equalizer couldn’t load",
             None,
             Some(err),
             Some(
@@ -1046,16 +1049,16 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
     if apo.native_available {
         if apo.system_eq_enabled && apo.needs_reenable {
             rows.push(device_row(
-                "System-wide EQ needs re-enabling",
+                "Equalizer needs turning on again",
                 Some(reenable_reason_detail(apo.reenable_reason.as_deref()).into()),
                 eq_error_for(s, "system-eq"),
                 Some(controls(vec![
-                    Btn::primary("eq-reenable", "Re-enable system EQ")
+                    Btn::primary("eq-reenable", "Turn on again")
                         .disabled(busy)
                         .on_press(|s: &mut AppState| {
                             s.eq_act("system-eq", "reenable-system-eq", json!({}))
                         }),
-                    Btn::quiet("eq-disable", "Turn off system EQ")
+                    Btn::quiet("eq-disable", "Turn off")
                         .disabled(busy)
                         .on_press(|s: &mut AppState| {
                             s.eq_act("system-eq", "disable-system-eq", json!({}))
@@ -1064,14 +1067,14 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
             ));
         } else if apo.system_eq_enabled {
             rows.push(device_row(
-                "System-wide EQ",
+                "System-wide equalizer",
                 Some(format!(
-                    "Exo’s equalizer is active on {out_name}. Turning it off restores Windows’ previous audio settings and restarts Audio."
+                    "On for {out_name}. Turning it off restores the earlier Windows sound settings and restarts Windows audio."
                 )),
                 eq_error_for(s, "system-eq"),
                 Some(controls(vec![
                     value_words("On", Tone::Good),
-                    Btn::quiet("eq-disable", "Turn off system EQ")
+                    Btn::quiet("eq-disable", "Turn off")
                         .disabled(busy)
                         .on_press(|s: &mut AppState| {
                             s.eq_act("system-eq", "disable-system-eq", json!({}))
@@ -1080,27 +1083,27 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
             ));
         } else if s.pc.audio_ui.system_eq_disclosure_open {
             rows.push(device_row(
-                "Before turning on system-wide EQ",
+                "Before you turn on the equalizer",
                 Some(SYSTEM_EQ_DRM_DISCLOSURE.into()),
                 eq_error_for(s, "system-eq"),
                 Some(controls(vec![
                     Btn::quiet("eq-disclosure-cancel", "Cancel")
                         .disabled(busy)
                         .on_press(|s: &mut AppState| s.cancel_system_eq_disclosure()),
-                    Btn::primary("eq-disclosure-confirm", "Confirm and enable")
+                    Btn::primary("eq-disclosure-confirm", "Confirm and turn on")
                         .disabled(busy)
                         .on_press(|s: &mut AppState| s.confirm_enable_system_eq()),
                 ])),
             ));
         } else {
             rows.push(device_row(
-                "System-wide EQ",
+                "System-wide equalizer",
                 Some(format!(
-                    "Uses Exo’s built-in equalizer on {out_name}, with one-click undo."
+                    "Exo’s built-in equalizer for {out_name}, with one-click undo."
                 )),
                 eq_error_for(s, "system-eq"),
                 Some(
-                    Btn::primary("eq-enable-native", "Enable system EQ")
+                    Btn::primary("eq-enable-native", "Turn on")
                         .disabled(busy)
                         .on_press(|s: &mut AppState| s.open_system_eq_disclosure()),
                 ),
@@ -1117,7 +1120,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
         let detail = if apo.installing {
             "Say yes when Windows asks, then check your headphones and speakers in its Device Selector."
         } else {
-            "Exo EQ plays through Equalizer APO, a free audio tool. Exo downloads it from SourceForge (12 MB), Windows asks once for permission, then you pick your outputs and restart the PC."
+            "The equalizer plays through Equalizer APO, a free audio tool. Exo downloads it from SourceForge (12 MB), Windows asks once for permission, then you pick your outputs and restart the PC."
         };
         let disabled = busy || apo.installing;
         let btn = if apo.installing {
@@ -1154,7 +1157,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
             ));
         } else if apo.restart {
             rows.push(device_row(
-                "Restart to hear Exo EQ",
+                "Restart to hear the equalizer",
                 Some(format!(
                     "Equalizer APO was just turned on for {out_name}. It plays after the PC restarts."
                 )),
@@ -1181,7 +1184,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
     }
     if eq.lucid_plays {
         rows.push(device_row(
-            "Lucid’s EQ plays too",
+            "Lucid’s equalizer plays too",
             Some(
                 "Its section in Equalizer APO’s settings corrects the sound a second time.".into(),
             ),
@@ -1227,7 +1230,7 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
         };
         format!("{} · {} · {target}", hp.name, hp.source)
     } else {
-        "No headphone chosen yet — pick yours to correct it.".to_string()
+        "No headphones chosen. Pick yours to correct them.".to_string()
     };
 
     let err = if s.pc.audio_ui.headphones_failed && s.pc.audio_ui.headphone_picker_open {
@@ -1321,7 +1324,7 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
             } else {
                 let hits = filter_headphones(list, query);
                 if hits.is_empty() {
-                    results = results.child(note_row("No match"));
+                    results = results.child(note_row("No matches"));
                 } else {
                     for hp in hits {
                         let hp_clone = hp.clone();
@@ -1395,7 +1398,7 @@ fn sound_rows(s: &AppState) -> Option<Vec<El>> {
         .and_then(|p| p.label.as_deref())
         .unwrap_or_else(|| sound_label(active_sound));
     let detail = if eq.comparing {
-        "Bypassed while you compare without EQ".to_string()
+        "Off while you compare without the equalizer".to_string()
     } else if let Some(ref playing) = eq.playing
         && !playing.title.is_empty()
     {
@@ -1407,7 +1410,7 @@ fn sound_rows(s: &AppState) -> Option<Vec<El>> {
             format!("{active_label} for {}", playing.title)
         }
     } else {
-        "Studio reference on the desktop; per-game profiles switch live.".to_string()
+        "Reference sound on the desktop; each game switches to its own.".to_string()
     };
 
     let comparing = eq.comparing;
@@ -1423,7 +1426,11 @@ fn sound_rows(s: &AppState) -> Option<Vec<El>> {
             ),
             Btn::quiet(
                 "eq-compare",
-                if comparing { "Back to EQ" } else { "Compare" },
+                if comparing {
+                    "Back to equalizer"
+                } else {
+                    "Compare"
+                },
             )
             .disabled(busy_compare)
             .on_press(move |s: &mut AppState| {
@@ -1534,7 +1541,11 @@ fn endpoint_section(
         let shown_frac = shown as f32 / 100.0;
         let slider = slider_track(
             format!("aud-vol-slider-{prefix}"),
-            format!("{title} volume"),
+            if is_output {
+                "Output volume"
+            } else {
+                "Microphone level"
+            },
             slider_width(s),
             shown_frac,
             dragging.is_some(),
@@ -1574,7 +1585,7 @@ fn endpoint_section(
             move |s: &mut AppState, v| s.commit_audio_volume(is_output, v.round() as i32),
         );
         rows.push(device_row(
-            "Volume",
+            if is_output { "Volume" } else { "Level" },
             None,
             vol_err,
             Some(slider_with_value(
@@ -1649,7 +1660,7 @@ fn endpoint_section(
             mute_err,
             Some(device_switch_press(
                 format!("aud-mute-{prefix}"),
-                format!("Mute {title}"),
+                format!("Mute {}", title.to_lowercase()),
                 muted,
                 false,
                 move |s: &mut AppState| s.commit_audio_mute(is_output, !muted),
@@ -1662,44 +1673,50 @@ fn endpoint_section(
 
 fn voice_section(s: &AppState) -> Option<Section> {
     let voice = &s.pc.audio.as_ref()?.voice;
-    let rows = vec![
-        device_row(
-            "Exo cleans your microphone automatically.",
+    let mut rows = Vec::new();
+    if let Some(on) = noise_removal(voice) {
+        rows.push(device_row(
+            "Noise removal",
+            Some("Exo Voice cleans your microphone in Discord calls.".into()),
             None,
-            None,
-            None,
-        ),
-        device_row(
-            "Talks by",
-            None,
-            None,
-            Some(value_words(
-                if voice.push_to_talk {
-                    "Push to talk"
-                } else {
-                    "Voice activity"
-                },
-                Tone::Neutral,
-            )),
-        ),
-    ];
+            Some(value_words(on_off(on), Tone::Neutral)),
+        ));
+    }
+    rows.push(device_row(
+        "Input mode",
+        None,
+        None,
+        Some(value_words(
+            if voice.push_to_talk {
+                "Push to talk"
+            } else {
+                "Voice activity"
+            },
+            Tone::Neutral,
+        )),
+    ));
     Some(detail_section("Exo Voice", None, rows))
 }
 
-fn audio_metrics(s: &AppState, has_output: bool, has_mic: bool) -> Vec<Metric> {
-    let audio = s.pc.audio.as_ref();
-    let out_ep = audio.and_then(|a| a.output.as_ref()).filter(|_| has_output);
-    let mic_ep = audio.and_then(|a| a.mic.as_ref()).filter(|_| has_mic);
+fn endpoint_metrics(ep: Option<&exo_rpc::AudioEndpoint>, is_output: bool) -> Vec<Metric> {
+    let Some(ep) = ep else {
+        return Vec::new();
+    };
     let mut metrics = Vec::new();
-    if let Some(vol) = out_ep.and_then(|e| e.volume) {
-        let muted = out_ep.and_then(|e| e.muted).unwrap_or(false);
+    if let Some(vol) = ep.volume {
+        let (label, rest) = if is_output {
+            ("Volume", "Output")
+        } else {
+            ("Level", "Input")
+        };
+        let muted = ep.muted.unwrap_or(false);
         metrics.push(
-            Metric::new("Volume", vol.to_string())
+            Metric::new(label, vol.to_string())
                 .unit("%")
-                .detail(if muted { "Muted" } else { "Output" }),
+                .detail(if muted { "Muted" } else { rest }),
         );
     }
-    if let Some(fmt) = out_ep.and_then(|e| e.format.as_ref()) {
+    if let Some(fmt) = ep.format.as_ref() {
         let words = fmt.rate_khz();
         let (value, unit) = words.split_once(' ').unwrap_or((words.as_str(), ""));
         let channels = match fmt.channels {
@@ -1708,50 +1725,71 @@ fn audio_metrics(s: &AppState, has_output: bool, has_mic: bool) -> Vec<Metric> {
             n => format!("{n} channels"),
         };
         metrics.push(
-            Metric::new("Format", value)
+            Metric::new("Sample rate", value)
                 .unit(unit)
                 .detail(format!("{}-bit {channels}", fmt.bits)),
-        );
-    }
-    if let Some(vol) = mic_ep.and_then(|e| e.volume) {
-        let muted = mic_ep.and_then(|e| e.muted).unwrap_or(false);
-        metrics.push(
-            Metric::new("Microphone", vol.to_string())
-                .unit("%")
-                .detail(if muted { "Muted" } else { "Input level" }),
         );
     }
     metrics
 }
 
-fn audio_advice(output: Option<&PeripheralCard>, mic: Option<&PeripheralCard>) -> Vec<El> {
-    let advised = |card: &PeripheralCard| card.port.as_ref().and_then(port_advice);
-    let same_device = matches!(
-        (output, mic),
-        (Some(o), Some(m)) if o.name == m.name && advised(o) == advised(m)
-    );
-    [("dev-port-advice", output), ("dev-port-advice-mic", mic)]
-        .into_iter()
-        .take(if same_device { 1 } else { 2 })
-        .filter_map(|(key, card)| {
-            let card = card?;
-            port_advice_row(key, card.port.as_ref(), Some(&card.name))
-        })
-        .collect()
+fn leave_audio_page(s: &mut AppState) {
+    s.pc.selected_device_id = None;
+    s.pc.audio_ui.open_picker = None;
+    s.pc.audio_ui.headphone_picker_open = false;
 }
 
-pub fn audio_page(
-    s: &AppState,
-    output: Option<&PeripheralCard>,
-    mic: Option<&PeripheralCard>,
-    display_name: String,
-) -> El {
-    let shown = output.or(mic);
-    let worn = output.is_some_and(|o| {
-        o.model.as_deref() != Some("speakers") && o.model.as_deref() != Some("monitor")
-    });
+struct AudioPage {
+    key: &'static str,
+    metrics: Vec<Metric>,
+    sections: Vec<Section>,
+    footnote: Option<El>,
+    layers: Vec<El>,
+}
 
+fn audio_frame(s: &AppState, dev: &PeripheralCard, name: String, page: AudioPage) -> El {
+    let line = crate::pc_devices::connection_line(dev);
+    let meta = if dev.name == name {
+        line
+    } else {
+        format!("{line} · {}", dev.name)
+    };
+    detail_page(
+        s,
+        DetailPage {
+            key: page.key,
+            category: crate::pc_devices::kind_label(dev),
+            name,
+            tone: crate::pc_devices::device_tone(dev),
+            meta,
+            metrics: page.metrics,
+            advice: port_advice_row("dev-port-advice", dev.port.as_ref())
+                .into_iter()
+                .collect(),
+            sections: page.sections,
+            footnote: page.footnote,
+            pending: None,
+            layers: page.layers,
+        },
+        leave_audio_page,
+    )
+}
+
+pub fn audio_page(s: &AppState, dev: &PeripheralCard, display_name: String) -> El {
+    let worn = !matches!(dev.model.as_deref(), Some("speakers" | "monitor"));
     let mut sections = Vec::new();
+    let mut layers = Vec::new();
+    let output = s.pc.audio.as_ref().and_then(|a| a.output.as_ref());
+    if let Some(ep) = output {
+        sections.push(endpoint_section(
+            s,
+            "Output",
+            Some(dev.name.clone()),
+            true,
+            ep,
+            &mut layers,
+        ));
+    }
     if let Some(rows) = apo_rows(s) {
         sections.push(detail_section("Equalizer", None, rows));
     }
@@ -1763,64 +1801,57 @@ pub fn audio_page(
     if !profiles.is_empty() {
         sections.push(detail_section("Sound", None, profiles));
     }
+    audio_frame(
+        s,
+        dev,
+        display_name,
+        AudioPage {
+            key: "room-devices-audio",
+            metrics: endpoint_metrics(output, true),
+            sections,
+            footnote: Some(footnote(
+                "Corrections by AutoEq, sound by Equalizer APO",
+                icon_heart(16.0, fg_tertiary()),
+            )),
+            layers,
+        },
+    )
+}
+
+pub fn microphone_page(s: &AppState, dev: &PeripheralCard, display_name: String) -> El {
+    let mut sections = Vec::new();
     let mut layers = Vec::new();
-    if let (Some(card), Some(ep)) = (output, s.pc.audio.as_ref().and_then(|a| a.output.as_ref())) {
+    let mic = s.pc.audio.as_ref().and_then(|a| a.mic.as_ref());
+    if let Some(ep) = mic {
         sections.push(endpoint_section(
             s,
-            "Output",
-            Some(card.name.clone()),
-            true,
-            ep,
-            &mut layers,
-        ));
-    }
-    if let (Some(card), Some(ep)) = (mic, s.pc.audio.as_ref().and_then(|a| a.mic.as_ref())) {
-        sections.push(endpoint_section(
-            s,
-            "Microphone",
-            Some(card.name.clone()),
+            "Input",
+            Some(dev.name.clone()),
             false,
             ep,
             &mut layers,
         ));
     }
     sections.extend(voice_section(s));
-
-    let metrics = audio_metrics(s, output.is_some(), mic.is_some());
-
-    let meta = shown
-        .map(|d| {
-            let line = crate::pc_devices::connection_line(d);
-            if d.name == display_name {
-                line
-            } else {
-                format!("{line} · {}", d.name)
-            }
-        })
-        .unwrap_or_default();
-
-    detail_page(
+    let mut metrics = endpoint_metrics(mic, false);
+    let removal =
+        s.pc.audio
+            .as_ref()
+            .filter(|_| mic.is_some())
+            .and_then(|a| noise_removal(&a.voice));
+    if let Some(on) = removal {
+        metrics.push(Metric::new("Noise removal", on_off(on)).detail("Exo Voice"));
+    }
+    audio_frame(
         s,
-        DetailPage {
-            key: "room-devices-audio",
-            category: shown.map_or("Audio", |d| crate::pc_devices::kind_label(d, s)),
-            name: display_name,
-            tone: shown.map_or(Tone::Good, crate::pc_devices::device_tone),
-            meta,
+        dev,
+        display_name,
+        AudioPage {
+            key: "room-devices-microphone",
             metrics,
-            advice: audio_advice(output, mic),
             sections,
-            footnote: Some(footnote(
-                "Corrections by AutoEq, sound by Equalizer APO",
-                icon_heart(16.0, fg_tertiary()),
-            )),
-            pending: None,
+            footnote: None,
             layers,
-        },
-        |s| {
-            s.pc.selected_device_id = None;
-            s.pc.audio_ui.open_picker = None;
-            s.pc.audio_ui.headphone_picker_open = false;
         },
     )
 }
@@ -1830,25 +1861,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn port_words_and_short_match_react() {
+    fn port_words_name_the_socket_and_its_hubs() {
         let cpu = PeripheralPort {
             r#where: Some("cpu".into()),
             hubs: 0,
             ..Default::default()
         };
-        assert_eq!(port_words(&cpu), "Processor’s own USB");
-        assert_eq!(port_short(&cpu).as_deref(), Some("Processor USB"));
+        assert_eq!(port_words(&cpu), "Processor USB");
 
         let hub = PeripheralPort {
             r#where: Some("chipset".into()),
             hubs: 2,
             ..Default::default()
         };
-        assert_eq!(port_words(&hub), "Through 2 hubs and the chipset");
-        assert_eq!(
-            port_short(&hub).as_deref(),
-            Some("Motherboard chipset USB via hub")
-        );
+        assert_eq!(port_words(&hub), "Chipset USB, through 2 hubs");
     }
 
     #[test]
@@ -2060,7 +2086,7 @@ mod tests {
             .find(|n| n.key_id.as_deref() == Some(SYSTEM_EQ_REENABLE_NOTICE_KEY))
             .expect("reenable prompt notice pushed");
         let action = notice.action.as_ref().expect("reenable action present");
-        assert_eq!(action.label, "Re-enable system EQ");
+        assert_eq!(action.label, "Turn on again");
         assert!(matches!(
             action.kind,
             NoticeActionKind::ReenableSystemEq { .. }
@@ -2221,7 +2247,7 @@ mod tests {
         rt.frame(0.0);
 
         let (sub_rect, _) = rt
-            .presented("set-sub-Before turning on system-wide EQ")
+            .presented("set-sub-Before you turn on the equalizer")
             .expect("long DRM disclosure text");
         let (btn_rect, _) = rt
             .presented("eq-disclosure-cancel")
@@ -2233,56 +2259,79 @@ mod tests {
     }
 
     #[test]
-    fn exo_voice_panel_shows_plain_status_and_only_real_choices() {
+    fn headphones_and_microphone_pages_each_hold_their_own_controls() {
         use crate::shell;
         use crate::state::Room;
         use rune::{Env, Runtime};
 
-        let mut s = AppState::default();
-        s.switch_room(Room::Devices);
-        s.pc.selected_device_id = Some("dev:out".into());
-        s.pc.audio_ui = AudioEqUiState::demo();
-        s.pc.audio = Some(exo_rpc::AudioReadReply {
-            ok: true,
-            output: Some(exo_rpc::AudioEndpoint {
-                volume: Some(80),
+        let page = |id: &str, noise: &str| {
+            let mut s = AppState::default();
+            s.switch_room(Room::Devices);
+            s.pc.selected_device_id = Some(id.into());
+            s.pc.audio_ui = AudioEqUiState::demo();
+            let endpoint = |volume| exo_rpc::AudioEndpoint {
+                volume: Some(volume),
                 muted: Some(false),
                 format: Some(exo_rpc::AudioFormatInfo {
                     rate: 48000,
                     bits: 24,
                     channels: 2,
                 }),
-            }),
-            mic: Some(exo_rpc::AudioEndpoint {
-                volume: Some(90),
-                muted: Some(false),
-                format: None,
-            }),
-            voice: exo_rpc::AudioVoiceInfo {
-                custom: true,
-                noise: "off".into(),
-                push_to_talk: false,
-                sensitivity: Some(-42.0),
-                focus: true,
-            },
-        });
-        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
-        rt.frame(0.0);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
+            };
+            s.pc.audio = Some(exo_rpc::AudioReadReply {
+                ok: true,
+                output: Some(endpoint(80)),
+                mic: Some(endpoint(90)),
+                voice: exo_rpc::AudioVoiceInfo {
+                    custom: true,
+                    noise: noise.into(),
+                    push_to_talk: false,
+                    sensitivity: Some(-42.0),
+                    focus: true,
+                },
+            });
+            let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            rt
+        };
+        let words = |rt: &Runtime<AppState>| -> Vec<String> {
+            rt.elements().into_iter().filter_map(|e| e.text).collect()
+        };
 
-        let a11y = rt.a11y_json();
-        assert!(a11y.contains("Exo cleans your microphone automatically."));
-        assert!(a11y.contains("Talks by"));
-        assert!(a11y.contains("Voice activity"));
-        for removed in ["Noise suppression", "Input sensitivity", "Voice Focus"] {
+        let out = page("dev:out", "exo");
+        assert!(out.find("aud-mute-out").is_some());
+        assert!(out.find("aud-vol-slider-out").is_some());
+        assert!(out.find("aud-vol-slider-mic").is_none() && out.find("aud-mute-mic").is_none());
+        let shown = words(&out);
+        for gone in ["Exo Voice", "Noise removal", "Input mode", "Level"] {
             assert!(
-                !a11y.contains(removed),
-                "{removed:?} must not appear in Exo Voice card"
+                !shown.iter().any(|w| w == gone),
+                "{gone} belongs to the microphone"
             );
         }
-        assert!(rt.find("aud-mute-out").is_some());
-        assert!(rt.find("aud-vol-slider-out").is_some());
+
+        for (noise, state) in [("exo", "On"), ("off", "Off")] {
+            let mic = page("dev:mic", noise);
+            assert!(mic.find("aud-mute-mic").is_some());
+            assert!(mic.find("aud-vol-slider-mic").is_some());
+            assert!(mic.find("aud-vol-slider-out").is_none() && mic.find("eq-compare").is_none());
+            let shown = words(&mic);
+            for there in [
+                "Microphone",
+                "Level",
+                "Noise removal",
+                "Input mode",
+                "Voice activity",
+                state,
+            ] {
+                assert!(shown.iter().any(|w| w == there), "{there}: {shown:?}");
+            }
+            for removed in ["Noise suppression", "Input sensitivity", "Voice Focus"] {
+                assert!(!shown.iter().any(|w| w == removed), "{removed}");
+            }
+        }
     }
 
     #[test]

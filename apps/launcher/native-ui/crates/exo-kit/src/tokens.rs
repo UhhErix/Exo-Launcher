@@ -503,7 +503,8 @@ pub const METRIC_HIT_Y: f32 = 8.0;
 pub const METRIC_UNIT_GAP: f32 = 3.0;
 pub const METRIC_UNIT_W: f32 = 64.0;
 pub const METRIC_DETAIL_GAP: f32 = 8.0;
-pub const METRIC_LIST_DETAIL_GAP: f32 = 7.0;
+pub const METRIC_LIST_DETAIL_GAP: f32 = 4.0;
+pub const METRIC_LIST_UNIT_GAP: f32 = 4.0;
 
 pub const CHANGED_DOT: f32 = 6.0;
 pub const CHANGED_DOT_GAP: f32 = 7.0;
@@ -546,18 +547,22 @@ pub const NAV_PILL_GAP: f32 = 6.0;
 pub const STATUS_ROW_H: f32 = 16.0;
 pub const STATUS_WORDS_GAP: f32 = 8.0;
 
+pub const OPEN_ROW_BLEED: f32 = 16.0;
 pub const DEVICE_ROW_PAD_Y: f32 = 22.0;
-pub const DEVICE_LIST_GAP: f32 = 32.0;
-pub const DEVICE_METRIC_W: f32 = 150.0;
-pub const DEVICE_ACTION_W: f32 = 150.0;
+pub const DEVICE_IDENTITY_SHARE: f32 = 1.5;
+pub const DEVICE_IDENTITY_MIN_W: f32 = 300.0;
+pub const DEVICE_TRAILING_W: f32 = 170.0;
+pub const DEVICE_TRAILING_GAP: f32 = 14.0;
+pub const DEVICE_CHEVRON: f32 = 16.0;
+pub const DEVICE_ADVICE_W: f32 = 300.0;
+pub const DEVICE_ADVICE_GAP: f32 = 8.0;
 pub const DEVICE_WIDE_W: f32 = 1120.0;
 pub const DEVICE_MEDIUM_W: f32 = 920.0;
 pub const DEVICE_CATEGORY_LH: f32 = 16.0;
 pub const DEVICE_NAME_LH: f32 = 26.0;
 pub const DEVICE_NAME_GAP: f32 = 4.0;
 pub const DEVICE_STATUS_GAP: f32 = 8.0;
-pub const DEVICE_FIGURE_LEAD: f32 = 7.0;
-pub const DEVICE_ACTION_DROP: f32 = 2.0;
+pub const DEVICE_FIGURE_LH: f32 = 38.0;
 pub const DEVICE_FIGURE_DROP: f32 = 16.0;
 pub const DEVICE_LIST_TOP: f32 = 11.0;
 pub const DEVICE_HEADER_BOTTOM: f32 = PAGE_TOP + 51.0 + DEVICE_LIST_TOP;
@@ -568,7 +573,6 @@ pub const SKELETON_NAME: (f32, f32) = (190.0, 18.0);
 pub const SKELETON_STATUS: (f32, f32) = (124.0, 12.0);
 pub const SKELETON_FIGURE: (f32, f32) = (76.0, 28.0);
 pub const SKELETON_LABEL: (f32, f32) = (52.0, 11.0);
-pub const SKELETON_ACTION: (f32, f32) = (104.0, CONTROL_H);
 
 pub const DETAIL_TOP: f32 = 76.0;
 pub const DETAIL_BAND_TOP: f32 = 22.0;
@@ -679,8 +683,9 @@ pub fn type_metric_compact() -> TextStyle {
 }
 
 pub fn type_metric_list() -> TextStyle {
-    let s = sans(34.0, 600.0).letter_spacing(-0.035);
-    s.lh(s.size)
+    sans(34.0, 600.0)
+        .letter_spacing(-0.035)
+        .lh(scaled(DEVICE_FIGURE_LH))
 }
 
 pub fn type_metric_list_unit() -> TextStyle {
