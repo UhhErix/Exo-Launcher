@@ -53,8 +53,9 @@ fn bone() -> El {
 }
 
 fn text_bone(width: f32, height: f32) -> El {
-    el().h(height + 6.0)
-        .justify_center()
+    row()
+        .h(height + 6.0)
+        .center_y()
         .child(bone().w(width).h(height - 2.0))
 }
 
@@ -775,7 +776,25 @@ pub(crate) fn songs_page(s: &AppState, f: Frame) -> El {
     let album_w = album_width(list_w, true);
     let mut body = col().w_full().child(head);
     if let Some(ref err) = s.media.music_songs_error {
-        body = body.child(text(err.clone()).font(type_detail()).color(bad()).mb(12.0));
+        body = body.child(
+            row()
+                .w_full()
+                .mb(12.0)
+                .gap(CONTROL_GAP * 1.5)
+                .center_y()
+                .child(
+                    text(err.clone())
+                        .font(type_detail())
+                        .color(bad())
+                        .min_w(0.0)
+                        .wrap(),
+                )
+                .child(
+                    Btn::quiet("music-songs-retry", "Try again")
+                        .compact()
+                        .on_press(|s: &mut AppState| s.load_music_songs(false)),
+                ),
+        );
     } else if !s.media.music_songs_loaded {
         body = body.child(rows_skeleton("music-songs-wait", 8));
     } else if total == 0 {
@@ -1845,7 +1864,6 @@ fn page_track_rows(
     let (_, kind, _) = page_kind(s);
     let is_album = kind == "album";
     let is_show = kind == "show";
-    let is_artist = kind == "artist";
     let is_collection = kind == "collection";
     let context = page_context(s, data);
     let editable = data
@@ -1891,7 +1909,7 @@ fn page_track_rows(
                         context: ctx.as_deref(),
                         query_order: None,
                         playlist: editable.as_deref(),
-                        show_album: show_album && !is_artist || is_artist,
+                        show_album,
                         album_w,
                         page_artists: if is_album {
                             data.header.as_ref().map(|h| h.artists.as_slice())

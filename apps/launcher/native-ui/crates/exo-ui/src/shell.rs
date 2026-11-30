@@ -701,25 +701,37 @@ impl AppState {
         let clamped = position_ms.max(0);
         if let Some(ref mut pb) = self.media.playback {
             pb.position_ms = Some(clamped);
+            self.media.music_playback_anchor_s = self.media.music_clock_s;
         }
         #[cfg(windows)]
-        self.call_host_async(
-            "music.control",
-            json!({ "action": "seek", "positionMs": clamped }),
-            |s, res: Result<exo_rpc::ActionResult, String>| {
-                if let Ok(r) = res
-                    && !r.ok
-                {
-                    let msg = r
-                        .message
-                        .filter(|m| !m.trim().is_empty())
-                        .unwrap_or_else(|| {
-                            "This song can’t play from that position. Try another position.".into()
-                        });
-                    s.push_notice(msg, crate::state::NoticeTone::Bad);
-                }
-            },
-        );
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
+            rpc.call::<_, exo_rpc::ActionResult>(
+                "music.control",
+                &json!({ "action": "seek", "positionMs": clamped }),
+                move |res| {
+                    handle.update(move |s, _| {
+                        let failed = match res {
+                            Ok(r) if r.ok => None,
+                            Ok(r) => Some(
+                                r.message
+                                    .filter(|m| !m.trim().is_empty())
+                                    .unwrap_or_else(|| {
+                                        "This song can’t play from that position. Try another position.".into()
+                                    }),
+                            ),
+                            Err(_) => Some(
+                                "This song can’t play from that position. Try another position."
+                                    .into(),
+                            ),
+                        };
+                        if let Some(msg) = failed {
+                            s.push_notice(msg, crate::state::NoticeTone::Bad);
+                            s.refresh_music_playback();
+                        }
+                    });
+                },
+            );
+        }
     }
 
     pub fn toggle_mini_mute(&mut self) {

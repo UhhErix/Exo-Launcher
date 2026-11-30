@@ -3401,7 +3401,7 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     if !ctrl && !alt && !shift && text_char == Some(' ') {
-        s.music_control("toggle");
+        s.music_transport_toggle();
         return true;
     }
 

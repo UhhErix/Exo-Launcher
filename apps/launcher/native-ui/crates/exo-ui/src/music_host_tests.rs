@@ -1,12 +1,12 @@
-use crate::media_state::{MusicNav, MusicPanel, MusicRoomState, MusicService};
+use crate::media_state::{MusicNav, MusicPanel, MusicRoomState, MusicService, MusicTestUpdates};
 use crate::shell;
-use crate::state::{AppState, HostStatus, Room};
+use crate::state::{AppState, HostStatus, NoticeTone, Room};
 use exo_rpc::{
     LyricsLine, MusicPlayback, PlayerArtist, PlayerCard, PlayerDevice, PlayerHeader, PlayerSection,
     PlayerTrack, PlayerViewData, RpcClient, SpotifyAudio, WirePreference,
 };
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
@@ -21,6 +21,11 @@ use windows_sys::Win32::System::Pipes::{
 
 type Calls = Arc<Mutex<Vec<(String, Value)>>>;
 
+enum FakeReply {
+    Result(Value),
+    HostError(String),
+}
+
 struct FakeHost {
     calls: Calls,
     client: Arc<RpcClient>,
@@ -29,6 +34,13 @@ struct FakeHost {
 
 impl FakeHost {
     fn start() -> Self {
+        Self::with_responder(|_, _| FakeReply::Result(json!({ "ok": true })))
+    }
+
+    fn with_responder<F>(responder: F) -> Self
+    where
+        F: Fn(&str, &Value) -> FakeReply + Send + 'static,
+    {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let name = format!(
             "exo-music-host-test-{}-{}",
@@ -83,13 +95,30 @@ impl FakeHost {
                         continue;
                     };
                     let id = request["id"].as_str().unwrap_or("0").to_string();
-                    seen.lock().unwrap().push((
-                        request["method"].as_str().unwrap_or_default().to_string(),
-                        request["params"].clone(),
-                    ));
-                    let reply = format!(
-                        "{{\"version\":1,\"id\":\"{id}\",\"ok\":true,\"result\":{{\"ok\":true}}}}\n"
-                    );
+                    let method = request["method"].as_str().unwrap_or_default().to_string();
+                    let params = request["params"].clone();
+                    let answer = responder(&method, &params);
+                    seen.lock().unwrap().push((method, params));
+                    let reply = match answer {
+                        FakeReply::Result(result) => format!(
+                            "{}\n",
+                            json!({
+                                "version": 1,
+                                "id": id,
+                                "ok": true,
+                                "result": result,
+                            })
+                        ),
+                        FakeReply::HostError(error) => format!(
+                            "{}\n",
+                            json!({
+                                "version": 1,
+                                "id": id,
+                                "ok": false,
+                                "error": error,
+                            })
+                        ),
+                    };
                     let mut written = 0u32;
                     unsafe {
                         WriteFile(
@@ -123,9 +152,11 @@ impl FakeHost {
     }
 
     fn screen(&self, mut state: AppState) -> Screen<'_> {
+        let updates: MusicTestUpdates = Arc::new(Mutex::new(Vec::new()));
         state.status = HostStatus::Connected;
         state.rpc = Some(Arc::clone(&self.client));
         state.handle = Some(self.app.handle());
+        state.media.test_updates = Some(Arc::clone(&updates));
         let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
@@ -133,6 +164,7 @@ impl FakeHost {
         Screen {
             host: self,
             rt,
+            updates,
             clock: 1.0,
         }
     }
@@ -147,10 +179,60 @@ impl Drop for FakeHost {
 struct Screen<'a> {
     host: &'a FakeHost,
     rt: Runtime<AppState>,
+    updates: MusicTestUpdates,
     clock: f64,
 }
 
 impl Screen<'_> {
+    fn drain(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut quiet = 0u32;
+        while Instant::now() < deadline {
+            let batch: Vec<_> = {
+                let mut guard = self.updates.lock().unwrap();
+                std::mem::take(&mut *guard)
+            };
+            if batch.is_empty() {
+                quiet += 1;
+                if quiet >= 8 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            } else {
+                quiet = 0;
+                for update in batch {
+                    self.rt.update(|s, tx| {
+                        let _ = update(s, tx);
+                    });
+                }
+                self.step();
+            }
+        }
+    }
+
+    fn drain_until(&mut self, check: impl Fn(&AppState) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            let batch: Vec<_> = {
+                let mut guard = self.updates.lock().unwrap();
+                std::mem::take(&mut *guard)
+            };
+            if !batch.is_empty() {
+                for update in batch {
+                    self.rt.update(|s, tx| {
+                        let _ = update(s, tx);
+                    });
+                }
+                self.step();
+            }
+            if check(&self.rt.state) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("timed out waiting for host reply update");
+    }
+
     fn step(&mut self) {
         self.clock += 1.0;
         self.rt.frame(self.clock);
@@ -729,12 +811,71 @@ fn tabs_search_and_the_service_menu_load_from_the_host() {
     assert_eq!(screen.rt.state.media.music_nav, MusicNav::Search);
     screen.sent("spotify.view", &["silver"]);
 
+    assert_eq!(
+        screen.rt.state.media.music_last_play_request.as_deref(),
+        Some("spotify:playlist:mine")
+    );
+    screen.rt.update(|s, _| {
+        s.media.music_track_uri = "spotify:track:1".into();
+        s.media.music_player_title = Some("Silver Path".into());
+        s.media.music_player_image = Some("https://i.scdn.co/image/silver".into());
+        s.media.music_player_artists = track(1).artists;
+        s.media.music_liked = true;
+        s.media.music_shuffle = true;
+        s.media.music_repeat = 2;
+        s.media.music_elsewhere_device_id = Some("kitchen".into());
+        s.media.music_home_pending = Some(vec![PlayerSection {
+            title: "Made for you".into(),
+            items: vec![card("spotify", "playlist", "later", "Late mix")],
+            ..Default::default()
+        }]);
+        s.media.music_recent_pending = Some(vec![card("spotify", "album", "later", "Late album")]);
+    });
+    screen.step();
+    assert!(screen.shown("music-bar-like"));
+
     screen.forget();
     screen.press("music-service");
     screen.press("music-service-apple");
     assert_eq!(screen.rt.state.media.music_service, MusicService::Apple);
     assert!(screen.rt.state.media.music_page_data.is_none());
     screen.sent("applemusic.start", &[]);
+    screen.requests("applemusic.start");
+    screen.step();
+    let fallback = screen.rt.state.music_fallback_play_target();
+    assert!(fallback.is_none(), "{fallback:?}");
+    let media = &screen.rt.state.media;
+    assert_eq!(media.music_last_play_request, None);
+    assert_eq!(media.music_track_uri, "");
+    assert_eq!(media.music_player_title, None);
+    assert_eq!(media.music_player_image, None);
+    assert!(media.music_player_artists.is_empty());
+    assert!(!media.music_liked && !media.music_shuffle);
+    assert_eq!(media.music_repeat, 0);
+    assert_eq!(media.music_elsewhere_device_id, None);
+
+    screen.rt.update(|s, _| {
+        s.media.music_room_state = MusicRoomState::Running;
+        s.apply_music_home_sections(
+            vec![PlayerSection {
+                title: "Made for you".into(),
+                items: vec![card("apple", "playlist", "mix", "Boss fights")],
+                ..Default::default()
+            }],
+            true,
+        );
+    });
+    screen.step();
+    assert!(!screen.shown("music-bar-like"));
+    screen.forget();
+    screen.press("music-toggle");
+    screen.sent("applemusic.act", &["play", "apple:playlist:mix"]);
+    let acts = screen.requests("applemusic.act");
+    assert!(
+        acts.iter()
+            .all(|(_, params)| !params.to_string().contains("spotify:")),
+        "{acts:?}"
+    );
 }
 
 #[test]
@@ -752,4 +893,411 @@ fn the_error_screen_retries_the_service() {
     screen.forget();
     screen.press("music-retry-btn");
     screen.sent("applemusic.start", &[]);
+}
+
+#[test]
+fn failed_transport_seek_and_volume_replies_surface_errors_and_refresh_playback() {
+    let playback_truth = json!({
+        "ok": true,
+        "playback": {
+            "provider": "spotify",
+            "source": "page",
+            "status": "playing",
+            "title": "Silver Path",
+            "artist": "Ember Foundry",
+            "positionMs": 40000,
+            "durationMs": 200000,
+            "canSeek": true,
+            "canPlay": true,
+            "canPause": true,
+            "canPrev": true,
+            "canNext": true,
+        }
+    });
+    let host = FakeHost::with_responder(move |method, params| match method {
+        "music.control" => match params["action"].as_str() {
+            Some("toggle") => FakeReply::Result(json!({
+                "ok": false,
+                "cause": "another-device",
+                "deviceId": "kitchen",
+                "message": "Spotify is playing on Kitchen speaker.",
+            })),
+            Some("next") => FakeReply::Result(json!({ "ok": false })),
+            Some("previous") => FakeReply::HostError("pipe fault".into()),
+            Some("seek") => FakeReply::HostError("seek rejected".into()),
+            _ => FakeReply::Result(json!({ "ok": false })),
+        },
+        "music.volume" => FakeReply::Result(json!({
+            "ok": false,
+            "message": "Volume control unavailable.",
+        })),
+        "music.playback" => FakeReply::Result(playback_truth.clone()),
+        _ => FakeReply::Result(json!({ "ok": true })),
+    });
+    let mut screen = host.screen(playing(MusicService::Spotify));
+
+    screen.forget();
+    screen.press("music-toggle");
+    screen.sent("music.control", &["toggle"]);
+    screen.drain_until(|s| s.media.music_elsewhere_device_id.as_deref() == Some("kitchen"));
+    assert!(screen.shown("music-play-here"));
+    assert_eq!(
+        screen
+            .rt
+            .state
+            .media
+            .music_bar_failed
+            .as_ref()
+            .map(|(m, _)| m.as_str()),
+        Some("Spotify is playing on Kitchen speaker.")
+    );
+    screen.sent("music.playback", &[]);
+    screen.drain();
+    assert_eq!(
+        screen
+            .rt
+            .state
+            .media
+            .playback
+            .as_ref()
+            .map(|p| p.status.as_str()),
+        Some("playing")
+    );
+
+    screen.forget();
+    screen.press("music-next");
+    screen.sent("music.control", &["next"]);
+    screen.drain_until(|s| {
+        s.media
+            .music_bar_failed
+            .as_ref()
+            .is_some_and(|(m, _)| m.contains("Couldn’t control playback"))
+    });
+    assert!(screen.shown("music-bar-detail"));
+
+    screen.forget();
+    screen.press("music-prev");
+    screen.sent("music.control", &["previous"]);
+    screen.drain_until(|s| {
+        s.media
+            .music_bar_failed
+            .as_ref()
+            .is_some_and(|(m, _)| m.contains("Couldn’t control playback"))
+    });
+    screen.sent("music.playback", &[]);
+
+    screen.forget();
+    screen.press_across("music-bar-seek", 0.75);
+    screen.sent("music.control", &["seek"]);
+    screen.drain_until(|s| {
+        s.media
+            .music_bar_failed
+            .as_ref()
+            .is_some_and(|(m, _)| m.contains("position"))
+    });
+    screen.sent("music.playback", &[]);
+    screen.drain();
+    assert_eq!(
+        screen
+            .rt
+            .state
+            .media
+            .playback
+            .as_ref()
+            .and_then(|p| p.position_ms),
+        Some(40_000)
+    );
+
+    screen.forget();
+    screen.press("music-mute");
+    screen.sent("music.volume", &["level"]);
+    screen.drain_until(|s| {
+        !s.media.music_muted
+            && s.media
+                .music_bar_failed
+                .as_ref()
+                .is_some_and(|(m, _)| m == "Volume control unavailable.")
+    });
+    assert!((screen.rt.state.media.music_volume - 0.6).abs() < 0.01);
+}
+
+#[test]
+fn failed_mini_player_replies_push_notices_and_revert_state() {
+    let playback_truth = json!({
+        "ok": true,
+        "playback": {
+            "provider": "spotify",
+            "source": "page",
+            "status": "playing",
+            "title": "Silver Path",
+            "artist": "Ember Foundry",
+            "positionMs": 40000,
+            "durationMs": 200000,
+            "canSeek": true,
+            "canPlay": true,
+            "canPause": true,
+            "canPrev": true,
+            "canNext": true,
+        }
+    });
+    let host = FakeHost::with_responder(move |method, params| match method {
+        "music.control" => match params["action"].as_str() {
+            Some("toggle") => FakeReply::Result(json!({ "ok": false })),
+            Some("seek") => FakeReply::HostError("seek transport failed".into()),
+            _ => FakeReply::Result(json!({ "ok": false })),
+        },
+        "music.volume" => FakeReply::HostError("volume transport failed".into()),
+        "music.playback" => FakeReply::Result(playback_truth.clone()),
+        _ => FakeReply::Result(json!({ "ok": true })),
+    });
+    let mut state = playing(MusicService::Spotify);
+    state.room = Room::Library;
+    let mut screen = host.screen(state);
+
+    screen.forget();
+    screen.press("mini-toggle");
+    screen.sent("music.control", &["toggle"]);
+    screen.drain_until(|s| !s.notices.is_empty());
+    assert!(
+        screen
+            .rt
+            .state
+            .notices
+            .iter()
+            .any(|n| n.tone == NoticeTone::Bad && n.text.contains("Couldn’t control playback"))
+    );
+    screen.sent("music.playback", &[]);
+    screen.drain();
+    assert_eq!(
+        screen
+            .rt
+            .state
+            .media
+            .playback
+            .as_ref()
+            .map(|p| p.status.as_str()),
+        Some("playing")
+    );
+
+    screen.rt.update(|s, _| s.notices.clear());
+    screen.forget();
+    screen.press_across("mini-seek", 0.75);
+    screen.sent("music.control", &["seek"]);
+    screen.drain_until(|s| !s.notices.is_empty());
+    assert!(
+        screen
+            .rt
+            .state
+            .notices
+            .iter()
+            .any(|n| n.tone == NoticeTone::Bad && n.text.contains("position"))
+    );
+    screen.sent("music.playback", &[]);
+    screen.drain();
+    assert_eq!(
+        screen
+            .rt
+            .state
+            .media
+            .playback
+            .as_ref()
+            .and_then(|p| p.position_ms),
+        Some(40_000)
+    );
+
+    screen.rt.update(|s, _| s.notices.clear());
+    screen.forget();
+    screen.press("mini-mute");
+    screen.sent("music.volume", &["level"]);
+    screen.drain_until(|s| !s.notices.is_empty() && !s.media.music_muted);
+    assert!(
+        screen
+            .rt
+            .state
+            .notices
+            .iter()
+            .any(|n| n.tone == NoticeTone::Bad && n.text.contains("music volume"))
+    );
+    assert!((screen.rt.state.media.music_volume - 0.6).abs() < 0.01);
+}
+
+#[test]
+fn failed_act_and_view_replies_keep_errors_visible_and_allow_retry() {
+    let host = FakeHost::with_responder(|method, params| match method {
+        "spotify.act" => match params["action"].as_str() {
+            Some("play") => FakeReply::Result(json!({
+                "ok": false,
+                "message": "Track unavailable right now.",
+            })),
+            Some("transfer") => FakeReply::Result(json!({
+                "ok": false,
+                "message": "Kitchen speaker did not respond.",
+            })),
+            Some("jamStart") => FakeReply::Result(json!({
+                "ok": false,
+                "message": "Jam could not start.",
+            })),
+            _ => FakeReply::HostError("act failed".into()),
+        },
+        "spotify.view" => match params["view"].as_str() {
+            Some("lyrics") => FakeReply::Result(json!({ "ok": false, "message": "" })),
+            Some("library") => FakeReply::Result(json!({ "ok": false, "message": "   " })),
+            Some("songs") => FakeReply::HostError("songs offline".into()),
+            Some("playlist") => FakeReply::Result(json!({ "ok": false })),
+            Some("player") => FakeReply::Result(json!({
+                "ok": true,
+                "data": { "shuffle": false, "repeat": 0 },
+            })),
+            _ => FakeReply::Result(json!({ "ok": false })),
+        },
+        "music.signIn" => FakeReply::HostError("browser failed".into()),
+        _ => FakeReply::Result(json!({ "ok": true })),
+    });
+
+    let mut state = playing(MusicService::Spotify);
+    state.media.music_elsewhere_device_id = Some("kitchen".into());
+    let mut screen = host.screen(state);
+
+    screen.forget();
+    screen.press("music-recent-play-0");
+    screen.sent("spotify.act", &["play", "spotify:album:recent"]);
+    screen.drain_until(|s| {
+        s.media
+            .music_bar_failed
+            .as_ref()
+            .is_some_and(|(m, _)| m == "Track unavailable right now.")
+    });
+
+    screen.forget();
+    screen.press("music-shuffle");
+    screen.sent("spotify.act", &["shuffle"]);
+    screen.drain_until(|s| {
+        !s.media.music_shuffle
+            && s.media
+                .music_bar_failed
+                .as_ref()
+                .is_some_and(|(m, _)| m.contains("couldn’t complete"))
+    });
+    screen.sent("spotify.view", &["player"]);
+
+    screen.forget();
+    screen.press("music-play-here");
+    screen.sent("spotify.act", &["transfer", "kitchen"]);
+    screen.drain_until(|s| {
+        s.media.music_devices_error.as_deref() == Some("Kitchen speaker did not respond.")
+    });
+    assert_eq!(
+        screen.rt.state.media.music_elsewhere_device_id.as_deref(),
+        Some("kitchen")
+    );
+    assert_eq!(
+        screen
+            .rt
+            .state
+            .media
+            .music_bar_failed
+            .as_ref()
+            .map(|(m, _)| m.as_str()),
+        Some("Kitchen speaker did not respond.")
+    );
+
+    screen.forget();
+    screen
+        .rt
+        .update(|s, _| s.music_jam_action("jamStart", json!({})));
+    screen.sent("spotify.act", &["jamStart"]);
+    screen.drain_until(|s| !s.media.music_jam_busy);
+    assert_eq!(
+        screen.rt.state.media.music_jam_error.as_deref(),
+        Some("Jam could not start.")
+    );
+
+    screen.forget();
+    screen
+        .rt
+        .update(|s, _| s.load_music_lyrics("spotify:track:1"));
+    screen.sent("spotify.view", &["lyrics", "spotify:track:1"]);
+    screen.drain_until(|s| !s.media.music_lyrics_loading);
+    assert_eq!(
+        screen.rt.state.media.music_lyrics_error.as_deref(),
+        Some("Couldn’t load lyrics. Try again.")
+    );
+    screen.forget();
+    screen
+        .rt
+        .update(|s, _| s.load_music_lyrics("spotify:track:1"));
+    screen.sent("spotify.view", &["lyrics", "spotify:track:1"]);
+    screen.drain();
+
+    screen.forget();
+    screen.press("music-nav-library");
+    screen.sent("spotify.view", &["library"]);
+    screen.drain_until(|s| s.media.music_library_error.is_some());
+    assert!(
+        screen
+            .rt
+            .state
+            .media
+            .music_library_error
+            .as_deref()
+            .is_some_and(|m| !m.trim().is_empty())
+    );
+
+    screen.forget();
+    screen.press("music-nav-songs");
+    screen.sent("spotify.view", &["songs"]);
+    screen.drain_until(|s| s.media.music_songs_error.is_some());
+    assert!(
+        screen
+            .rt
+            .state
+            .media
+            .music_songs_error
+            .as_deref()
+            .is_some_and(|m| m.contains("couldn’t load your songs"))
+    );
+    screen.forget();
+    screen.press("music-songs-retry");
+    screen.sent("spotify.view", &["songs"]);
+    screen.drain();
+
+    screen.forget();
+    screen.rt.update(|s, _| {
+        s.music_open_nav(MusicNav::Collection {
+            uri: "spotify:playlist:mix".into(),
+            kind: "playlist".into(),
+            title: "Boss fights".into(),
+            edit: false,
+        });
+    });
+    screen.sent("spotify.view", &["spotify:playlist:mix"]);
+    screen.drain_until(|s| s.media.music_page_error.is_some());
+    assert!(
+        screen
+            .rt
+            .state
+            .media
+            .music_page_error
+            .as_deref()
+            .is_some_and(|m| m.contains("couldn’t load this page"))
+    );
+
+    let mut signed_out = playing(MusicService::Spotify);
+    signed_out.media.music_room_state = MusicRoomState::SignedOut;
+    signed_out.media.playback = None;
+    let mut sign_screen = host.screen(signed_out);
+    sign_screen.forget();
+    sign_screen.press("music-sign-in-btn");
+    sign_screen.sent("music.signIn", &["spotify"]);
+    sign_screen.drain_until(|s| !s.media.music_sign_in_busy);
+    assert!(!sign_screen.rt.state.media.music_sign_in_pending);
+    assert!(
+        sign_screen
+            .rt
+            .state
+            .media
+            .music_sign_in_message
+            .as_deref()
+            .is_some_and(|m| m.contains("could not start sign-in"))
+    );
 }
