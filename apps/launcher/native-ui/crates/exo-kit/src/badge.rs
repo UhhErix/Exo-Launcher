@@ -7,7 +7,7 @@ use rune::{Color, Cursor, El, el, row, text};
 
 pub const COUNT_PILL_H: f32 = 19.0;
 pub const UNREAD_DOT: f32 = 11.0;
-pub const STATUS_DOT: f32 = 12.0;
+pub const PRESENCE_DOT: f32 = 12.0;
 pub const CUTOUT_W: f32 = 3.0;
 pub const QUICK_BAR_H: f32 = 38.0;
 pub const QUICK_ACTION_H: f32 = 30.0;
@@ -55,7 +55,7 @@ pub fn unread_dot_on(ground: Color) -> El {
 
 pub fn status_dot_on(color: Color, ground: Color) -> El {
     cutout(
-        el().size(STATUS_DOT, STATUS_DOT)
+        el().size(PRESENCE_DOT, PRESENCE_DOT)
             .radius(RADIUS_PILL)
             .fill(color),
         ground,

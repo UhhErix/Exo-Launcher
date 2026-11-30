@@ -11,11 +11,11 @@ use crate::media_state::can_listen_along;
 use crate::state::{AppState, ContextMenuTarget};
 use exo_kit::{
     ART_RING_GAP, ART_RING_WIDTH, Btn, COLUMN_GAP, CONTROL_GAP, CONTROL_H, CUTOUT_W, PAGE_BOTTOM,
-    PAGE_TOP, PAGE_X, RADIUS_FIELD, RADIUS_TAG, STATUS_DOT, SearchField, Tabs, Tone, art_selection,
-    compact_scroll_fade, control_fill, control_hover, count_pill, count_pill_on, cutout, fg_on_art,
-    fg_quiet, hairline_strong, icon_sliders, live_tag, page_scroll_fade, status_dot, type_count,
-    type_dialog_title, type_menu, type_row_title, unread_dot, unread_dot_on, voice_speaking,
-    window_glyph_ink,
+    PAGE_TOP, PAGE_X, PRESENCE_DOT, RADIUS_FIELD, RADIUS_TAG, SearchField, Tabs, Tone,
+    art_selection, compact_scroll_fade, control_fill, control_hover, count_pill, count_pill_on,
+    cutout, fg_on_art, fg_quiet, hairline_strong, icon_sliders, live_tag, page_scroll_fade,
+    status_dot, type_count, type_dialog_title, type_menu, type_row_title, unread_dot,
+    unread_dot_on, voice_speaking, window_glyph_ink,
 };
 use exo_kit::{
     BG, ExoScrollBar, FG, FOCUS_RING_OFFSET, Ground, IconBtn, MENU_PAD, MENU_ROW_H, MENU_ROW_PAD_X,
@@ -706,7 +706,7 @@ fn avatar_with_look_motion(
     }
     if let Some(st) = status {
         let (dot_sz, cut) = if size >= 32.0 {
-            (STATUS_DOT, CUTOUT_W)
+            (PRESENCE_DOT, CUTOUT_W)
         } else {
             ((size * 0.36).clamp(8.0, 10.0), 2.0)
         };
