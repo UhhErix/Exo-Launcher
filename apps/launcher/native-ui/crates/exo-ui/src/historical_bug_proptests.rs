@@ -359,7 +359,7 @@ fn prop_discord_markdown_valid_utf8_spans_linear_time_and_never_panics() {
             commit: "3.15.1 / dc328fb0 (#269)",
             subsystem: "NativeUI/Discord-Contrast",
             bug_class: "Unreadable dark role/accent colors on Void black background",
-            invariant: "lift_accent_color always outputs opaque finite RGB channels in [0, 1] with luminance >= 0.479",
+            invariant: "lift_accent_color always outputs opaque finite RGB channels in [0, 1] that read at 4.5:1 on every ground a name sits on",
         },
         1000,
         0x444D_4402,
@@ -392,9 +392,19 @@ fn prop_discord_markdown_valid_utf8_spans_linear_time_and_never_panics() {
         |_| Vec::new(),
         |c| {
             let lifted = lift_accent_color(*c);
-            let luma = 0.2126 * lifted.r + 0.7152 * lifted.g + 0.0722 * lifted.b;
-            if !luma.is_finite() || luma < 0.479 {
-                return Err(format!("lifted color {lifted:?} has low luma {luma}"));
+            if ![lifted.r, lifted.g, lifted.b]
+                .iter()
+                .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+            {
+                return Err(format!("lifted color {lifted:?} is out of range"));
+            }
+            for (ground, g) in crate::discord_md::name_grounds() {
+                let ratio = crate::discord_md::contrast(lifted, g);
+                if ratio < 4.5 {
+                    return Err(format!(
+                        "lifted color {lifted:?} reads at {ratio} on {ground}"
+                    ));
+                }
             }
             if (lifted.a - 1.0).abs() > 1e-6 {
                 return Err(format!("lifted color not opaque: a={}", lifted.a));

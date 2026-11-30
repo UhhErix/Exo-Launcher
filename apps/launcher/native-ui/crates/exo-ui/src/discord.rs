@@ -97,6 +97,7 @@ const SPEAKING_RING_GAP: f32 = 2.0;
 const STAGE_TITLE_MAX_W: f32 = 360.0;
 const TILE_LOGO_W: f32 = 180.0;
 const ACTIVE_COMPACT_H: f32 = 56.0;
+const ME_PILL_CHROME: f32 = 16.0 + exo_kit::CONTROL_ICON_GAP + 2.0 * 3.0;
 const TILE_LOGO_H: f32 = 56.0;
 const PROFILE_BANNER_H: f32 = 104.0;
 pub(crate) const NARROW_HEAD_W: f32 = 760.0;
@@ -263,17 +264,15 @@ fn monogram_fill(seed: &str) -> Color {
 }
 
 fn lift_rgb_f32(v: u32) -> [f32; 3] {
-    let mut r = ((v >> 16) & 0xff) as f32 / 255.0;
-    let mut g = ((v >> 8) & 0xff) as f32 / 255.0;
-    let mut b = (v & 0xff) as f32 / 255.0;
-    let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    if lum < 0.38 {
-        let boost = ((0.38 - lum) / (1.0 - lum).max(0.01)).clamp(0.0, 0.78);
-        r += (1.0 - r) * boost;
-        g += (1.0 - g) * boost;
-        b += (1.0 - b) * boost;
-    }
-    [r, g, b]
+    let c = discord_md::lift_accent_color(exo_kit::hex(v, 1.0));
+    let enc = |x: f32| {
+        if x <= 0.003_130_8 {
+            x * 12.92
+        } else {
+            1.055 * x.powf(1.0 / 2.4) - 0.055
+        }
+    };
+    [enc(c.r), enc(c.g), enc(c.b)]
 }
 
 fn rgb_to_color([r, g, b]: [f32; 3]) -> Color {
@@ -1141,20 +1140,23 @@ fn rail_badges(node: El, mentions: i32, unread: bool, in_voice: bool) -> El {
     let mut out = node;
     if mentions > 0 {
         out = out.child(
-            el().pin(None, None, Some(-6.0 - CUTOUT_W), Some(-4.0 - CUTOUT_W))
+            el().key("rail-badge-count")
+                .pin(None, None, Some(-6.0 - CUTOUT_W), Some(-4.0 - CUTOUT_W))
                 .inert()
                 .child(count_pill_on(i64::from(mentions), BG)),
         );
     } else if unread {
         out = out.child(
-            el().pin(None, Some(-2.0 - CUTOUT_W), Some(-2.0 - CUTOUT_W), None)
+            el().key("rail-badge-dot")
+                .pin(None, Some(-2.0 - CUTOUT_W), Some(-2.0 - CUTOUT_W), None)
                 .inert()
                 .child(unread_dot_on(BG)),
         );
     }
     if in_voice {
         out = out.child(
-            el().pin(Some(-4.0 - CUTOUT_W), None, None, Some(-4.0 - CUTOUT_W))
+            el().key("rail-badge-voice")
+                .pin(Some(-4.0 - CUTOUT_W), Some(-4.0 - CUTOUT_W), None, None)
                 .inert()
                 .child(cutout(
                     el().size(18.0, 18.0)
@@ -1684,21 +1686,51 @@ fn server_rail(s: &AppState, sc: f32, scale: f32) -> El {
     rail
 }
 
-fn pill_toggle(
+struct MePill {
     key: &'static str,
     label: &'static str,
     aria: &'static str,
     on: Option<bool>,
-    icon: El,
-) -> El {
-    let mut btn = Btn::quiet(key, label).aria_label(aria).icon(icon);
-    if let Some(on) = on {
-        btn = btn.checked(on);
+    hint: Option<&'static str>,
+}
+
+fn me_pills_named() -> bool {
+    let per = (LIST_W - 2.0 * CONTROL_GAP) / 3.0;
+    let font = exo_kit::type_control();
+    ["Mute", "Deafen", "Settings"]
+        .iter()
+        .all(|l| rune::text::measure(l, &[], font, None).0 + ME_PILL_CHROME <= per)
+}
+
+fn pill_toggle(pill: MePill, icon: El, named: bool) -> El {
+    let help = match (named, pill.hint) {
+        (true, hint) => hint.map(str::to_string),
+        (false, Some(hint)) => Some(format!("{}. {hint}", pill.label)),
+        (false, None) => Some(pill.label.to_string()),
+    };
+    let node = if named {
+        let mut btn = Btn::quiet(pill.key, pill.label)
+            .aria_label(pill.aria)
+            .icon(icon);
+        if let Some(on) = pill.on {
+            btn = btn.checked(on);
+        }
+        btn.build().grow(1.0).min_w(0.0).px(0.0)
+    } else {
+        let mut btn = IconBtn::quiet(pill.key, pill.aria, icon).tooltip(false);
+        if let Some(on) = pill.on {
+            btn = btn.checked(on);
+        }
+        btn.build()
+    };
+    match help {
+        Some(h) => node.help(h),
+        None => node,
     }
-    btn.build().grow(1.0).min_w(0.0).px(0.0)
 }
 
 fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
+    let named = me_pills_named();
     let me = s.discord.home.me.as_ref();
     let name = me.map(|m| m.name.as_str()).unwrap_or("Discord");
     let st = me.and_then(|m| m.status.as_deref()).unwrap_or("online");
@@ -1796,21 +1828,20 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         );
 
     let mute = pill_toggle(
-        "dc-me-mute",
-        if muted { "Unmute" } else { "Mute" },
-        if muted {
-            "Unmute microphone"
-        } else {
-            "Mute microphone"
+        MePill {
+            key: "dc-me-mute",
+            label: "Mute",
+            aria: "Mute microphone",
+            on: Some(muted),
+            hint: Some("Right-click or Shift+F10 to choose a microphone"),
         },
-        Some(muted),
         if muted {
             icon_mic_off(16.0, bad())
         } else {
             icon_mic(16.0, FG)
         },
+        named,
     )
-    .help("Right-click or Shift+F10 to choose a microphone")
     .on_press(|s: &mut AppState| s.toggle_discord_mute())
     .on_secondary_press(|s: &mut AppState, _x, _y| {
         s.load_discord_audio();
@@ -1821,17 +1852,20 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         );
     });
     let deafen = pill_toggle(
-        "dc-me-deafen",
-        if deaf { "Undeafen" } else { "Deafen" },
-        if deaf { "Undeafen" } else { "Deafen" },
-        Some(deaf),
+        MePill {
+            key: "dc-me-deafen",
+            label: "Deafen",
+            aria: "Deafen",
+            on: Some(deaf),
+            hint: Some("Right-click or Shift+F10 to choose speakers"),
+        },
         if deaf {
             icon_headphones_off(16.0, bad())
         } else {
             icon_headphones(16.0, FG)
         },
+        named,
     )
-    .help("Right-click or Shift+F10 to choose speakers")
     .on_press(|s: &mut AppState| s.toggle_discord_deafen())
     .on_secondary_press(|s: &mut AppState, _x, _y| {
         s.load_discord_audio();
@@ -1842,11 +1876,15 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         );
     });
     let settings = pill_toggle(
-        "dc-me-settings",
-        "Settings",
-        "Settings for Discord",
-        None,
+        MePill {
+            key: "dc-me-settings",
+            label: "Settings",
+            aria: "Settings for Discord",
+            on: None,
+            hint: None,
+        },
         icon_sliders(16.0, FG),
+        named,
     )
     .on_press(|s: &mut AppState| s.open_discord_settings(DiscordSettingsPage::Account));
 
@@ -6367,6 +6405,118 @@ mod tests {
                 rt.update(|s, _| s.close_context_menu());
                 settle_frames(&mut rt, &mut t, 12);
                 y += 37.0;
+            }
+        }
+    }
+
+    #[test]
+    fn user_controls_and_rail_badges_fit_at_large_text_and_125_percent() {
+        for (w, h) in [(1280.0, 800.0), (1040.0, 660.0)] {
+            for (large, dpi) in [(false, 1.0), (true, 1.0), (true, 1.25), (false, 1.25)] {
+                let mut s = demo_discord_state(true);
+                if large {
+                    s.settings.text_size = Some("large".into());
+                }
+                s.discord.voice.state = "connected".into();
+                s.discord.voice.muted = true;
+                s.discord.voice.deafened = true;
+                let mut rt = Runtime::new(s, shell::view, (w, h), Env::new(true, dpi));
+                rt.frame(0.0);
+                rt.settle_all();
+                rt.frame(1.0 / 60.0);
+                let tag = format!("{w}x{h} large={large} scale={dpi}");
+                let (list, _) = rt.presented("dc-list").expect("list column");
+                let mut pills = Vec::new();
+                for key in ["dc-me-mute", "dc-me-deafen", "dc-me-settings"] {
+                    let (r, _) = rt.presented(key).unwrap_or_else(|| panic!("{tag}: {key}"));
+                    assert!(
+                        r[0] >= list[0] - 0.5 && r[0] + r[2] <= list[0] + list[2] + 0.5,
+                        "{tag}: {key} {r:?} leaves the list column {list:?}"
+                    );
+                    pills.push((key, r));
+                }
+                for pair in pills.windows(2) {
+                    assert!(
+                        pair[0].1[0] + pair[0].1[2] <= pair[1].1[0] + 0.5,
+                        "{tag}: {} and {} overlap",
+                        pair[0].0,
+                        pair[1].0
+                    );
+                }
+                let elements = rt.elements();
+                let mut tiles_with_two_badges = 0;
+                for (i, e) in elements.iter().enumerate() {
+                    if e.role != "text" || e.exiting {
+                        continue;
+                    }
+                    let mut up = e.parent;
+                    let mut inside = None;
+                    while let Some(p) = up {
+                        if let Some(k) = elements[p].key.as_deref()
+                            && pills.iter().any(|(pk, _)| *pk == k)
+                        {
+                            inside = Some(k);
+                            break;
+                        }
+                        up = elements[p].parent;
+                    }
+                    if let Some(k) = inside {
+                        let pill = pills.iter().find(|(pk, _)| *pk == k).expect("pill").1;
+                        let words = elements[i].text.clone().unwrap_or_default();
+                        let need =
+                            rune::text::measure(&words, &[], exo_kit::type_control(), None).0;
+                        assert!(
+                            need <= e.rect[2] + 0.5
+                                && e.rect[0] >= pill[0] - 0.5
+                                && e.rect[0] + e.rect[2] <= pill[0] + pill[2] + 0.5,
+                            "{tag}: the label {words:?} needs {need} but gets {:?} in {k} {pill:?}",
+                            e.rect
+                        );
+                    }
+                }
+                for (i, tile) in elements.iter().enumerate() {
+                    if !tile
+                        .key
+                        .as_deref()
+                        .is_some_and(|k| k.starts_with("dc-guild-tile-") || k == "dc-place-home")
+                    {
+                        continue;
+                    }
+                    let badges: Vec<[f32; 4]> = elements
+                        .iter()
+                        .filter(|b| {
+                            b.parent == Some(i)
+                                && b.key
+                                    .as_deref()
+                                    .is_some_and(|k| k.starts_with("rail-badge-"))
+                        })
+                        .map(|b| b.rect)
+                        .collect();
+                    if badges.len() >= 2 {
+                        tiles_with_two_badges += 1;
+                    }
+                    for (a, b) in badges.iter().zip(badges.iter().skip(1)) {
+                        let apart = a[0] + a[2] <= b[0]
+                            || b[0] + b[2] <= a[0]
+                            || a[1] + a[3] <= b[1]
+                            || b[1] + b[3] <= a[1];
+                        assert!(
+                            apart,
+                            "{tag}: rail badges on {:?} collide: {a:?} {b:?}",
+                            tile.key
+                        );
+                    }
+                }
+                assert!(
+                    tiles_with_two_badges >= 1,
+                    "{tag}: a tile shows both a count and voice"
+                );
+                assert_eq!(
+                    rt.presented("dc-me-mute")
+                        .map(|(r, _)| r[2] > exo_kit::CONTROL_H + 0.5),
+                    Some(!large),
+                    "{tag}: named pills at normal text, icon circles at Large"
+                );
             }
         }
     }
