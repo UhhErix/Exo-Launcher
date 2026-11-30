@@ -571,11 +571,12 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .h(222.0)
         .radius(RADIUS_CARD)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD)
-        .fill(surface_card())
-        .shadow(8.0, 26.0, BG.alpha(0.78));
+        .clip_rounded(RADIUS_CARD);
     if let Some(ref img) = cover {
-        poster = poster.pixels_fit(img.pixels(), SurfaceFit::Fill);
+        if !img.is_ready() {
+            poster = poster.fill(surface_card());
+        }
+        poster = poster.child(crate::library::cover_picture(img.pixels(), 148.0, 222.0));
     } else {
         poster = poster
             .linear_gradient(
