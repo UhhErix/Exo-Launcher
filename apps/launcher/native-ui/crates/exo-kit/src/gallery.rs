@@ -1,5 +1,7 @@
 use crate::art::{AmbientHero, CoverTile, Lift, art_image, meta_line, meta_spans, shelf};
-use crate::button::{Btn, Chip, IconBtn, ToolPill, back_pill, chip_row, discount_tag, was_price};
+use crate::button::{
+    Btn, Chip, IconBtn, ToolPill, back_icon, back_pill, chip_row, discount_tag, was_price,
+};
 use crate::chart::trace_chart;
 use crate::components::{bar_capsule, info_chip, pager, top_tab};
 use crate::controls::{
@@ -740,11 +742,17 @@ fn store_pieces(s: &Gallery) -> El {
                 .center_y()
                 .child({
                     let _ground = GroundScope::enter(ground);
-                    back_pill("g-back", "Store", |_: &mut Gallery| {})
+                    back_icon("g-store-back", "Back to the store", |_: &mut Gallery| {})
                 })
                 .child(info_chip("Adventure"))
                 .child(icon_heart_outline(16.0, FG))
-                .child(pager("g-pager", &names, 0, |_: &mut Gallery, _| {})),
+                .child(pager(
+                    "g-pager",
+                    "Games",
+                    &names,
+                    0,
+                    |_: &mut Gallery, _| {},
+                )),
         )
         .child(meta_spans(&[
             vec![("Team Cherry".into(), false)],

@@ -2292,13 +2292,14 @@ fn store_pieces_view(_: &StoreProbe, cx: &mut Cx<StoreProbe>) -> El {
         .fill(BG)
         .padding(40.0)
         .gap(20.0)
-        .child(crate::button::back_pill(
+        .child(crate::button::back_icon(
             "back",
-            "Store",
+            "Back to the store",
             |s: &mut StoreProbe| s.back += 1,
         ))
         .child(crate::components::pager(
             "pager",
+            "Games",
             &names,
             1,
             |s: &mut StoreProbe, i| s.picked = i,
@@ -2341,10 +2342,17 @@ fn store_pieces_view(_: &StoreProbe, cx: &mut Cx<StoreProbe>) -> El {
 #[test]
 fn store_pieces_name_their_controls_keep_hit_sizes_and_leave_ring_room() {
     let mut rt = runtime(StoreProbe::default(), store_pieces_view, (600.0, 600.0));
-    assert!(has_a11y(&rt, "Store", "Button"));
+    assert!(has_a11y(&rt, "Back to the store", "Button"));
+    assert!(
+        rt.elements().iter().any(|e| {
+            e.key.as_deref() == Some("back") && e.help.as_deref() == Some("Back to the store Esc")
+        }),
+        "the back arrow names itself in a tooltip"
+    );
     assert!(has_a11y(&rt, "See all 124", "Button"));
     assert!(has_a11y(&rt, "Show Stray", "Button"));
-    assert!((rect(&rt, "back")[3] - NAV_PILL_H).abs() <= 0.5);
+    let back = rect(&rt, "back");
+    assert!((back[2] - CONTROL_H).abs() <= 0.5 && (back[3] - CONTROL_H).abs() <= 0.5);
     for i in 0..3 {
         let dot = rect(&rt, &format!("pager-dot-{i}"));
         assert!(dot[2] >= 24.0 && dot[3] >= 24.0, "{dot:?}");

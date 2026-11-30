@@ -1,13 +1,13 @@
 use crate::button::{Btn, IconBtn};
-use crate::icons::{icon_close, icon_minimize, icon_win_maximize, icon_win_restore};
+use crate::icons::{icon_close, icon_minimize, icon_play, icon_win_maximize, icon_win_restore};
 use crate::material::{Ground, Material, material};
 use crate::tokens::{
     ACTIVITY_PERIOD, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, INFO_CHIP_H, MOTION_IN, MOTION_OUT,
     PAGER_DOT_ACTIVE_W, PAGER_DOT_GAP, PAGER_DOT_H, PAGER_DOT_W, PRESS_SCALE, PRIMARY_FG,
     PROGRESS_H, PROGRESS_RADIUS, RADIUS_PILL, TOP_BAR_CAPSULE_H, TOP_BAR_H, TOP_BAR_X, TRANSPARENT,
-    bad, chip_ink, fg_on_art, focus_ring_color, hover_fill, info_chip_fill, motion_reduced,
-    pager_dot_fill, pressed_fill, primary_hover_fill, primary_press_fill, track_fill, type_control,
-    type_label,
+    bad, chip_ink, fg_on_art, focus_ring_color, hover_fill, info_chip_fill, media_chip_fill,
+    motion_reduced, pager_dot_fill, pressed_fill, primary_hover_fill, primary_press_fill,
+    track_fill, type_control, type_label, type_tag,
 };
 use rune::{
     Align, CaptionGlyph, CaptionStyle, Color, Cursor, Effect, El, LoopSpec, Side, Span, SpringPair,
@@ -238,8 +238,22 @@ pub fn info_chip(label: impl Into<String>) -> El {
         .child(text(label.into()).font(type_control()).color(chip_ink()))
 }
 
+pub fn media_chip(label: impl Into<String>) -> El {
+    row()
+        .h(28.0)
+        .pl(10.0)
+        .pr(12.0)
+        .gap(6.0)
+        .center_y()
+        .radius(RADIUS_PILL)
+        .fill(media_chip_fill())
+        .child(icon_play(16.0, FG))
+        .child(text(label.into()).font(type_tag()).color(FG))
+}
+
 pub fn pager<S: 'static>(
     key: impl Into<String>,
+    group_label: impl Into<String>,
     names: &[String],
     active: usize,
     on_select: impl Fn(&mut S, usize) + 'static,
@@ -255,6 +269,7 @@ pub fn pager<S: 'static>(
             .key(format!("{key}-dot-{i}"))
             .role("button")
             .label(format!("Show {name}"))
+            .help(format!("Show {name}"))
             .checked(on)
             .focusable(true)
             .focus_selected(on)
@@ -294,7 +309,7 @@ pub fn pager<S: 'static>(
         .child(
             row()
                 .role("group")
-                .label("Featured games")
+                .label(group_label.into())
                 .focus_group()
                 .center_y()
                 .children(dots),

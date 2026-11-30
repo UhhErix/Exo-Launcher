@@ -2,17 +2,17 @@ use crate::state::{AppState, LogoArt};
 use crate::store_page::{AboutBlock, OwnedGameLookup, friendly_store_error, parse_about_blocks};
 use exo_kit::{
     Ambient, AmbientHero, AmbientLayer, BACK_PILL_TOP, BG, Btn, CAPSULE_MIN_W, CAPSULE_RATIO,
-    COLUMN_GAP, CONTROL_H, COVER_RATIO, CoverTile, FG, GRID_GAP_X, Ground, GroundScope,
-    HERO_COPY_MAX_W, HeroHeight, HeroStage, IconBtn, ListRow, MOTION_IN, MOTION_OUT, Material,
-    NAV_PILL_H, PAGE_BOTTOM, PAGE_X, PRIMARY_STORE_PAD_X, RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL,
-    RADIUS_TAG, ROW_ART_W, SEARCH_FIELD_W, SECTION_GAP, SHELF_EDGE_FADE, SHELF_PAGE_FADE, ToolPill,
-    back_pill, bad, cover_min_w, discount_tag, fg_on_art, fg_on_art_body, fg_secondary,
-    fg_tertiary, fill_columns, focus_rings, focus_within_rings, hairline, head_link, hover_fill,
-    icon_check, icon_chevron_left, icon_chevron_right, icon_close, icon_heart, icon_heart_outline,
-    icon_refresh, icon_search, material, on_art_fill, pager, placeholder_fill, scaled,
-    section_head, track_room, type_body, type_control, type_detail, type_page_title,
-    type_page_title_compact, type_row_title, type_section, type_tag, type_title, was_price,
-    was_price_on_art,
+    COLUMN_GAP, CONTROL_GAP, CONTROL_H, COVER_RATIO, CoverTile, FG, GRID_GAP_X, Ground,
+    GroundScope, HERO_COPY_MAX_W, HeroHeight, HeroStage, IconBtn, ListRow, MOTION_IN, MOTION_OUT,
+    Material, NAV_PILL_H, PAGE_BOTTOM, PAGE_X, PRIMARY_FG, PRIMARY_STORE_PAD_X, RADIUS_COVER,
+    RADIUS_PILL, RADIUS_SMALL, RADIUS_TAG, ROW_ART_W, SEARCH_FIELD_W, SECTION_GAP, SHELF_EDGE_FADE,
+    SHELF_PAGE_FADE, ToolPill, back_icon, bad, cover_min_w, discount_tag, fg_on_art,
+    fg_on_art_body, fg_secondary, fg_tertiary, fill_columns, focus_rings, focus_within_rings,
+    hairline, head_link, hover_fill, icon_check, icon_chevron_left, icon_chevron_right, icon_close,
+    icon_heart, icon_heart_outline, icon_refresh, icon_search, material, on_art_fill, pager,
+    placeholder_fill, scaled, section_head, track_room, type_body, type_control, type_detail,
+    type_page_title, type_page_title_compact, type_row_title, type_section, type_tag, type_title,
+    was_price, was_price_on_art,
 };
 use exo_rpc::{StoreArt, StoreOffer, StoreTile, types::format_cents};
 use rune::{
@@ -987,12 +987,7 @@ pub fn shelf_section(shelf: ShelfSection<'_>, owned_lookup: Rc<OwnedGameLookup>,
 
     let mut track = track_room(row().key(track_key).scroll_x(), strip);
     if can_prev {
-        let after = if can_next {
-            SHELF_PAGE_FADE
-        } else {
-            SHELF_EDGE_FADE
-        };
-        track = track.clip_fade_linear(SHELF_PAGE_FADE, 0.0, after, 0.0);
+        track = track.clip_fade_linear(SHELF_PAGE_FADE, 0.0, SHELF_EDGE_FADE, 0.0);
     }
     let track = track.on_scroll_offset(move |pos| scroll_slot.set(pos));
 
@@ -1031,7 +1026,10 @@ fn glass_field(s: &AppState, ground: Ground) -> El {
         .gap(8.0)
         .center_y()
         .child(icon_search(16.0, ground.muted_ink()))
-        .child(input);
+        .child(input)
+        .hit()
+        .cursor(Cursor::Text)
+        .on_background_press_tx(|_: &mut AppState, tx| tx.focus("store-search-input", false));
     if !s.store_query.text.is_empty() {
         field = field.child(
             IconBtn::plain(
@@ -1046,13 +1044,10 @@ fn glass_field(s: &AppState, ground: Ground) -> El {
     let frame = material(
         row()
             .key("store-search-field")
-            .role("textbox")
             .w(scaled(SEARCH_FIELD_W))
             .shrink()
             .min_w(140.0)
-            .h(CONTROL_H)
-            .hit()
-            .cursor(Cursor::Text),
+            .h(CONTROL_H),
         Material::Control,
         ground,
     );
@@ -1064,9 +1059,13 @@ fn tools_row(s: &AppState, ground: Ground) -> El {
     let wishlist = !s.store_searching() && s.store_tab == 1 && s.store_ext.see_all.is_none();
     let back = (!home).then(|| {
         let _ground = GroundScope::enter(ground);
-        back_pill("store-tab-discover", "Store", |s: &mut AppState| {
-            s.store_show_home();
-        })
+        back_icon(
+            "store-tab-discover",
+            "Back to the store",
+            |s: &mut AppState| {
+                s.store_show_home();
+            },
+        )
     });
     let wish = (!wishlist).then(|| {
         let mut pill = ToolPill::new(
@@ -1163,6 +1162,24 @@ fn retry_check_prices(s: &mut AppState) {
 fn retry_search(s: &mut AppState) {
     let q = s.store_query.text.trim().to_string();
     s.store_run_search_now(q);
+}
+
+fn status_error(key: &'static str, message: String, retry: El) -> El {
+    row()
+        .key(key)
+        .role("alert")
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .child(
+            text(message)
+                .font(type_detail())
+                .color(bad())
+                .shrink()
+                .min_w(0.0)
+                .wrap(),
+        )
+        .child(retry)
 }
 
 fn page_heading(title: String, count: Option<usize>, action: Option<El>) -> El {
@@ -1419,7 +1436,7 @@ fn home_wishlist_column(
         )
     });
     let body = if !s.store_ext.wishlist_loaded {
-        match s.store_ext.wishlist_error.as_deref() {
+        match s.store_ext.wishlist_load_error.as_deref() {
             Some(err) => col()
                 .role("alert")
                 .w_full()
@@ -1465,7 +1482,7 @@ fn wishlist_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El
 
     if !s.store_ext.wishlist_loaded {
         let body = body.child(page_heading("Wishlist".into(), None, None));
-        if let Some(ref err) = s.store_ext.wishlist_error {
+        if let Some(ref err) = s.store_ext.wishlist_load_error {
             return body.child(unreachable_view(
                 "Wishlist unavailable",
                 err,
@@ -1690,6 +1707,9 @@ fn hero_kicker(s: &AppState, hero: &StoreTile, wished: bool) -> String {
 const PITCH_LINES: usize = 2;
 const PITCH_SOURCE_CHARS: usize = 600;
 const NOTICE_SHADE: f32 = 0.78;
+const ABBREVIATIONS: [&str; 12] = [
+    "Mr", "Mrs", "Ms", "Dr", "Prof", "St", "Mt", "Jr", "Sr", "Lt", "Sgt", "vs",
+];
 
 fn pitch_source(description: &str) -> Option<String> {
     let mut prose = String::new();
@@ -1728,6 +1748,21 @@ pub fn text_lines(words: &str, style: TextStyle, width: f32) -> usize {
     (all / line).round() as usize
 }
 
+fn ends_sentence(head: &str) -> bool {
+    let Some(stem) = head.strip_suffix('.') else {
+        return true;
+    };
+    let word = stem
+        .rsplit(|c: char| c.is_whitespace() || c == '(')
+        .next()
+        .unwrap_or_default();
+    let initials = word.split('.').all(|part| {
+        let mut letters = part.chars();
+        letters.next().is_some_and(char::is_alphabetic) && letters.next().is_none()
+    });
+    !initials && !ABBREVIATIONS.contains(&word)
+}
+
 pub fn fit_pitch(source: &str, style: TextStyle, width: f32) -> String {
     let lines = |words: &str| text_lines(words, style, width);
     if lines(source) <= PITCH_LINES {
@@ -1740,6 +1775,7 @@ pub fn fit_pitch(source: &str, style: TextStyle, width: f32) -> String {
                 && source[i + c.len_utf8()..].starts_with(char::is_whitespace)
         })
         .map(|(i, c)| &source[..i + c.len_utf8()])
+        .filter(|head| ends_sentence(head))
         .take_while(|head| lines(head) <= PITCH_LINES)
         .last();
     if let Some(sentence) = sentence
@@ -1764,6 +1800,14 @@ pub fn cut_to_lines(source: &str, style: TextStyle, width: f32, lines: usize) ->
     match fitting.checked_sub(1) {
         Some(last) => cut(ends[last]),
         None => source.to_string(),
+    }
+}
+
+pub(crate) fn buy_verb(free: bool, final_cents: Option<i64>) -> &'static str {
+    if free || final_cents == Some(0) {
+        "Get"
+    } else {
+        "Buy"
     }
 }
 
@@ -1872,7 +1916,7 @@ fn hero_section(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> Opt
         if let Some(price) = price.row(PriceSize::Hero) {
             hero_view = hero_view.action(el().key("store-hero-price").mr(14.0).child(price));
         }
-        let verb = if hero.free { "Get" } else { "Buy" };
+        let verb = buy_verb(hero.free, offer.final_cents);
         let label = if busy { "Opening Steam…" } else { verb };
         let url = offer.url.clone();
         let store = offer.store.clone();
@@ -1919,11 +1963,6 @@ fn hero_section(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> Opt
         let tile = hero.clone();
         hero_view = hero_view.action(wishlist_button(
             "store-hero-wishlist",
-            if wished {
-                "On wishlist"
-            } else {
-                "Add to wishlist"
-            },
             wished,
             s.store_ext.wishlist_busy,
             ground,
@@ -1945,10 +1984,25 @@ fn hero_section(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> Opt
     if let Some(msg) = s.store_ext.offer_errors.get(&offer.store) {
         hero_view = hero_view.footer(notice("store-hero-offer-error", msg));
     }
-    if let Some(msg) = s.store_ext.wishlist_error.as_ref()
-        && s.store_ext.wishlist_loaded
-    {
-        hero_view = hero_view.footer(notice("store-hero-wishlist-error", msg));
+    if let Some(error) = s.store_toggle_error(&hero.app_id, false) {
+        let tile = error.tile.clone();
+        let on = error.on;
+        let words = text(error.message.clone())
+            .key("store-hero-wishlist-error")
+            .role("alert")
+            .font(type_detail())
+            .color(bad())
+            .shrink()
+            .min_w(0.0)
+            .wrap();
+        let retry = Btn::quiet("store-hero-wishlist-retry", "Try again")
+            .compact()
+            .ground(Ground::Void)
+            .busy(s.store_ext.wishlist_busy)
+            .on_press(move |s: &mut AppState| s.store_toggle_wishlist(tile.clone(), on));
+        hero_view = hero_view.footer(
+            on_art_notice(row().gap(CONTROL_GAP).center_y().child(words).child(retry)).mt(10.0),
+        );
     }
 
     let mut block = el().key("store-hero-section").w_full().child(
@@ -1965,6 +2019,7 @@ fn hero_section(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> Opt
         let names: Vec<String> = items.iter().map(|t| t.name.clone()).collect();
         block = block.child(el().pin(None, None, Some(-3.0), Some(16.0)).child(pager(
             "hero",
+            "Featured games",
             &names,
             idx,
             |s: &mut AppState, i| s.store_select_hero(i),
@@ -1984,20 +2039,18 @@ pub fn on_art_notice(line: El) -> El {
 
 pub fn wishlist_button(
     key: &'static str,
-    label: &'static str,
     wished: bool,
     busy: bool,
     ground: Ground,
     tile: StoreTile,
 ) -> El {
-    Btn::quiet(key, label)
-        .hero()
+    let button = if wished {
+        IconBtn::primary(key, "Wishlist", icon_heart(16.0, PRIMARY_FG))
+    } else {
+        IconBtn::quiet(key, "Wishlist", icon_heart_outline(16.0, FG))
+    };
+    button
         .ground(ground)
-        .icon(if wished {
-            icon_check(16.0, FG)
-        } else {
-            icon_heart_outline(16.0, FG)
-        })
         .checked(wished)
         .busy(busy)
         .on_press(move |s: &mut AppState| {
@@ -2030,29 +2083,16 @@ fn home_body(s: &AppState, owned_lookup: Rc<OwnedGameLookup>, scale: f32) -> Opt
     }
 
     if let Some(msg) = s.store_ext.home_error.as_deref() {
-        let safe = friendly_store_error(Some(msg), "Unable to load the store. Try again.");
         body = body.child(
-            row()
-                .key("store-status-error")
-                .role("alert")
-                .w_full()
-                .mt(20.0)
-                .gap(12.0)
-                .center_y()
-                .child(
-                    text(safe)
-                        .font(type_detail())
-                        .color(bad())
-                        .shrink()
-                        .min_w(0.0)
-                        .wrap(),
-                )
-                .child(
-                    Btn::quiet("store-home-err-retry", "Try again")
-                        .compact()
-                        .busy(s.store_ext.home_refreshing)
-                        .on_press(retry_home),
-                ),
+            status_error(
+                "store-status-error",
+                friendly_store_error(Some(msg), "Unable to load the store. Try again."),
+                Btn::quiet("store-home-err-retry", "Try again")
+                    .compact()
+                    .busy(s.store_ext.home_refreshing)
+                    .on_press(retry_home),
+            )
+            .mt(20.0),
         );
     }
 
@@ -2148,37 +2188,26 @@ pub fn view(s: &AppState, scale: f32) -> El {
         see_all_view(s, id, &owned_lookup, scale)
     } else if s.store_tab == 1 {
         let mut body = wishlist_view(s, &owned_lookup, scale);
-        if let Some(msg) = s
-            .store_ext
-            .wishlist_loaded
-            .then_some(s.store_ext.wishlist_error.as_deref())
-            .flatten()
-        {
-            body = body.child(
-                row()
-                    .key("store-status-error")
-                    .role("alert")
-                    .w_full()
-                    .gap(12.0)
-                    .center_y()
-                    .child(
-                        text(friendly_store_error(
-                            Some(msg),
-                            "Unable to load the store. Try again.",
-                        ))
-                        .font(type_detail())
-                        .color(bad())
-                        .shrink()
-                        .min_w(0.0)
-                        .wrap(),
-                    )
-                    .child(
-                        Btn::quiet("store-wishlist-err-retry", "Try again")
-                            .compact()
-                            .busy(s.store_ext.wishlist_checking)
-                            .on_press(retry_check_prices),
-                    ),
-            );
+        if s.store_ext.wishlist_loaded {
+            if let Some(msg) = s.store_ext.wishlist_load_error.as_deref() {
+                body = body.child(status_error(
+                    "store-wishlist-load-error",
+                    friendly_store_error(Some(msg), "Unable to load the wishlist. Try again."),
+                    Btn::quiet("store-wishlist-load-retry", "Try again")
+                        .compact()
+                        .on_press(retry_wishlist),
+                ));
+            }
+            if let Some(msg) = s.store_ext.wishlist_prices_error.as_deref() {
+                body = body.child(status_error(
+                    "store-status-error",
+                    friendly_store_error(Some(msg), "Prices couldn’t be checked. Try again."),
+                    Btn::quiet("store-wishlist-err-retry", "Try again")
+                        .compact()
+                        .busy(s.store_ext.wishlist_checking)
+                        .on_press(retry_check_prices),
+                ));
+            }
         }
         body
     } else if s.store_home.is_none() {
@@ -2235,6 +2264,8 @@ mod tests {
     use rune::motion_gate::Run;
     use rune::render::KIND_LIQUID_GLASS;
     use rune::{Env, Runtime};
+
+    const STORE_GLASS_BOUND: usize = 8;
 
     #[test]
     fn hero_when_formats_dates_and_preserves_custom_copy() {
@@ -2301,8 +2332,8 @@ mod tests {
             .filter(|i| i.params[1] == KIND_LIQUID_GLASS)
             .count();
         assert!(
-            glass_draws <= 8,
-            "Store: {glass_draws} Liquid Glass draws, bound 8"
+            glass_draws <= STORE_GLASS_BOUND,
+            "Store: {glass_draws} Liquid Glass draws, bound {STORE_GLASS_BOUND}"
         );
 
         let stage = exo_kit::HeroStage::featured(1920.0, 1080.0);
@@ -3145,7 +3176,14 @@ mod tests {
                 "1".into(),
                 "Steam’s page couldn’t be opened. Try again.".into(),
             );
-            errors.store_ext.wishlist_error = Some("Wishlist couldn’t update.".into());
+            errors.store_ext.wishlist_toggle_error = errors.store_home.as_ref().and_then(|home| {
+                Some(crate::store_page::WishlistToggleError {
+                    tile: home.hero.first()?.clone(),
+                    on: true,
+                    from_page: false,
+                    message: "Wishlist couldn’t update.".into(),
+                })
+            });
             capture("home-errors", errors, size, 1.0, None);
 
             let mut soon = base_state();
@@ -3213,7 +3251,7 @@ mod tests {
             let mut wish_down = base_state();
             wish_down.store_tab = 1;
             wish_down.store_ext.wishlist_loaded = false;
-            wish_down.store_ext.wishlist_error =
+            wish_down.store_ext.wishlist_load_error =
                 Some("Unable to load the wishlist. Try again.".into());
             capture("wishlist-unavailable", wish_down, size, 1.0, None);
 
@@ -3331,7 +3369,17 @@ mod tests {
 
             let mut trouble = stray_state();
             trouble.store_ext.offer_busy.insert("1".into());
-            trouble.store_ext.wishlist_error = Some("Wishlist couldn’t update.".into());
+            trouble.store_ext.wishlist_toggle_error =
+                trouble
+                    .store_ext
+                    .seed
+                    .clone()
+                    .map(|tile| crate::store_page::WishlistToggleError {
+                        tile,
+                        on: true,
+                        from_page: true,
+                        message: "Wishlist couldn’t update.".into(),
+                    });
             trouble.store_ext.gg_error = Some("Unable to open that link. Try again.".into());
             capture("game-busy-errors", trouble, size, 1.0, None);
 
@@ -3532,6 +3580,7 @@ mod tests {
     }
 
     const HOST_LOGO: &str = "900001";
+    const ICON_BUTTON_MAX: f32 = 48.0;
 
     fn host_tile(app_id: &str, name: &str, extra: serde_json::Value) -> serde_json::Value {
         let mut tile = serde_json::json!({
@@ -3608,7 +3657,8 @@ mod tests {
         state.store_home = Some(home);
         state.store_ext.wishlist = Vec::new();
         state.store_ext.wishlist_loaded = false;
-        state.store_ext.wishlist_error = Some("Your wishlist could not be read. Try again.".into());
+        state.store_ext.wishlist_load_error =
+            Some("Your wishlist could not be read. Try again.".into());
 
         let cache = rune::ImageCache::with_budget(std::sync::Arc::new(|| {}), 32 << 20);
         let dim = crate::image_cache::bucket_dim(640.0);
@@ -3647,7 +3697,7 @@ mod tests {
         }
         state.store_ext.wishlist = reply.items;
         state.store_ext.wishlist_loaded = true;
-        state.store_ext.wishlist_error = None;
+        state.store_ext.wishlist_load_error = None;
     }
 
     fn host_game(app_id: &str, name: &str, extra: serde_json::Value) -> AppState {
@@ -3723,6 +3773,14 @@ mod tests {
                     .filter_map(|c| c.text.as_deref())
                     .collect();
                 assert!(!name.trim().is_empty(), "{key} has no accessible name");
+                let icon_sized = e.rect[2] <= ICON_BUTTON_MAX && e.rect[3] <= ICON_BUTTON_MAX;
+                if words.is_empty() && e.role == "button" && icon_sized {
+                    assert!(
+                        e.help.as_deref().is_some_and(|tip| tip.starts_with(&name)),
+                        "{key} shows no words, so its tooltip says {name:?}: {:?}",
+                        e.help
+                    );
+                }
                 assert!(
                     words.is_empty() || words.iter().any(|w| name.starts_with(w)),
                     "{key}: the name {name:?} must start with its visible label {words:?}"
@@ -3763,7 +3821,15 @@ mod tests {
                     &s.notice,
                     ext.wishlist.iter().map(|t| &t.app_id).collect::<Vec<_>>(),
                     ext.wishlist_loaded,
-                    &ext.wishlist_error,
+                    (
+                        &ext.wishlist_load_error,
+                        &ext.wishlist_prices_error,
+                        ext.wishlist_toggle_error.as_ref().map(|e| (
+                            &e.tile.app_id,
+                            e.on,
+                            &e.message
+                        )),
+                    ),
                 ),
                 (
                     (ext.wishlist_checked_until > 0.0, ext.about_expanded),
@@ -4065,8 +4131,19 @@ mod tests {
             for shade in [255_u8, 0] {
                 for size in [(1280_u32, 800_u32), (1920, 1080)] {
                     let view = (size.0 as f32, size.1 as f32);
-                    let state = art_state(page, shade, view);
+                    let mut state = art_state(page, shade, view);
                     assert!(has_ambient(&state), "{name} draws the art");
+                    state
+                        .store_ext
+                        .offer_errors
+                        .insert("1".into(), "Steam couldn’t be opened. Try again.".into());
+                    state.store_ext.wishlist_toggle_error =
+                        Some(crate::store_page::WishlistToggleError {
+                            tile: tile_of("900002"),
+                            on: true,
+                            from_page: page,
+                            message: "Wishlist couldn’t update. Try again.".into(),
+                        });
                     let stage_h = hero_stage(&state).block_h;
                     let mut rt = Proof::runtime(state, shell::view, view, 1.0);
                     settle(&mut rt);
@@ -4074,6 +4151,7 @@ mod tests {
                     let mut content: Option<exo_kit::proof::TextContrast> = None;
                     let mut brightest = 0_u8;
                     let mut titles = f32::INFINITY;
+                    let mut errors = std::collections::BTreeSet::new();
                     for scroll in [0.0, view.1 * 0.5] {
                         rt.update(|_, tx| {
                             tx.scroll_to_instant("room-store-scroll", 0.0, scroll);
@@ -4096,6 +4174,13 @@ mod tests {
                             let middle = text.rect[0] + text.rect[2] * 0.5;
                             if scrolled_out_of_strip(&rt, &text.path, middle) {
                                 continue;
+                            }
+                            if text.words.ends_with("Try again.") {
+                                eprintln!(
+                                    "LEGIBILITY {name} art {shade} error {:?} {:.2}:1 on {:?}",
+                                    text.words, text.ratio, text.ground
+                                );
+                                errors.insert(text.words.clone());
                             }
                             if text.ratio < text.needs {
                                 failures.push(format!(
@@ -4125,6 +4210,7 @@ mod tests {
                             }
                         }
                     }
+                    assert_eq!(errors.len(), 2, "{name}: both hero errors are measured");
                     if !page {
                         rt.update(|_, tx| tx.scroll_to_instant("room-store-scroll", 0.0, 0.0));
                         settle(&mut rt);
@@ -4212,6 +4298,22 @@ mod tests {
             "{cut} splits a word"
         );
 
+        let named = "A runs-based racing adventure about the crews of the outer rim and Dr. \
+                     Vale, who keeps every one of them flying. Build your speeder, chase your \
+                     rival and pay the price of losing across the whole circuit.";
+        let cut = fit(named);
+        assert!(cut.ends_with('…') && cut.contains("Dr. Vale"), "{cut}");
+        for (head, ends) in [
+            ("Ask Dr.", false),
+            ("Made in the U.S.", false),
+            ("Signed J.", false),
+            ("Version 2.0.", true),
+            ("Race on.", true),
+            ("Race!", true),
+        ] {
+            assert_eq!(ends_sentence(head), ends, "{head}");
+        }
+
         let source = pitch_source(
             "## About the game\n\nTHE RIM AWAITS\n\nRace on.\n\nBuild your speeder.\n\n• Boost",
         )
@@ -4265,5 +4367,549 @@ mod tests {
         assert!((again - folded).abs() <= 1.0, "{folded} -> {again}");
         let (button, _) = rt.presented("sg-about-more").expect("button");
         assert!(button[1] >= 0.0 && button[1] < 800.0, "{button:?}");
+    }
+
+    const WISHLIST_SURFACES: [&str; 8] = [
+        "store-hero-wishlist-error",
+        "store-hero-wishlist-retry",
+        "store-home-wishlist-retry",
+        "store-wishlist-retry",
+        "store-wishlist-load-error",
+        "store-status-error",
+        "sg-wishlist-error",
+        "sg-wishlist-retry",
+    ];
+
+    fn wishlist_errors_on_screen(rt: &Runtime<AppState>) -> Vec<&'static str> {
+        WISHLIST_SURFACES
+            .into_iter()
+            .filter(|key| rt.presented(key).is_some())
+            .collect()
+    }
+
+    fn show(rt: &mut Runtime<AppState>, view: &str) -> Vec<&'static str> {
+        rt.update(|s, tx| {
+            if s.store_has_page_open() {
+                s.close_store_game_tx(tx);
+            }
+            match view {
+                "home" => s.store_tab = 0,
+                "wishlist" => s.store_tab = 1,
+                app_id => {
+                    s.store_tab = 0;
+                    let tile = tile_of(app_id);
+                    s.store_open_tile_from(tile, None, None, tx);
+                }
+            }
+        });
+        host_settle(rt, 10.0);
+        wishlist_errors_on_screen(rt)
+    }
+
+    fn tile_of(app_id: &str) -> StoreTile {
+        serde_json::from_value(host_tile(app_id, "Lantern Road", host_sale())).expect("tile")
+    }
+
+    fn fail_toggle(rt: &mut Runtime<AppState>, app_id: &str, on: bool) {
+        rt.update(|s, _| {
+            let attempt = s.store_begin_wishlist_toggle(tile_of(app_id), on);
+            s.store_wishlist_toggle_reply::<()>(attempt, Err(()));
+        });
+        host_settle(rt, 11.0);
+    }
+
+    fn press(rt: &mut Runtime<AppState>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        host_settle(rt, 12.0);
+    }
+
+    fn wishlist_runtime(loaded: bool) -> Runtime<AppState> {
+        let mut state = host_state();
+        state.store_ext.wishlist_load_error = None;
+        if loaded {
+            host_wishlist(&mut state, 3);
+        }
+        host_runtime(state)
+    }
+
+    fn wished(rt: &Runtime<AppState>, app_id: &str) -> bool {
+        rt.state
+            .store_ext
+            .wishlist
+            .iter()
+            .any(|t| t.app_id == app_id)
+    }
+
+    #[test]
+    fn a_wishlist_change_that_fails_shows_only_where_it_started_and_retries_that_change() {
+        let home_error = ["store-hero-wishlist-error", "store-hero-wishlist-retry"];
+        let page_error = ["sg-wishlist-error", "sg-wishlist-retry"];
+
+        let mut rt = wishlist_runtime(true);
+        fail_toggle(&mut rt, HOST_LOGO, true);
+        assert!(!wished(&rt, HOST_LOGO), "the failed change is undone");
+        assert_eq!(wishlist_errors_on_screen(&rt), home_error);
+        for elsewhere in ["wishlist", "910000", HOST_LOGO] {
+            assert!(show(&mut rt, elsewhere).is_empty(), "{elsewhere}");
+        }
+        assert_eq!(show(&mut rt, "home"), home_error);
+        press(&mut rt, "store-hero-wishlist-retry");
+        assert!(wished(&rt, HOST_LOGO));
+        assert!(wishlist_errors_on_screen(&rt).is_empty());
+
+        for on in [true, false] {
+            let mut rt = wishlist_runtime(true);
+            if !on {
+                rt.update(|s, _| s.store_ext.wishlist.insert(0, tile_of(HOST_LOGO)));
+            }
+            show(&mut rt, HOST_LOGO);
+            fail_toggle(&mut rt, HOST_LOGO, on);
+            assert_eq!(wished(&rt, HOST_LOGO), !on);
+            assert_eq!(wishlist_errors_on_screen(&rt), page_error);
+            rt.update(|s, tx| {
+                s.close_store_game_tx(tx);
+                s.store_tab = 0;
+            });
+            host_settle(&mut rt, 13.0);
+            assert!(wishlist_errors_on_screen(&rt).is_empty(), "home hero");
+            assert!(show(&mut rt, "wishlist").is_empty());
+            assert!(show(&mut rt, "910000").is_empty(), "another game");
+            let others: Vec<String> = rt
+                .state
+                .store_ext
+                .wishlist
+                .iter()
+                .filter(|t| t.app_id != HOST_LOGO)
+                .map(|t| t.app_id.clone())
+                .collect();
+            show(&mut rt, HOST_LOGO);
+            fail_toggle(&mut rt, HOST_LOGO, on);
+            press(&mut rt, "sg-wishlist-retry");
+            assert_eq!(wished(&rt, HOST_LOGO), on, "the same change again");
+            assert!(wishlist_errors_on_screen(&rt).is_empty());
+            for id in others {
+                assert!(wished(&rt, &id), "{id} is left alone");
+            }
+        }
+    }
+
+    #[test]
+    fn a_price_check_or_list_failure_never_reaches_a_game_page_or_another_action() {
+        let prices = ["store-status-error"];
+        let mut rt = wishlist_runtime(true);
+        show(&mut rt, "wishlist");
+        rt.update(|s, _| s.store_price_check_reply::<()>(Err(())));
+        host_settle(&mut rt, 14.0);
+        assert_eq!(wishlist_errors_on_screen(&rt), prices);
+        assert!(show(&mut rt, "home").is_empty());
+        assert!(show(&mut rt, HOST_LOGO).is_empty());
+        assert_eq!(show(&mut rt, "wishlist"), prices);
+        let before: Vec<bool> = [HOST_LOGO, "940000"].map(|id| wished(&rt, id)).to_vec();
+        press(&mut rt, "store-wishlist-err-retry");
+        assert!(
+            rt.state.store_ext.wishlist_checked_until > 0.0,
+            "the retry checks prices"
+        );
+        assert_eq!(
+            [HOST_LOGO, "940000"].map(|id| wished(&rt, id)).to_vec(),
+            before
+        );
+
+        let mut rt = wishlist_runtime(true);
+        show(&mut rt, "wishlist");
+        show(&mut rt, HOST_LOGO);
+        rt.update(|s, _| s.store_price_check_reply::<()>(Err(())));
+        host_settle(&mut rt, 15.0);
+        assert!(wishlist_errors_on_screen(&rt).is_empty(), "late reply");
+        assert_eq!(show(&mut rt, "wishlist"), prices);
+
+        let mut rt = wishlist_runtime(false);
+        rt.update(|s, _| s.store_wishlist_reply::<()>(Err(())));
+        host_settle(&mut rt, 16.0);
+        assert_eq!(
+            wishlist_errors_on_screen(&rt),
+            ["store-home-wishlist-retry"]
+        );
+        assert!(show(&mut rt, HOST_LOGO).is_empty());
+        assert_eq!(show(&mut rt, "wishlist"), ["store-wishlist-retry"]);
+        press(&mut rt, "store-wishlist-retry");
+        assert!(rt.state.store_ext.wishlist_loaded);
+        assert!(wishlist_errors_on_screen(&rt).is_empty());
+
+        let mut rt = wishlist_runtime(true);
+        rt.update(|s, _| s.store_wishlist_reply::<()>(Err(())));
+        host_settle(&mut rt, 17.0);
+        assert!(
+            wishlist_errors_on_screen(&rt).is_empty(),
+            "home keeps its list"
+        );
+        assert_eq!(show(&mut rt, "wishlist"), ["store-wishlist-load-error"]);
+        assert!(rt.presented("store-wishlist-load-retry").is_some());
+        assert!(show(&mut rt, HOST_LOGO).is_empty());
+    }
+
+    #[test]
+    fn the_search_capsule_is_one_named_textbox_that_a_press_anywhere_focuses() {
+        for tab in [0, 1] {
+            let mut state = host_state();
+            host_wishlist(&mut state, 3);
+            state.store_tab = tab;
+            let mut rt = host_runtime(state);
+            let (field, _) = rt.presented("store-search-field").expect("search");
+            let inside = |rt: &Runtime<AppState>| {
+                rt.elements()
+                    .into_iter()
+                    .filter(|e| {
+                        let [x, y, w, h] = e.rect;
+                        x >= field[0] - 0.5
+                            && y >= field[1] - 0.5
+                            && x + w <= field[0] + field[2] + 0.5
+                            && y + h <= field[1] + field[3] + 0.5
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let boxes: Vec<_> = inside(&rt)
+                .into_iter()
+                .filter(|e| matches!(e.role, "textbox" | "searchbox"))
+                .collect();
+            assert_eq!(boxes.len(), 1, "{boxes:?}");
+            assert_eq!(boxes[0].label.as_deref(), Some("Search the store"));
+            assert!(
+                inside(&rt).iter().all(|e| e.role != "button"),
+                "the capsule is no button"
+            );
+            let focused = |rt: &Runtime<AppState>| {
+                rt.elements()
+                    .iter()
+                    .any(|e| e.key.as_deref() == Some("store-search-input") && e.focused)
+            };
+            let middle = field[1] + field[3] * 0.5;
+            for x in [field[0] + 5.0, field[0] + 20.0, field[0] + 32.0] {
+                rt.update(|_, tx| tx.blur());
+                host_settle(&mut rt, 18.0);
+                assert!(!focused(&rt));
+                rt.pointer_down(x, middle);
+                rt.pointer_up(x, middle);
+                host_settle(&mut rt, 19.0);
+                assert!(focused(&rt), "tab {tab}: a press at {x} focuses the input");
+            }
+        }
+    }
+
+    fn trailer_state(trailers: usize) -> AppState {
+        let mut state = art_state(true, 200, (1280.0, 800.0));
+        let game = state.store_game.as_mut().expect("game page");
+        game.media = (0..trailers)
+            .map(|i| exo_rpc::StoreMedia {
+                thumb: String::new(),
+                hls: Some(format!(
+                    "https://video.akamai.steamstatic.com/store_trailers/{i}/hls.m3u8"
+                )),
+                av1: None,
+            })
+            .collect();
+        game.screenshots = (0..4)
+            .map(|i| {
+                format!(
+                    "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/900002/ss_{i}.1920x1080.jpg"
+                )
+            })
+            .collect();
+        state
+    }
+
+    fn strip_trailers(rt: &Runtime<AppState>) -> usize {
+        rt.elements()
+            .iter()
+            .filter(|e| !e.exiting)
+            .filter(|e| {
+                e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("sg-thumb-trailer-"))
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_page_with_twelve_trailers_stays_inside_the_home_glass_budget() {
+        let mut worst = 0;
+        for open in [false, true] {
+            let mut state = trailer_state(12);
+            if open {
+                state.store_select_media(crate::store_media::ShownMedia::Trailer(0));
+            }
+            let mut rt = host_runtime(state);
+            for (step, scroll) in [0.0, 200.0, 420.0, 640.0, 4000.0].into_iter().enumerate() {
+                rt.update(|_, tx| tx.scroll_to_instant("room-store-scroll", 0.0, scroll));
+                host_settle(&mut rt, 20.0 + step as f64);
+                if let Some((x, y)) = rt.find("sg-media-strip") {
+                    rt.pointer_move(x, y);
+                }
+                host_settle(&mut rt, 30.0 + step as f64);
+                for paged in [false, true] {
+                    if paged {
+                        rt.update(|_, tx| tx.scroll_to_instant("sg-media-strip", 600.0, 0.0));
+                        host_settle(&mut rt, 40.0 + step as f64);
+                    }
+                    let draws = rt
+                        .instances
+                        .iter()
+                        .filter(|i| i.params[1] == KIND_LIQUID_GLASS)
+                        .count();
+                    eprintln!("GLASS open {open} scroll {scroll} paged {paged}: {draws}");
+                    worst = worst.max(draws);
+                }
+            }
+        }
+        assert!(worst <= STORE_GLASS_BOUND, "{worst} Liquid Glass draws");
+
+        let rt = host_runtime(trailer_state(60));
+        let built = strip_trailers(&rt);
+        assert!((1..30).contains(&built), "the strip built {built} of 60");
+    }
+
+    fn focused_key(rt: &Runtime<AppState>) -> Option<String> {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.focused && !e.exiting)
+            .and_then(|e| e.key)
+    }
+
+    fn escape(rt: &mut Runtime<AppState>) {
+        rt.key(rune::KeyEvent {
+            key: Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        host_settle(rt, 50.0);
+    }
+
+    fn assert_tipped(rt: &Runtime<AppState>, keys: &[&str]) {
+        let elements = rt.elements();
+        for key in keys {
+            let button = elements
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key}"));
+            let name = button.label.as_deref().unwrap_or_default();
+            assert!(!name.is_empty(), "{key} has no accessible name");
+            assert!(
+                button
+                    .help
+                    .as_deref()
+                    .is_some_and(|tip| tip.starts_with(name)),
+                "{key}: the tooltip {:?} says {name:?}",
+                button.help
+            );
+        }
+    }
+
+    #[test]
+    fn closing_a_trailer_or_the_lightbox_returns_focus_to_the_tile_that_opened_it() {
+        for by_key in [false, true] {
+            for paged_away in [false, true] {
+                let mut rt = host_runtime(trailer_state(60));
+                rt.update(|_, tx| tx.scroll_to_instant("room-store-scroll", 0.0, 420.0));
+                host_settle(&mut rt, 51.0);
+                press(&mut rt, "sg-thumb-trailer-1");
+                assert_tipped(&rt, &["sg-back", "sg-trailer-close"]);
+                if paged_away {
+                    rt.update(|_, tx| tx.scroll_to_instant("sg-media-strip", 40_000.0, 0.0));
+                    host_settle(&mut rt, 52.0);
+                    assert!(rt.presented("sg-thumb-trailer-1").is_none());
+                }
+                if by_key {
+                    escape(&mut rt);
+                } else {
+                    rt.update(|_, tx| tx.scroll_into_view("sg-trailer-close"));
+                    host_settle(&mut rt, 53.0);
+                    press(&mut rt, "sg-trailer-close");
+                }
+                assert!(rt.presented("sg-trailer-close").is_none());
+                assert!(rt.state.store_has_page_open());
+                assert_eq!(
+                    focused_key(&rt).as_deref(),
+                    Some("sg-thumb-trailer-1"),
+                    "by key {by_key}, paged away {paged_away}"
+                );
+                assert_eq!(
+                    rt.elements().iter().any(|e| e.focused && e.focus_visible),
+                    by_key,
+                    "a key shows the ring, the pointer does not"
+                );
+            }
+
+            let mut rt = host_runtime(trailer_state(0));
+            rt.update(|_, tx| tx.scroll_to_instant("room-store-scroll", 0.0, 420.0));
+            host_settle(&mut rt, 54.0);
+            press(&mut rt, "sg-thumb-shot-1");
+            assert!(rt.state.store_ext.lightbox_index.is_some());
+            assert_tipped(
+                &rt,
+                &[
+                    "store-lightbox-close",
+                    "store-lightbox-prev",
+                    "store-lightbox-next",
+                ],
+            );
+            if by_key {
+                escape(&mut rt);
+            } else {
+                press(&mut rt, "store-lightbox-close");
+            }
+            assert!(rt.state.store_ext.lightbox_index.is_none());
+            assert_eq!(focused_key(&rt).as_deref(), Some("sg-thumb-shot-1"));
+        }
+    }
+
+    fn two_art_heroes(first: u8, second: u8, reduce: bool) -> AppState {
+        let mut state = art_state(false, second, (1280.0, 800.0));
+        let cache = state.image_cache.as_ref().expect("host cache");
+        let art = cache.rgba(96, 40, [first, first, first, 255].repeat(96 * 40));
+        let _ = art.wait();
+        let dim = crate::image_cache::bucket_dim(1440.0);
+        for kind in ["hero", "header"] {
+            let url = StoreArt::steam_url(HOST_LOGO, kind);
+            state.images.borrow_mut().insert(
+                format!(
+                    "rem:{}@{dim:.0}",
+                    exo_rpc::remote_art::canonical_cache_key(&url)
+                ),
+                Some(art.clone()),
+                crate::image_cache::CacheRoom::Store,
+                dim,
+                1.0,
+            );
+        }
+        state.store_hero_index = 0;
+        state.settings.reduce_motion = reduce;
+        state
+    }
+
+    #[test]
+    fn the_hero_shade_and_ground_cross_fade_with_the_featured_art() {
+        use exo_kit::proof::Proof;
+        let mut proof = Proof::new();
+        let size = (1280_u32, 800_u32);
+        let run = |rt: &mut Runtime<AppState>, frames: u32| {
+            for _ in 0..frames {
+                rt.frame(1.0 / 60.0);
+            }
+        };
+        let opacity = |rt: &Runtime<AppState>, key: &str| rt.presented(key).map_or(0.0, |p| p.1);
+        for (first, second) in [(0_u8, 255_u8), (255, 0)] {
+            for reduce in [false, true] {
+                let state = two_art_heroes(first, second, reduce);
+                let mut rt = Proof::runtime(state, shell::view, (1280.0, 800.0), 1.0);
+                rt.set_system_reduced_motion(reduce);
+                run(&mut rt, 120);
+                let from = opacity(&rt, "store-hero-copy-shade");
+                let (x, y) = rt.find("hero-dot-1").expect("pager dot");
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                let mut seen = Vec::new();
+                for step in 0..4 {
+                    run(&mut rt, 4);
+                    seen.push((
+                        opacity(&rt, "store-hero-copy-shade"),
+                        opacity(&rt, "ambient-stage-900002"),
+                    ));
+                    let arriving: HashSet<String> = rt
+                        .elements()
+                        .into_iter()
+                        .filter(|e| e.opacity < 0.99)
+                        .map(|e| e.path)
+                        .collect();
+                    for text in proof.text_contrasts(&mut rt, size, exo_kit::TOP_BAR_H) {
+                        if text.path.contains("store-hero-copy") && !arriving.contains(&text.path) {
+                            assert!(
+                                text.ratio >= text.needs,
+                                "{first}->{second} reduce {reduce} step {step}: {:?} {:.2}:1",
+                                text.words,
+                                text.ratio
+                            );
+                        }
+                    }
+                }
+                run(&mut rt, 180);
+                let to = opacity(&rt, "store-hero-copy-shade");
+                assert!((to - from).abs() > 0.2, "{first}->{second}: {from} to {to}");
+                eprintln!("FADE {first}->{second} reduce {reduce}: {from} -> {seen:?} -> {to}");
+                let (shade, art) = seen[0];
+                if reduce {
+                    assert!((shade - to).abs() < 0.01 && art > 0.99, "{seen:?}");
+                    assert!(rt.presented("ambient-stage-900001").is_none());
+                } else {
+                    let share = (shade - from) / (to - from);
+                    assert!((0.02..0.9).contains(&share), "the shade moves: {seen:?}");
+                    assert!((0.02..0.9).contains(&art), "the art fades: {seen:?}");
+                    assert!((share - art).abs() < 0.12, "they move together: {seen:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_game_page_states_its_price_date_languages_and_storage_once_and_truly() {
+        let state = host_game(
+            "900002",
+            "Quiet Harbour",
+            serde_json::json!({
+                "comingSoon": true, "released": "Q1 2027",
+                "languages": ["German", "English", "French", "Japanese"],
+                "specs": [{ "label": "Storage", "recommended": "", "minimum": "50 GB" }]
+            }),
+        );
+        let rt = host_runtime(state);
+        let words: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+        let said = |part: &str| words.iter().filter(|w| w.contains(part)).count();
+        assert_eq!(
+            said("Q1 2027"),
+            2,
+            "the hero once, the details once: {words:?}"
+        );
+        assert_eq!(said("English and 3 more"), 1, "{words:?}");
+        assert!(
+            rt.elements().iter().any(|e| {
+                e.path.contains("sg-fact-storage") && e.text.as_deref() == Some("50 GB")
+            }),
+            "an empty recommended size leaves the minimum"
+        );
+
+        let free = serde_json::json!({
+            "offers": [{
+                "store": "1", "name": "Steam", "final": 0, "initial": 999, "discount": 100,
+                "currency": "USD", "priceText": "$0.00", "wasText": "$9.99",
+                "url": "https://store.steampowered.com/app/900002"
+            }]
+        });
+        let rt = host_runtime(host_game("900002", "Quiet Harbour", free));
+        let spoken = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("sg-offer-1"))
+            .and_then(|e| e.label);
+        assert_eq!(spoken.as_deref(), Some("Get on Steam"));
+        assert_eq!(buy_verb(false, Some(0)), "Get");
+        assert_eq!(buy_verb(false, Some(999)), "Buy");
+
+        let rt = host_runtime(trailer_state(12));
+        let tree: serde_json::Value = serde_json::from_str(&rt.a11y_json()).expect("tree");
+        let mut open = vec![&tree];
+        let mut place = None;
+        while let Some(node) = open.pop() {
+            match node {
+                serde_json::Value::Object(map) => {
+                    if map.get("t").and_then(|name| name.as_str()) == Some("Trailer 2") {
+                        place = place.or_else(|| map.get("n").cloned());
+                    }
+                    open.extend(map.values());
+                }
+                serde_json::Value::Array(list) => open.extend(list),
+                _ => {}
+            }
+        }
+        assert_eq!(place, Some(serde_json::json!([2, 16])), "Trailer 2 of 16");
     }
 }

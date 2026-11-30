@@ -11,9 +11,6 @@ use crate::tokens::{
 use crate::tokens::{
     NAV_PILL_GAP, NAV_PILL_H, NAV_PILL_PAD_END, NAV_PILL_PAD_START, window_glyph_ink,
 };
-use crate::tokens::{
-    NAV_PILL_GAP, NAV_PILL_H, NAV_PILL_PAD_END, NAV_PILL_PAD_START, window_glyph_ink,
-};
 use rune::{Color, Cursor, El, LoopSpec, Shape, Tx, canvas, el, row, text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -395,6 +392,17 @@ pub fn back_pill<S: 'static>(
     .on_press(on_press)
 }
 
+pub fn back_icon<S: 'static>(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    on_press: impl Fn(&mut S) + 'static,
+) -> El {
+    IconBtn::quiet(key, label, icon_chevron_left(16.0, FG))
+        .keys("Esc")
+        .on_press(on_press)
+        .self_start()
+}
+
 pub struct IconBtn {
     kind: BtnKind,
     size: f32,
@@ -409,6 +417,7 @@ pub struct IconBtn {
     checked: Option<bool>,
     expanded: Option<bool>,
     tooltip: bool,
+    keys: Option<&'static str>,
 }
 
 impl IconBtn {
@@ -427,6 +436,7 @@ impl IconBtn {
             checked: None,
             expanded: None,
             tooltip: true,
+            keys: None,
         }
     }
 
@@ -489,6 +499,11 @@ impl IconBtn {
         self
     }
 
+    pub fn keys(mut self, keys: &'static str) -> Self {
+        self.keys = Some(keys);
+        self
+    }
+
     pub fn tooltip(mut self, show: bool) -> Self {
         self.tooltip = show;
         self
@@ -523,6 +538,9 @@ impl IconBtn {
             .radius(RADIUS_PILL);
         if self.tooltip {
             node = node.help(self.label);
+            if let Some(keys) = self.keys {
+                node = node.help_keys([keys]).shortcut_hint(keys);
+            }
         }
         if let Some(on) = self.checked {
             node = node.checked(on);
@@ -556,12 +574,15 @@ impl IconBtn {
     }
 }
 
-pub fn back_pill_tx<S: 'static>(
+pub fn back_icon_tx<S: 'static>(
     key: impl Into<String>,
     label: impl Into<String>,
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
-    back_pill(key, label, |_: &mut S| {}).on_press_tx(on_press)
+    IconBtn::quiet(key, label, icon_chevron_left(16.0, FG))
+        .keys("Esc")
+        .on_press_tx(on_press)
+        .self_start()
 }
 
 pub struct ToolPill {

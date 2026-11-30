@@ -5,9 +5,9 @@ use crate::tokens::{
     MOTION_FLIGHT, MOTION_OUT, ON_ART_BACKDROP, RADIUS_FLOAT, RADIUS_PILL, RADIUS_RAISED,
     RADIUS_TOOLTIP, SMOKE_BACKDROP, TOOLTIP_H, bar_fill, bar_still, control_fill,
     control_fill_raised, control_hover, control_pressed, fg_quiet, fg_secondary, fg_tertiary,
-    header_glass_tint, header_still, hover_fill, on_art_fill, on_art_hover, on_art_pressed,
-    on_art_still, on_art_veil, panel_highlight, panel_still, panel_tint, pressed_fill,
-    quiet_on_glass, raised, raised_highlight, row_hover_on_art, row_hover_on_panel,
+    header_glass_tint, header_still, hover_fill, motion_reduced, on_art_fill, on_art_hover,
+    on_art_pressed, on_art_still, on_art_veil, panel_highlight, panel_still, panel_tint,
+    pressed_fill, quiet_on_glass, raised, raised_highlight, row_hover_on_art, row_hover_on_panel,
     row_press_on_art, row_press_on_panel, shadow_contact, shadow_deep, shadow_raised, smoke_still,
     smoke_tint, top_highlight, type_tooltip,
 };
@@ -703,9 +703,7 @@ impl<'a> Ambient<'a> {
                 AmbientLayer::Stage => format!("ambient-stage-{}", self.key),
                 _ => format!("ambient-{}", self.key),
             })
-            .transition(
-                Transition::opacity().springs(SpringPair::new(MOTION_ART_FADE, MOTION_OUT)),
-            );
+            .transition(art_fade());
         if !stage_only {
             let haze = full().clip_rounded(0.0).cache().child(
                 el().pin(Some(-120.0), Some(-120.0), Some(-120.0), Some(-120.0))
@@ -773,6 +771,14 @@ impl<'a> Ambient<'a> {
         }
         root = root.child(stack);
         root
+    }
+}
+
+fn art_fade() -> Transition {
+    if motion_reduced() {
+        Transition::none()
+    } else {
+        Transition::opacity().springs(SpringPair::new(MOTION_ART_FADE, MOTION_OUT))
     }
 }
 
