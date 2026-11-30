@@ -17,13 +17,14 @@ use exo_kit::{
     RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, SLIDER_HIT,
     SLIDER_THUMB, SLIDER_TRACK, SelectTrigger, TOP_BAR_H, TRANSPARENT, bad, bar_capsule,
     fg_secondary, fg_tertiary, focus_ring_color, good, hover_fill, icon_back, icon_chevron_left,
-    icon_close, icon_compass, icon_disc, icon_folder, icon_four_point_sparkle, icon_home,
-    icon_list_music, icon_maximize, icon_monitor, icon_more_horiz, icon_music, icon_pause,
-    icon_pin, icon_play, icon_plus, icon_queue, icon_radio, icon_repeat, icon_shuffle,
-    icon_skip_back, icon_skip_forward, icon_video, icon_volume, icon_volume_low, icon_volume_off,
-    material, placeholder_fill, pressed_fill, scrim_fill, search_field, section_head,
-    select_trigger, selected_fill, slider_drag_fraction, slider_track, text_field, track_fill,
-    type_body, type_control, type_detail, type_label, type_page_title, type_title,
+    icon_close, icon_compass, icon_disc, icon_folder, icon_four_point_sparkle, icon_heart_outline,
+    icon_home, icon_list_music, icon_maximize, icon_monitor, icon_more_horiz, icon_music,
+    icon_pause, icon_pin, icon_play, icon_plus, icon_queue, icon_radio, icon_repeat,
+    icon_repeat_one, icon_shuffle, icon_skip_back, icon_skip_forward, icon_thumbs_down,
+    icon_thumbs_down_filled, icon_video, icon_volume, icon_volume_low, icon_volume_off, material,
+    placeholder_fill, pressed_fill, scrim_fill, search_field, section_head, select_trigger,
+    selected_fill, slider_drag_fraction, slider_track, text_field, track_fill, type_body,
+    type_control, type_detail, type_label, type_page_title, type_title,
 };
 use exo_rpc::{PlayerCard, PlayerLink, PlayerSection, PlayerTrack};
 use rune::{
@@ -103,7 +104,7 @@ pub(crate) fn primary_circle_play_btn(
     let icon = if playing {
         icon_pause(size * 0.45, PRIMARY_FG)
     } else {
-        el().pl(1.5).child(icon_play(size * 0.45, PRIMARY_FG))
+        el().pl(1.0).child(icon_play(size * 0.45, PRIMARY_FG))
     };
     IconBtn::primary(key, label, icon)
         .size_px(size)
@@ -111,49 +112,20 @@ pub(crate) fn primary_circle_play_btn(
         .on_press(on_press)
 }
 
-const ICON_REPEAT_ONE_SVG: rune::Icon = rune::Icon {
-    name: "exo-repeat-one-130",
-    view: 24.0,
-    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V9C3 7.34315 4.34315 6 6 6H21M18 3L21 6L18 9M21 12V15C21 16.65685 19.65685 18 18 18H3M6 21L3 18L6 15M12 9.5V14.5M10.7 10.6L12 9.5"/></g>"#,
-};
-
-fn icon_repeat_one(size: f32, color: Color) -> El {
-    rune::icon(&ICON_REPEAT_ONE_SVG, size).color(color)
-}
-
-const ICON_HEART_OUTLINE_SVG: rune::Icon = rune::Icon {
-    name: "exo-heart-outline-130",
-    view: 24.0,
-    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.2C12 20.2 3.5 14.9 3.5 8.9C3.5 6.1 5.7 4 8.3 4C10 4 11.4 4.9 12 6.2C12.6 4.9 14 4 15.7 4C18.3 4 20.5 6.1 20.5 8.9C20.5 14.9 12 20.2 12 20.2Z"/></g>"#,
-};
-
 pub(crate) fn icon_heart(size: f32, color: Color, filled: bool) -> El {
     if filled {
         exo_kit::icon_heart(size, color)
     } else {
-        rune::icon(&ICON_HEART_OUTLINE_SVG, size).color(color)
+        icon_heart_outline(size, color)
     }
 }
 
-const ICON_THUMBS_DOWN_OUTLINE_SVG: rune::Icon = rune::Icon {
-    name: "exo-thumbs-down-outline-130",
-    view: 24.0,
-    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M17 14V4H8.2C7.2 4 6.3 4.6 6 5.6L4.2 11.4C3.8 12.7 4.8 14 6.1 14H11L10.3 18.4C10.1 19.3 10.8 20.2 11.7 20.2C12.3 20.2 12.8 19.9 13.1 19.4L17 14ZM20 4V14"/></g>"#,
-};
-
-const ICON_THUMBS_DOWN_SOLID_SVG: rune::Icon = rune::Icon {
-    name: "exo-thumbs-down-solid",
-    view: 24.0,
-    body: r#"<g fill="currentColor" stroke="none"><path d="M17 14V4H8.2C7.2 4 6.3 4.6 6 5.6L4.2 11.4C3.8 12.7 4.8 14 6.1 14H11L10.3 18.4C10.1 19.3 10.8 20.2 11.7 20.2C12.3 20.2 12.8 19.9 13.1 19.4L17 14Z"/><path d="M19.2 4C19.2 3.55 19.55 3.2 20 3.2C20.45 3.2 20.8 3.55 20.8 4V14C20.8 14.45 20.45 14.8 20 14.8C19.55 14.8 19.2 14.45 19.2 14V4Z"/></g>"#,
-};
-
-fn icon_thumbs_down(size: f32, color: Color, filled: bool) -> El {
-    let glyph = if filled {
-        &ICON_THUMBS_DOWN_SOLID_SVG
+fn thumbs_down(size: f32, color: Color, filled: bool) -> El {
+    if filled {
+        icon_thumbs_down_filled(size, color)
     } else {
-        &ICON_THUMBS_DOWN_OUTLINE_SVG
-    };
-    rune::icon(glyph, size).color(color)
+        icon_thumbs_down(size, color)
+    }
 }
 
 pub(crate) fn render_art(
@@ -799,12 +771,8 @@ fn folder_name_row(s: &AppState, key: &str) -> El {
 
 fn card_play_button(key: String, card: &PlayerCard) -> El {
     let play = card.clone();
-    IconBtn::quiet(
-        key,
-        format!("Play {}", card.title),
-        el().pl(1.5).child(icon_play(13.0, FG)),
-    )
-    .on_press(move |s: &mut AppState| s.music_play_card(&play))
+    IconBtn::quiet(key, format!("Play {}", card.title), icon_play(13.0, FG))
+        .on_press(move |s: &mut AppState| s.music_play_card(&play))
 }
 
 fn recent_grid(s: &AppState, scale: f32) -> El {
@@ -1558,7 +1526,7 @@ fn verdict_controls(s: &AppState, prefix: &str) -> El {
                 } else {
                     "Dislike"
                 },
-                icon_thumbs_down(
+                thumbs_down(
                     15.0,
                     if disliked { FG } else { glass_secondary() },
                     disliked,
@@ -2769,7 +2737,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     let toggle_icon = if playing {
         icon_pause(14.0, FG)
     } else {
-        el().pl(1.0).child(icon_play(14.0, FG))
+        icon_play(14.0, FG)
     };
     let mut toggle_btn = IconBtn::plain(
         toggle_key,

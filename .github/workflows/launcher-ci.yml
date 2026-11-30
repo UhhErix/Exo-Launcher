@@ -1,6 +1,6 @@
 name: Launcher CI
 
-# Every pull request and every push to main: contracts & Exo Mouse checks, comment ratchet, Cloud Worker tests, and Windows .NET tests.
+# Every pull request and every push to main: contracts, Exo Mouse and icon checks, comment ratchet, Cloud Worker tests, and Windows .NET tests.
 
 on:
   # Every pull request, with no path filter: `test` is a required check, so a PR that skipped it could never merge.
@@ -54,6 +54,9 @@ jobs:
           node tools/check-contracts.mjs
           node --test tools/check-contracts.test.mjs
           npm run -s check --prefix mouse
+
+      - name: Verify the icon set
+        run: node tools/gen-icons.mjs --verify
 
   comment-ratchet:
     name: Comment ratchet
