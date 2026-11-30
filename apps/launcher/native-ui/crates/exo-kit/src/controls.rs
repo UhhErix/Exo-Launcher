@@ -209,6 +209,7 @@ pub struct SearchField<'a> {
     placeholder: Option<String>,
     clear_label: String,
     width: Option<f32>,
+    height: f32,
     ground: Ground,
 }
 
@@ -222,8 +223,14 @@ impl<'a> SearchField<'a> {
             placeholder: None,
             clear_label: "Clear search".into(),
             width: None,
+            height: CONTROL_H,
             ground: Ground::current(),
         }
+    }
+
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height;
+        self
     }
 
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
@@ -258,7 +265,7 @@ impl<'a> SearchField<'a> {
     fn assemble(self, input: El, clear_btn: Option<El>) -> El {
         let has_clear = clear_btn.is_some();
         let mut bar = row()
-            .h(CONTROL_H)
+            .h(self.height)
             .pl(14.0)
             .pr(if has_clear { 4.0 } else { 14.0 })
             .gap(9.0)
@@ -312,7 +319,7 @@ impl<'a> SearchField<'a> {
                 BtnKind::Plain,
                 self.clear_key_name(),
                 self.clear_label.clone(),
-                icon_close(14.0, self.ground.muted_ink()),
+                icon_close(16.0, self.ground.muted_ink()),
             )
             .size_px(26.0)
             .tooltip(false)
@@ -402,6 +409,11 @@ impl<'a, S: 'static> SearchFieldSubmit<'a, S> {
 
     pub fn width(mut self, width: f32) -> Self {
         self.field = self.field.width(width);
+        self
+    }
+
+    pub fn height(mut self, height: f32) -> Self {
+        self.field = self.field.height(height);
         self
     }
 

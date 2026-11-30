@@ -2735,9 +2735,9 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         MiniStep::Hidden => "mini-toggle",
     };
     let toggle_icon = if playing {
-        icon_pause(14.0, FG)
+        icon_pause(16.0, FG)
     } else {
-        icon_play(14.0, FG)
+        icon_play(16.0, FG)
     };
     let mut toggle_btn = IconBtn::plain(
         toggle_key,
@@ -2778,13 +2778,13 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             .radius(RADIUS_SMALL)
             .fill(placeholder_fill())
             .center()
-            .child(icon_music(14.0, fg_secondary()))
+            .child(icon_music(16.0, fg_secondary()))
     };
 
     let open_label = if !track.artist.is_empty() {
-        format!("Open Music: {} by {}", track.title, track.artist)
+        format!("{} by {}, open Music", track.title, track.artist)
     } else {
-        format!("Open Music: {}", track.title)
+        format!("{}, open Music", track.title)
     };
 
     let muted = s.media.music_muted || s.media.music_volume <= 0.001;
@@ -2794,11 +2794,11 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         (s.media.music_volume.clamp(0.0, 1.0) * 100.0).round() as i32
     };
     let vol_icon = if muted {
-        icon_volume_off(15.0, glass_secondary())
+        icon_volume_off(16.0, glass_secondary())
     } else if vol_pct < 50 {
-        icon_volume_low(15.0, glass_secondary())
+        icon_volume_low(16.0, glass_secondary())
     } else {
-        icon_volume(15.0, glass_secondary())
+        icon_volume(16.0, glass_secondary())
     };
 
     let full = step == MiniStep::Full;
@@ -2903,12 +2903,12 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     let seek_w = (text_w - 8.0).max(MINI_SEEK_THUMB);
 
     let controls = if show_skip {
-        let prev_btn = IconBtn::plain("mini-prev", "Previous song", icon_skip_back(14.0, FG))
+        let prev_btn = IconBtn::plain("mini-prev", "Previous song", icon_skip_back(16.0, FG))
             .compact()
             .disabled(!can_prev)
             .on_press(|s: &mut AppState| s.music_control("previous"));
 
-        let next_btn = IconBtn::plain("mini-next", "Next song", icon_skip_forward(14.0, FG))
+        let next_btn = IconBtn::plain("mini-next", "Next song", icon_skip_forward(16.0, FG))
             .compact()
             .disabled(!can_next)
             .on_press(|s: &mut AppState| s.music_control("next"));

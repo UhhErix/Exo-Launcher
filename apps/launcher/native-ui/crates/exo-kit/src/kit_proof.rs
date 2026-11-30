@@ -1084,6 +1084,7 @@ fn gallery_glass_stays_inside_the_blur_budget_and_off_void_controls() {
         "g-toast-dl",
         "g-toast-ok",
         "g-toast-err",
+        "g-toast-rich",
         "g-pending",
         "g-popover",
         "g-select-list",

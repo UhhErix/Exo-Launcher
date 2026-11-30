@@ -248,6 +248,10 @@ pub fn selected_fill() -> Color {
     FG.alpha(0.09)
 }
 
+pub fn selected_fill_raised() -> Color {
+    FG.alpha(15.0 / 236.0)
+}
+
 pub fn placeholder_fill() -> Color {
     FG.alpha(0.06)
 }
@@ -356,6 +360,10 @@ pub fn unread_divider() -> Color {
     bad().alpha(0.35)
 }
 
+pub fn palette_tile_fill() -> Color {
+    FG.alpha(0.08)
+}
+
 pub fn danger_hover_fill() -> Color {
     bad().alpha(0.10)
 }
@@ -459,6 +467,37 @@ pub const CHIP_PAD_X: f32 = 15.0;
 pub const CHIP_MIN_W: f32 = 48.0;
 pub const SETTINGS_SHEET_W: f32 = 1000.0;
 pub const SETTINGS_SHEET_H: f32 = 740.0;
+pub const SETTINGS_SHEET_TOP: f32 = 76.0;
+pub const SETTINGS_SHEET_BOTTOM: f32 = 36.0;
+pub const SETTINGS_SHEET_SIDE: f32 = 60.0;
+pub const SETTINGS_NAV_H: f32 = 40.0;
+pub const SETTINGS_SEARCH_H: f32 = 38.0;
+pub const SETTINGS_FIELD_W: f32 = 280.0;
+pub const SETTINGS_FIELD_COMPACT_W: f32 = 180.0;
+pub const SETTINGS_HOURS_FIELD_W: f32 = 120.0;
+pub const ACCOUNT_SHEET_W: f32 = 480.0;
+pub const QR_TILE: f32 = 160.0;
+pub const CAPTURE_MENU_W: f32 = 264.0;
+pub const NOTICE_W: f32 = 340.0;
+pub const NOTICE_AVATAR: f32 = 32.0;
+pub const SHEET_HEAD_X: f32 = 28.0;
+pub const SHEET_HEAD_TOP: f32 = 24.0;
+pub const SHEET_HEAD_BOTTOM: f32 = 12.0;
+pub const SHEET_BODY_PAD_Y: f32 = 8.0;
+pub const SHEET_SECTION_GAP: f32 = 30.0;
+pub const DOWNLOADS_W: f32 = 880.0;
+pub const KEY_SHEET_W: f32 = 480.0;
+pub const DOWNLOAD_ART_W: f32 = 40.0;
+pub const CAPTURE_SHEET_W: f32 = 1280.0;
+pub const CAPTURE_SHEET_H: f32 = 900.0;
+pub const CAPTURE_STAGE_X: f32 = 12.0;
+pub const CAPTURE_STAGE_PAD: f32 = 16.0;
+pub const CAPTURE_TILE_W: f32 = 232.0;
+pub const CAPTURE_TILE_GAP: f32 = 16.0;
+pub const CAPTURE_INFO_W: f32 = 280.0;
+pub const PERSON_MENU_W: f32 = 220.0;
+pub const PERSON_SLIDER_W: f32 = 188.0;
+pub const SETTINGS_CONTENT_PAD_END: f32 = 36.0;
 pub const SETTINGS_SIDEBAR_W: f32 = 252.0;
 pub const SETTINGS_CONTENT_PAD_X: f32 = 30.0;
 pub const SETTINGS_COLUMN_MAX_W: f32 = 780.0;
@@ -531,10 +570,20 @@ pub const MENU_ROW_H: f32 = 34.0;
 pub const MENU_ROW_PAD_X: f32 = 10.0;
 pub const MENU_ROW_GAP: f32 = 11.0;
 pub const MENU_PAD: f32 = 6.0;
+pub const POPOVER_PAD: f32 = 8.0;
+pub const TOOLS_W: f32 = 186.0;
+pub const TOOLS_RECORDING_W: f32 = 250.0;
+pub const VOLUME_POPOVER_W: f32 = 216.0;
+pub const VOLUME_POPOVER_SLIDER_W: f32 = 124.0;
 pub const TOOLTIP_H: f32 = 30.0;
 pub const TOAST_H: f32 = 46.0;
 pub const PENDING_BAR_H: f32 = 52.0;
 pub const PALETTE_QUERY_H: f32 = 50.0;
+pub const PALETTE_W: f32 = 560.0;
+pub const PALETTE_MAX_H: f32 = 560.0;
+pub const PALETTE_TOP_GAP: f32 = 36.0;
+pub const PALETTE_TILE: f32 = 24.0;
+pub const RADIUS_PALETTE_TILE: f32 = 7.0;
 pub const DIALOG_MAX_W: f32 = 400.0;
 
 pub const COVER_RATIO: f32 = 1.5;

@@ -1,17 +1,17 @@
-use crate::settings_shell::{Group, SetRow, divider, settings_card, text_field};
+use crate::settings_shell::{Group, SetRow, divider, group, row_note, text_field};
 use crate::settings_state::{
     AccountScreen, AccountSecurityForm, AccountSignedOutMode, RECOVERY_CODE_LENGTH,
-    account_session_label, format_unix_timestamp, held_sentences, normalize_recovery_code,
-    recovery_code_confirmed,
+    account_session_label, backup_day_label, format_unix_timestamp, held_sentences,
+    normalize_recovery_code, recovery_code_confirmed, today_utc_ymd,
 };
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, FG, MOTION_IN, MOTION_OUT, RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, bad,
-    exo_mark, fg_secondary, floating_panel, hover_fill, modal_card_transition,
-    modal_scrim_transition, pressed_fill, scrim_fill, type_body, type_control, type_detail,
-    type_section, type_title,
+    ACCOUNT_SHEET_W, Btn, CONTROL_GAP, FG, Ground, MOTION_IN, MOTION_OUT, Material, RADIUS_SMALL,
+    SETTINGS_FIELD_W, SHEET_PAD_X, bad, exo_mark, fg_secondary, fg_tertiary, hover_fill, material,
+    modal_card_transition, modal_scrim_transition, pressed_fill, scaled, scrim_fill, type_body,
+    type_control, type_detail, type_section, type_title,
 };
-use rune::{El, PasswordInput, col, edit_access, el, row, text, text_input};
+use rune::{Cursor, El, PasswordInput, TextEdit, col, edit_access, el, row, text, text_input};
 
 fn link_btn(
     key: &'static str,
@@ -73,7 +73,7 @@ pub fn recovery_code_view(s: &AppState, code: &str, for_settings: bool) -> El {
                 .px(10.0)
                 .py(6.0)
                 .radius(RADIUS_SMALL)
-                .fill(BG)
+                .fill(Ground::current().control_fill())
                 .child(text(group.to_string()).font(type_section()).color(FG)),
         );
     }
@@ -158,14 +158,95 @@ pub fn recovery_code_view(s: &AppState, code: &str, for_settings: bool) -> El {
     out.child(row().w_full().justify_end().child(finish_btn))
 }
 
+fn field_row(label: &str, field: El) -> El {
+    SetRow::new(label)
+        .control(el().w(scaled(SETTINGS_FIELD_W)).child(field))
+        .build()
+}
+
+fn error_line(words: &str) -> El {
+    text(words.to_string())
+        .font(type_detail())
+        .color(bad())
+        .w_full()
+        .wrap()
+}
+
+fn form_actions(note: Option<&str>, items: Vec<El>) -> El {
+    row()
+        .w_full()
+        .py(12.0)
+        .gap(CONTROL_GAP)
+        .center_y()
+        .justify_end()
+        .children(note.map(|words| {
+            text(words.to_string())
+                .font(type_detail())
+                .color(fg_tertiary())
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap()
+        }))
+        .children(items)
+}
+
+fn password_field(
+    key: &'static str,
+    label: &'static str,
+    value: &TextEdit,
+    placeholder: &'static str,
+    disabled: bool,
+    access: fn(&mut AppState) -> &mut TextEdit,
+    submit: fn(&mut AppState),
+) -> El {
+    text_field(
+        PasswordInput::new(value, type_body())
+            .key(key)
+            .label(label)
+            .color(FG)
+            .placeholder(placeholder, fg_secondary())
+            .disabled(disabled)
+            .on_edit(access)
+            .on_submit(move |s: &mut AppState, _| submit(s))
+            .build()
+            .w_full(),
+    )
+}
+
+fn sync_words(sync: &exo_rpc::ExoAccountSyncState) -> String {
+    if sync.signed_out {
+        "Your session ended. Sign in again to keep syncing.".into()
+    } else if sync.push_stopped {
+        "Your sync storage is full. Your data stays on this PC.".into()
+    } else if sync.pending > 0 {
+        format!(
+            "Syncing {} change{}…",
+            sync.pending,
+            if sync.pending == 1 { "" } else { "s" }
+        )
+    } else {
+        match sync.last_sync_at.as_deref().and_then(sync_day) {
+            Some(day) => format!("Last synced {day}"),
+            None => "Your library, settings and playtime sync across PCs".into(),
+        }
+    }
+}
+
+fn sync_day(at: &str) -> Option<String> {
+    let day = at.get(..10)?;
+    Some(backup_day_label(day, &today_utc_ymd()).to_lowercase()).filter(|d| !d.is_empty())
+}
+
 pub fn account_section(s: &AppState) -> Vec<Group> {
     if let Some(ref code) = s.wp4.account_recovery_code {
-        return vec![Group::card(
+        return vec![group(
             "Account",
-            None,
-            settings_card()
-                .padding(SETTINGS_ROW_PAD_X)
-                .child(recovery_code_view(s, code, true)),
+            vec![
+                col()
+                    .w_full()
+                    .py(14.0)
+                    .child(recovery_code_view(s, code, true)),
+            ],
         )];
     }
 
@@ -180,55 +261,29 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
     let hi = |id: &str| s.wp4.highlight_row.is_some_and(|(rid, _)| rid == id);
     let email_label = overview.email.as_deref().unwrap_or("Exo account");
 
-    let sign_out_ctrl = if s.wp4.account_sign_out_confirm {
-        row()
-            .gap(8.0)
-            .center_y()
-            .child(
-                Btn::quiet("set-acct-keep", "Keep this PC signed in")
-                    .on_press(|s: &mut AppState| s.wp4.account_sign_out_confirm = false),
-            )
-            .child(
-                Btn::primary("set-acct-signout-go", "Sign out")
-                    .on_press(|s: &mut AppState| s.wp4_account_sign_out()),
-            )
-    } else {
-        Btn::quiet("set-acct-signout", "Sign out")
-            .on_press(|s: &mut AppState| s.wp4.account_sign_out_confirm = true)
-    };
-
-    let mut acct_card = settings_card().child(set_row(
+    let mut account_rows = vec![set_row(
         "about-account-email",
         email_label,
-        None,
+        Some("Signed in on this PC"),
         None,
         false,
-        sign_out_ctrl,
+        Btn::quiet("set-acct-signout", "Sign out")
+            .on_press(|s: &mut AppState| s.wp4.account_sign_out_confirm = true),
+    )];
+
+    account_rows.push(set_row(
+        "about-account-sync",
+        "Sync",
+        Some(&sync_words(&overview.sync)),
+        s.wp4.account_sync_error.as_deref(),
+        hi("about-account-sync"),
+        Btn::quiet("set-acct-sync-now", "Sync now")
+            .on_press(|s: &mut AppState| s.wp4_account_sync_now()),
     ));
-
-    let sync_problem = if overview.sync.signed_out {
-        Some("Your session ended. Sign in again to keep syncing.")
-    } else if overview.sync.push_stopped {
-        Some("Your sync storage is full. Your data stays on this PC.")
-    } else {
-        None
-    };
-
-    if let Some(prob) = sync_problem {
-        acct_card = acct_card.child(divider()).child(set_row(
-            "about-account-sync",
-            "Sync",
-            Some(prob),
-            s.wp4.account_sync_error.as_deref(),
-            hi("about-account-sync"),
-            Btn::quiet("set-acct-sync-now", "Sync now")
-                .on_press(|s: &mut AppState| s.wp4_account_sync_now()),
-        ));
-    }
 
     if !overview.sync.held.is_empty() {
         let held_detail = held_sentences(&overview.sync.held).join(" ");
-        acct_card = acct_card.child(divider()).child(set_row(
+        account_rows.push(set_row(
             "about-account-held",
             &format!("Held on this PC · {}", overview.sync.held.len()),
             Some(&held_detail),
@@ -239,7 +294,8 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
     }
 
     let sec_form = s.wp4.account_security_form;
-    let mut sec_card = settings_card().child(set_row(
+    let password_open = sec_form == AccountSecurityForm::Password;
+    let mut security = vec![set_row(
         "about-account-password",
         "Change password",
         None,
@@ -247,70 +303,68 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
         hi("about-account-password"),
         Btn::quiet(
             "set-acct-pass-toggle",
-            if sec_form == AccountSecurityForm::Password {
-                "Cancel"
-            } else {
-                "Change"
-            },
+            if password_open { "Cancel" } else { "Change" },
         )
+        .aria_label(if password_open {
+            "Cancel password change"
+        } else {
+            "Change password"
+        })
+        .expanded(password_open)
         .on_press(move |s: &mut AppState| {
             s.wp4.account_security_error = None;
-            s.wp4.account_security_form = if sec_form == AccountSecurityForm::Password {
+            s.wp4.account_security_form = if password_open {
                 AccountSecurityForm::None
             } else {
                 AccountSecurityForm::Password
             };
         }),
-    ));
+    )];
 
-    if sec_form == AccountSecurityForm::Password {
-        let can_submit = !s.wp4.account_current_pass.text.is_empty()
-            && !s.wp4.account_new_pass.text.is_empty()
-            && !s.wp4.account_security_busy;
-        let submit_btn = Btn::primary("set-acct-pass-submit", "Change password")
-            .disabled(!can_submit)
-            .on_press(|s: &mut AppState| s.wp4_account_change_password());
-        let mut form = col()
-            .w_full()
-            .px(SETTINGS_ROW_PAD_X)
-            .pb(SETTINGS_ROW_PAD_Y + 4.0)
-            .gap(10.0)
-            .child(
-                text("Current password")
-                    .font(type_detail())
-                    .color(fg_secondary()),
-            )
-            .child(text_field(
-                PasswordInput::new(&s.wp4.account_current_pass, type_body())
-                    .key("set-acct-cur-pass")
-                    .label("Current password")
-                    .color(FG)
-                    .disabled(s.wp4.account_security_busy)
-                    .on_edit(|s: &mut AppState| &mut s.wp4.account_current_pass)
-                    .build()
-                    .w_full(),
-            ))
-            .child(
-                text("New password")
-                    .font(type_detail())
-                    .color(fg_secondary()),
-            )
-            .child(text_field(
-                PasswordInput::new(&s.wp4.account_new_pass, type_body())
-                    .key("set-acct-new-pass")
-                    .label("New password")
-                    .color(FG)
-                    .placeholder("At least 12 characters", fg_secondary())
-                    .disabled(s.wp4.account_security_busy)
-                    .on_edit(|s: &mut AppState| &mut s.wp4.account_new_pass)
-                    .on_submit(|s: &mut AppState, _| s.wp4_account_change_password())
-                    .build()
-                    .w_full(),
-            ));
+    if password_open {
+        let busy = s.wp4.account_security_busy;
+        let empty =
+            s.wp4.account_current_pass.text.is_empty() || s.wp4.account_new_pass.text.is_empty();
+        security.push(field_row(
+            "Current password",
+            password_field(
+                "set-acct-cur-pass",
+                "Current password",
+                &s.wp4.account_current_pass,
+                "",
+                busy,
+                |s| &mut s.wp4.account_current_pass,
+                |s| s.wp4_account_change_password(),
+            ),
+        ));
+        security.push(field_row(
+            "New password",
+            password_field(
+                "set-acct-new-pass",
+                "New password",
+                &s.wp4.account_new_pass,
+                "At least 12 characters",
+                busy,
+                |s| &mut s.wp4.account_new_pass,
+                |s| s.wp4_account_change_password(),
+            ),
+        ));
         if let Some(ref err) = s.wp4.account_security_error {
-            form = form.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
+            security.push(error_line(err));
         }
-        sec_card = sec_card.child(form.child(row().justify_end().child(submit_btn)));
+        security.push(form_actions(
+            if busy {
+                Some("Changing your password…")
+            } else {
+                empty.then_some("Enter your current and new password")
+            },
+            vec![
+                Btn::primary("set-acct-pass-submit", "Change password")
+                    .disabled(empty || busy)
+                    .on_press(|s: &mut AppState| s.wp4_account_change_password()),
+            ],
+        ));
+        security.push(divider());
     }
 
     if let Some(ref pk) = s.wp4.account_passkeys
@@ -335,38 +389,31 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
         )
         .disabled(s.wp4.account_passkey_busy)
         .on_press(|s: &mut AppState| s.wp4_account_passkey_register());
-        sec_card = sec_card.child(divider()).child(set_row(
+        security.push(set_row(
             "about-account-passkeys",
             "Passkeys",
-            Some(s.wp4.account_passkey_note.as_deref().unwrap_or(&pk_detail)),
+            Some(if s.wp4.account_passkey_busy {
+                "Waiting for Windows…"
+            } else {
+                s.wp4.account_passkey_note.as_deref().unwrap_or(&pk_detail)
+            }),
             s.wp4.account_passkey_error.as_deref(),
             hi("about-account-passkeys"),
             add_btn,
         ));
         if s.wp4.account_passkey_reauth_needed {
-            sec_card = sec_card.child(
-                col()
-                    .w_full()
-                    .px(SETTINGS_ROW_PAD_X)
-                    .pb(SETTINGS_ROW_PAD_Y + 4.0)
-                    .gap(6.0)
-                    .child(
-                        text("Confirm account password")
-                            .font(type_detail())
-                            .color(fg_secondary()),
-                    )
-                    .child(text_field(
-                        PasswordInput::new(&s.wp4.account_passkey_reauth_pw, type_body())
-                            .key("set-acct-passkey-reauth-pw")
-                            .label("Account password")
-                            .color(FG)
-                            .disabled(s.wp4.account_passkey_busy)
-                            .on_edit(|s: &mut AppState| &mut s.wp4.account_passkey_reauth_pw)
-                            .on_submit(|s: &mut AppState, _| s.wp4_account_passkey_register())
-                            .build()
-                            .w_full(),
-                    )),
-            );
+            security.push(field_row(
+                "Confirm account password",
+                password_field(
+                    "set-acct-passkey-reauth-pw",
+                    "Account password",
+                    &s.wp4.account_passkey_reauth_pw,
+                    "",
+                    s.wp4.account_passkey_busy,
+                    |s| &mut s.wp4.account_passkey_reauth_pw,
+                    |s| s.wp4_account_passkey_register(),
+                ),
+            ));
         }
         for item in &pk.passkeys {
             let pid = item.id.clone();
@@ -382,48 +429,45 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
             } else {
                 None
             };
-            sec_card = sec_card.child(divider()).child(set_row(
+            let name = if item.label.is_empty() {
+                "Windows passkey"
+            } else {
+                item.label.as_str()
+            };
+            security.push(set_row(
                 &format!("about-account-passkey-{}", item.id),
-                if item.label.is_empty() {
-                    "Windows passkey"
-                } else {
-                    &item.label
-                },
+                name,
                 Some(&used),
                 warn,
                 false,
-                Btn::quiet("set-acct-passkey-remove", "Remove passkey")
-                    .aria_label(format!(
-                        "Remove passkey {}",
-                        if item.label.is_empty() {
-                            "Windows passkey"
-                        } else {
-                            item.label.as_str()
-                        }
-                    ))
+                Btn::destructive(format!("set-acct-passkey-remove-{}", item.id), "Remove")
+                    .aria_label(format!("Remove passkey {name}"))
                     .disabled(s.wp4.account_passkey_busy)
                     .on_press(move |s: &mut AppState| s.wp4_account_passkey_delete(pid.clone())),
             ));
         }
     }
 
-    sec_card = sec_card.child(divider()).child(set_row(
+    let recovery_open = sec_form == AccountSecurityForm::Recovery;
+    security.push(set_row(
         "about-account-recovery",
         "Replace recovery code",
-        None,
+        Some("The only way back in if you forget your password"),
         None,
         hi("about-account-recovery"),
         Btn::quiet(
             "set-acct-rec-toggle",
-            if sec_form == AccountSecurityForm::Recovery {
-                "Cancel"
-            } else {
-                "Replace"
-            },
+            if recovery_open { "Cancel" } else { "Replace" },
         )
+        .aria_label(if recovery_open {
+            "Cancel recovery code replacement"
+        } else {
+            "Replace recovery code"
+        })
+        .expanded(recovery_open)
         .on_press(move |s: &mut AppState| {
             s.wp4.account_security_error = None;
-            s.wp4.account_security_form = if sec_form == AccountSecurityForm::Recovery {
+            s.wp4.account_security_form = if recovery_open {
                 AccountSecurityForm::None
             } else {
                 AccountSecurityForm::Recovery
@@ -431,53 +475,48 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
         }),
     ));
 
-    if sec_form == AccountSecurityForm::Recovery {
-        let can_submit = !s.wp4.account_code_pass.text.is_empty() && !s.wp4.account_security_busy;
-        let submit_btn = Btn::primary("set-acct-rec-submit", "Make a new code")
-            .disabled(!can_submit)
-            .on_press(|s: &mut AppState| s.wp4_account_new_recovery_code());
-        let mut form = col()
-            .w_full()
-            .px(SETTINGS_ROW_PAD_X)
-            .pb(SETTINGS_ROW_PAD_Y + 4.0)
-            .gap(10.0)
-            .child(text("Password").font(type_detail()).color(fg_secondary()))
-            .child(text_field(
-                PasswordInput::new(&s.wp4.account_code_pass, type_body())
-                    .key("set-acct-code-pass")
-                    .label("Password")
-                    .color(FG)
-                    .disabled(s.wp4.account_security_busy)
-                    .on_edit(|s: &mut AppState| &mut s.wp4.account_code_pass)
-                    .on_submit(|s: &mut AppState, _| s.wp4_account_new_recovery_code())
-                    .build()
-                    .w_full(),
-            ));
+    if recovery_open {
+        let busy = s.wp4.account_security_busy;
+        let empty = s.wp4.account_code_pass.text.is_empty();
+        security.push(field_row(
+            "Password",
+            password_field(
+                "set-acct-code-pass",
+                "Password",
+                &s.wp4.account_code_pass,
+                "",
+                busy,
+                |s| &mut s.wp4.account_code_pass,
+                |s| s.wp4_account_new_recovery_code(),
+            ),
+        ));
         if let Some(ref err) = s.wp4.account_security_error {
-            form = form.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
+            security.push(error_line(err));
         }
-        sec_card = sec_card.child(form.child(row().justify_end().child(submit_btn)));
+        security.push(form_actions(
+            if busy {
+                Some("Making a new code…")
+            } else {
+                empty.then_some("Enter your password")
+            },
+            vec![
+                Btn::primary("set-acct-rec-submit", "Make a new code")
+                    .disabled(empty || busy)
+                    .on_press(|s: &mut AppState| s.wp4_account_new_recovery_code()),
+            ],
+        ));
+        security.push(divider());
     }
 
     if let Some(ref note) = s.wp4.account_security_note {
-        sec_card = sec_card.child(divider()).child(
-            el().w_full()
-                .px(SETTINGS_ROW_PAD_X)
-                .py(SETTINGS_ROW_PAD_Y)
-                .child(
-                    text(note.clone())
-                        .font(type_detail())
-                        .color(fg_secondary())
-                        .wrap(),
-                ),
-        );
+        security.push(row_note(note.clone(), fg_secondary()));
     }
 
     let sessions_open = s.wp4.account_sessions_open;
-    let mut sessions_card = settings_card().child(set_row(
+    let mut sessions = vec![set_row(
         "about-account-sessions",
         "Signed-in PCs",
-        None,
+        Some("Every PC signed in to this account"),
         None,
         hi("about-account-sessions"),
         Btn::quiet(
@@ -488,6 +527,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                 "Show PCs"
             },
         )
+        .expanded(sessions_open)
         .on_press(|s: &mut AppState| {
             s.wp4.account_sessions_open = !s.wp4.account_sessions_open;
             s.wp4.account_sessions_note = None;
@@ -496,164 +536,116 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                 s.wp4_load_account_sessions();
             }
         }),
-    ));
+    )];
 
     if sessions_open {
-        let body = match s.wp4.account_sessions.as_ref() {
-            None => el()
-                .w_full()
-                .px(SETTINGS_ROW_PAD_X)
-                .pb(SETTINGS_ROW_PAD_Y + 4.0)
-                .child(text("Loading…").font(type_detail()).color(fg_secondary())),
-            Some(list) if list.is_empty() => el()
-                .w_full()
-                .px(SETTINGS_ROW_PAD_X)
-                .pb(SETTINGS_ROW_PAD_Y + 4.0)
-                .child(
-                    text("No PCs are signed in.")
-                        .font(type_detail())
-                        .color(fg_secondary()),
-                ),
+        match s.wp4.account_sessions.as_ref() {
+            None => sessions.push(row_note("Loading…", fg_secondary())),
+            Some(list) if list.is_empty() => {
+                sessions.push(row_note("No PCs are signed in.", fg_secondary()))
+            }
             Some(list) => {
-                let mut rows = col()
-                    .w_full()
-                    .px(SETTINGS_ROW_PAD_X)
-                    .pb(SETTINGS_ROW_PAD_Y + 4.0)
-                    .gap(8.0);
                 for sess in list {
                     let dev = sess.device.clone();
                     let label = account_session_label(sess);
                     let used = format!("Last used {}", format_unix_timestamp(sess.last_used));
-                    let mut r = row().w_full().justify_between().center_y().gap(12.0).child(
-                        row()
-                            .gap(12.0)
-                            .center_y()
-                            .child(text(label.clone()).font(type_body()).color(FG))
-                            .child(text(used).font(type_detail()).color(fg_secondary())),
+                    let control = if sess.this_pc {
+                        el()
+                    } else {
+                        Btn::destructive(format!("set-acct-rev-{dev}"), "Sign out")
+                            .aria_label(format!("Sign out {label}"))
+                            .on_press(move |s: &mut AppState| {
+                                s.wp4.account_session_confirm_remove = Some(dev.clone())
+                            })
+                    };
+                    sessions.push(
+                        SetRow::new(label)
+                            .key(format!("about-account-session-{}", sess.device))
+                            .detail(Some(used))
+                            .control(control)
+                            .build(),
                     );
-                    if !sess.this_pc {
-                        let confirming =
-                            s.wp4.account_session_confirm_remove.as_deref() == Some(dev.as_str());
-                        let ctrl = if confirming {
-                            row()
-                                .gap(8.0)
-                                .center_y()
-                                .child(
-                                    Btn::quiet(format!("set-acct-rev-cancel-{dev}"), "Cancel")
-                                        .on_press(|s: &mut AppState| {
-                                            s.wp4.account_session_confirm_remove = None
-                                        }),
-                                )
-                                .child(
-                                    Btn::destructive(
-                                        format!("set-acct-rev-go-{dev}"),
-                                        "Sign out PC?",
-                                    )
-                                    .aria_label(format!("Sign out {label}?"))
-                                    .on_press(
-                                        move |s: &mut AppState| {
-                                            s.wp4_revoke_account_session(dev.clone())
-                                        },
-                                    ),
-                                )
-                        } else {
-                            Btn::quiet(format!("set-acct-rev-{dev}"), "Sign out PC")
-                                .aria_label(format!("Sign out {label}"))
-                                .on_press(move |s: &mut AppState| {
-                                    s.wp4.account_session_confirm_remove = Some(dev.clone())
-                                })
-                        };
-                        r = r.child(ctrl);
-                    }
-                    rows = rows.child(r);
                 }
-                rows
             }
-        };
-        sessions_card = sessions_card.child(body);
+        }
     }
 
     if let Some(ref note) = s.wp4.account_sessions_note {
-        sessions_card = sessions_card.child(divider()).child(
-            el().w_full()
-                .px(SETTINGS_ROW_PAD_X)
-                .py(SETTINGS_ROW_PAD_Y)
-                .child(
-                    text(note.clone())
-                        .font(type_detail())
-                        .color(fg_secondary())
-                        .wrap(),
-                ),
-        );
+        sessions.push(row_note(note.clone(), fg_secondary()));
     }
 
     let del_open = s.wp4.account_delete_open;
-    let mut data_card = settings_card()
-        .child(set_row(
+    let mut data = vec![
+        set_row(
             "about-account-export",
             "Export data",
-            s.wp4.account_export_note.as_deref(),
+            Some(
+                s.wp4
+                    .account_export_note
+                    .as_deref()
+                    .unwrap_or("A copy of everything synced to your account"),
+            ),
             None,
             hi("about-account-export"),
             Btn::quiet("set-acct-export", "Save a copy")
                 .on_press(|s: &mut AppState| s.wp4_export_account_data()),
-        ))
-        .child(divider())
-        .child(set_row(
+        ),
+        set_row(
             "about-account-delete",
             "Delete account",
-            None,
+            Some("Removes the account and everything synced to it. This PC keeps your data."),
             None,
             hi("about-account-delete"),
-            Btn::destructive(
-                "set-acct-delete-toggle",
-                if del_open { "Cancel" } else { "Delete account" },
-            )
+            if del_open {
+                Btn::quiet("set-acct-delete-toggle", "Cancel").aria_label("Cancel account deletion")
+            } else {
+                Btn::destructive("set-acct-delete-toggle", "Delete account…")
+            }
+            .expanded(del_open)
             .on_press(|s: &mut AppState| {
                 s.wp4.account_delete_open = !s.wp4.account_delete_open;
                 s.wp4.account_delete_error = None;
             }),
-        ));
+        ),
+    ];
 
     if del_open {
-        let can_del = !s.wp4.account_delete_pass.text.is_empty() && !s.wp4.account_delete_busy;
-        let del_btn = Btn::destructive("set-acct-delete-go", "Delete account")
-            .disabled(!can_del)
-            .on_press(|s: &mut AppState| s.wp4_delete_account());
-        let mut form = col()
-            .w_full()
-            .px(SETTINGS_ROW_PAD_X)
-            .pb(SETTINGS_ROW_PAD_Y + 4.0)
-            .gap(10.0)
-            .child(text("Password").font(type_detail()).color(fg_secondary()))
-            .child(text_field(
-                PasswordInput::new(&s.wp4.account_delete_pass, type_body())
-                    .key("set-acct-del-pass")
-                    .label("Password")
-                    .color(FG)
-                    .disabled(s.wp4.account_delete_busy)
-                    .on_edit(|s: &mut AppState| &mut s.wp4.account_delete_pass)
-                    .on_submit(|s: &mut AppState, _| s.wp4_delete_account())
-                    .build()
-                    .w_full(),
-            ))
-            .child(
-                text("This deletes the account and every item synced to it. Your games, playtime and settings stay on this PC.")
-                    .font(type_detail())
-                    .color(fg_secondary())
-                    .wrap(),
-            );
+        let busy = s.wp4.account_delete_busy;
+        let empty = s.wp4.account_delete_pass.text.is_empty();
+        data.push(field_row(
+            "Password",
+            password_field(
+                "set-acct-del-pass",
+                "Password",
+                &s.wp4.account_delete_pass,
+                "",
+                busy,
+                |s| &mut s.wp4.account_delete_pass,
+                |s| s.wp4_delete_account(),
+            ),
+        ));
         if let Some(ref err) = s.wp4.account_delete_error {
-            form = form.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
+            data.push(error_line(err));
         }
-        data_card = data_card.child(form.child(row().justify_end().child(del_btn)));
+        data.push(form_actions(
+            Some(if busy {
+                "Deleting your account…"
+            } else {
+                "This deletes the account and every item synced to it. Your games, playtime and settings stay on this PC."
+            }),
+            vec![
+                Btn::destructive("set-acct-delete-go", "Delete account")
+                    .disabled(empty || busy)
+                    .on_press(|s: &mut AppState| s.wp4_delete_account()),
+            ],
+        ));
     }
 
     vec![
-        Group::card("Account", None, acct_card),
-        Group::card("Security", None, sec_card),
-        Group::card("Sessions", None, sessions_card),
-        Group::card("Account data", None, data_card),
+        group("Account", account_rows),
+        group("Security", security),
+        group("Sessions", sessions),
+        group("Account data", data),
     ]
 }
 
@@ -669,41 +661,37 @@ fn signed_out_section(s: &AppState) -> Group {
         AccountSignedOutMode::Reset => "Reset password",
         AccountSignedOutMode::SignIn => "Sign in",
     };
-    let can_submit = !s.wp4.account_email.text.trim().is_empty()
-        && !s.wp4.account_password.text.is_empty()
-        && (mode != AccountSignedOutMode::Reset
-            || !s.wp4.account_reset_code.text.trim().is_empty())
-        && !s.wp4.account_form_busy;
+    let missing = s.wp4.account_email.text.trim().is_empty()
+        || s.wp4.account_password.text.is_empty()
+        || (mode == AccountSignedOutMode::Reset && s.wp4.account_reset_code.text.trim().is_empty());
+    let busy = s.wp4.account_form_busy;
+    let can_submit = !missing && !busy;
 
-    let mut form = col()
-        .w_full()
-        .padding(SETTINGS_ROW_PAD_X)
-        .gap(10.0)
-        .child(
-            text(heading)
-                .key(format!("set-label-{heading}"))
-                .font(type_control())
-                .color(FG),
-        )
-        .child(text("Email").font(type_detail()).color(fg_secondary()))
-        .child(text_field(
-            text_input(&s.wp4.account_email, type_body())
-                .key("set-acct-email")
-                .label("Email")
-                .w_full()
-                .single_line()
-                .color(FG)
-                .on_edit(edit_access(|s: &mut AppState| &mut s.wp4.account_email)),
-        ));
+    let mut rows = vec![
+        SetRow::new(heading)
+            .key(format!("account-form-{submit_label}"))
+            .detail(Some(
+                "Exo syncs your library, settings and playtime across PCs",
+            ))
+            .build(),
+        field_row(
+            "Email",
+            text_field(
+                text_input(&s.wp4.account_email, type_body())
+                    .key("set-acct-email")
+                    .label("Email")
+                    .w_full()
+                    .single_line()
+                    .color(FG)
+                    .on_edit(edit_access(|s: &mut AppState| &mut s.wp4.account_email)),
+            ),
+        ),
+    ];
 
     if mode == AccountSignedOutMode::Reset {
-        form = form
-            .child(
-                text("Recovery code")
-                    .font(type_detail())
-                    .color(fg_secondary()),
-            )
-            .child(text_field(
+        rows.push(field_row(
+            "Recovery code",
+            text_field(
                 text_input(&s.wp4.account_reset_code, type_body())
                     .key("set-acct-reset-code")
                     .label("Recovery code")
@@ -713,7 +701,8 @@ fn signed_out_section(s: &AppState) -> Group {
                     .on_edit(edit_access(|s: &mut AppState| {
                         &mut s.wp4.account_reset_code
                     })),
-            ));
+            ),
+        ));
     }
 
     let pass_placeholder = if mode == AccountSignedOutMode::SignIn {
@@ -726,7 +715,7 @@ fn signed_out_section(s: &AppState) -> Group {
         .label("Password")
         .color(FG)
         .placeholder(pass_placeholder, fg_secondary())
-        .disabled(s.wp4.account_form_busy)
+        .disabled(busy)
         .on_edit(|s: &mut AppState| &mut s.wp4.account_password)
         .on_submit(|s: &mut AppState, _| s.wp4_account_signed_out_submit());
     if mode == AccountSignedOutMode::SignIn {
@@ -738,61 +727,40 @@ fn signed_out_section(s: &AppState) -> Group {
             })
             .reveal_button(password_reveal_btn);
     }
-    form = form
-        .child(text("Password").font(type_detail()).color(fg_secondary()))
-        .child(text_field(pass_input.build().w_full()));
+    rows.push(field_row(
+        "Password",
+        text_field(pass_input.build().w_full()),
+    ));
 
     if let Some(ref err) = s.wp4.account_form_error {
-        form = form.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
+        rows.push(row_note(err.clone(), bad()));
     }
     if s.wp4.account_form_offline {
-        form = form.child(
-            text("Exo works without an account for now.")
-                .font(type_detail())
-                .color(fg_secondary()),
-        );
+        rows.push(row_note(
+            "Exo works without an account for now.",
+            fg_secondary(),
+        ));
     }
 
-    let submit_btn = Btn::primary("set-acct-submit", submit_label)
-        .disabled(!can_submit)
-        .on_press(|s: &mut AppState| s.wp4_account_signed_out_submit());
-
-    let mut actions = row()
-        .w_full()
-        .pt(4.0)
-        .gap(12.0)
-        .center_y()
-        .child(submit_btn)
-        .child(link_btn(
-            "set-acct-toggle-mode",
-            if mode == AccountSignedOutMode::Create {
-                "Sign in instead"
+    let mut actions = vec![link_btn(
+        "set-acct-toggle-mode",
+        if mode == AccountSignedOutMode::Create {
+            "Sign in instead"
+        } else {
+            "Create an account"
+        },
+        move |s: &mut AppState| {
+            s.wp4.account_form_error = None;
+            s.wp4.account_signed_out_mode = if mode == AccountSignedOutMode::Create {
+                AccountSignedOutMode::SignIn
             } else {
-                "Create an account"
-            },
-            move |s: &mut AppState| {
-                s.wp4.account_form_error = None;
-                s.wp4.account_signed_out_mode = if mode == AccountSignedOutMode::Create {
-                    AccountSignedOutMode::SignIn
-                } else {
-                    AccountSignedOutMode::Create
-                };
-            },
-        ));
+                AccountSignedOutMode::Create
+            };
+        },
+    )];
 
     if mode == AccountSignedOutMode::SignIn {
-        if s.wp4
-            .account_passkeys
-            .as_ref()
-            .is_some_and(|pk| pk.supported)
-        {
-            actions = actions.child(
-                Btn::quiet("set-acct-passkey-signin", "Sign in with passkey")
-                    .disabled(s.wp4.account_form_busy)
-                    .on_press(|s: &mut AppState| s.wp4_account_passkey_sign_in()),
-            );
-        }
-        actions = actions.child(link_btn(
+        actions.push(link_btn(
             "set-acct-forgot",
             "Forgot password?",
             |s: &mut AppState| {
@@ -800,9 +768,47 @@ fn signed_out_section(s: &AppState) -> Group {
                 s.wp4.account_signed_out_mode = AccountSignedOutMode::Reset;
             },
         ));
+        if s.wp4
+            .account_passkeys
+            .as_ref()
+            .is_some_and(|pk| pk.supported)
+        {
+            actions.push(
+                Btn::quiet("set-acct-passkey-signin", "Sign in with passkey")
+                    .disabled(busy)
+                    .on_press(|s: &mut AppState| s.wp4_account_passkey_sign_in()),
+            );
+        }
+    }
+    actions.push(
+        Btn::primary("set-acct-submit", submit_label)
+            .disabled(!can_submit)
+            .on_press(|s: &mut AppState| s.wp4_account_signed_out_submit()),
+    );
+
+    rows.push(form_actions(None, actions));
+    let reason = if busy {
+        Some("Contacting Exo’s account service…")
+    } else if missing {
+        Some(match mode {
+            AccountSignedOutMode::Reset => "Enter your email, recovery code and new password",
+            _ => "Enter your email and password",
+        })
+    } else {
+        None
+    };
+    if let Some(words) = reason {
+        rows.push(
+            el().key("set-acct-reason").w_full().justify_end().child(
+                row()
+                    .w_full()
+                    .justify_end()
+                    .child(text(words).font(type_detail()).color(fg_tertiary())),
+            ),
+        );
     }
 
-    Group::card("Account", None, settings_card().child(form.child(actions)))
+    group("Account", rows)
 }
 
 pub fn account_step_view(s: &AppState) -> El {
@@ -1202,23 +1208,32 @@ pub fn account_step_view(s: &AppState) -> El {
 }
 
 pub fn account_sheet_layers(s: &AppState) -> Vec<El> {
-    let card = floating_panel("exo-account-sheet", 480.0)
-        .role("dialog")
-        .label("Exo account")
-        .padding(28.0)
-        .gap(16.0)
-        .motion(MOTION_IN)
-        .transition(modal_card_transition())
-        .modal_trap()
-        .modal_scrim(scrim_fill())
-        .child(row().w_full().justify_center().child(exo_mark(48.0, FG)))
-        .child(
-            row()
-                .w_full()
-                .justify_center()
-                .child(text("Exo account").font(type_title()).color(FG)),
-        )
-        .child(account_step_view(s));
+    let _ground = exo_kit::GroundScope::enter(Ground::Raised);
+    let card = material(
+        col()
+            .key("exo-account-sheet")
+            .w(scaled(ACCOUNT_SHEET_W))
+            .hit()
+            .cursor(Cursor::Default)
+            .role("dialog")
+            .label("Exo account")
+            .padding(SHEET_PAD_X)
+            .gap(16.0)
+            .motion(MOTION_IN)
+            .transition(modal_card_transition())
+            .modal_trap()
+            .modal_scrim(scrim_fill()),
+        Material::Raised,
+        Ground::Void,
+    )
+    .child(row().w_full().justify_center().child(exo_mark(48.0, FG)))
+    .child(
+        row()
+            .w_full()
+            .justify_center()
+            .child(text("Exo account").font(type_title()).color(FG)),
+    )
+    .child(account_step_view(s));
 
     let host = col()
         .key("account-sheet-host")

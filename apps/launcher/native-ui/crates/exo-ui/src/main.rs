@@ -67,8 +67,12 @@ mod report;
 mod select_bar;
 mod settings;
 mod settings_account;
+#[cfg(test)]
+mod settings_host_tests;
 mod settings_privacy;
 mod settings_shell;
+#[cfg(test)]
+mod settings_stage_proof;
 mod settings_state;
 mod settings_stores;
 mod setup;
