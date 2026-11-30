@@ -7,8 +7,8 @@ use crate::state::{AppState, HostStatus, InputMode, OpenDropdown};
 use exo_kit::{
     BadgeTone, Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PRIMARY_FG, RADIUS_PANEL, RADIUS_PILL,
     SPRING_BASE, SPRING_MOVE, SPRING_QUICK, SelectDismissCb, SelectMenuSpec, SelectOption,
-    SelectTrigger, Switch, TRANSPARENT, bad, fg_muted, focus_ring_color, glass_rim_bottom,
-    glass_rim_top, glass_still_control_fill, hairline, hover_fill, icon_refresh, icon_rotate_ccw,
+    SelectTrigger, Switch, TRANSPARENT, bad, control_border, fg_muted, float_line,
+    focus_ring_color, glass_still_control_fill, hover_fill, icon_refresh, icon_rotate_ccw,
     icon_upload, pressed_fill, progress_bar, select_menu_layers, select_trigger, status_badge,
     type_body, type_control, type_small, type_title,
 };
@@ -84,7 +84,7 @@ fn props_row(
     el().w_full()
         .py(12.0)
         .px(20.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
+        .border_sides([1.0, 0.0, 0.0, 0.0], float_line())
         .child(box_col)
 }
 
@@ -223,7 +223,7 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
             .center_y()
             .radius(RADIUS_PILL)
             .fill(glass_still_control_fill())
-            .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+            .border(1.0, control_border())
             .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .cursor(Cursor::Text)
             .child(
@@ -957,7 +957,7 @@ fn betas_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
             .center_y()
             .radius(RADIUS_PILL)
             .fill(glass_still_control_fill())
-            .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+            .border(1.0, control_border())
             .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .cursor(Cursor::Text)
             .child(
@@ -1105,7 +1105,7 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
         .w_full()
         .pt(18.0)
         .px(20.0)
-        .pb(15.0)
+        .pb(14.0)
         .justify_between()
         .center_y()
         .child(text("Properties").font(type_title()).color(FG));
@@ -1130,7 +1130,7 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
                 .gap(12.0)
                 .justify_between()
                 .center_y()
-                .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
+                .border_sides([1.0, 0.0, 0.0, 0.0], float_line())
                 .child(text(err.clone()).font(type_small()).color(bad()))
                 .child(props_btn(
                     "gp-props-retry",
@@ -1145,7 +1145,7 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
             el().w_full()
                 .py(18.0)
                 .px(20.0)
-                .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
+                .border_sides([1.0, 0.0, 0.0, 0.0], float_line())
                 .child(
                     text("Reading properties…")
                         .font(type_small())
@@ -1215,7 +1215,7 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
                 })
                 .child(base);
             if !active {
-                btn = btn.border_gradient(1.0, glass_rim_top(), glass_rim_bottom());
+                btn = btn.border(1.0, control_border());
             }
             if active {
                 btn = btn.child(

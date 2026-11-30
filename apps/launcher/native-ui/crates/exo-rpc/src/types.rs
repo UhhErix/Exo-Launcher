@@ -1810,6 +1810,8 @@ fn percent_decode_simple(input: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+pub const ACTION_REASON_TEST_INSTANCE: &str = "test-instance";
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActionResult {
@@ -1819,6 +1821,8 @@ pub struct ActionResult {
     pub store: Option<String>,
     #[serde(default)]
     pub message: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone)]

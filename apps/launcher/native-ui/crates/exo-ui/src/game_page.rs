@@ -8,19 +8,17 @@ use crate::game_props::{artwork_tools, properties_card};
 use crate::state::{AppState, InputMode, title_hue};
 use exo_kit::{
     BG, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GlassBackdrop,
-    PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_FLIGHT,
-    SPRING_QUICK, SPRING_SMOOTH, TRANSPARENT, apply_glass_over, bad, danger_armed_hover_fill,
-    danger_armed_press_fill, fg_faint, fg_muted, float_line, focus_ring_color, glass_control_fill,
-    glass_icon_circle_opt, glass_rim_bottom, glass_rim_top, hover_fill, icon_chevron_left,
-    icon_download, icon_external, icon_folder, icon_pause, icon_play, icon_stop, icon_users,
-    pressed_fill, primary_hover_fill, primary_press_fill, progress_bar, store_logo,
-    store_logo_mono, store_logo_or_fallback, surface_card, type_control, type_first_run,
-    type_section, type_small, type_title, warn,
+    PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE,
+    SPRING_FLIGHT, SPRING_QUICK, SPRING_SMOOTH, TRANSPARENT, apply_glass_over, bad, control_border,
+    danger_armed_hover_fill, danger_armed_press_fill, fg_muted, float_line, focus_ring_color,
+    glass_control_fill, glass_icon_circle_opt, hover_fill, icon_chevron_left, icon_download,
+    icon_external, icon_folder, icon_pause, icon_play, icon_stop, icon_users, pressed_fill,
+    primary_hover_fill, primary_press_fill, progress_bar, store_logo, store_logo_mono,
+    store_logo_or_fallback, surface_card, type_control, type_first_run, type_section, type_small,
+    type_tabular, type_title, warn, warn_border,
 };
 use exo_rpc::{Game, GameVariant, InstallProgress};
 use rune::{Align, Cursor, El, SpringPair, SurfaceFit, Transition, col, el, oklch, row, text};
-
-const GAME_EDGE: f32 = 32.0;
 
 fn store_display_name(store: &str) -> String {
     match store.to_ascii_lowercase().as_str() {
@@ -168,6 +166,7 @@ fn game_store_pill(
 }
 
 fn primary_pill(key: &'static str, label: String, icon: Option<El>) -> El {
+    let has_icon = icon.is_some();
     let mut btn = row()
         .key(key)
         .role("button")
@@ -180,7 +179,7 @@ fn primary_pill(key: &'static str, label: String, icon: Option<El>) -> El {
         .press_scale(PRESS_SCALE)
         .min_w(196.0)
         .h(44.0)
-        .px(22.0)
+        .px(exo_kit::pill_pad_x(44.0, 22.0))
         .gap(8.0)
         .justify_center()
         .center_y()
@@ -193,6 +192,9 @@ fn primary_pill(key: &'static str, label: String, icon: Option<El>) -> El {
     if let Some(ic) = icon {
         btn = btn.child(ic);
     }
+    if has_icon {
+        btn = btn.pl(exo_kit::pill_icon_pad(44.0, 14.0));
+    }
     btn.child(text(label).font(type_section()).color(PRIMARY_FG))
 }
 
@@ -202,6 +204,7 @@ fn primary_action_view(
     progress: Option<&InstallProgress>,
     queued: bool,
     paused: bool,
+    hero_glass: bool,
 ) -> El {
     let action = resolve_primary_action(game);
     let buy_url = hosted_buy_url(game);
@@ -315,10 +318,10 @@ fn primary_action_view(
             .center()
             .radius(RADIUS_PILL)
             .fill(glass_control_fill())
-            .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+            .border(1.0, control_border())
             .opacity(DISABLED_ALPHA)
             .cursor(Cursor::NotAllowed)
-            .child(text(label.clone()).font(type_control()).color(fg_faint()))
+            .child(text(label.clone()).font(type_control()).color(fg_muted()))
     } else {
         let mut btn = primary_pill(btn_key, label.clone(), icon);
         if danger_fill {
@@ -387,7 +390,6 @@ fn primary_action_view(
 
     let mut action_row = row().gap(10.0).center_y().child(primary_btn);
 
-    let hero_glass = !crate::shell::modal_scrim_active(s);
     if let Some(prog) = progress
         && prog.can_cancel
     {
@@ -571,14 +573,16 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .continuous_corners()
         .clip_rounded(RADIUS_CARD)
         .fill(surface_card())
-        .border(1.0, exo_kit::card_border());
+        .shadow(8.0, 26.0, BG.alpha(0.78));
     if let Some(ref img) = cover {
         poster = poster.pixels_fit(img.pixels(), SurfaceFit::Fill);
     } else {
-        poster = poster.linear_gradient(
-            0.35,
-            [(0.0, oklch(0.46, 0.16, hue)), (1.0, oklch(0.12, 0.03, hue))],
-        );
+        poster = poster
+            .linear_gradient(
+                0.35,
+                [(0.0, oklch(0.46, 0.16, hue)), (1.0, oklch(0.12, 0.03, hue))],
+            )
+            .border(1.0, exo_kit::card_border());
     }
 
     let mut cover_col = col().gap(10.0).child(poster);
@@ -647,6 +651,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                 active_progress,
                 queued,
                 paused,
+                hero_glass,
             )));
 
     let played_opt = format_played_opt(game.playtime_minutes);
@@ -678,7 +683,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                     .center_y()
                     .child(
                         text(val)
-                            .font(type_title().features("'tnum' 1"))
+                            .font(type_tabular(type_title()))
                             .color(FG)
                             .truncate(),
                     ),
@@ -747,6 +752,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                     .px(12.0)
                     .radius(RADIUS_PILL)
                     .fill(warn().alpha(0.14))
+                    .border(1.0, warn_border())
                     .child(
                         text("Your drive ran hot and slowed this game.")
                             .font(type_small())
@@ -785,7 +791,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                 .h_full()
                 .min_h(HERO_MIN_H)
                 .pt(56.0)
-                .px(GAME_EDGE)
+                .px(PAGE_GUTTER)
                 .pb(20.0)
                 .justify_between()
                 .gap(16.0)
@@ -830,13 +836,13 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
             .w(0.0)
             .grow(1.15)
             .min_w(340.0)
-            .gap(14.0)
+            .gap(12.0)
             .child(performance_card(s, &game));
         let props_card = properties_card(s, &game).transition(card_enter);
         let lower_cards = row()
             .w_full()
-            .px(GAME_EDGE)
-            .gap(14.0)
+            .px(PAGE_GUTTER)
+            .gap(12.0)
             .items_start()
             .flex_wrap()
             .child(left_col)
@@ -860,7 +866,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                     .px(16.0)
                     .radius(RADIUS_PILL)
                     .fill(glass_control_fill())
-                    .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+                    .border(1.0, control_border())
                     .child(text(msg.clone()).font(type_small()).color(FG).truncate()),
             ),
         );

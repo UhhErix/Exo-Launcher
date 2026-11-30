@@ -2778,7 +2778,7 @@ pub fn incoming_call_overlay(s: &AppState) -> Option<El> {
                         .child(icon_phone_off(15.0, FG)),
                 ),
         );
-    card = apply_glass_over(card, ExoGlass::Notice, crate::shell::top_bar_backdrop(s));
+    card = apply_glass_over(card, ExoGlass::Notice, crate::shell::top_bar_backdrop(s)).raise();
     Some(card)
 }
 

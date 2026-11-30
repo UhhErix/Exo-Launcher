@@ -159,7 +159,7 @@ pub fn exo_play_button(key: &'static str, label: &'static str, icon: Option<El>)
         .press_scale(PRESS_SCALE)
         .h(40.0)
         .min_w(112.0)
-        .px(24.0)
+        .px(crate::tokens::pill_pad_x(40.0, 24.0))
         .gap(8.0)
         .justify_center()
         .center_y()
@@ -171,6 +171,7 @@ pub fn exo_play_button(key: &'static str, label: &'static str, icon: Option<El>)
         .motion(SPRING_QUICK);
     if let Some(ic) = icon {
         btn = btn.child(ic);
+        btn = btn.pl(crate::tokens::pill_icon_pad(40.0, 14.0));
     }
     btn.child(text(label).font(type_section()).color(PRIMARY_FG))
 }
@@ -285,7 +286,7 @@ pub fn nav_tab(key: &'static str, label: &'static str, active: bool, icon: El) -
 }
 
 pub fn danger_button(key: &'static str, label: &'static str, icon: Option<El>) -> El {
-    Btn::danger(key, label).icon_opt(icon).build()
+    danger_button_dyn(key, label, icon)
 }
 
 pub fn discount_badge(discount: i32) -> El {

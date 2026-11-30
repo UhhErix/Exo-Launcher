@@ -119,7 +119,7 @@ public static partial class MainWindow
 
     internal static string CaptureFont()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "Geist-Variable.ttf");
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "KatagamiSans-Variable.ttf");
         return File.Exists(path) ? path : "";
     }
 

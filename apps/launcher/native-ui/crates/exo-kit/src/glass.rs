@@ -37,9 +37,8 @@ pub enum ExoGlass {
 impl ExoGlass {
     pub fn still_fill(self) -> Color {
         match self {
-            Self::Menu | Self::Popover | Self::Panel | Self::Sheet | Self::Notice => {
-                glass_still_panel_fill()
-            }
+            Self::Menu | Self::Popover => crate::tokens::surface_floating(),
+            Self::Panel | Self::Sheet | Self::Notice => glass_still_panel_fill(),
             Self::Bar | Self::Control | Self::ClearMedia => glass_still_control_fill(),
             Self::Tinted(color) => color.alpha(0.84),
         }
@@ -59,29 +58,27 @@ impl ExoGlass {
         const LIGHT_ANGLE: f32 = -std::f32::consts::FRAC_PI_4 * 3.0;
         match self {
             Self::Bar => LiquidGlass::clear()
-                .frost(10.0)
-                .saturation(1.55)
-                .refraction(0.55)
-                .bevel(5.0)
+                .frost(6.0)
+                .saturation(1.45)
+                .refraction(1.9)
+                .bevel(10.0)
                 .dispersion(0.0)
-                .rim_width(1.0)
-                .rim(0.18, 0.08, 0.09)
+                .rim(0.42, 0.13, 0.16)
                 .sheen(0.0, 0.0)
-                .specular(0.42, LIGHT_ANGLE)
+                .specular(1.40, LIGHT_ANGLE)
                 .tint(BG.alpha(0.46))
                 .still(self.still_fill())
                 .cursor_light(false)
                 .shadow(false),
             Self::Control => LiquidGlass::clear()
-                .frost(9.5)
-                .saturation(1.52)
-                .refraction(0.52)
-                .bevel(5.0)
+                .frost(5.5)
+                .saturation(1.45)
+                .refraction(1.85)
+                .bevel(9.5)
                 .dispersion(0.0)
-                .rim_width(1.0)
-                .rim(0.18, 0.08, 0.09)
+                .rim(0.40, 0.12, 0.15)
                 .sheen(0.0, 0.0)
-                .specular(0.40, LIGHT_ANGLE)
+                .specular(1.35, LIGHT_ANGLE)
                 .tint(BG.alpha(0.46))
                 .still(self.still_fill())
                 .cursor_light(false)
@@ -155,9 +152,14 @@ pub fn apply_glass(el: El, surface: ExoGlass) -> El {
 }
 
 pub fn apply_glass_over(el: El, surface: ExoGlass, backdrop: GlassBackdrop) -> El {
-    match backdrop {
-        GlassBackdrop::Media => apply_glass(el, surface),
-        GlassBackdrop::Black => el
+    match (backdrop, surface) {
+        (GlassBackdrop::Media, _) | (_, ExoGlass::Menu | ExoGlass::Popover) => {
+            apply_glass(el, surface)
+        }
+        (GlassBackdrop::Black, ExoGlass::Control | ExoGlass::Bar) => el
+            .fill(crate::tokens::surface_control())
+            .border(1.0, surface.amoled_border()),
+        (GlassBackdrop::Black, _) => el
             .fill(surface.still_fill())
             .border(1.0, surface.amoled_border()),
     }
@@ -352,11 +354,16 @@ mod tests {
             })
             .map(|i| i.fill)
             .collect();
+        let pill = crate::tokens::surface_control();
+        let pa = pill.a;
         assert!(
-            pill_fills
-                .iter()
-                .any(|f| f[0] == 0.0 && f[1] == 0.0 && f[2] == 0.0 && f[3] == 1.0),
-            "over-black pill must render pure #000000 fill: {pill_fills:?}"
+            pill_fills.iter().any(|f| {
+                (f[0] - pill.r * pa).abs() < 1e-4
+                    && (f[1] - pill.g * pa).abs() < 1e-4
+                    && (f[2] - pill.b * pa).abs() < 1e-4
+                    && (f[3] - pa).abs() < 1e-4
+            }),
+            "over-black pill must render surface_control() fill: {pill_fills:?}"
         );
 
         rt.update(|s, _| *s = true);

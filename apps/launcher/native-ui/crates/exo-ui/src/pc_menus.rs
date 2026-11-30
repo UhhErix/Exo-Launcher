@@ -4,12 +4,12 @@ use crate::shell::release_slider;
 use crate::state::{AppState, Room};
 use exo_kit::{
     BG, BadgeTone, Btn, BtnKind, ExoGlass, ExoScrollBar, FG, GlassBackdrop, IconBtn, PAGE_GUTTER,
-    PAGE_SCROLL_FADE_BOTTOM, RADIUS_CARD, RADIUS_PANEL, ROW_CONTROL_GAP, ROW_GAP, ROW_MIN_H,
-    ROW_PAD_Y, Switch, TITLEBAR_HEIGHT, apply_glass_over, bad, card_border, divider, fg_muted,
-    glass_still_panel_fill, good, icon_check, icon_chevron_down, icon_close, icon_cpu,
-    icon_hard_drive, icon_monitor, modal_card_transition, popover_transition_for, progress_bar,
-    progress_bar_fill, scaled, scrim_fill, slider_range, status_badge, type_body, type_control,
-    type_page, type_section, type_small, type_title, warn,
+    PAGE_SCROLL_FADE_BOTTOM, RADIUS_PANEL, ROW_CONTROL_GAP, ROW_GAP, ROW_MIN_H, ROW_PAD_Y, Switch,
+    TITLEBAR_HEIGHT, apply_glass_over, bad, card_border, divider, fg_muted, good, icon_check,
+    icon_chevron_down, icon_close, icon_cpu, icon_hard_drive, icon_monitor, modal_card_transition,
+    popover_transition_for, progress_bar, progress_bar_fill, scaled, scrim_fill, slider_range,
+    status_badge, type_body, type_control, type_page, type_section, type_small, type_tabular,
+    type_title, warn,
 };
 use exo_rpc::{AutopilotReport, DriverProgress, DriverState, OutputColor};
 use rune::{Align, Cursor, El, Key, ScrollFade, ScrollSpec, Side, TextStyle, col, el, row, text};
@@ -814,7 +814,7 @@ fn session_report_row(item: &AutopilotReport) -> El {
         Some(stats),
         None,
         text(format!("{} min", item.minutes.round().max(1.0) as i64))
-            .font(type_small().features("'tnum' 1"))
+            .font(type_tabular(type_small()))
             .color(fg_muted()),
     )
 }
@@ -1006,7 +1006,7 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
             .gap(6.0)
             .px(14.0)
             .py(14.0)
-            .radius(RADIUS_CARD)
+            .radius(exo_kit::nested_radius(RADIUS_PANEL, 1.0, 6.0))
             .fill(BG.alpha(0.5))
             .border(1.0, card_border());
         for st in stages {
@@ -1618,15 +1618,19 @@ fn popover_single_action(s: &AppState, which: PcPartMenu) -> Option<El> {
 fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> El {
     let facts = crate::pc_ai::part_facts(s, which);
     let (bindings, series, range, graph_label) = popover_series_and_bindings(s, which);
+    let popover_max_w = if s.chrome.top_bar_width > 0.0 {
+        (s.chrome.top_bar_width - 48.0).max(0.0)
+    } else {
+        scaled(420.0)
+    };
     let head = col()
         .w_full()
-        .fill(glass_still_panel_fill())
         .child(
             row()
                 .w_full()
-                .pt(10.0)
+                .pt(12.0)
                 .px(16.0)
-                .pb(8.0)
+                .pb(10.0)
                 .justify_between()
                 .center_y()
                 .child(text(facts.title).font(type_section()).color(FG))
@@ -1663,7 +1667,7 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
         .child(
             text("")
                 .live_text(&bindings.secondary_a)
-                .font(type_small().features("'tnum' 1"))
+                .font(type_tabular(type_small()))
                 .color(fg_muted())
                 .w_full()
                 .truncate_fade(),
@@ -1675,7 +1679,7 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
         hero = hero.child(
             text("")
                 .live_text(&bindings.secondary_b)
-                .font(type_small().features("'tnum' 1"))
+                .font(type_tabular(type_small()))
                 .color(fg_muted())
                 .w_full()
                 .truncate_fade(),
@@ -1690,15 +1694,16 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
         list = list.child(
             row()
                 .w_full()
-                .py(5.0)
+                .py(6.0)
                 .gap(16.0)
                 .items_start()
                 .justify_between()
                 .child(text(label).font(type_small()).color(fg_muted()))
                 .child(
                     text(value)
-                        .font(type_small().features("'tnum' 1"))
+                        .font(type_tabular(type_small()))
                         .color(FG)
+                        .align(Align::End)
                         .wrap()
                         .min_w(0.0)
                         .shrink(),
@@ -1785,7 +1790,8 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
     let panel = apply_glass_over(
         col()
             .key("pc-facts-pop")
-            .w(scaled(400.0))
+            .w(scaled(420.0))
+            .max_w(popover_max_w)
             .radius(RADIUS_PANEL)
             .continuous_corners()
             .clip_rounded(RADIUS_PANEL)
@@ -1810,7 +1816,7 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
             .child(body.amoled_scroll_bar())
             .children(footer),
         ExoGlass::Popover,
-        GlassBackdrop::Black,
+        GlassBackdrop::Media,
     );
     el().key("pc-facts-root")
         .absolute(0.0, 0.0)
@@ -1819,7 +1825,7 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
             s.pc.part_menu = None;
             s.pc.armed_confirm = None;
         })
-        .modal_live(["top-bar", anchor])
+        .modal_live(["top-bar"])
         .child(panel)
 }
 
@@ -1842,8 +1848,9 @@ fn board_menu_body(s: &AppState) -> El {
                 .child(text(label).font(type_small()).color(fg_muted()))
                 .child(
                     text(value)
-                        .font(type_small().features("'tnum' 1"))
+                        .font(type_tabular(type_small()))
                         .color(FG)
+                        .align(Align::End)
                         .wrap()
                         .min_w(0.0)
                         .shrink(),
@@ -1990,7 +1997,6 @@ pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
         };
         let head = col()
             .w_full()
-            .fill(glass_still_panel_fill())
             .child(
                 row()
                     .w_full()
@@ -2329,5 +2335,115 @@ mod tests {
         rt.pointer_up(bx, by);
         rt.frame(2.0 / 60.0);
         assert_eq!(rt.state.pc.gpu_driver_branch, "studio");
+    }
+
+    #[test]
+    fn live_part_popover_light_dismisses_on_escape_and_outside_click() {
+        let mut s = AppState::default();
+        s.switch_room(Room::ExoAi);
+        s.pc.part_menu = Some(PcPartMenu::Cpu);
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.on_key = Some(crate::on_key);
+        let mut t = 0.0;
+        for _ in 0..3 {
+            rt.frame(t);
+            rt.settle_all();
+            t += 1.0 / 60.0;
+        }
+        rt.frame(t);
+        assert!(rt.presented("pc-facts-pop").is_some());
+
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(t + 1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(t + 2.0 / 60.0);
+        assert_eq!(
+            rt.state.pc.part_menu, None,
+            "Escape must dismiss the live part popover"
+        );
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("live-tile-cpu"),
+            "Escape must return focus to the tile"
+        );
+
+        rt.update(|st, _| st.pc.part_menu = Some(PcPartMenu::Cpu));
+        t += 4.0 / 60.0;
+        rt.frame(t);
+        rt.settle_all();
+        rt.frame(t + 1.0 / 60.0);
+        let (pop, _) = rt.presented("pc-facts-pop").expect("live part popover");
+        let (ox, oy) = (pop[0] + pop[2] + 120.0, pop[1] + pop[3] + 120.0);
+        assert!(
+            ox < pop[0] || ox > pop[0] + pop[2] || oy < pop[1] || oy > pop[1] + pop[3],
+            "outside point must be clear of the popover"
+        );
+        rt.pointer_move(ox, oy);
+        rt.pointer_down(ox, oy);
+        rt.pointer_up(ox, oy);
+        rt.frame(t + 2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(t + 3.0 / 60.0);
+        assert_eq!(
+            rt.state.pc.part_menu, None,
+            "a click outside must dismiss the live part popover"
+        );
+
+        rt.update(|st, _| {
+            st.pc.part_menu = Some(PcPartMenu::Cpu);
+            st.switch_room(Room::ExoAi);
+        });
+        t += 6.0 / 60.0;
+        rt.frame(t);
+        rt.settle_all();
+        rt.frame(t + 1.0 / 60.0);
+        let (nx, ny) = rt.find("nav-devices").expect("Devices nav tab");
+        rt.pointer_move(nx, ny);
+        rt.pointer_down(nx, ny);
+        rt.pointer_up(nx, ny);
+        rt.frame(t + 2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(t + 3.0 / 60.0);
+        assert_eq!(
+            rt.state.pc.part_menu, None,
+            "clicking a live top-bar tab must dismiss the live part popover"
+        );
+        assert_eq!(
+            rt.state.room,
+            Room::Devices,
+            "clicking a live top-bar tab must still navigate"
+        );
+
+        let mut s2 = AppState::with_demo_games();
+        s2.switch_room(Room::ExoAi);
+        let mut rt2 = Runtime::new(s2, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt2.on_key = Some(crate::on_key);
+        let mut t2 = 0.0;
+        for _ in 0..3 {
+            rt2.frame(t2);
+            rt2.settle_all();
+            t2 += 1.0 / 60.0;
+        }
+        rt2.frame(t2);
+        rune::motion_gate::Run::tap(&mut rt2, "live-tile-cpu");
+        for _ in 0..3 {
+            rt2.frame(t2);
+            rt2.settle_all();
+            t2 += 1.0 / 60.0;
+        }
+        assert_eq!(rt2.state.pc.part_menu, Some(PcPartMenu::Cpu));
+        rune::motion_gate::Run::tap(&mut rt2, "live-tile-cpu");
+        for _ in 0..3 {
+            rt2.frame(t2);
+            rt2.settle_all();
+            t2 += 1.0 / 60.0;
+        }
+        assert_eq!(
+            rt2.state.pc.part_menu, None,
+            "clicking the same tile again must toggle its popover closed"
+        );
     }
 }

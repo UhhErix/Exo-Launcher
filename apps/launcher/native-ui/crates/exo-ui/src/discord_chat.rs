@@ -5330,6 +5330,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             ExoGlass::Menu,
             GlassBackdrop::Black,
         )
+        .raise()
         .child(
             menu_item_row("dc-pm-drop-hint", "Upload a file", icon_paperclip(14.0, FG)).on_press(
                 |s: &mut AppState| {
@@ -5409,7 +5410,8 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                     .transition(popover_transition_from(rune::Vec2::new(0.0, 0.0))),
                 ExoGlass::Menu,
                 GlassBackdrop::Black,
-            );
+            )
+            .raise();
             for (oi, opt) in comp.options.iter().enumerate() {
                 let cid = msg.channel_id.clone();
                 let mid = msg.id.clone();
@@ -5510,7 +5512,8 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 .transition(popover_transition_from(rune::Vec2::new(1.0, 1.0))),
             ExoGlass::Menu,
             GlassBackdrop::Black,
-        );
+        )
+        .raise();
         for &(em, em_name) in QUICK_EMOJIS {
             let cid_q = cid.clone();
             let mid_q = mid.clone();
@@ -5589,6 +5592,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             ExoGlass::Menu,
             GlassBackdrop::Black,
         )
+        .raise()
         .child(
             menu_item_row("dc-image-menu-copy", "Copy image", icon_copy(13.0, FG))
                 .on_press(move |s: &mut AppState| s.discord_image_action("copy", &copy_src)),
@@ -5711,6 +5715,63 @@ mod tests {
     use exo_rpc::{DiscordMessage, DiscordUser};
     use rune::render::KIND_GLYPH;
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+    #[test]
+    fn discord_message_context_menu_hits_above_the_timeline() {
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = true;
+        s.switch_room(Room::Discord);
+        s.open_discord_guild("g-exo");
+        s.open_discord_channel("ch-general");
+        let msg = s
+            .discord
+            .chat
+            .messages_by_channel
+            .get("ch-general")
+            .and_then(|v| v.first())
+            .cloned()
+            .unwrap();
+        let mine = s
+            .discord
+            .home
+            .me
+            .as_ref()
+            .is_some_and(|m| m.id == msg.author.id);
+        s.open_context_menu(
+            crate::state::ContextMenuTarget::DiscordMessage {
+                channel_id: "ch-general".into(),
+                guild_id: s.discord.active_guild_id.clone(),
+                message_id: msg.id.clone(),
+                author_id: msg.author.id.clone(),
+                author_name: msg.display_name().to_string(),
+                content: msg.content.clone(),
+                mine,
+                pinned: msg.pinned,
+            },
+            560.0,
+            300.0,
+        );
+
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (menu_rect, _) = rt
+            .presented("exo-ctx-menu")
+            .expect("context menu presented");
+        let cx = menu_rect[0] + menu_rect[2] * 0.5;
+        let cy = menu_rect[1] + menu_rect[3] * 0.5;
+        let picked = rt
+            .element_at(cx, cy)
+            .expect("context menu centre must hit an element");
+        let key = picked.key().unwrap_or_default();
+        assert!(
+            picked.path().contains("exo-ctx-menu") && !key.starts_with("dc-msg-row-"),
+            "menu centre must hit the context menu, got path {} key {key}",
+            picked.path()
+        );
+    }
 
     #[test]
     fn discord_messages_are_selectable_and_copyable() {

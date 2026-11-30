@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **The quiet Exo look is back.** Exo's monochrome look is back on a near-black “Void” background, with the new Katagami typeface and original icons. Settings is one roomy column again, Devices cards are bigger, PC spec popovers and Discord menus are fixed so menus no longer appear behind chats, the opening animation plays again, and concentric corners and balanced pill buttons complete the look. _Checked in code only._
+
 ## 4.1.0 — November 29, 2026
 - **Exo is now 0.2 beta.** Build `4.1.0` reads as `0.2 beta` in Settings › About, What's New, Setup, and Windows' Installed apps. Report anything odd from Settings › About › Report a problem. _Checked in code only._
 - **True `#000000` AMOLED UI and zero-pass adaptive liquid glass.** Resting rooms, cards, menus, sheets, and modals now sit on true `#000000` black with crisp 1px architectural borders, critically-damped springs, compact zero-scroll bento layouts across bounded pages, and a thin floating custom scrollbar; adaptive liquid glass emits zero GPU blur passes over black, activates only over live art or media, and removes cursor-follow shine and fake drop shadows. _Checked in code only._

@@ -3,9 +3,9 @@ use crate::glass::{ExoGlass, GlassBackdrop, apply_glass_over};
 use crate::icons::{icon_check, icon_chevron_right};
 use crate::tokens::{
     DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MENU_ROW_GAP, MENU_ROW_MIN_H,
-    MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, RADIUS_CARD, RADIUS_SMALL, ROW_PRESS_SCALE,
-    SPRING_BASE, SPRING_QUICK, TRANSPARENT, bad, fg_muted, focus_ring_color, hairline, hover_fill,
-    pressed_fill, selected_fill, type_control, type_small,
+    MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, RADIUS_CARD, ROW_PRESS_SCALE, SPRING_BASE,
+    SPRING_QUICK, TRANSPARENT, bad, fg_muted, focus_ring_color, hairline, hover_fill,
+    nested_radius, pressed_fill, selected_fill, type_control, type_small,
 };
 use rune::{Align, Cursor, El, Key, Side, Tx, Vec2, col, el, row, text};
 use std::rc::Rc;
@@ -236,7 +236,7 @@ fn build_menu_rows<S: 'static>(
                     .px(MENU_ROW_PAD_X)
                     .gap(MENU_ROW_GAP)
                     .center_y()
-                    .radius(RADIUS_SMALL)
+                    .radius(nested_radius(RADIUS_CARD + 2.0, 1.0, MENU_SURFACE_PAD))
                     .continuous_corners()
                     .hit()
                     .disabled(disabled)
@@ -491,6 +491,7 @@ fn build_context_menu_layers<S: 'static>(
     );
 
     let mut main_menu = glass_menu_surface(format!("{id}-menu"), width, origin, backdrop)
+        .raise()
         .role("menu")
         .focus_group()
         .anchored_fit(anchor_key, side, align, gap)
@@ -521,6 +522,7 @@ fn build_context_menu_layers<S: 'static>(
             Vec2::new(0.0, 0.0),
             backdrop,
         )
+        .raise()
         .role("menu")
         .focus_group()
         .anchored_fit(trigger_key, Side::Right, Align::Start, 4.0)

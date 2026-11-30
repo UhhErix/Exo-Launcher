@@ -1508,6 +1508,8 @@ public sealed partial class WebHostBridge
 
         var skipDeps = ReadBool(p, hasParams, "skipDeps") == true;
         var result = await _services.Launcher.LaunchAsync(game, skipDeps).ConfigureAwait(true);
+        if (!result.Ok && Helpers.HostMode.IsDisposable && string.Equals(result.Message, Helpers.HostMode.Refusal, StringComparison.Ordinal))
+            result = result.WithReason(Helpers.HostMode.RefusalReason);
         NoteSteamPlayAnswer(result);
         // A saved launch option this Play left out for the game's anti-cheat: said once on the game's page as it runs.
         if (result.Ok && _services.Launcher.TakeDroppedNote(game.Id) is { } dropped) steamNote ??= dropped;
@@ -3577,6 +3579,7 @@ public sealed partial class WebHostBridge
         needsDependencies = result.NeedsDependencies,
         missingDependencies = MapMissingDeps(result.MissingDependencies),
         offline = result.OfflineStore,
+        reason = result.Reason,
     };
 
     private static object MapMissingDeps(IReadOnlyList<DependencyInfo> deps) =>

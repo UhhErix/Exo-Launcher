@@ -444,7 +444,7 @@ pub(crate) fn device_hero_media(
     } else {
         fallback
     };
-    let mut box_el = el().w_full().max_w(320.0).h(184.0).center().child(inner);
+    let mut box_el = el().w_full().max_w(320.0).h(220.0).center().child(inner);
     if let Some(id) = flight_id {
         box_el = box_el.matched(id).motion(SPRING_FLIGHT);
     }
@@ -503,7 +503,7 @@ fn device_page_shell_inner(
         .child(
             col()
                 .w_full()
-                .h(208.0)
+                .h(252.0)
                 .px(CARD_PAD_X)
                 .py(CARD_PAD_Y)
                 .center()
@@ -2152,7 +2152,7 @@ pub fn audio_page(
         col_a.push(device_panel("Sound", sound));
     }
     if let (Some(_), Some(ep)) = (output, s.pc.audio.as_ref().and_then(|a| a.output.as_ref())) {
-        col_b.push(endpoint_panel(s, "Output", true, ep));
+        col_a.push(endpoint_panel(s, "Output", true, ep));
     }
     if let (Some(_), Some(ep)) = (mic, s.pc.audio.as_ref().and_then(|a| a.mic.as_ref())) {
         col_b.push(endpoint_panel(s, "Microphone", false, ep));

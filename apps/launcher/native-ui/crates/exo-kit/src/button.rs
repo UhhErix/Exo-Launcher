@@ -5,7 +5,7 @@ use crate::tokens::{
     ICON_BTN_SIZE_COMPACT, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, SPRING_BASE, SPRING_QUICK,
     TRANSPARENT, bad, control_border, danger_armed_hover_fill, danger_armed_press_fill,
     danger_hover_fill, danger_press_fill, focus_ring_color, glass_still_control_fill, hover_fill,
-    pressed_fill, primary_hover_fill, primary_press_fill, type_control,
+    pill_icon_pad, pill_pad_x, pressed_fill, primary_hover_fill, primary_press_fill, type_control,
 };
 use rune::{Color, Cursor, El, LoopSpec, Tx, el, row, text};
 
@@ -230,12 +230,16 @@ impl Btn {
         let interactive = !self.disabled && !self.busy;
         let ink = button_ink(self.kind, self.armed);
         let aria = self.aria_label.unwrap_or_else(|| self.label.clone());
+        let has_leading_icon = !self.busy && self.icon.is_some();
+        let pill_h = self.size.height();
+        let pill_pad = self.size.pad_x();
+        let pill_icon = self.size.icon_size();
         let mut node = row()
             .key(self.key.clone())
             .role("button")
             .label(aria)
-            .h(self.size.height())
-            .px(self.size.pad_x())
+            .h(pill_h)
+            .px(pill_pad_x(pill_h, pill_pad))
             .gap(BTN_GAP)
             .justify_center()
             .center_y()
@@ -270,6 +274,10 @@ impl Btn {
         }
 
         node = apply_button_surface(node, self.kind, self.glass, self.armed, interactive);
+
+        if has_leading_icon {
+            node = node.pl(pill_icon_pad(pill_h, pill_icon));
+        }
 
         if self.busy {
             node = node.child(spinner(
@@ -554,7 +562,7 @@ impl Chip {
             .checked(self.active)
             .focus_selected(self.active)
             .h(CHIP_H)
-            .px(CHIP_PAD_X)
+            .px(pill_pad_x(CHIP_H, CHIP_PAD_X))
             .gap(BTN_GAP)
             .justify_center()
             .center_y()

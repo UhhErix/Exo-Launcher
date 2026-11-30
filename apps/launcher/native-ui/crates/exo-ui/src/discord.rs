@@ -6478,11 +6478,7 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
         }
     }
 
-    Some(apply_glass_over(
-        body,
-        ExoGlass::Popover,
-        GlassBackdrop::Black,
-    ))
+    Some(apply_glass_over(body, ExoGlass::Popover, GlassBackdrop::Black).raise())
 }
 
 pub fn overlay_layers(s: &AppState) -> Vec<El> {
@@ -6517,6 +6513,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
             ExoGlass::Menu,
             GlassBackdrop::Black,
         )
+        .raise()
         .child(
             row()
                 .grow(1.0)

@@ -2005,7 +2005,7 @@ fn immersion_up_next_strip(s: &AppState, tracks: &[&PlayerTrack], scale: f32) ->
             .gap(10.0)
             .radius(RADIUS_CARD)
             .continuous_corners()
-            .fill(Color::BLACK.alpha(0.34))
+            .fill(BG.alpha(0.34))
             .border(1.0, FG.alpha(0.12))
             .center_y()
             .child(render_art(

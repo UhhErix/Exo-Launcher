@@ -165,15 +165,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 pub use types::{
-    ActionResult, ArtBase, CapLabActionReply, CapLabArmMetrics, CapLabStatus, ExoAccountState,
-    FolderArtReply, FrameCapBackend, FrameCapStutter, FrameCapStutterBreakdown, FrameCapSuggestion,
-    FrameCapTier, FrameGenRoute, Game, GameExtras, GameFrameCap, GameFrameGen, GameGetReply,
-    GameProperties, GamePropertySetReply, GameVariant, HostContract, HostEvent, InstallProgress,
-    KeyPreview, LauncherSettings, LibraryFolder, LibraryPayload, LibraryRefreshAllReply,
-    PickPathReply, RiotAccounts, RiotSavedAccount, StoreAccountsReply, StoreArt, StoreGame,
-    StoreGift, StoreGifts, StoreHome, StoreLowest, StoreMedia, StoreOffer, StoreOtherOffers,
-    StoreRecentReviews, StoreSearchReply, StoreShelf, StoreSpec, StoreTile, StoreWishlistReply,
-    UninstallReply,
+    ACTION_REASON_TEST_INSTANCE, ActionResult, ArtBase, CapLabActionReply, CapLabArmMetrics,
+    CapLabStatus, ExoAccountState, FolderArtReply, FrameCapBackend, FrameCapStutter,
+    FrameCapStutterBreakdown, FrameCapSuggestion, FrameCapTier, FrameGenRoute, Game, GameExtras,
+    GameFrameCap, GameFrameGen, GameGetReply, GameProperties, GamePropertySetReply, GameVariant,
+    HostContract, HostEvent, InstallProgress, KeyPreview, LauncherSettings, LibraryFolder,
+    LibraryPayload, LibraryRefreshAllReply, PickPathReply, RiotAccounts, RiotSavedAccount,
+    StoreAccountsReply, StoreArt, StoreGame, StoreGift, StoreGifts, StoreHome, StoreLowest,
+    StoreMedia, StoreOffer, StoreOtherOffers, StoreRecentReviews, StoreSearchReply, StoreShelf,
+    StoreSpec, StoreTile, StoreWishlistReply, UninstallReply,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -2512,6 +2512,18 @@ mod tests {
                 "Rust calls undeclared host method: {method}"
             );
         }
+    }
+
+    #[test]
+    fn action_result_carries_a_structured_reason() {
+        let refused: ActionResult = serde_json::from_str(
+            r#"{"ok":false,"message":"A test instance changes nothing on this PC.","reason":"test-instance"}"#,
+        )
+        .expect("refusal with a reason");
+        assert_eq!(refused.reason.as_deref(), Some(ACTION_REASON_TEST_INSTANCE));
+        let plain: ActionResult = serde_json::from_str(r#"{"ok":false,"message":"nope"}"#)
+            .expect("reply without a reason");
+        assert_eq!(plain.reason, None);
     }
 
     #[test]

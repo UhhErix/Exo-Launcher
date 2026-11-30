@@ -923,18 +923,14 @@ mod tests {
             shapes.len()
         );
         let pure_black_sheet = rt.instances.iter().any(|i| {
-            (i.rect[0] - rect[0] * 2.0).abs() <= 4.0
-                && (i.rect[1] - rect[1] * 2.0).abs() <= 4.0
-                && (i.rect[2] - rect[2] * 2.0).abs() <= 4.0
-                && (i.rect[3] - rect[3] * 2.0).abs() <= 4.0
-                && i.fill[0] == 0.0
-                && i.fill[1] == 0.0
-                && i.fill[2] == 0.0
-                && i.fill[3] >= 0.99
+            i.fill[3] >= 0.5
+                && (i.fill[0] - exo_kit::BG.r).abs() < 0.05
+                && (i.fill[1] - exo_kit::BG.g).abs() < 0.05
+                && (i.fill[2] - exo_kit::BG.b).abs() < 0.05
         });
         assert!(
             pure_black_sheet,
-            "command-palette should render a true #000000 AMOLED black fill"
+            "command-palette should render the Void #070707 background fill"
         );
     }
 

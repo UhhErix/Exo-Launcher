@@ -1,4 +1,4 @@
-use crate::hw_sensors::{LIVE_SPARK_H, LIVE_SPARK_LEN, LiveTileBindings};
+use crate::hw_sensors::{LIVE_SPARK_H, LIVE_SPARK_LEN, LiveTileBindings, LiveTone};
 use crate::pc_menus::{driver_row_view, menu_btn, menu_btn_builder};
 use crate::pc_state::{
     AutoTuneStageStatus, PcPartMenu, PcTab, compute_initial_auto_tune_stages,
@@ -15,14 +15,14 @@ use crate::shaders_board::{
 };
 use crate::state::{AppState, HostStatus, title_hue};
 use exo_kit::{
-    ACTIVITY_PERIOD, BG, BadgeTone, Btn, ExoScrollBar, FG, GAP, PAGE_GUTTER, PRESS_SCALE,
-    PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_MOVE, SPRING_PRESS,
-    SPRING_QUICK, SPRING_SMOOTH, STAGGER_STEP, TITLEBAR_HEIGHT, art_ring, bad, card_border,
-    fg_faint, fg_muted, float_line, glass_rim, glass_still_control_fill, good, hover_fill,
-    icon_check, icon_chevron_right, icon_cpu, icon_gamepad, icon_hard_drive, icon_link,
+    ACTIVITY_PERIOD, BG, BadgeTone, Btn, CARD_PAD_Y, ExoScrollBar, FG, GAP, PAGE_GUTTER,
+    PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_MOVE,
+    SPRING_PRESS, SPRING_QUICK, SPRING_SMOOTH, STAGGER_STEP, TITLEBAR_HEIGHT, art_ring, bad,
+    card_border, fg_faint, fg_muted, float_line, glass_rim, glass_still_control_fill, good,
+    hover_fill, icon_check, icon_chevron_right, icon_cpu, icon_gamepad, icon_hard_drive, icon_link,
     icon_monitor, icon_server, icon_zap, pressed_fill, primary_button, progress_bar, scaled,
     scrim_fill, selected_fill, status_badge, subtle_fill, surface_card, track_fill, type_body,
-    type_control, type_page, type_section, type_small, type_title, warn,
+    type_control, type_page, type_section, type_small, type_stat_num, type_title, warn,
 };
 use exo_rpc::{DriverEntry, RuntimeItem, RuntimesProgress, TunePart};
 use rune::{
@@ -813,12 +813,15 @@ fn live_sparkline_view(key: &'static str, bindings: &LiveTileBindings) -> El {
         .items_end()
         .inert();
     for slot in bindings.spark_offsets.iter().take(LIVE_SPARK_LEN) {
-        let bar = el()
+        let mut bar = el()
             .w_full()
             .h(LIVE_SPARK_H)
             .radius(1.0)
-            .live_fill(&bindings.spark_color)
+            .fill(fg_faint())
             .live_offset(slot);
+        if matches!(bindings.tone, LiveTone::Warn | LiveTone::Bad) {
+            bar = bar.live_fill(&bindings.spark_color);
+        }
         bars = bars.child(el().grow(1.0).h(LIVE_SPARK_H).clip_rounded(0.0).child(bar));
     }
     bars
@@ -863,7 +866,7 @@ fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
         .grow(1.0)
         .min_w(0.0)
         .px(16.0)
-        .py(14.0)
+        .py(CARD_PAD_Y)
         .gap(6.0)
         .radius(RADIUS_PANEL)
         .continuous_corners()
@@ -897,7 +900,15 @@ fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
                         .center_y()
                         .min_w(0.0)
                         .child(el().size(15.0, 15.0).center().child(icon))
-                        .child(text(title).font(type_control()).color(FG).truncate()),
+                        .child(
+                            text(title)
+                                .font(TextStyle {
+                                    weight: 500.0,
+                                    ..type_small()
+                                })
+                                .color(fg_muted())
+                                .truncate(),
+                        ),
                 )
                 .child(icon_chevron_right(13.0, if open { FG } else { fg_faint() })),
         )
@@ -905,42 +916,38 @@ fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
             text("")
                 .key(format!("{key}-val"))
                 .live_text(&bindings.primary)
-                .font(TextStyle::new(scaled(24.0), 650.0).features("'tnum' 1"))
+                .font(type_stat_num())
                 .color(bindings.tone.value_color())
-                .min_h(30.0)
+                .w_full()
+                .truncate_fade(),
+        );
+
+    let details = col()
+        .w_full()
+        .gap(1.0)
+        .child(
+            text("")
+                .key(format!("{key}-sub-a"))
+                .live_text(&bindings.secondary_a)
+                .font(type_small())
+                .color(fg_muted())
                 .w_full()
                 .truncate_fade(),
         )
         .child(
-            col()
+            text("")
+                .key(format!("{key}-sub-b"))
+                .live_text(&bindings.secondary_b)
+                .font(type_small())
+                .color(fg_muted())
                 .w_full()
-                .gap(1.0)
-                .min_h(34.0)
-                .child(
-                    text("")
-                        .key(format!("{key}-sub-a"))
-                        .live_text(&bindings.secondary_a)
-                        .font(type_small().features("'tnum' 1"))
-                        .color(fg_muted())
-                        .min_h(16.0)
-                        .w_full()
-                        .truncate_fade(),
-                )
-                .child(
-                    text("")
-                        .key(format!("{key}-sub-b"))
-                        .live_text(&bindings.secondary_b)
-                        .font(type_small().features("'tnum' 1"))
-                        .color(fg_muted())
-                        .min_h(16.0)
-                        .w_full()
-                        .truncate_fade(),
-                ),
+                .truncate_fade(),
         );
 
     if show_graph {
         card = card.child(live_sparkline_view(key, bindings));
     }
+    card = card.child(details);
 
     if let Some(ref alert) = bindings.alert {
         card = card.child(
@@ -1074,7 +1081,7 @@ fn live_strip_view(s: &AppState) -> El {
                 .key(format!("exo-ai-live-row-{row_idx}"))
                 .w_full()
                 .gap(10.0)
-                .items_stretch()
+                .items_start()
                 .child(game_tile);
             for _ in 0..3 {
                 if let Some(tile) = hw.next() {
@@ -1088,7 +1095,7 @@ fn live_strip_view(s: &AppState) -> El {
                 .key(format!("exo-ai-live-row-{row_idx}"))
                 .w_full()
                 .gap(10.0)
-                .items_stretch();
+                .items_start();
             for tile in hw {
                 bottom = bottom.child(tile);
             }
@@ -1099,7 +1106,7 @@ fn live_strip_view(s: &AppState) -> El {
                 .key(format!("exo-ai-live-row-{row_idx}"))
                 .w_full()
                 .gap(10.0)
-                .items_stretch()
+                .items_start()
                 .child(game_tile),
         );
         row_idx += 1;
@@ -1111,7 +1118,7 @@ fn live_strip_view(s: &AppState) -> El {
             .key(format!("exo-ai-live-row-{row_idx}"))
             .w_full()
             .gap(10.0)
-            .items_stretch();
+            .items_start();
         let mut count = 0usize;
         for _ in 0..cols {
             if let Some(tile) = it.next() {
@@ -1705,13 +1712,13 @@ fn auto_tune_hardware_row(
         let ck = confirm_key.clone();
         let pid_key = part_id.clone();
         let ck_key = confirm_key;
-        let mut btn = menu_btn_builder(
-            format!("ai-tune-{}", if is_cpu { "cpu" } else { "gpu" }),
-            lbl,
-            is_armed,
-            false,
-            blocked,
-        )
+        let tune_key = format!("ai-tune-{}", if is_cpu { "cpu" } else { "gpu" });
+        let mut btn = if is_armed {
+            Btn::primary(tune_key, lbl)
+        } else {
+            Btn::secondary(tune_key, lbl)
+        }
+        .disabled(blocked)
         .on_press_tx(move |s: &mut AppState, tx| {
             if !s.is_confirm_armed(&ck) {
                 s.arm_confirm_key(&ck, tx);
@@ -1719,8 +1726,7 @@ fn auto_tune_hardware_row(
                 s.disarm_confirm();
                 s.run_system_tune_action(&pid, "start");
             }
-        })
-        .w(scaled(264.0));
+        });
         if !blocked {
             btn = btn.on_key(move |s: &mut AppState, ev, tx| {
                 if ev.key == rune::Key::Enter && ev.mods == rune::Mods::default() {
@@ -4976,7 +4982,7 @@ mod tests {
     }
 
     #[test]
-    fn tune_cpu_and_gpu_always_arm_without_changing_width_and_stop_works_via_keyboard_and_a11y() {
+    fn tune_cpu_and_gpu_arm_with_content_sized_buttons_and_stop_works_via_keyboard_and_a11y() {
         let mut s = AppState::default();
         s.pc.auto_tune = Some(exo_rpc::AutoTuneState {
             ok: true,
@@ -5024,7 +5030,11 @@ mod tests {
         );
         assert!(rt.state.is_confirm_armed("tune:ryzen"));
         let (cpu_armed, _) = rt.presented("ai-tune-cpu").expect("ai-tune-cpu armed");
-        assert!((cpu_armed[2] - cpu_before[2]).abs() < 0.5);
+        assert!(cpu_before[2] < 160.0, "Tune CPU should hug its label");
+        assert!(
+            cpu_armed[2] > cpu_before[2],
+            "confirmation should fit its longer label"
+        );
         let a11y_armed = rt.a11y_json();
         assert!(a11y_armed.contains("Start the test? It takes about 78 min"));
 
@@ -5038,7 +5048,11 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.is_confirm_armed("tune:gpu"));
         let (gpu_armed, _) = rt.presented("ai-tune-gpu").expect("ai-tune-gpu armed");
-        assert!((gpu_armed[2] - gpu_before[2]).abs() < 0.5);
+        assert!(gpu_before[2] < 160.0, "Tune GPU should hug its label");
+        assert!(
+            gpu_armed[2] > gpu_before[2],
+            "confirmation should fit its longer label"
+        );
         let a11y_gpu = rt.a11y_json();
         assert!(a11y_gpu.contains("Start the test? It takes about 15 min"));
 

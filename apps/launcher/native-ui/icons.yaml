@@ -1,0 +1,19 @@
+product: Exo Launcher, a Windows gaming launcher
+personality: [calm, precise, technical]
+sizes: [16, 24]
+dir: crates/exo-kit/icons
+avoid: [letters or numbers inside icons, filled duotone styles, perspective]
+
+dna:
+  style: outline
+  stroke: 1.5
+  grid: 24
+  padding: 2
+  keylines: { circle: 20, square: 18, portrait: [16, 20], landscape: [20, 16] }
+  corners: { family: circular, radius: { large: 2, small: 1 }, largeThreshold: 8 }
+  caps: round
+  joins: round
+  angles: [0, 45, 90]
+  detail: low
+  minGap: 2
+  badge: { position: bottom-right, size: 8, gap: 2 }

@@ -7,9 +7,9 @@ use crate::settings_state::{
 use crate::state::AppState;
 use exo_kit::{
     BG, Btn, FG, RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SPRING_BASE, SPRING_QUICK,
-    bad, exo_mark, fg_muted, glass_panel, glass_rim_bottom, glass_rim_top, hover_fill,
-    modal_card_transition, modal_scrim_transition, pressed_fill, scrim_fill, type_body,
-    type_control, type_section, type_small, type_title,
+    bad, control_border, exo_mark, fg_muted, glass_panel, hover_fill, modal_card_transition,
+    modal_scrim_transition, pressed_fill, scrim_fill, type_body, type_control, type_section,
+    type_small, type_title,
 };
 use rune::{El, PasswordInput, col, edit_access, el, row, text, text_input};
 
@@ -70,7 +70,7 @@ pub fn recovery_code_view(s: &AppState, code: &str, for_settings: bool) -> El {
                 .py(6.0)
                 .radius(RADIUS_SMALL)
                 .fill(BG)
-                .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+                .border(1.0, control_border())
                 .child(text(group.to_string()).font(type_section()).color(FG)),
         );
     }

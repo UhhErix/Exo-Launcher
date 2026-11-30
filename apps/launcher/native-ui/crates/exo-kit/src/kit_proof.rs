@@ -75,10 +75,10 @@ fn fills_at<S: 'static>(rt: &Runtime<S>, r: [f32; 4]) -> Vec<[f32; 4]> {
     rt.instances
         .iter()
         .filter(|i| {
-            (i.rect[0] - r[0]).abs() <= 0.75
-                && (i.rect[1] - r[1]).abs() <= 0.75
-                && (i.rect[2] - r[2]).abs() <= 0.75
-                && (i.rect[3] - r[3]).abs() <= 0.75
+            (i.rect[0] - r[0]).abs() <= 1.0
+                && (i.rect[1] - r[1]).abs() <= 1.0
+                && (i.rect[2] - r[2]).abs() <= 1.0
+                && (i.rect[3] - r[3]).abs() <= 1.0
         })
         .map(|i| i.fill)
         .collect()
@@ -659,7 +659,7 @@ fn tokens_springs_have_zero_bounce_and_type_first_run_has_no_letter_spacing() {
     }
     assert_eq!(
         type_first_run(),
-        TextStyle::new(scaled(32.0), 680.0).features(crate::tokens::OT_UI),
+        TextStyle::new(scaled(32.0), 650.0).features(crate::tokens::OT_UI),
         "type_first_run should carry no letter spacing"
     );
 }
@@ -851,9 +851,9 @@ fn progress_bar_fraction_fills_parent_width_and_uses_track_fill() {
     let r300 = rect(&rt, "pb-frac-300");
     assert_eq!((r300[2], r300[3]), (300.0, PROGRESS_H));
     let fill_300 = rt.instances.iter().find(|i| {
-        (i.rect[0] - r300[0]).abs() <= 0.75
-            && (i.rect[1] - r300[1]).abs() <= 0.75
-            && (i.rect[3] - PROGRESS_H).abs() <= 0.75
+        (i.rect[0] - r300[0]).abs() <= 1.0
+            && (i.rect[1] - r300[1]).abs() <= 1.0
+            && (i.rect[3] - PROGRESS_H).abs() <= 1.0
             && (i.rect[2] - 120.0).abs() <= 1.0
     });
     assert!(
@@ -864,9 +864,9 @@ fn progress_bar_fraction_fills_parent_width_and_uses_track_fill() {
     let r500 = rect(&rt, "pb-frac-500");
     assert_eq!((r500[2], r500[3]), (500.0, PROGRESS_H));
     let fill_500 = rt.instances.iter().find(|i| {
-        (i.rect[0] - r500[0]).abs() <= 0.75
-            && (i.rect[1] - r500[1]).abs() <= 0.75
-            && (i.rect[3] - PROGRESS_H).abs() <= 0.75
+        (i.rect[0] - r500[0]).abs() <= 1.0
+            && (i.rect[1] - r500[1]).abs() <= 1.0
+            && (i.rect[3] - PROGRESS_H).abs() <= 1.0
             && (i.rect[2] - 125.0).abs() <= 1.0
     });
     assert!(

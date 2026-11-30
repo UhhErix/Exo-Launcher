@@ -6,7 +6,7 @@ use crate::devices_audio::{
 use crate::shell::release_slider;
 use crate::state::AppState;
 use exo_kit::{
-    BG, BadgeTone, Btn, CARD_PAD_X, CARD_PAD_Y, Chip, EmptyTone, FG, FOCUS_RING_OFFSET,
+    BG, BadgeTone, Btn, CARD_GAP, CARD_PAD_X, CARD_PAD_Y, Chip, EmptyTone, FG, FOCUS_RING_OFFSET,
     FOCUS_RING_WIDTH, ListRow, PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET,
     RADIUS_SMALL, ROW_CONTROL_GAP, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE, SPRING_BASE,
     SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, amoled_card, card_border, chip_row, empty_state,
@@ -18,6 +18,10 @@ use exo_kit::{
 use exo_rpc::keyboard_layouts::{KeyCap, KeyKind, build_keyboard_layout, find_key};
 use exo_rpc::{KeyboardReadReply, PeripheralCard};
 use rune::{Cursor, El, SurfaceFit, col, el, row, text};
+
+const DEVICE_CARD_H: f32 = 360.0;
+const DEVICE_CARD_CHROME_H: f32 = 132.0;
+const DEVICE_MEDIA_MAX_W: f32 = 480.0;
 
 fn connection_label(conn: Option<&str>) -> &'static str {
     match conn.unwrap_or("") {
@@ -288,6 +292,7 @@ fn device_showcase_card_sized(
                 .max_h(max_h)
                 .matched(flight_id)
                 .motion(SPRING_FLIGHT)
+                .radius(exo_kit::nested_radius(RADIUS_PANEL, 1.0, 0.0))
                 .pixels_fit(photo.pixels(), SurfaceFit::Fit),
         )
     } else {
@@ -1456,15 +1461,15 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
         }
     }
 
-    let cols = if ordered.len() >= 5 { 3 } else { 2 };
-    let row_h = if ordered.len() <= cols { 312.0 } else { 268.0 };
-    let mut grid = col().key("dev-grid").w_full().gap(12.0);
+    let cols = 2;
+    let row_h = scaled(DEVICE_CARD_H);
+    let mut grid = col().key("dev-grid").w_full().gap(CARD_GAP);
     for (row_idx, chunk) in ordered.chunks(cols).enumerate() {
         let mut r = row()
             .key(format!("dev-grid-row-{row_idx}"))
             .w_full()
             .h(row_h)
-            .gap(12.0);
+            .gap(CARD_GAP);
         for dev in chunk {
             r = r.child(
                 el().key(format!("dev-grid-slot-{}", dev.id))
@@ -1476,8 +1481,8 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
                         dev,
                         s,
                         scale,
-                        440.0,
-                        (row_h - 44.0).max(160.0),
+                        DEVICE_MEDIA_MAX_W,
+                        row_h - scaled(DEVICE_CARD_CHROME_H),
                     )),
             );
         }

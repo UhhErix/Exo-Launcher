@@ -6,9 +6,9 @@ use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
     BTN_GAP, BTN_H, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MENU_ROW_GAP,
     MENU_ROW_MIN_H, MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, PRESS_SCALE, RADIUS_CARD,
-    RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, TRANSPARENT,
-    control_border, fg_muted, focus_ring_color, glass_still_control_fill, hover_fill, pressed_fill,
-    scaled, selected_fill, type_control,
+    RADIUS_PILL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, TRANSPARENT, control_border, fg_muted,
+    focus_ring_color, glass_still_control_fill, hover_fill, nested_radius, pressed_fill, scaled,
+    selected_fill, type_control,
 };
 use rune::{Align, Cursor, El, Key, ScrollSpec, Side, Tx, Vec2, col, el, row, text};
 use std::rc::Rc;
@@ -124,7 +124,6 @@ pub fn select_trigger<S: 'static>(
         .label(aria_label)
         .expanded(open)
         .h(BTN_H)
-        .max_w(scaled(220.0))
         .px(12.0)
         .gap(BTN_GAP)
         .center_y()
@@ -259,7 +258,7 @@ pub fn select_menu_layers_over<S: 'static>(
                 .px(MENU_ROW_PAD_X)
                 .gap(MENU_ROW_GAP)
                 .center_y()
-                .radius(RADIUS_SMALL)
+                .radius(nested_radius(RADIUS_CARD + 2.0, 1.0, MENU_SURFACE_PAD))
                 .continuous_corners()
                 .hit()
                 .disabled(opt.disabled)
