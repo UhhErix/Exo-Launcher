@@ -560,3 +560,87 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         assert!(seen.contains(key), "{key} was not checked: {seen:?}");
     }
 }
+
+#[test]
+fn closing_settings_returns_focus_to_what_opened_it() {
+    fn at_key(rt: &Runtime<AppState>) -> Option<String> {
+        focused(rt).and_then(|e| e.key)
+    }
+    fn room() -> AppState {
+        let mut s = general();
+        s.close_settings();
+        s
+    }
+    for path in [
+        "escape",
+        "pointer",
+        "room-control",
+        "close-button",
+        "scrim",
+        "toggle",
+    ] {
+        let (mut rt, mut at) = opened(room());
+        let expected = match path {
+            "escape" | "close-button" | "scrim" | "toggle" => {
+                rt.update(|_, tx| tx.focus("nav-settings", true));
+                step(&mut rt, &mut at);
+                key(&mut rt, Key::Text(" ".into()), &mut at);
+                Some("nav-settings".to_string())
+            }
+            "pointer" => {
+                press(&mut rt, "nav-settings", &mut at);
+                Some("nav-settings".to_string())
+            }
+            "room-control" => {
+                rt.update(|_, tx| tx.focus("top-search-btn", true));
+                key(&mut rt, Key::Tab, &mut at);
+                key(&mut rt, Key::Tab, &mut at);
+                key(&mut rt, Key::Tab, &mut at);
+                let before = at_key(&rt);
+                assert!(before.is_some(), "{path}: expected a focused room control");
+                rt.update(|s, _| s.switch_room(crate::state::Room::Settings));
+                step(&mut rt, &mut at);
+                before
+            }
+            _ => unreachable!(),
+        };
+        assert!(rt.state.settings_open, "{path} did not open");
+        assert_eq!(at_key(&rt).as_deref(), Some("set-sec-general"), "{path}");
+        match path {
+            "close-button" => press(&mut rt, "settings-back", &mut at),
+            "scrim" => {
+                rt.pointer_move(4.0, 400.0);
+                rt.pointer_down(4.0, 400.0);
+                rt.pointer_up(4.0, 400.0);
+                step(&mut rt, &mut at);
+            }
+            "toggle" => press(&mut rt, "nav-settings", &mut at),
+            _ => key(&mut rt, Key::Escape, &mut at),
+        }
+        for _ in 0..3 {
+            step(&mut rt, &mut at);
+        }
+        assert!(!rt.state.settings_open, "{path} did not close");
+        assert_eq!(at_key(&rt), expected, "{path} lost return focus");
+    }
+}
+
+#[test]
+fn searching_settings_hides_page_anchored_menus() {
+    let mut s = library_with_stores();
+    s.wp4.download_hours_open = true;
+    s.wp4.account_menu_store = Some("steam".into());
+    s.open_dropdown = Some(crate::state::OpenDropdown::TextSize);
+    s.pc.settings_query = TextEdit::new("update");
+    let (rt, _) = opened(s);
+    for key in [
+        "set-dl-hours-menu",
+        "acct-menu-panel-steam-menu",
+        "dd-text-size-menu",
+    ] {
+        assert!(
+            rt.presented(key).is_none(),
+            "{key} stayed open while search hid its trigger"
+        );
+    }
+}

@@ -2285,6 +2285,13 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
     let Some(which) = s.open_dropdown else {
         return Vec::new();
     };
+    if matches!(
+        which,
+        OpenDropdown::TextSize | OpenDropdown::FpsPosition | OpenDropdown::MusicService
+    ) && (!s.settings_open || !s.pc.settings_query.text.trim().is_empty())
+    {
+        return Vec::new();
+    }
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
     let dismiss = Rc::new(|s: &mut AppState, _: &mut Tx| s.close_dropdown());
 

@@ -2267,6 +2267,7 @@ impl Toast {
                     .truncate(),
             );
         }
+        let has_body = self.body.is_some();
         let words = col()
             .grow(1.0)
             .min_w(0.0)
@@ -2279,7 +2280,7 @@ impl Toast {
                     .w_full()
                     .wrap()
             }));
-        let two_lines = self.below.is_some() || self.main.is_some();
+        let two_lines = has_body || self.below.is_some() || self.main.is_some();
         let mut main = row()
             .grow(1.0)
             .min_w(0.0)

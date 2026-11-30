@@ -627,11 +627,11 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
     },
     SettingsIndexEntry {
         id: "about-licences",
-        label: "Licences and source",
+        label: "Licenses and source",
         section: SettingsSection::About,
         page_label: "About and privacy",
         scroll_key: None,
-        keywords: &["licenses", "open source", "notices", "code"],
+        keywords: &["licences", "open source", "notices", "code"],
     },
     SettingsIndexEntry {
         id: "about-caches",

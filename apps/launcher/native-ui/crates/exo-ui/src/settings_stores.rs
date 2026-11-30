@@ -310,7 +310,10 @@ fn account_menu_icon(id: &str, danger: bool) -> El {
 }
 
 pub fn account_menu_layers(s: &AppState) -> Vec<El> {
-    if !s.settings_open || s.pc.settings_section.tab() != SettingsSection::Library {
+    if !s.settings_open
+        || s.pc.settings_section.tab() != SettingsSection::Library
+        || !s.pc.settings_query.text.trim().is_empty()
+    {
         return Vec::new();
     }
     let Some(store) = s.wp4.account_menu_store.as_deref() else {
@@ -964,7 +967,7 @@ pub fn stores_section(s: &AppState) -> Group {
                     .error(err)
                     .control(
                         Btn::destructive(format!("epic-rem-{key}"), "Remove account…")
-                            .aria_label(format!("Remove account… {}", added.name))
+                            .aria_label(format!("Remove account, {}", added.name))
                             .disabled(removing)
                             .on_press(move |s: &mut AppState| {
                                 s.wp4.epic_confirm_remove = Some(key.clone())

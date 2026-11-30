@@ -683,10 +683,10 @@ fn about_groups(s: &AppState) -> Vec<Group> {
     rows.push(about_row(
         s,
         "about-licences",
-        "Licences and source",
+        "Licenses and source",
         Some("The open-source parts Exo ships and where their code is"),
         Btn::quiet("set-about-licences", "View")
-            .aria_label("View licences and source")
+            .aria_label("View licenses and source")
             .on_press(|s: &mut AppState| s.wp4_open_url(LICENCES_URL)),
     ));
     rows.push(about_row(
@@ -1242,8 +1242,9 @@ pub fn layers(s: &AppState) -> Vec<El> {
         return Vec::new();
     }
     let _ground = exo_kit::GroundScope::enter(Ground::Raised);
-    let mut out = download_hours_menu(s);
+    let mut out = Vec::new();
     if s.pc.settings_query.text.trim().is_empty() {
+        out.extend(download_hours_menu(s));
         out.extend(crate::captures::settings_menu_layers(s));
         out.extend(confirm_dialog(s));
     }
@@ -1833,7 +1834,7 @@ mod tests {
                     "Report a problem",
                     "Version details",
                     "Clear caches",
-                    "Licences and source",
+                    "Licenses and source",
                     "Support Exo",
                     "What's sent",
                     "Delete my data",
