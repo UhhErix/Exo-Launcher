@@ -6055,6 +6055,7 @@ impl AppState {
         self.media.snip_editor = None;
         self.media.captures_ui.send_dialog.open = false;
         self.media.captures_ui.selection = None;
+        self.media.captures_ui.confirm_bulk_delete = false;
         self.clear_capture_viewer_popups();
         self.media.lightbox.close();
         self.media.lightbox_urls.clear();

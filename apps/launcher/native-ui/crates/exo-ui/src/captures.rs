@@ -3,22 +3,22 @@ use crate::snip_editor;
 use crate::state::{AppState, HostStatus, InputMode};
 use exo_kit::{
     BG, Btn, CAPTURE_INFO_W, CAPTURE_MENU_W, CAPTURE_SHEET_H, CAPTURE_SHEET_W, CAPTURE_STAGE_PAD,
-    CAPTURE_STAGE_X, CAPTURE_TILE_GAP, CAPTURE_TILE_W, CONTROL_GAP, Chip, ContextMenuSpec,
-    EmptyTone, FG, Ground, ListRow, MENU_ROW_GAP, MENU_ROW_H, MOTION_IN, MOTION_OUT, Material,
-    MenuAnchor, MenuEntry, MenuItem, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER,
-    RADIUS_MENU_ROW, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE,
-    SETTINGS_SHEET_BOTTOM, SETTINGS_SHEET_TOP, SHEET_HEAD_BOTTOM, SHEET_HEAD_TOP, SHEET_HEAD_X,
-    SHEET_SECTION_GAP, Segmented, SelectMenuSpec, SelectOption, SelectTrigger, Switch, TOP_BAR_H,
-    TRANSPARENT, Tone, art_image, art_selection, bad, chip_row, close_group_focused,
-    context_menu_layers_live, control_fill, cover_veil, divider, empty_state, fg_secondary,
-    fg_tertiary, focus_rings, good, hairline, hover_fill, icon_back, icon_camera, icon_check,
-    icon_chevron_down, icon_copy, icon_download, icon_film, icon_folder, icon_gallery, icon_info,
-    icon_more_horiz, icon_pause, icon_play, icon_record_dot, icon_replay, icon_scissors, icon_send,
-    icon_settings, icon_star, icon_star_filled, icon_trash, icon_volume, icon_volume_off,
-    list_section, material, modal_card_transition, on_art_fill, on_art_hover, placeholder_fill,
-    pressed_fill, progress_bar_fill, scaled, scrim_fill, search_field, section_head,
-    select_menu_layers, select_trigger, selected_fill, sheet_header, slider_range, smoke_still,
-    spinner, status_text, tag_fill, text_field, type_body, type_control, type_detail,
+    CAPTURE_STAGE_X, CAPTURE_TILE_GAP, CAPTURE_TILE_W, CONTROL_GAP, Chip, ConfirmDialog,
+    ContextMenuSpec, EmptyTone, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, IconBtn, ListRow,
+    MENU_ROW_GAP, MENU_ROW_H, MOTION_IN, MOTION_OUT, Material, MenuAnchor, MenuEntry, MenuItem,
+    PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_MENU_ROW, RADIUS_PILL, RADIUS_RAISED,
+    RADIUS_SMALL, ROW_PRESS_SCALE, SETTINGS_SHEET_BOTTOM, SETTINGS_SHEET_TOP, SHEET_HEAD_BOTTOM,
+    SHEET_HEAD_TOP, SHEET_HEAD_X, SHEET_SECTION_GAP, Segmented, SelectMenuSpec, SelectOption,
+    SelectTrigger, Switch, TOP_BAR_H, TRANSPARENT, Tone, art_image, art_selection, bad, chip_row,
+    chip_strip, close_group_focused, context_menu_layers_live, control_fill, cover_veil, divider,
+    empty_state, fg_secondary, fg_tertiary, focus_rings, good, hairline, hover_fill, icon_back,
+    icon_camera, icon_check, icon_chevron_down, icon_copy, icon_download, icon_film, icon_folder,
+    icon_gallery, icon_info, icon_more_horiz, icon_pause, icon_play, icon_record_dot, icon_replay,
+    icon_scissors, icon_send, icon_settings, icon_star, icon_star_filled, icon_trash, icon_volume,
+    icon_volume_off, list_section, material, modal_card_transition, on_art_fill, on_art_hover,
+    placeholder_fill, pressed_fill, progress_bar_fill, scaled, scrim_fill, search_field,
+    section_head, select_menu_layers, select_trigger, selected_fill, sheet_header, slider_range,
+    smoke_still, spinner, status_text, tag_fill, text_field, type_body, type_control, type_detail,
     type_dialog_title, type_label, type_menu, type_row_title, type_title, warn,
 };
 use exo_rpc::local_time::{LocalDate, iso_to_epoch_secs, to_local_date};
@@ -91,6 +91,8 @@ pub struct CapturesUiState {
     pub filter_favorites: bool,
     pub selection: Option<HashSet<String>>,
     pub bulk_deleting: bool,
+    pub confirm_bulk_delete: bool,
+    pub deleting: Option<String>,
     pub sheet_note: Option<String>,
     pub empty_note: Option<String>,
     pub reel: ReelUiState,
@@ -533,73 +535,100 @@ impl AppState {
                 item.favourite = fav;
             }
         } else if action == "delete" {
-            self.media.capture_items.retain(|c| c.id != id);
-            if self.media.open_capture_id.as_deref() == Some(id) {
-                self.close_capture_item();
+            if self.media.captures_ui.deleting.is_some() {
+                return;
             }
+            self.media.captures_ui.sheet_note = None;
+            self.media.captures_ui.deleting = Some(id.to_string());
         }
         if self.status == HostStatus::Standalone {
             if action == "copy" {
                 self.media.viewer_note = Some(("Copied".into(), false));
+            } else if action == "delete" {
+                self.capture_item_deleted(id);
             }
             return;
         }
         let id_owned = id.to_string();
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            let id_reply = id_owned.clone();
             rpc.call::<_, CaptureItemReply>(
                 METHOD_CAPTURE_ITEM,
                 &json!({ "id": id_owned, "action": action }),
                 move |res| {
-                    handle.update(move |s, _| match res {
-                        Ok(r) if r.ok => {
-                            if let Some(updated) = r.item
-                                && let Some(slot) = s
-                                    .media
-                                    .capture_items
-                                    .iter_mut()
-                                    .find(|c| c.id == updated.id)
-                            {
-                                *slot = updated;
-                            }
-                            if action == "copy" {
-                                s.media.viewer_note = Some(("Copied".into(), false));
-                            } else if action == "shrink" {
-                                s.media.viewer_note = Some((
-                                    r.message.unwrap_or_else(|| "Making it smaller…".into()),
-                                    false,
-                                ));
-                            }
-                        }
-                        Ok(r) => {
-                            if action == "shrink" {
-                                s.media.captures_ui.viewer_shrinking = false;
-                            }
-                            let fallback = match action {
-                                "delete" => {
-                                    "Windows couldn’t move it to the Recycle Bin. Try again."
-                                }
-                                "reveal" => "Exo couldn’t open its folder. Try again.",
-                                "copy" => "Exo couldn’t copy it. Try again.",
-                                "shrink" => "Exo Capture couldn’t make it smaller. Try again.",
-                                _ => "Exo Capture didn’t answer. Try again.",
-                            };
-                            s.media.viewer_note =
-                                Some((r.message.unwrap_or_else(|| fallback.into()), true));
-                        }
-                        Err(_) => {
-                            if action == "shrink" {
-                                s.media.captures_ui.viewer_shrinking = false;
-                            }
-                            s.media.viewer_note =
-                                Some(("Exo Capture didn’t answer. Try again.".into(), true));
-                        }
+                    handle.update(move |s, _| {
+                        s.capture_action_settled(&id_reply, action, res.ok());
                     });
                 },
             );
         }
         #[cfg(not(windows))]
         let _ = id_owned;
+    }
+
+    fn capture_item_deleted(&mut self, id: &str) {
+        self.media.captures_ui.deleting = None;
+        self.media.capture_items.retain(|c| c.id != id);
+        if self.media.open_capture_id.as_deref() == Some(id) {
+            self.close_capture_item();
+        }
+    }
+
+    pub(crate) fn capture_action_settled(
+        &mut self,
+        id: &str,
+        action: &str,
+        reply: Option<CaptureItemReply>,
+    ) {
+        if action == "delete" {
+            self.media.captures_ui.deleting = None;
+        }
+        let failure = match reply {
+            Some(r) if r.ok => {
+                if action == "delete" {
+                    self.capture_item_deleted(id);
+                    return;
+                }
+                if let Some(updated) = r.item
+                    && let Some(slot) = self
+                        .media
+                        .capture_items
+                        .iter_mut()
+                        .find(|c| c.id == updated.id)
+                {
+                    *slot = updated;
+                }
+                if action == "copy" {
+                    self.media.viewer_note = Some(("Copied".into(), false));
+                } else if action == "shrink" {
+                    self.media.viewer_note = Some((
+                        r.message.unwrap_or_else(|| "Making it smaller…".into()),
+                        false,
+                    ));
+                }
+                return;
+            }
+            Some(r) => {
+                let fallback = match action {
+                    "delete" => "Windows couldn’t move it to the Recycle Bin. Try again.",
+                    "reveal" => "Exo couldn’t open its folder. Try again.",
+                    "copy" => "Exo couldn’t copy it. Try again.",
+                    "shrink" => "Exo Capture couldn’t make it smaller. Try again.",
+                    _ => "Exo Capture didn’t answer. Try again.",
+                };
+                r.message.unwrap_or_else(|| fallback.into())
+            }
+            None => "Exo Capture didn’t answer. Try again.".into(),
+        };
+        if action == "shrink" {
+            self.media.captures_ui.viewer_shrinking = false;
+        }
+        if self.media.open_capture_id.as_deref() == Some(id) {
+            self.media.viewer_note = Some((failure, true));
+        } else {
+            self.media.captures_ui.sheet_note = Some(failure);
+        }
     }
 
     pub fn capture_open_send_dialog(&mut self, item_id: &str) {
@@ -806,81 +835,100 @@ impl AppState {
     pub fn capture_save_settings_patch(&mut self, row_key: &'static str, patch: serde_json::Value) {
         self.media.captures_ui.settings_row_error = None;
         self.media.captures_ui.settings_open_choice = None;
-        if let Some(ref mut st) = self.media.capture_status
-            && let Some(ref mut cfg) = st.settings
-        {
-            if let Some(v) = patch.get("replayMode").and_then(|v| v.as_str()) {
-                cfg.replay_mode = v.to_string();
-            }
-            if let Some(v) = patch.get("replaySeconds").and_then(|v| v.as_i64()) {
-                cfg.replay_seconds = v as i32;
-            }
-
-            if let Some(v) = patch.get("callVoices").and_then(|v| v.as_bool()) {
-                cfg.call_voices = v;
-            }
-            if let Some(v) = patch.get("printScreen").and_then(|v| v.as_bool()) {
-                cfg.print_screen = v;
-            }
-            if let Some(v) = patch.get("keepGb").and_then(|v| v.as_i64()) {
-                cfg.keep_gb = v as i32;
-            }
-            if let Some(v) = patch.get("keepDays").and_then(|v| v.as_i64()) {
-                cfg.keep_days = v as i32;
-            }
-            if let Some(v) = patch.get("saveReplayKeys").and_then(|v| v.as_str()) {
-                cfg.save_replay_keys = v.to_string();
-            }
-            if let Some(v) = patch.get("recordKeys").and_then(|v| v.as_str()) {
-                cfg.record_keys = v.to_string();
-            }
-            if let Some(v) = patch.get("snipKeys").and_then(|v| v.as_str()) {
-                cfg.snip_keys = v.to_string();
-            }
-            if let Some(v) = patch.get("folder").and_then(|v| v.as_str()) {
-                cfg.folder = v.to_string();
-                self.art_base.captures_dir = Some(v.to_string());
-            }
-        }
+        let undo = self.apply_capture_patch(&patch);
         if self.status == HostStatus::Standalone {
             return;
         }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             rpc.call::<_, CaptureStatusReply>(METHOD_CAPTURE_SETTINGS, &patch, move |res| {
-                handle.update(move |s, _| match res {
-                    Ok(st) => {
-                        if !st.ok {
-                            s.media.captures_ui.settings_row_error = Some((
-                                row_key.into(),
-                                st.message
-                                    .clone()
-                                    .unwrap_or_else(|| "Exo couldn’t save that. Try again.".into()),
-                            ));
-                        }
-                        if let Some(folder) =
-                            st.folder.as_deref().filter(|f| !f.is_empty()).or_else(|| {
-                                st.settings
-                                    .as_ref()
-                                    .map(|c| c.folder.as_str())
-                                    .filter(|f| !f.is_empty())
-                            })
-                        {
-                            s.art_base.captures_dir = Some(folder.to_string());
-                        }
-                        if st.settings.is_some() || st.state.is_some() {
-                            s.media.capture_status = Some(st);
-                        }
-                    }
-                    Err(_) => {
-                        s.media.captures_ui.settings_row_error =
-                            Some((row_key.into(), "Exo couldn’t save that. Try again.".into()));
-                    }
-                });
+                handle.update(move |s, _| s.capture_settings_settled(row_key, &undo, res.ok()));
             });
         }
         #[cfg(not(windows))]
-        let _ = row_key;
+        let _ = (row_key, undo);
+    }
+
+    pub(crate) fn capture_settings_settled(
+        &mut self,
+        row_key: &str,
+        undo: &serde_json::Value,
+        reply: Option<CaptureStatusReply>,
+    ) {
+        let failed = match reply.as_ref() {
+            Some(st) if st.ok => None,
+            Some(st) => Some(st.message.clone()),
+            None => Some(None),
+        };
+        if let Some(message) = failed {
+            self.apply_capture_patch(undo);
+            self.media.captures_ui.settings_row_error = Some((
+                row_key.into(),
+                message.unwrap_or_else(|| "Exo couldn’t save that. Try again.".into()),
+            ));
+        }
+        let Some(st) = reply else {
+            return;
+        };
+        if let Some(folder) = st.folder.as_deref().filter(|f| !f.is_empty()).or_else(|| {
+            st.settings
+                .as_ref()
+                .map(|c| c.folder.as_str())
+                .filter(|f| !f.is_empty())
+        }) {
+            self.art_base.captures_dir = Some(folder.to_string());
+        }
+        if st.settings.is_some() || st.state.is_some() {
+            self.media.capture_status = Some(st);
+        }
+    }
+
+    pub(crate) fn apply_capture_patch(&mut self, patch: &serde_json::Value) -> serde_json::Value {
+        let mut undo = serde_json::Map::new();
+        let Some(cfg) = self
+            .media
+            .capture_status
+            .as_mut()
+            .and_then(|st| st.settings.as_mut())
+        else {
+            return undo.into();
+        };
+        let text = |key: &str| patch.get(key).and_then(|v| v.as_str());
+        let flag = |key: &str| patch.get(key).and_then(|v| v.as_bool());
+        let number = |key: &str| patch.get(key).and_then(|v| v.as_i64());
+        for (key, slot) in [
+            ("replayMode", &mut cfg.replay_mode),
+            ("saveReplayKeys", &mut cfg.save_replay_keys),
+            ("recordKeys", &mut cfg.record_keys),
+            ("snipKeys", &mut cfg.snip_keys),
+        ] {
+            if let Some(v) = text(key) {
+                undo.insert(key.into(), std::mem::replace(slot, v.to_string()).into());
+            }
+        }
+        for (key, slot) in [
+            ("callVoices", &mut cfg.call_voices),
+            ("printScreen", &mut cfg.print_screen),
+        ] {
+            if let Some(v) = flag(key) {
+                undo.insert(key.into(), std::mem::replace(slot, v).into());
+            }
+        }
+        for (key, slot) in [
+            ("replaySeconds", &mut cfg.replay_seconds),
+            ("keepGb", &mut cfg.keep_gb),
+            ("keepDays", &mut cfg.keep_days),
+        ] {
+            if let Some(v) = number(key) {
+                undo.insert(key.into(), std::mem::replace(slot, v as i32).into());
+            }
+        }
+        if let Some(v) = text("folder") {
+            let old = std::mem::replace(&mut cfg.folder, v.to_string());
+            self.art_base.captures_dir = Some(v.to_string());
+            undo.insert("folder".into(), old.into());
+        }
+        undo.into()
     }
 
     pub fn capture_pick_folder(&mut self) {
@@ -1098,6 +1146,9 @@ impl AppState {
             self.close_capture_item();
             return true;
         }
+        if std::mem::take(&mut self.media.captures_ui.confirm_bulk_delete) {
+            return true;
+        }
         if self.media.captures_ui.selection.is_some() {
             if !self.media.captures_ui.bulk_deleting {
                 self.media.captures_ui.selection = None;
@@ -1247,11 +1298,87 @@ fn capture_menu_item(
     }
 }
 
+pub fn confirm_layers(s: &AppState) -> Vec<El> {
+    let ui = &s.media.captures_ui;
+    let Some(selection) = ui.selection.as_ref().filter(|_| ui.confirm_bulk_delete) else {
+        return Vec::new();
+    };
+    let ids: Vec<String> = s
+        .media
+        .capture_items
+        .iter()
+        .filter(|item| selection.contains(&item.id))
+        .map(|item| item.id.clone())
+        .collect();
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let n = ids.len();
+    let (title, body) = if n == 1 {
+        (
+            "Delete 1 capture?".to_string(),
+            "It moves to the Recycle Bin, where you can restore it.",
+        )
+    } else {
+        (
+            format!("Delete {n} captures?"),
+            "They move to the Recycle Bin, where you can restore them.",
+        )
+    };
+    vec![
+        ConfirmDialog::new(
+            "cap-bulk",
+            title,
+            format!("Delete {n}"),
+            |s: &mut AppState, _| s.media.captures_ui.confirm_bulk_delete = false,
+            move |s: &mut AppState, _| {
+                s.media.captures_ui.confirm_bulk_delete = false;
+                s.capture_bulk_delete(ids.clone());
+            },
+        )
+        .body(body)
+        .destructive(true)
+        .build(),
+    ]
+}
+
+pub(crate) fn replay_unavailable_reason(s: &AppState) -> &'static str {
+    if !capture_present(s) {
+        return "Exo Capture is missing";
+    }
+    let mode = s
+        .media
+        .capture_status
+        .as_ref()
+        .and_then(|st| st.settings.as_ref())
+        .map(|c| c.replay_mode.as_str());
+    match mode {
+        Some("off") => "Replay is off",
+        Some("always") => "Not running",
+        _ => "Needs a game open",
+    }
+}
+
+pub(crate) fn capture_present(s: &AppState) -> bool {
+    let status = s.media.capture_status.as_ref();
+    status
+        .and_then(|st| st.state.as_ref())
+        .map_or_else(|| status.is_none_or(|st| st.present), |l| l.present)
+}
+
+pub(crate) fn replay_length_shown(s: &AppState) -> bool {
+    s.media
+        .capture_status
+        .as_ref()
+        .and_then(|st| st.settings.as_ref())
+        .is_none_or(|c| c.replay_mode != "off")
+}
+
 pub fn popover_layers(s: &AppState) -> Vec<El> {
     let status = s.media.capture_status.as_ref();
     let live = status.and_then(|st| st.state.as_ref());
     let cfg = status.and_then(|st| st.settings.as_ref());
-    let present = live.map_or(status.is_none_or(|st| st.present), |l| l.present);
+    let present = capture_present(s);
     let buffering = live.is_some_and(|l| l.buffering || l.replay);
     let recording = live.is_some_and(|l| l.recording);
 
@@ -1260,11 +1387,7 @@ pub fn popover_layers(s: &AppState) -> Vec<El> {
             .filter(|k| !k.is_empty())
             .unwrap_or_else(|| "Ctrl + Alt + F10".into())
     } else {
-        match cfg.map(|c| c.replay_mode.as_str()) {
-            Some("off") => "Replay is off".into(),
-            Some("always") => "Not running".into(),
-            _ => "Needs a game open".into(),
-        }
+        replay_unavailable_reason(s).to_string()
     };
     let record_hint = cfg
         .map(|c| keys_label(&c.record_keys))
@@ -1347,6 +1470,53 @@ pub fn popover_layers(s: &AppState) -> Vec<El> {
         },
         &["top-bar", anchor_key],
     )
+}
+
+fn toggle_icon(key: &str, name: &str, icon: El, on: bool) -> IconBtn {
+    let kind = if on {
+        IconBtn::primary(key, name, icon)
+    } else {
+        IconBtn::quiet(key, name, icon)
+    };
+    kind.checked(on)
+}
+
+fn play_button(key: &str, playing: bool) -> El {
+    let (name, icon) = if playing {
+        ("Pause clip", icon_pause(16.0, FG))
+    } else {
+        ("Play clip", icon_play(16.0, FG))
+    };
+    IconBtn::quiet(key, name, icon).on_press(|s: &mut AppState| s.toggle_clip_play())
+}
+
+fn mute_button(key: &str, muted: bool) -> El {
+    let icon = if muted {
+        icon_volume_off(16.0, PRIMARY_FG)
+    } else {
+        icon_volume(16.0, FG)
+    };
+    toggle_icon(key, "Mute clip", icon, muted).on_press(|s: &mut AppState| s.toggle_clip_mute())
+}
+
+fn bulk_delete_button(picked: usize, busy: bool) -> El {
+    let ask = |s: &mut AppState| s.media.captures_ui.confirm_bulk_delete = true;
+    if picked == 0 {
+        return IconBtn::destructive("cap-sel-delete", "Delete captures", icon_trash(16.0, bad()))
+            .disabled(true)
+            .on_press(ask);
+    }
+    let name = if picked == 1 {
+        "Delete 1 capture".to_string()
+    } else {
+        format!("Delete {picked} captures")
+    };
+    Btn::destructive("cap-sel-delete", picked.to_string())
+        .aria_label(name.clone())
+        .icon(icon_trash(16.0, bad()))
+        .busy(busy)
+        .on_press(ask)
+        .help(name)
 }
 
 fn glass_tag(words: String) -> El {
@@ -1442,6 +1612,7 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
                     el().key(format!("cap-card-fav-{}", item.id))
                         .role("button")
                         .label(format!("Remove {} from favorites", item.name))
+                        .help("Remove from favorites")
                         .cursor(Cursor::Pointer)
                         .focusable(true)
                         .hit()
@@ -1927,39 +2098,8 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
     let transport = row()
         .gap(8.0)
         .center_y()
-        .child(
-            Btn::quiet(
-                "clip-ed-play",
-                if s.media.clip_playing {
-                    "Pause clip"
-                } else {
-                    "Play clip"
-                },
-            )
-            .icon(if s.media.clip_playing {
-                icon_pause(16.0, FG)
-            } else {
-                icon_play(16.0, FG)
-            })
-            .on_press(|s: &mut AppState| s.toggle_clip_play()),
-        )
-        .child(
-            Btn::quiet(
-                "clip-ed-mute",
-                if s.media.clip_muted {
-                    "Unmute clip"
-                } else {
-                    "Mute clip"
-                },
-            )
-            .icon(if s.media.clip_muted {
-                icon_volume_off(16.0, FG)
-            } else {
-                icon_volume(16.0, FG)
-            })
-            .checked(s.media.clip_muted)
-            .on_press(|s: &mut AppState| s.toggle_clip_mute()),
-        )
+        .child(play_button("clip-ed-play", s.media.clip_playing))
+        .child(mute_button("clip-ed-mute", s.media.clip_muted))
         .child(
             text(format!(
                 "{} – {} ({})",
@@ -2163,9 +2303,7 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
         .gap(CONTROL_GAP)
         .center_y()
         .child(
-            Btn::quiet("cap-viewer-back", "Captures")
-                .aria_label("Captures, back to the grid")
-                .icon(icon_back(16.0, FG))
+            IconBtn::quiet("cap-viewer-back", "Back to captures", icon_back(16.0, FG))
                 .on_press(|s: &mut AppState| s.close_capture_item()),
         )
         .child(
@@ -2218,37 +2356,40 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                 }),
         )
         .child(
-            Btn::quiet("cap-viewer-fav", "Favorite")
-                .icon(if is_fav {
-                    icon_star_filled(16.0, warn())
+            toggle_icon(
+                "cap-viewer-fav",
+                "Favorite",
+                if is_fav {
+                    icon_star_filled(16.0, PRIMARY_FG)
                 } else {
                     icon_star(16.0, FG)
-                })
-                .checked(is_fav)
-                .on_press(move |s: &mut AppState| {
-                    s.capture_viewer_action(
-                        &id_fav,
-                        if is_fav { "unfavourite" } else { "favourite" },
-                    );
-                }),
+                },
+                is_fav,
+            )
+            .on_press(move |s: &mut AppState| {
+                s.capture_viewer_action(&id_fav, if is_fav { "unfavourite" } else { "favourite" });
+            }),
         )
         .child(info_btn)
         .child(
             Btn::destructive("cap-viewer-del", "Delete")
                 .aria_label("Delete capture")
                 .icon(icon_trash(16.0, bad()))
+                .busy(ui.deleting.as_deref() == Some(item.id.as_str()))
                 .on_press(move |s: &mut AppState| s.capture_viewer_action(&id_del, "delete")),
         )
         .child(
-            Btn::quiet("cap-viewer-more", "More")
-                .aria_label("More capture options")
-                .icon(icon_more_horiz(16.0, FG))
-                .disabled(busy)
-                .expanded(ui.viewer_more_open)
-                .on_press(|s: &mut AppState| {
-                    s.media.captures_ui.viewer_more_open = !s.media.captures_ui.viewer_more_open;
-                    s.media.captures_ui.viewer_share_open = false;
-                }),
+            IconBtn::quiet(
+                "cap-viewer-more",
+                "More capture options",
+                icon_more_horiz(16.0, FG),
+            )
+            .disabled(busy)
+            .expanded(ui.viewer_more_open)
+            .on_press(|s: &mut AppState| {
+                s.media.captures_ui.viewer_more_open = !s.media.captures_ui.viewer_more_open;
+                s.media.captures_ui.viewer_share_open = false;
+            }),
         );
 
     let stage = if item.kind == "video" {
@@ -2280,39 +2421,8 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                     row()
                         .gap(8.0)
                         .center_y()
-                        .child(
-                            Btn::quiet(
-                                "cap-play-toggle",
-                                if s.media.clip_playing {
-                                    "Pause clip"
-                                } else {
-                                    "Play clip"
-                                },
-                            )
-                            .icon(if s.media.clip_playing {
-                                icon_pause(16.0, FG)
-                            } else {
-                                icon_play(16.0, FG)
-                            })
-                            .on_press(|s: &mut AppState| s.toggle_clip_play()),
-                        )
-                        .child(
-                            Btn::quiet(
-                                "cap-mute-toggle",
-                                if s.media.clip_muted {
-                                    "Unmute clip"
-                                } else {
-                                    "Mute clip"
-                                },
-                            )
-                            .icon(if s.media.clip_muted {
-                                icon_volume_off(16.0, FG)
-                            } else {
-                                icon_volume(16.0, FG)
-                            })
-                            .checked(s.media.clip_muted)
-                            .on_press(|s: &mut AppState| s.toggle_clip_mute()),
-                        ),
+                        .child(play_button("cap-play-toggle", s.media.clip_playing))
+                        .child(mute_button("cap-mute-toggle", s.media.clip_muted)),
                 )
         } else {
             el().w_full().h_full().padding(12.0).child(
@@ -2740,7 +2850,7 @@ pub(crate) fn settings_body(s: &AppState) -> Vec<crate::settings_shell::Group> {
     let status = s.media.capture_status.as_ref();
     let live = status.and_then(|st| st.state.as_ref());
     let cfg = status.and_then(|st| st.settings.as_ref());
-    if !live.map_or(status.is_none_or(|st| st.present), |l| l.present) {
+    if !capture_present(s) {
         return vec![crate::settings_shell::group(
             "Capture",
             vec![crate::settings::set_row(
@@ -3194,7 +3304,6 @@ pub fn view(s: &AppState, scale: f32) -> El {
             let reel_n = picked_videos.len();
             let reel_disabled = reel_n < 2 || ui.bulk_deleting || ui.reel.phase != ReelPhase::Idle;
             let del_n = sel.len();
-            let sel_ids: Vec<String> = sel.iter().cloned().collect();
             if reel_n < 2 {
                 head_actions.push(status_text(
                     "Pick two clips for a reel".into(),
@@ -3215,20 +3324,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                     s.capture_make_reel(picked_videos.clone(), false);
                 }),
             );
-            head_actions.push(
-                Btn::destructive(
-                    "cap-sel-delete",
-                    if del_n > 0 {
-                        format!("Delete {del_n}")
-                    } else {
-                        "Delete captures".into()
-                    },
-                )
-                .icon(icon_trash(16.0, bad()))
-                .disabled(del_n == 0)
-                .busy(ui.bulk_deleting)
-                .on_press(move |s: &mut AppState| s.capture_bulk_delete(sel_ids.clone())),
-            );
+            head_actions.push(bulk_delete_button(del_n, ui.bulk_deleting));
             head_actions.push(
                 Btn::quiet("cap-sel-cancel", "Cancel")
                     .aria_label("Cancel selection")
@@ -3250,9 +3346,12 @@ pub fn view(s: &AppState, scale: f32) -> El {
             }
             if present {
                 head_actions.push(
-                    Btn::quiet("cap-open-settings", "Capture settings")
-                        .icon(icon_settings(16.0, FG))
-                        .on_press(|s: &mut AppState| s.open_capture_settings()),
+                    IconBtn::quiet(
+                        "cap-open-settings",
+                        "Capture settings",
+                        icon_settings(16.0, FG),
+                    )
+                    .on_press(|s: &mut AppState| s.open_capture_settings()),
                 );
                 head_actions.push(
                     Btn::primary("cap-act-snip", "Snip")
@@ -3400,12 +3499,11 @@ pub fn view(s: &AppState, scale: f32) -> El {
             let mut chips_bar = row()
                 .key("cap-filters")
                 .w_full()
-                .px(SHEET_HEAD_X)
-                .pb(SHEET_HEAD_BOTTOM)
+                .px(SHEET_HEAD_X - FOCUS_RING_WIDTH - FOCUS_RING_OFFSET)
+                .pb(SHEET_HEAD_BOTTOM - FOCUS_RING_WIDTH - FOCUS_RING_OFFSET)
                 .gap(CONTROL_GAP)
-                .flex_wrap()
                 .center_y()
-                .child(chip_row(filter_chips));
+                .child(chip_strip("cap-filter-strip", filter_chips).grow(1.0));
 
             if game_reel_ids.len() >= 2 {
                 let n = game_reel_ids.len();
@@ -3551,9 +3649,6 @@ pub fn view(s: &AppState, scale: f32) -> El {
                             .w_full()
                             .grow(1.0)
                             .min_h(0.0)
-                            .radius(RADIUS_COVER)
-                            .clip_rounded(RADIUS_COVER)
-                            .fill(BG)
                             .child(body),
                     ),
             )
@@ -3622,6 +3717,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
         })
         .child(
             el().key("captures-sheet-scrim")
+                .a11y_hidden()
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .fill(BG.alpha(0.01))
                 .hit()
@@ -4327,7 +4423,6 @@ mod tests {
                         sticky: Some(true),
                         action: Some(NoticeActionSpec {
                             label: "Try again".into(),
-                            primary: true,
                             danger: false,
                             busy: false,
                             confirm: None,

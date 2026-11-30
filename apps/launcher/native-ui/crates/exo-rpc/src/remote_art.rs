@@ -762,11 +762,8 @@ pub fn resolve_redirect_target(
     parse_allowed_https(&format!("https://{current_host}{next_path}"))
 }
 
-pub fn clear_default_cache() -> usize {
-    let Some(dir) = default_cache_dir() else {
-        return 0;
-    };
-    let Ok(read_dir) = std::fs::read_dir(&dir) else {
+pub fn clear_cache_dir(dir: &Path) -> usize {
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
         return 0;
     };
     let mut removed = 0;

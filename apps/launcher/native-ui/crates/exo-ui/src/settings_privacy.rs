@@ -224,6 +224,7 @@ pub fn privacy_section(s: &AppState) -> Group {
 
     rows.push(
         SetRow::new("Privacy policy")
+            .highlight(hi("about-privacy-policy"))
             .control(
                 Btn::quiet("set-about-privacy", "Open")
                     .aria_label("Open privacy policy")

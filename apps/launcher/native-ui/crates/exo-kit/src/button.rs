@@ -1,11 +1,11 @@
 use crate::material::{Ground, Material, material};
 use crate::tokens::{
-    ACTIVITY_PERIOD, CONTROL_GAP, CONTROL_H, CONTROL_H_COMPACT, CONTROL_H_HERO, CONTROL_ICON_GAP,
-    CONTROL_PAD_X, CONTROL_PAD_X_COMPACT, CONTROL_PAD_X_HERO, DISABLED_ALPHA, FG, MOTION_IN,
-    MOTION_OUT, PRESS_SCALE, PRIMARY_FG, PRIMARY_HERO_PAD_X, RADIUS_PILL, RADIUS_TAG, TAG_H,
-    TRANSPARENT, bad, chip_on_glass, danger_hover_fill, fg_tertiary, hover_fill, pressed_fill,
-    primary_hover_fill, primary_press_fill, tag_fill, type_control, type_control_hero, type_detail,
-    type_tag,
+    ACTIVITY_PERIOD, CHIP_STRIP_FADE, CONTROL_GAP, CONTROL_H, CONTROL_H_COMPACT, CONTROL_H_HERO,
+    CONTROL_ICON_GAP, CONTROL_PAD_X, CONTROL_PAD_X_COMPACT, CONTROL_PAD_X_HERO, DISABLED_ALPHA, FG,
+    FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT, PRESS_SCALE, PRIMARY_FG,
+    PRIMARY_HERO_PAD_X, RADIUS_PILL, RADIUS_TAG, TAG_H, TRANSPARENT, bad, chip_on_glass,
+    danger_hover_fill, fg_tertiary, hover_fill, pressed_fill, primary_hover_fill,
+    primary_press_fill, tag_fill, type_control, type_control_hero, type_detail, type_tag,
 };
 use rune::{Color, Cursor, El, LoopSpec, Shape, Tx, canvas, el, row, text};
 
@@ -331,6 +331,7 @@ pub struct IconBtn {
     checked: Option<bool>,
     expanded: Option<bool>,
     tooltip: bool,
+    tip: Option<String>,
 }
 
 impl IconBtn {
@@ -347,6 +348,7 @@ impl IconBtn {
             checked: None,
             expanded: None,
             tooltip: true,
+            tip: None,
         }
     }
 
@@ -414,6 +416,11 @@ impl IconBtn {
         self
     }
 
+    pub fn tip(mut self, words: impl Into<String>) -> Self {
+        self.tip = Some(words.into());
+        self
+    }
+
     fn interactive(&self) -> bool {
         !self.disabled && !self.busy
     }
@@ -429,7 +436,7 @@ impl IconBtn {
             .center()
             .radius(RADIUS_PILL);
         if self.tooltip {
-            node = node.help(self.label);
+            node = node.help(self.tip.unwrap_or(self.label));
         }
         if let Some(on) = self.checked {
             node = node.checked(on);
@@ -731,6 +738,23 @@ pub fn chip_row(chips: impl IntoIterator<Item = El>) -> El {
         .children(chips)
 }
 
+pub fn chip_strip(key: impl Into<String>, chips: impl IntoIterator<Item = El>) -> El {
+    el().key(key)
+        .min_w(0.0)
+        .scroll_x()
+        .scroll_edge_fade(CHIP_STRIP_FADE)
+        .scroll_margin(CHIP_STRIP_FADE)
+        .child(
+            row()
+                .role("tablist")
+                .focus_group()
+                .gap(CONTROL_GAP)
+                .padding(FOCUS_RING_WIDTH + FOCUS_RING_OFFSET)
+                .center_y()
+                .children(chips),
+        )
+}
+
 pub fn discount_tag(percent: i32) -> El {
     el().h(TAG_H)
         .px(7.0)
@@ -752,4 +776,67 @@ pub fn was_price(price: impl Into<String>) -> El {
         .font(type_detail())
         .color(fg_tertiary())
         .strike(0, len, Some(fg_tertiary()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Cx, Env, Runtime, col};
+
+    const STRIP_W: f32 = 400.0;
+
+    fn view(picked: &usize, _: &mut Cx<usize>) -> El {
+        let chips = (0..24).map(|i| {
+            Chip::new(
+                format!("chip-{i}"),
+                format!("A rather long game {i}"),
+                *picked == i,
+            )
+            .on_press(move |picked: &mut usize| *picked = i)
+        });
+        col().w(STRIP_W).child(chip_strip("strip", chips))
+    }
+
+    #[test]
+    fn chip_strip_stays_one_row_scrolls_to_focus_and_leaves_room_for_rings() {
+        let mut rt = Runtime::new(0, view, (STRIP_W, 300.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(0.1);
+        let rect = |rt: &Runtime<usize>, key: &str| rt.presented(key).expect("shown").0;
+        let strip = rect(&rt, "strip");
+        let first = rect(&rt, "chip-0");
+        let last = rect(&rt, "chip-23");
+        assert!(
+            (first[1] - last[1]).abs() < 0.5,
+            "chips wrapped: {first:?} {last:?}"
+        );
+        assert!(strip[3] <= first[3] + 2.0 * (FOCUS_RING_WIDTH + FOCUS_RING_OFFSET) + 0.5);
+        assert!(
+            last[0] > strip[0] + strip[2],
+            "the row should overflow: {last:?}"
+        );
+        assert!(
+            first[0] - strip[0] >= FOCUS_RING_WIDTH + FOCUS_RING_OFFSET - 0.5
+                && first[1] - strip[1] >= FOCUS_RING_WIDTH + FOCUS_RING_OFFSET - 0.5,
+            "no room for the ring: {first:?} in {strip:?}"
+        );
+        rt.update(|_, tx| tx.focus("chip-0", true));
+        let mut at = 0.2;
+        for _ in 0..23 {
+            rt.key(rune::KeyEvent {
+                key: rune::Key::Right,
+                mods: rune::Mods::default(),
+            });
+            at += 1.0 / 60.0;
+            rt.frame(at);
+        }
+        rt.settle_all();
+        rt.frame(at + 1.0);
+        let last = rect(&rt, "chip-23");
+        assert!(
+            last[0] >= strip[0] && last[0] + last[2] <= strip[0] + strip[2] + 0.5,
+            "focus did not bring the chip into view: {last:?} in {strip:?}"
+        );
+    }
 }

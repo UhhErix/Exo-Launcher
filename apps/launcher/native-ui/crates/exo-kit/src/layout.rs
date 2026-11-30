@@ -195,6 +195,7 @@ pub struct ListRow {
     key: Option<String>,
     icon: Option<El>,
     control: Option<El>,
+    option: Option<String>,
 }
 
 pub type SetRow = ListRow;
@@ -216,7 +217,13 @@ impl ListRow {
             key: None,
             icon: None,
             control: None,
+            option: None,
         }
+    }
+
+    pub fn option(mut self, name: impl Into<String>) -> Self {
+        self.option = Some(name.into());
+        self
     }
 
     pub fn compact(mut self) -> Self {
@@ -384,9 +391,13 @@ impl ListRow {
             surface = surface.fill(selected_fill());
         }
         if interactive {
+            let (role, name) = match self.option {
+                Some(ref name) => ("option", name.clone()),
+                None => ("button", self.label.clone()),
+            };
             surface = surface
-                .role("button")
-                .label(self.label.clone())
+                .role(role)
+                .label(name)
                 .focusable(true)
                 .hit()
                 .cursor(Cursor::Pointer)
@@ -1543,11 +1554,7 @@ pub fn close_group<S: 'static>(
     label: impl Into<String>,
     on_close: impl Fn(&mut S) + 'static,
 ) -> El {
-    close_words(
-        Btn::quiet(key, "Close")
-            .aria_label(label)
-            .on_press(on_close),
-    )
+    close_button(key, label).on_press(on_close)
 }
 
 pub fn close_group_focused<S: 'static>(
@@ -1555,25 +1562,11 @@ pub fn close_group_focused<S: 'static>(
     label: impl Into<String>,
     on_close: impl Fn(&mut S) + 'static,
 ) -> El {
-    close_words(
-        Btn::quiet(key, "Close")
-            .aria_label(label)
-            .on_press(on_close)
-            .autofocus(),
-    )
+    close_button(key, label).on_press(on_close).autofocus()
 }
 
-fn close_words(button: El) -> El {
-    row()
-        .gap(CONTROL_GAP)
-        .center_y()
-        .child(
-            text("Esc")
-                .font(crate::tokens::type_detail())
-                .color(fg_tertiary())
-                .a11y_hidden(),
-        )
-        .child(button)
+fn close_button(key: impl Into<String>, label: impl Into<String>) -> IconBtn {
+    IconBtn::quiet(key, label, icon_close(16.0, FG)).tip("Close (Esc)")
 }
 
 pub fn sheet_header(title: impl Into<String>, aside: Option<El>, actions: Vec<El>) -> El {
@@ -2209,6 +2202,12 @@ mod tests {
             .expect("search input");
         let pill = &elements[input.parent.expect("search pill")];
         assert!((pill.rect[3] - SEARCH_H).abs() < 0.5, "{:?}", pill.rect);
+
+        assert_eq!(button.help.as_deref(), Some("Close (Esc)"));
+        assert!(
+            (close[2] - CONTROL_H).abs() < 0.5 && (close[3] - CONTROL_H).abs() < 0.5,
+            "close is an icon circle: {close:?}"
+        );
 
         press(&mut rt, "close");
         press(&mut rt, "toast-main");

@@ -941,6 +941,13 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
     vec![card]
 }
 
+fn in_stacking_order(layers: Vec<El>) -> impl Iterator<Item = El> {
+    layers
+        .into_iter()
+        .zip(1_i16..)
+        .map(|(layer, order)| layer.paint_order(order))
+}
+
 pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let sys_reduced = cx.system_reduced_motion();
     s.chrome.system_reduced_motion.set(sys_reduced);
@@ -1636,7 +1643,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .child(content);
     let top_fade = top_fade.transition(bar_tr);
 
-    let mut root = el()
+    let root = el()
         .w_full()
         .h_full()
         .fill(BG)
@@ -1658,51 +1665,53 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .children((!hero_bleeds_top && show_bar).then_some(top_fade))
         .children(show_bar.then_some(top_bar));
 
+    let mut over: Vec<El> = Vec::new();
     if !s.media.captures_open && s.room == Room::Discord {
-        root = root.children(discord::overlay_layers(s, scale));
+        over.extend(discord::overlay_layers(s, scale));
     }
     if let Some(ring) = discord_voice::incoming_call_overlay(s) {
-        root = root.child(ring);
+        over.push(ring);
     }
     if s.media.captures_open {
-        root = root.child(captures::view(s, scale));
+        over.push(captures::view(s, scale));
+        over.extend(captures::confirm_layers(s));
     }
     if s.settings_open {
-        root = root.child(settings::view(s));
+        over.push(settings::view(s));
         if s.wp4.account_menu_store.is_some() {
-            root = root.children(settings_stores::account_menu_layers(s));
+            over.extend(settings_stores::account_menu_layers(s));
         }
-        root = root.children(settings::layers(s));
+        over.extend(settings::layers(s));
     }
     if s.capture_menu_open {
-        root = root.children(captures::popover_layers(s));
+        over.extend(captures::popover_layers(s));
     }
     if s.chrome.mini_volume_open {
-        root = root.children(mini_volume_popover_layers(s));
+        over.extend(mini_volume_popover_layers(s));
     }
     if s.island.person_menu.is_some() {
-        root = root.children(island::person_menu_layers(s));
+        over.extend(island::person_menu_layers(s));
     }
     if s.library_more_open {
-        root = root.children(menus::library_more_overlay(s));
+        over.extend(menus::library_more_overlay(s));
     }
     if s.library_add_open {
-        root = root.children(menus::library_add_overlay(s));
+        over.extend(menus::library_add_overlay(s));
     }
     if s.library_filter_open {
-        root = root.children(crate::library::library_filter_overlay(s));
+        over.extend(crate::library::library_filter_overlay(s));
     }
     if s.lib.gifts_open {
-        root = root.children(crate::gifts::gifts_popover_overlay(s, scale));
+        over.extend(crate::gifts::gifts_popover_overlay(s, scale));
     }
     if s.lib.selecting && s.room == Room::Library && s.library_all_games {
-        root = root.children(crate::select_bar::select_bar_overlay(s));
+        over.extend(crate::select_bar::select_bar_overlay(s));
     }
     if s.lib.open_folder_id.is_some() && s.room == Room::Library && s.open_game_id.is_none() {
-        root = root.children(crate::folders::folder_panel_overlay(s, scale));
+        over.extend(crate::folders::folder_panel_overlay(s, scale));
     }
     if s.lib.folder_sheet.is_some() && s.room == Room::Library && s.open_game_id.is_none() {
-        root = root.children(crate::folders::folder_sheet_overlay(s, scale));
+        over.extend(crate::folders::folder_sheet_overlay(s, scale));
     }
     if s.pc.part_menu.is_some()
         || s.pc.auto_tune_running
@@ -1710,62 +1719,62 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         || s.pc.gpu_driver_consent_open
         || s.pc.driver_install_overlay.is_some()
     {
-        root = root.children(pc::part_menu_layers(s));
+        over.extend(pc::part_menu_layers(s));
     }
     if s.open_dropdown.is_some() {
-        root = root.children(menus::dropdown_overlay(s));
+        over.extend(menus::dropdown_overlay(s));
     }
     if s.context_menu.is_some() {
-        root = root.children(menus::context_menu_overlay(s));
+        over.extend(menus::context_menu_overlay(s));
     }
     if s.gamepad_connected {
-        root = root.child(gamepad::bar_view(s));
+        over.push(gamepad::bar_view(s));
     }
     if s.setup.return_to.is_some() && !s.setup.open {
-        root = root.child(setup::return_bar(s));
+        over.push(setup::return_bar(s));
     }
     if s.downloads.open {
-        root = root.children(downloads::layers(s, scale));
+        over.extend(downloads::layers(s, scale));
     }
     if s.store_ext.lightbox_index.is_some() {
-        root = root.children(store_media::lightbox_layers(s, scale));
+        over.extend(store_media::lightbox_layers(s, scale));
     }
     if s.key_modal_open {
-        root = root.children(key_modal::layers(s));
+        over.extend(key_modal::layers(s));
     }
     if s.wp4.report_open {
-        root = root.children(report::layers(s));
+        over.extend(report::layers(s));
     }
     if s.wp4_is_account_sheet_open() {
-        root = root.children(settings_account::account_sheet_layers(s));
+        over.extend(settings_account::account_sheet_layers(s));
     }
     if matches!(s.status, HostStatus::Error(_)) && !s.wp4.report_open {
-        root = root.child(
+        over.push(
             settings::set_btn("host-error-report", "Report a problem", None)
                 .pin(None, None, Some(GAP), Some(GAP))
                 .on_press(|s: &mut AppState| s.wp4_open_report()),
         );
     }
     if s.web_host.is_open() {
-        root = root.children(crate::web_host::overlay_layers(s));
+        over.extend(crate::web_host::overlay_layers(s));
     }
     if s.palette_open {
-        root = root.children(palette::layers(s, scale));
+        over.extend(palette::layers(s, scale));
     }
     if s.whats_new.mode.is_some() {
-        root = root.children(whats_new::whats_new_layers(s));
+        over.extend(whats_new::whats_new_layers(s));
     }
     if s.whats_new.sheet_open {
-        root = root.children(whats_new::update_sheet_layers(s));
+        over.extend(whats_new::update_sheet_layers(s));
     }
     if s.setup.beat.is_some() {
-        root = root.children(setup::tour_layers(s));
+        over.extend(setup::tour_layers(s));
     }
     if !s.notices.is_empty() {
-        root = root.child(notice::view(s, scale));
+        over.push(notice::view(s, scale));
     }
     if !show_bar {
-        root = root.child(
+        over.push(
             el().key("top-bar-drag-strip")
                 .pin(Some(0.0), Some(0.0), Some(0.0), None)
                 .h(exo_kit::TOP_BAR_H)
@@ -1779,7 +1788,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 }),
         );
     }
-    root.children(boot::boot_splash_if_needed(s))
+    over.extend(boot::boot_splash_if_needed(s));
+    root.children(in_stacking_order(over))
 }
 
 #[cfg(test)]

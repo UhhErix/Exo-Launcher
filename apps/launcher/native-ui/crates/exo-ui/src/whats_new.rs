@@ -652,7 +652,6 @@ pub fn register_events(reg: &mut EventRegistry) {
             sticky: Some(true),
             action: Some(NoticeActionSpec {
                 label: "Open".into(),
-                primary: true,
                 danger: false,
                 busy: false,
                 confirm: None,
@@ -906,7 +905,6 @@ impl AppState {
                 sticky: Some(true),
                 action: Some(NoticeActionSpec {
                     label: "Try again".into(),
-                    primary: true,
                     danger: false,
                     busy: false,
                     confirm: None,
@@ -933,7 +931,6 @@ impl AppState {
                 sticky: Some(true),
                 action: Some(NoticeActionSpec {
                     label: "Install update".into(),
-                    primary: true,
                     danger: false,
                     busy: false,
                     confirm: None,
@@ -1243,14 +1240,16 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
         return Vec::new();
     };
     let upcoming = offered_release(s);
-    if releases.is_empty() && upcoming.is_none() {
-        return Vec::new();
-    }
     let _ground = exo_kit::GroundScope::enter(Ground::Raised);
 
+    let (name, close_name) = if s.whats_new.mode == Some(WhatsNewMode::Missed) {
+        ("What’s new", "Close what’s new")
+    } else {
+        ("Changelog", "Close changelog")
+    };
     let heading = match upcoming {
         Some(up) => format!("Coming in Exo {}", version_label(&up.version)),
-        None => "What’s new".into(),
+        None => name.into(),
     };
 
     let mut flat_rows: Vec<WhatsNewRow> = Vec::new();
@@ -1296,6 +1295,17 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
         let mut c = col().key("whats-new-rows").w_full();
         for (i, entry) in rows_arc.iter().enumerate() {
             c = c.child(render_whats_new_row(entry).key(format!("wn-row-{i}")));
+        }
+        if row_count == 0 {
+            c = c.child(
+                text("There are no release notes for this version yet.")
+                    .key("whats-new-empty")
+                    .font(type_body())
+                    .color(fg_secondary())
+                    .w_full()
+                    .py(SHEET_BODY_PAD_Y)
+                    .wrap(),
+            );
         }
         c
     };
@@ -1349,7 +1359,7 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
     let (w_room, h_room) = overlay_room(s);
     vec![
         modal_host("whats-new-sheet", |s: &mut AppState| s.close_whats_new())
-            .label("Changelog")
+            .label(name)
             .width(scaled(SHEET_W).min(w_room))
             .max_h(scaled(760.0).min(h_room))
             .header(sheet_header(
@@ -1357,7 +1367,7 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
                 None,
                 vec![close_group(
                     "whats-new-close",
-                    "Close changelog",
+                    close_name,
                     |s: &mut AppState| s.close_whats_new(),
                 )],
             ))

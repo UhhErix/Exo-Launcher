@@ -2,8 +2,8 @@ use crate::pc_state::SettingsSection;
 use crate::settings_account::account_section;
 use crate::settings_privacy::{backup_section, privacy_section};
 use crate::settings_shell::{
-    Choice, Group, Page, SetRow, Sheet, chips, group, nav_item, nav_list, search_field,
-    sheet_with_escape, slider_control, stack, toggle_row as shell_toggle_row,
+    Choice, Group, Page, SetRow, Sheet, chips, group, nav_item, nav_list, sheet_with_escape,
+    slider_control, stack, toggle_row as shell_toggle_row,
 };
 use crate::settings_state::{
     BackupOp, DOWNLOAD_HOURS, OBS_OVERLAY_URL, SUPPORT_URL, SettingsSearchHit,
@@ -12,13 +12,14 @@ use crate::settings_state::{
 use crate::settings_stores::{shaders_section, stores_section};
 use crate::state::{AppState, InputMode, OpenDropdown};
 use exo_kit::{
-    Btn, ConfirmDialog, Ground, SETTINGS_SLIDER_W, SelectMenuSpec, SelectOption, SelectTrigger,
-    fg_secondary, fg_tertiary, icon_camera, icon_camera_filled, icon_chevron_right, icon_download,
-    icon_download_filled, icon_info, icon_info_filled, icon_sliders, icon_sliders_filled,
-    icon_user, icon_user_filled, progress_bar_fill, scaled, select_menu_layers, select_trigger,
-    slider_drag_fraction, slider_range, slider_track, type_detail,
+    Btn, ConfirmDialog, Ground, SETTINGS_SEARCH_H, SETTINGS_SLIDER_W, SelectMenuSpec, SelectOption,
+    SelectTrigger, fg_secondary, fg_tertiary, icon_camera, icon_camera_filled, icon_chevron_right,
+    icon_download, icon_download_filled, icon_info, icon_info_filled, icon_sliders,
+    icon_sliders_filled, icon_user, icon_user_filled, progress_bar_fill, scaled,
+    select_menu_layers, select_trigger, slider_drag_fraction, slider_range, slider_track,
+    type_detail,
 };
-use rune::{Align, Color, El, Phase, Tx, col, el, row, text};
+use rune::{Align, Color, El, Key, KeyEvent, Phase, Tx, col, el, row, text};
 use std::rc::Rc;
 
 pub(crate) use crate::settings_shell::{set_btn, set_row};
@@ -272,11 +273,7 @@ fn in_game_groups(s: &AppState) -> Vec<Group> {
         .obs_copied_until
         .is_some_and(|until| s.wp4_now_secs() < until);
 
-    let fps_on =
-        s.pc.fps_counter_state
-            .as_ref()
-            .map(|f| f.on)
-            .unwrap_or(set.fps_counter);
+    let fps_on = fps_on(s);
     let fps_signout =
         s.pc.fps_counter_state
             .as_ref()
@@ -395,6 +392,20 @@ fn in_game_groups(s: &AppState) -> Vec<Group> {
     ]
 }
 
+fn fps_on(s: &AppState) -> bool {
+    s.pc.fps_counter_state
+        .as_ref()
+        .map_or(s.settings.fps_counter, |f| f.on)
+}
+
+fn youtube_selected(s: &AppState) -> bool {
+    let web_prefs = s.wp4.web_prefs.as_ref().or(s.pc.web_preferences.as_ref());
+    match web_prefs.and_then(|w| w.music_service.as_deref()) {
+        Some(service) => service == "youtube",
+        None => s.media.music_service == crate::media_state::MusicService::YouTube,
+    }
+}
+
 fn music_rows(s: &AppState) -> Vec<El> {
     let web_prefs = s.wp4.web_prefs.as_ref().or(s.pc.web_preferences.as_ref());
     let pref_svc = web_prefs.and_then(|w| w.music_service.as_deref());
@@ -404,9 +415,7 @@ fn music_rows(s: &AppState) -> Vec<El> {
         Some("youtube") => "YouTube Music",
         _ => s.media.music_service.label(),
     };
-    let is_youtube = pref_svc == Some("youtube")
-        || (pref_svc.is_none()
-            && s.media.music_service == crate::media_state::MusicService::YouTube);
+    let is_youtube = youtube_selected(s);
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
     let mut rows = vec![set_row(
         "Music service",
@@ -715,7 +724,184 @@ fn reveal_marker(target: String) -> El {
             s.wp4.reveal = None;
             s.pc.settings_section = s.pc.settings_section.tab();
             tx.scroll_key_to(target.clone(), REVEAL_AT);
+            if let Some(control) = s.wp4.reveal_focus.take().and_then(|id| row_control(s, id)) {
+                tx.focus_when_shown(control, true);
+            }
         })
+}
+
+fn account_signed_in(s: &AppState) -> bool {
+    s.wp4.account_recovery_code.is_none()
+        && s.wp4
+            .account_overview
+            .as_ref()
+            .is_some_and(|overview| overview.signed_in)
+}
+
+pub(crate) fn row_shown(s: &AppState, id: &str) -> bool {
+    match id {
+        "library-steam-offline" => crate::settings_stores::offline_row_shown(s),
+        "library-riot-id" => crate::settings_stores::riot_rows_shown(s),
+        "library-riot-hours" => {
+            crate::settings_stores::riot_rows_shown(s) && crate::settings_stores::riot_id_saved(s)
+        }
+        "library-get-store" => !crate::settings_stores::stores_to_get(s).is_empty(),
+        "library-shaders" => s.wp4.shaders_present,
+        "music-yt-notifications" => youtube_selected(s),
+        "capture-missing" => !crate::captures::capture_present(s),
+        "capture-replay-length" => {
+            crate::captures::capture_present(s) && crate::captures::replay_length_shown(s)
+        }
+        "about-account-signin" => s.wp4.account_recovery_code.is_none() && !account_signed_in(s),
+        "about-account-passkeys" => {
+            account_signed_in(s)
+                && s.wp4
+                    .account_passkeys
+                    .as_ref()
+                    .is_some_and(|keys| keys.supported)
+        }
+        _ if id.starts_with("capture-") => crate::captures::capture_present(s),
+        _ if id.starts_with("ingame-fps-") => fps_on(s),
+        _ if id.starts_with("about-account-") => account_signed_in(s),
+        _ => true,
+    }
+}
+
+fn row_control(s: &AppState, id: &str) -> Option<String> {
+    if let Some(item) = id.strip_prefix("ingame-fps-") {
+        return Some(match item {
+            "position" => "set-fps-position".to_string(),
+            "items" => "set-fps-low".to_string(),
+            other => format!("set-fps-{other}"),
+        });
+    }
+    let key = match id {
+        "general-text-size" => "set-text-size-select",
+        "general-startup" => "set-start-win",
+        "general-last-backup" => "set-backup-now",
+        "general-backup-file" => "set-backup-export",
+        "library-stores" => "set-stores-check",
+        "library-steam-offline" => "set-steam-offline",
+        "library-riot-id" => {
+            if s.wp4.riot_editing || !crate::settings_stores::riot_id_saved(s) {
+                "set-riot-id-input"
+            } else {
+                "set-riot-replace"
+            }
+        }
+        "library-riot-hours" => {
+            if s.wp4.riot_hours_editing {
+                "set-riot-val"
+            } else {
+                "set-riot-sync-hours"
+            }
+        }
+        "library-get-store" => {
+            return crate::settings_stores::stores_to_get(s)
+                .first()
+                .map(|(store, _)| format!("set-get-store-{}", store.store));
+        }
+        "library-tools" => "set-lib-tools",
+        "library-shaders" => "set-shaders-auto",
+        "downloads-folder" => "set-install-root-change",
+        "downloads-hours" => "set-download-hours-select",
+        "downloads-auto-update" => "set-auto-upd",
+        "downloads-upscalers" => "set-upscalers-anticheat",
+        "ingame-achievements" => "set-ach-banners",
+        "ingame-sound" => "set-ach-volume-slider",
+        "ingame-test" => "set-ach-preview",
+        "ingame-obs" => "set-obs-copy",
+        "ingame-fps" => "set-fps-counter",
+        "capture-replay-mode" => {
+            let mode = s
+                .media
+                .capture_status
+                .as_ref()
+                .and_then(|st| st.settings.as_ref())
+                .map_or("games", |c| c.replay_mode.as_str());
+            return Some(format!("cap-set-opt-mode-{mode}"));
+        }
+        "capture-replay-length" => "cap-set-ch-length",
+        "capture-voice-chat" => "cap-set-call",
+        "capture-hk-save-replay" => "cap-hk-saveReplayKeys",
+        "capture-hk-record" => "cap-hk-recordKeys",
+        "capture-hk-snip" => "cap-hk-snipKeys",
+        "capture-print-screen" => "cap-set-prtsc",
+        "capture-folder" => "cap-set-folder-change",
+        "capture-max-storage" => "cap-set-ch-gb",
+        "capture-auto-delete" => "cap-set-ch-days",
+        "music-service" => "set-music-service-select",
+        "music-yt-notifications" => "set-yt-notifications",
+        "about-updates" => {
+            if s.pc
+                .update_check
+                .as_ref()
+                .is_some_and(|u| u.update_available)
+            {
+                "set-install-upd"
+            } else {
+                "set-check-upd"
+            }
+        }
+        "about-changelog" => "set-about-changelog",
+        "about-tour" => "set-about-tour",
+        "about-details" => "set-about-copy-details",
+        "about-support" => "set-about-support",
+        "about-privacy-policy" => "set-about-privacy",
+        "about-licences" => "set-about-licences",
+        "about-caches" => "set-clear-caches",
+        "about-report" => "set-about-report",
+        "about-account-signin" => "set-acct-email",
+        "about-account-sync" => "set-acct-sync-now",
+        "about-account-password" => "set-acct-pass-toggle",
+        "about-account-passkeys" => "set-acct-passkey-add",
+        "about-account-recovery" => "set-acct-rec-toggle",
+        "about-account-sessions" => "set-acct-sessions-toggle",
+        "about-account-export" => "set-acct-export",
+        "about-account-delete" => "set-acct-delete-toggle",
+        "about-privacy-sent" => "set-privacy-view",
+        "about-privacy-delete" => "set-privacy-delete",
+        _ => return None,
+    };
+    Some(key.to_string())
+}
+
+fn shown_hits(s: &AppState, query: &str) -> Vec<SettingsSearchHit> {
+    search_all_settings(query)
+        .into_iter()
+        .filter(|hit| match hit {
+            SettingsSearchHit::Exo(entry) => row_shown(s, entry.id),
+            SettingsSearchHit::Discord { .. } => true,
+        })
+        .collect()
+}
+
+fn hit_key(hit: &SettingsSearchHit) -> String {
+    match hit {
+        SettingsSearchHit::Exo(entry) => format!("set-hit-{}", entry.id),
+        SettingsSearchHit::Discord { idx, .. } => format!("set-hit-discord-{idx}"),
+    }
+}
+
+fn settings_search_field(s: &AppState) -> El {
+    exo_kit::search_field("settings-search", &s.pc.settings_query, "Search settings")
+        .clear_key("settings-search-clear")
+        .clear_label("Clear settings search")
+        .height(SETTINGS_SEARCH_H)
+        .on_edit_with_key(
+            |s: &mut AppState| &mut s.pc.settings_query,
+            |s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| {
+                if ev.key != Key::Down {
+                    return false;
+                }
+                let first = shown_hits(s, s.pc.settings_query.text.trim());
+                let Some(first) = first.first() else {
+                    return false;
+                };
+                tx.focus(format!("{}-surface", hit_key(first)), true);
+                true
+            },
+        )
 }
 
 fn result_row(
@@ -726,6 +912,7 @@ fn result_row(
 ) -> El {
     SetRow::new(label)
         .key(key)
+        .option(format!("{label}, {place}"))
         .detail(Some(place))
         .control(
             row()
@@ -736,8 +923,8 @@ fn result_row(
         .on_press(on_press)
 }
 
-fn search_results(query: &str) -> El {
-    let hits = search_all_settings(query);
+fn search_results(s: &AppState, query: &str) -> El {
+    let hits = shown_hits(s, query);
     if hits.is_empty() {
         return col()
             .key("settings-search-empty")
@@ -762,24 +949,27 @@ fn search_results(query: &str) -> El {
     let count = hits.len();
     let rows: Vec<El> = hits
         .into_iter()
-        .map(|hit| match hit {
-            SettingsSearchHit::Exo(entry) => result_row(
-                format!("set-hit-{}", entry.id),
-                entry.label,
-                entry.page_label.to_string(),
-                move |s: &mut AppState| s.wp4_jump_to_setting(entry),
-            ),
-            SettingsSearchHit::Discord {
-                idx,
-                label,
-                page,
-                page_label,
-            } => result_row(
-                format!("set-hit-discord-{idx}"),
-                label,
-                page_label.to_string(),
-                move |s: &mut AppState| s.open_discord_settings_at(page, Some(label)),
-            ),
+        .map(|hit| {
+            let key = hit_key(&hit);
+            match hit {
+                SettingsSearchHit::Exo(entry) => result_row(
+                    key,
+                    entry.label,
+                    entry.page_label.to_string(),
+                    move |s: &mut AppState| s.wp4_jump_to_setting(entry),
+                ),
+                SettingsSearchHit::Discord {
+                    label,
+                    page,
+                    page_label,
+                    ..
+                } => result_row(
+                    key,
+                    label,
+                    page_label.to_string(),
+                    move |s: &mut AppState| s.open_discord_settings_at(page, Some(label)),
+                ),
+            }
         })
         .collect();
     let title = if count == 1 {
@@ -787,7 +977,13 @@ fn search_results(query: &str) -> El {
     } else {
         format!("{count} results")
     };
-    group(&title, rows).into_el().key("settings-search-hits")
+    col()
+        .key("settings-search-hits")
+        .role("listbox")
+        .label("Search results")
+        .focus_group()
+        .w_full()
+        .child(group(&title, rows).into_el())
 }
 
 pub fn view(s: &AppState) -> El {
@@ -835,7 +1031,7 @@ pub fn view(s: &AppState) -> El {
         (
             "Search".to_string(),
             "Search".to_string(),
-            search_results(&q),
+            search_results(s, &q),
         )
     };
 
@@ -845,13 +1041,7 @@ pub fn view(s: &AppState) -> El {
             prefix: "settings",
             key: "settings-modal",
             title: "Settings",
-            search: search_field(
-                "settings",
-                &s.pc.settings_query,
-                "Search settings",
-                "Clear settings search",
-                |s: &mut AppState| &mut s.pc.settings_query,
-            ),
+            search: settings_search_field(s),
             nav,
             page: Page {
                 pane,
@@ -950,6 +1140,33 @@ fn confirm_dialog(s: &AppState) -> Option<El> {
             .cancel_label("Keep this PC signed in")
             .build(),
         ),
+        SettingsSection::Account if s.wp4.passkey_confirm_remove.is_some() => {
+            let id = s.wp4.passkey_confirm_remove.clone()?;
+            let name = s
+                .wp4
+                .account_passkeys
+                .as_ref()?
+                .passkeys
+                .iter()
+                .find(|p| p.id == id)
+                .map(crate::settings_account::passkey_name)?
+                .to_string();
+            Some(
+                confirm(
+                    "set-passkey",
+                    format!("Remove {name}?"),
+                    "Remove passkey",
+                    "You can no longer sign in with this passkey. Your password and recovery code still work.",
+                    true,
+                    |s| s.wp4.passkey_confirm_remove = None,
+                    move |s| {
+                        s.wp4.passkey_confirm_remove = None;
+                        s.wp4_account_passkey_delete(id.clone());
+                    },
+                )
+                .build(),
+            )
+        }
         SettingsSection::Account => {
             let device = s.wp4.account_session_confirm_remove.clone()?;
             let label = s
@@ -1008,11 +1225,15 @@ fn download_hours_menu(s: &AppState) -> Vec<El> {
 impl AppState {
     pub fn dismiss_settings_dialog(&mut self) -> bool {
         let wp4 = &mut self.wp4;
-        std::mem::take(&mut wp4.backup_confirm_import)
-            || std::mem::take(&mut wp4.privacy_confirming)
-            || std::mem::take(&mut wp4.account_sign_out_confirm)
-            || wp4.epic_confirm_remove.take().is_some()
-            || wp4.account_session_confirm_remove.take().is_some()
+        let asking = [
+            std::mem::take(&mut wp4.backup_confirm_import),
+            std::mem::take(&mut wp4.privacy_confirming),
+            std::mem::take(&mut wp4.account_sign_out_confirm),
+            wp4.epic_confirm_remove.take().is_some(),
+            wp4.account_session_confirm_remove.take().is_some(),
+            wp4.passkey_confirm_remove.take().is_some(),
+        ];
+        asking.contains(&true)
     }
 }
 

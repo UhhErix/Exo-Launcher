@@ -10,11 +10,11 @@ use crate::settings_state::{
 };
 use crate::state::{AppState, InputMode};
 use exo_kit::{
-    Btn, CONTROL_GAP, ContextMenuSpec, FG, Ground, MenuAnchor, MenuEntry, MenuItem, QR_TILE,
-    RADIUS_FIELD, RADIUS_SMALL, SETTINGS_FIELD_COMPACT_W, SETTINGS_FIELD_W, SETTINGS_HOURS_FIELD_W,
-    Switch, bad, context_menu_layers_live, fg_secondary, good, icon_chevron_down, icon_download,
-    icon_external, icon_trash, icon_user, icon_user_plus, scaled, store_logo_or_fallback,
-    type_body, type_detail, type_row_title,
+    Btn, CONTROL_GAP, ContextMenuSpec, FG, Ground, IconBtn, MenuAnchor, MenuEntry, MenuItem,
+    QR_TILE, RADIUS_FIELD, RADIUS_SMALL, SETTINGS_FIELD_COMPACT_W, SETTINGS_FIELD_W,
+    SETTINGS_HOURS_FIELD_W, Switch, bad, context_menu_layers_live, fg_secondary, good,
+    icon_chevron_down, icon_download, icon_external, icon_refresh, icon_trash, icon_user,
+    icon_user_plus, scaled, store_logo_or_fallback, type_body, type_detail, type_row_title,
 };
 use exo_rpc::{
     METHOD_ACCOUNTS_ADD, METHOD_ACCOUNTS_EPIC_ADD, METHOD_ACCOUNTS_EPIC_IMPORT,
@@ -724,27 +724,40 @@ fn riot_baseline_row(s: &AppState, hi: bool) -> El {
     let editing = s.wp4.riot_hours_editing;
     let busy = s.wp4.riot_hours_busy;
     let note = s.wp4.riot_hours_note.as_ref();
-    let v = parse_hours_input(&s.wp4.riot_val_input.text);
-    let l = parse_hours_input(&s.wp4.riot_lol_input.text);
-    let t = parse_hours_input(&s.wp4.riot_tft_input.text);
-    let ready =
-        matches!((v, l, t), (Ok(a), Ok(b), Ok(c)) if a.is_some() || b.is_some() || c.is_some());
+    let typed = [
+        ("VALORANT", &s.wp4.riot_val_input.text),
+        ("League of Legends", &s.wp4.riot_lol_input.text),
+        ("Teamfight Tactics", &s.wp4.riot_tft_input.text),
+    ];
+    let wrong = typed.iter().find_map(|(game, raw)| {
+        parse_hours_input(raw).is_err().then(|| {
+            let raw = raw.trim();
+            if raw.parse::<f64>().is_ok_and(|hours| hours <= 0.0) {
+                format!("{game}: hours must be more than 0")
+            } else {
+                format!("{game}: “{raw}” isn’t a number of hours. Use digits, like 120 or 120.5")
+            }
+        })
+    });
+    let ready = wrong.is_none() && typed.iter().any(|(_, raw)| !raw.trim().is_empty());
     let detail = if let Some(n) = note.filter(|n| !n.error) {
         Some(n.text.clone())
     } else if busy {
         Some("Reading your hours…".into())
     } else if editing {
         Some(if ready {
-            "Need day-one history? Request Riot data export at privacy.riotgames.com".into()
+            "Ready to save".into()
         } else {
-            "Enter hours for at least one game to save".into()
+            "Enter hours for at least one game. For your full history, request a Riot data export at privacy.riotgames.com".into()
         })
     } else if !summary.is_empty() {
         Some(summary.join(" · "))
     } else {
         Some("Hours played before Exo started counting".into())
     };
-    let error = note.filter(|n| n.error).map(|n| n.text.clone());
+    let error = wrong
+        .filter(|_| editing)
+        .or_else(|| note.filter(|n| n.error).map(|n| n.text.clone()));
 
     let row_head = SetRow::new("Riot hours")
         .key("library-riot-hours")
@@ -829,32 +842,65 @@ fn riot_baseline_row(s: &AppState, hi: bool) -> El {
 
 fn riot_rows(s: &AppState, rows: &mut Vec<El>, hi_id: bool, hi_hours: bool) {
     rows.push(riot_id_row(s, hi_id));
-    if s.settings
+    if riot_id_saved(s) {
+        rows.push(riot_baseline_row(s, hi_hours));
+    }
+}
+
+pub(crate) fn riot_id_saved(s: &AppState) -> bool {
+    s.settings
         .riot_id
         .as_deref()
         .is_some_and(|id| !id.trim().is_empty())
-    {
-        rows.push(riot_baseline_row(s, hi_hours));
-    }
+}
+
+pub(crate) fn riot_rows_shown(s: &AppState) -> bool {
+    riot_id_saved(s)
+        || settings_store_rows(&s.wp4.stores)
+            .iter()
+            .any(|store| store.store == "riot")
+}
+
+fn steam_offline_info(accounts: Option<&StoreAccounts>) -> Option<&exo_rpc::SteamAccountsInfo> {
+    accounts
+        .and_then(|a| a.steam.as_ref())
+        .filter(|steam| steam.can_offline || steam.offline)
+}
+
+pub(crate) fn offline_row_shown(s: &AppState) -> bool {
+    steam_offline_info(s.wp4.store_accounts.as_ref()).is_some()
+        && settings_store_rows(&s.wp4.stores)
+            .iter()
+            .any(|store| store.store == "steam")
+}
+
+pub(crate) fn stores_to_get(s: &AppState) -> Vec<(StoreStatus, &'static str)> {
+    available_store_rows(&s.wp4.stores)
+        .into_iter()
+        .filter_map(|store| {
+            let url = store_client_download_url(&store.store)?;
+            Some((store, url))
+        })
+        .collect()
 }
 
 pub fn stores_section(s: &AppState) -> Group {
     let hi = |id: &str| s.wp4.highlight_row.is_some_and(|(rid, _)| rid == id);
     let installed = settings_store_rows(&s.wp4.stores);
-    let missing = available_store_rows(&s.wp4.stores);
+    let missing = stores_to_get(s);
     let accounts = s.wp4.store_accounts.as_ref();
     let check_busy = s.wp4.store_check_busy;
 
-    let check_btn = Btn::quiet(
+    let check_btn = IconBtn::quiet(
         "set-stores-check",
         if check_busy {
             "Checking…"
         } else {
             "Check again"
         },
+        icon_refresh(16.0, FG),
     )
-    .compact()
-    .disabled(check_busy)
+    .busy(check_busy)
     .on_press(|s: &mut AppState| s.wp4_check_stores());
 
     let mut rows = Vec::new();
@@ -930,12 +976,7 @@ pub fn stores_section(s: &AppState) -> Group {
     }
 
     let riot_listed = installed.iter().any(|st| st.store == "riot");
-    let riot_id_set = s
-        .settings
-        .riot_id
-        .as_deref()
-        .is_some_and(|id| !id.trim().is_empty());
-    if !riot_listed && riot_id_set {
+    if !riot_listed && riot_id_saved(s) {
         riot_rows(
             s,
             &mut rows,
@@ -946,17 +987,15 @@ pub fn stores_section(s: &AppState) -> Group {
 
     if !missing.is_empty() {
         let mut buttons = row().w_full().gap(CONTROL_GAP).flex_wrap();
-        for store in missing {
-            if let Some(url) = store_client_download_url(&store.store) {
-                buttons = buttons.child(
-                    Btn::quiet(
-                        format!("set-get-store-{}", store.store),
-                        &store.display_name,
-                    )
-                    .icon(store_logo_or_fallback(&store.store, 16.0))
-                    .on_press(move |s: &mut AppState| s.wp4_open_url(url)),
-                );
-            }
+        for (store, url) in missing {
+            buttons = buttons.child(
+                Btn::quiet(
+                    format!("set-get-store-{}", store.store),
+                    &store.display_name,
+                )
+                .icon(store_logo_or_fallback(&store.store, 16.0))
+                .on_press(move |s: &mut AppState| s.wp4_open_url(url)),
+            );
         }
         rows.push(
             SetRow::new("Get another store")
@@ -1024,18 +1063,18 @@ fn render_installed_store(
         Some(name) if !name.is_empty() => name.to_string(),
         _ => state_label.to_string(),
     };
-    let detail = s
+    let aside = s
         .wp4
         .account_line
         .get(id)
         .cloned()
         .or_else(|| note.filter(|n| !n.error).map(|n| n.text.clone()))
-        .unwrap_or_else(|| {
-            match lib_line.or_else(|| store_layout_note(store).map(str::to_string)) {
-                Some(extra) => format!("{status} · {extra}"),
-                None => status,
-            }
-        });
+        .or(lib_line)
+        .or_else(|| store_layout_note(store).map(str::to_string));
+    let detail = match aside {
+        Some(aside) => format!("{status} · {aside}"),
+        None => status,
+    };
     let error = s
         .wp4
         .account_error
@@ -1138,8 +1177,7 @@ fn render_installed_store(
     }
 
     if id == "steam"
-        && let Some(steam_info) = accounts.and_then(|a| a.steam.as_ref())
-        && (steam_info.can_offline || steam_info.offline)
+        && let Some(steam_info) = steam_offline_info(accounts)
     {
         let pending = s.wp4.steam_offline_pending;
         let checked = pending.unwrap_or(steam_info.offline);

@@ -1018,7 +1018,6 @@ impl AppState {
                 lasting: true,
                 action: Some(NoticeActionSpec {
                     label: "Re-enable system EQ".into(),
-                    primary: true,
                     danger: false,
                     busy: false,
                     confirm: None,
