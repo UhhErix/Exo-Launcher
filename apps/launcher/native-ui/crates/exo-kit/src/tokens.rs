@@ -280,6 +280,13 @@ pub fn fg_on_art_body() -> Color {
     FG.alpha(0.84)
 }
 
+pub const AMBIENT_GROUND_CAP: f32 = 30.0;
+pub const AMBIENT_TEXT_CAP: f32 = 72.0;
+pub const AMBIENT_FLOOR_AT: f32 = 0.70;
+pub const AMBIENT_FADE_AT_MOST: f32 = 0.75;
+pub const HERO_SHADE_PAD: f32 = 88.0;
+pub const HERO_SHADE_BLUR: f32 = 48.0;
+
 pub fn art_shade_fill() -> Color {
     BG.alpha(0.18)
 }
@@ -642,7 +649,6 @@ pub const CAPSULE_MIN_W: f32 = 210.0;
 pub const SHOT_RATIO: f32 = 9.0 / 16.0;
 pub const ROW_ART_W: f32 = 92.0;
 pub const SEARCH_FIELD_W: f32 = 232.0;
-pub const BACK_PILL_H: f32 = 32.0;
 pub const BACK_PILL_TOP: f32 = 72.0;
 pub const INFO_CHIP_H: f32 = 30.0;
 pub const PAGER_DOT_W: f32 = 18.0;

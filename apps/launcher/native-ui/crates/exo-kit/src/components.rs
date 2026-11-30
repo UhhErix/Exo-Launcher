@@ -5,7 +5,7 @@ use crate::tokens::{
     ACTIVITY_PERIOD, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, INFO_CHIP_H, MOTION_IN, MOTION_OUT,
     PAGER_DOT_ACTIVE_W, PAGER_DOT_GAP, PAGER_DOT_H, PAGER_DOT_W, PRESS_SCALE, PRIMARY_FG,
     PROGRESS_H, PROGRESS_RADIUS, RADIUS_PILL, TOP_BAR_CAPSULE_H, TOP_BAR_H, TOP_BAR_X, TRANSPARENT,
-    bad, chip_ink, fg_on_art_faint, focus_ring_color, hover_fill, info_chip_fill, motion_reduced,
+    bad, chip_ink, fg_on_art, focus_ring_color, hover_fill, info_chip_fill, motion_reduced,
     pager_dot_fill, pressed_fill, primary_hover_fill, primary_press_fill, track_fill, type_control,
     type_label,
 };
@@ -288,7 +288,7 @@ pub fn pager<S: 'static>(
             text(words)
                 .key(format!("{key}-count"))
                 .font(type_label())
-                .color(fg_on_art_faint())
+                .color(fg_on_art())
                 .spans(vec![Span::new(0, digits).bold().color(FG)]),
         )
         .child(

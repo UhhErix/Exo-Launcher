@@ -1,17 +1,18 @@
 use crate::state::{AppState, LogoArt};
 use crate::store_page::{AboutBlock, OwnedGameLookup, friendly_store_error, parse_about_blocks};
 use exo_kit::{
-    Ambient, AmbientHero, AmbientLayer, BACK_PILL_H, BACK_PILL_TOP, Btn, CAPSULE_MIN_W,
-    CAPSULE_RATIO, COLUMN_GAP, CONTROL_H, COVER_RATIO, CoverTile, FG, GRID_GAP_X, Ground,
+    Ambient, AmbientHero, AmbientLayer, BACK_PILL_TOP, BG, Btn, CAPSULE_MIN_W, CAPSULE_RATIO,
+    COLUMN_GAP, CONTROL_H, COVER_RATIO, CoverTile, FG, GRID_GAP_X, Ground, GroundScope,
     HERO_COPY_MAX_W, HeroHeight, HeroStage, IconBtn, ListRow, MOTION_IN, MOTION_OUT, Material,
-    PAGE_BOTTOM, PAGE_X, PRIMARY_STORE_PAD_X, RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, RADIUS_TAG,
-    ROW_ART_W, SEARCH_FIELD_W, SECTION_GAP, SHELF_EDGE_FADE, SHELF_PAGE_FADE, ToolPill, bad,
-    cover_min_w, discount_tag, fg_on_art, fg_on_art_body, fg_secondary, fg_tertiary, fill_columns,
-    focus_rings, focus_within_rings, hairline, head_link, hover_fill, icon_check,
-    icon_chevron_left, icon_chevron_right, icon_close, icon_heart, icon_heart_outline,
+    NAV_PILL_H, PAGE_BOTTOM, PAGE_X, PRIMARY_STORE_PAD_X, RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL,
+    RADIUS_TAG, ROW_ART_W, SEARCH_FIELD_W, SECTION_GAP, SHELF_EDGE_FADE, SHELF_PAGE_FADE, ToolPill,
+    back_pill, bad, cover_min_w, discount_tag, fg_on_art, fg_on_art_body, fg_secondary,
+    fg_tertiary, fill_columns, focus_rings, focus_within_rings, hairline, head_link, hover_fill,
+    icon_check, icon_chevron_left, icon_chevron_right, icon_close, icon_heart, icon_heart_outline,
     icon_refresh, icon_search, material, on_art_fill, pager, placeholder_fill, scaled,
     section_head, track_room, type_body, type_control, type_detail, type_page_title,
     type_page_title_compact, type_row_title, type_section, type_tag, type_title, was_price,
+    was_price_on_art,
 };
 use exo_rpc::{StoreArt, StoreOffer, StoreTile, types::format_cents};
 use rune::{
@@ -31,6 +32,7 @@ const WISHLIST_MIN_W: f32 = 392.0;
 const WISHLIST_COLUMNS_MIN_W: f32 = 1100.0;
 const TITLE_WIDTH_FACTOR: f32 = 2.4;
 const ROOMY_COVER_W: f32 = 180.0;
+const SHELF_ARROW: f32 = 26.0;
 
 pub fn dedupe_tiles(items: &[StoreTile]) -> Vec<StoreTile> {
     let mut seen = HashSet::with_capacity(items.len());
@@ -253,7 +255,7 @@ impl Price {
     pub fn words(&self) -> String {
         let mut parts = Vec::with_capacity(2);
         if self.discount > 0 {
-            parts.push(format!("-{}%", self.discount));
+            parts.push(format!("\u{2212}{}%", self.discount));
         }
         parts.extend(self.now.clone());
         parts.join(" · ")
@@ -279,7 +281,10 @@ impl Price {
                     self.was
                         .clone()
                         .filter(|_| size != PriceSize::Row)
-                        .map(was_price),
+                        .map(match size {
+                            PriceSize::Hero | PriceSize::Page => was_price_on_art,
+                            PriceSize::Tile | PriceSize::Row => was_price,
+                        }),
                 ),
         )
     }
@@ -490,7 +495,11 @@ fn ambient_art(s: &AppState, scale: f32) -> Option<AmbientArt> {
 }
 
 pub fn has_ambient(s: &AppState) -> bool {
-    ambient_art(s, s.store_ext.last_scale.get()).is_some_and(|ambient| ambient.art.is_some())
+    hero_art(s, s.store_ext.last_scale.get()).is_some()
+}
+
+pub fn hero_art(s: &AppState, scale: f32) -> Option<rune::Image> {
+    ambient_art(s, scale)?.art
 }
 
 fn window_height(s: &AppState) -> f32 {
@@ -537,6 +546,7 @@ pub fn ambient_stage(s: &AppState, scale: f32) -> Option<El> {
     let layer = Ambient::new(ambient.key, ambient.art.as_ref().map(rune::Image::pixels))
         .layer(AmbientLayer::Stage)
         .hero(HeroHeight::Points(stage.art_h))
+        .content_from(stage.block_h)
         .top_shade(0.45);
     let layer = if item {
         layer.focus(0.62, 0.40).fade_from(0.45)
@@ -878,10 +888,12 @@ pub fn shelf_section(shelf: ShelfSection<'_>, owned_lookup: Rc<OwnedGameLookup>,
 
     let mut actions = row().gap(14.0).center_y();
     if can_prev || can_next {
-        let arrow = |key: String, label: String, icon: El, enabled: bool, dir: f32| {
+        let arrow = |key: String, label: String, icon: El, usable: bool, dir: f32| {
+            if !usable {
+                return el().size(SHELF_ARROW, SHELF_ARROW);
+            }
             IconBtn::plain(key, label, icon)
-                .size_px(26.0)
-                .disabled(!enabled)
+                .size_px(SHELF_ARROW)
                 .on_press_tx(move |s: &mut AppState, tx| match idx {
                     Some(i) => s.store_page_any_shelf(i, dir, count, tx),
                     None => s.store_page_more(dir, count, tx),
@@ -1051,12 +1063,10 @@ fn tools_row(s: &AppState, ground: Ground) -> El {
     let home = !s.store_searching() && s.store_tab == 0 && s.store_ext.see_all.is_none();
     let wishlist = !s.store_searching() && s.store_tab == 1 && s.store_ext.see_all.is_none();
     let back = (!home).then(|| {
-        exo_kit::back_pill(
-            "store-tab-discover",
-            "Store",
-            ground,
-            |s: &mut AppState, _| s.store_show_home(),
-        )
+        let _ground = GroundScope::enter(ground);
+        back_pill("store-tab-discover", "Store", |s: &mut AppState| {
+            s.store_show_home();
+        })
     });
     let wish = (!wishlist).then(|| {
         let mut pill = ToolPill::new(
@@ -1074,23 +1084,16 @@ fn tools_row(s: &AppState, ground: Ground) -> El {
         })
     });
     let refresh = home.then(|| {
-        IconBtn::quiet(
-            "store-refresh",
-            if s.store_ext.home_refreshing {
-                "Refreshing the store"
-            } else {
-                "Refresh the store"
-            },
-            icon_refresh(16.0, FG),
-        )
-        .ground(ground)
-        .busy(s.store_ext.home_refreshing)
-        .on_press(|s: &mut AppState| s.load_store_home(true))
+        IconBtn::quiet("store-refresh", "Refresh", icon_refresh(16.0, FG))
+            .ground(ground)
+            .busy(s.store_ext.home_refreshing)
+            .on_press(|s: &mut AppState| s.load_store_home(true))
     });
     row()
         .key("store-tools")
         .pin(Some(PAGE_X), Some(BACK_PILL_TOP), Some(PAGE_X), None)
-        .h(BACK_PILL_H)
+        .paint_order(1)
+        .h(NAV_PILL_H)
         .gap(8.0)
         .center_y()
         .children(back)
@@ -1197,7 +1200,7 @@ fn sub_page(key: &'static str) -> El {
         .key(key)
         .w_full()
         .px(PAGE_X)
-        .pt(BACK_PILL_TOP + BACK_PILL_H + 24.0)
+        .pt(BACK_PILL_TOP + NAV_PILL_H + 24.0)
         .gap(24.0)
         .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)))
 }
@@ -1683,25 +1686,84 @@ fn hero_kicker(s: &AppState, hero: &StoreTile, wished: bool) -> String {
     }
 }
 
-fn first_sentence(description: &str) -> Option<String> {
-    let paragraph = parse_about_blocks(description)
-        .into_iter()
-        .find_map(|block| match block {
-            AboutBlock::Text(words) => Some(words),
-            _ => None,
-        })?;
-    let line = paragraph.lines().next()?.trim();
-    let end = line
+const PITCH_LINES: usize = 2;
+const PITCH_SOURCE_CHARS: usize = 600;
+const NOTICE_SHADE: f32 = 0.78;
+
+fn pitch_source(description: &str) -> Option<String> {
+    let mut prose = String::new();
+    let mut fallback = None;
+    for block in parse_about_blocks(description) {
+        let AboutBlock::Text(words) = block else {
+            if prose.is_empty() {
+                continue;
+            }
+            break;
+        };
+        for line in words.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            let sentence = line.ends_with(['.', '!', '?', '…', '"', '”']);
+            if line.starts_with('•') || !sentence {
+                fallback.get_or_insert_with(|| line.to_string());
+                if prose.is_empty() {
+                    continue;
+                }
+                return Some(prose);
+            }
+            if !prose.is_empty() {
+                prose.push(' ');
+            }
+            prose.push_str(line);
+            if prose.len() >= PITCH_SOURCE_CHARS {
+                return Some(prose);
+            }
+        }
+    }
+    Some(prose).filter(|prose| !prose.is_empty()).or(fallback)
+}
+
+pub fn text_lines(words: &str, style: TextStyle, width: f32) -> usize {
+    let line = rune::text::measure("A", &[], style, None).1.max(1.0);
+    let all = rune::text::measure(words, &[], style, Some(width)).1;
+    (all / line).round() as usize
+}
+
+pub fn fit_pitch(source: &str, style: TextStyle, width: f32) -> String {
+    let lines = |words: &str| text_lines(words, style, width);
+    if lines(source) <= PITCH_LINES {
+        return source.to_string();
+    }
+    let sentence = source
         .char_indices()
-        .find(|&(i, c)| {
+        .filter(|&(i, c)| {
             matches!(c, '.' | '!' | '?')
-                && line[i + c.len_utf8()..]
-                    .chars()
-                    .next()
-                    .is_none_or(char::is_whitespace)
+                && source[i + c.len_utf8()..].starts_with(char::is_whitespace)
         })
-        .map_or(line.len(), |(i, c)| i + c.len_utf8());
-    Some(line[..end].to_string()).filter(|s| !s.is_empty())
+        .map(|(i, c)| &source[..i + c.len_utf8()])
+        .take_while(|head| lines(head) <= PITCH_LINES)
+        .last();
+    if let Some(sentence) = sentence
+        && lines(sentence) == PITCH_LINES
+    {
+        return sentence.to_string();
+    }
+    cut_to_lines(source, style, width, PITCH_LINES)
+}
+
+pub fn cut_to_lines(source: &str, style: TextStyle, width: f32, lines: usize) -> String {
+    let cut = |end: usize| {
+        let head = source[..end].trim_end_matches([' ', '\n', ',', ';', ':', '.', '-', '–', '—']);
+        format!("{head}…")
+    };
+    let ends: Vec<usize> = source
+        .char_indices()
+        .filter(|(_, c)| c.is_whitespace())
+        .map(|(i, _)| i)
+        .collect();
+    let fitting = ends.partition_point(|&end| text_lines(&cut(end), style, width) <= lines);
+    match fitting.checked_sub(1) {
+        Some(last) => cut(ends[last]),
+        None => source.to_string(),
+    }
 }
 
 fn hero_section(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> Option<El> {
@@ -1714,16 +1776,19 @@ fn hero_section(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> Opt
     let details = s.store_peek_cached_game(&hero.app_id, s.clock_now());
     let flight = open_flight("hero", &hero.app_id);
 
+    let pitch_w = scaled(HERO_COPY_MAX_W).min(s.store_content_width());
     let pitch = details
         .as_ref()
         .and_then(|g| g.description.as_deref())
-        .and_then(first_sentence)
+        .and_then(pitch_source)
         .unwrap_or_else(|| match (&hero.review, hero.review_percent) {
             (Some(word), Some(percent)) => format!("{word}: {percent}% of reviews are positive."),
             (Some(word), None) => format!("{word} reviews."),
             (None, Some(percent)) => format!("{percent}% of reviews are positive."),
             _ => String::new(),
         });
+    let pitch = fit_pitch(&pitch, type_pitch(), pitch_w);
+    let pitch_h = rune::text::measure("A", &[], type_pitch(), None).1 * PITCH_LINES as f32;
     let mut facts: Vec<String> = Vec::with_capacity(3);
     if let Some(game) = details.as_ref() {
         facts.extend(game.developers.first().cloned());
@@ -1773,17 +1838,18 @@ fn hero_section(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> Opt
         )
         .logo(logo)
         .gaps(20.0, 22.0)
+        .over(hero_art(s, scale).as_ref().map(rune::Image::pixels))
         .meta(
             col()
-                .max_w(scaled(HERO_COPY_MAX_W))
+                .w(pitch_w)
                 .child(
-                    row().h(scaled(23.0)).w_full().center_y().child(
+                    col().min_h(pitch_h).w_full().justify_end().child(
                         text(pitch)
                             .key("store-hero-pitch")
                             .font(type_pitch())
                             .color(fg_on_art_body())
                             .w_full()
-                            .truncate(),
+                            .max_lines(PITCH_LINES),
                     ),
                 )
                 .child(meta.mt(8.0)),
@@ -1791,6 +1857,9 @@ fn hero_section(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> Opt
 
     let price = Price::of_tile(&hero);
     let offer = crate::store_page::seed_offer(&hero);
+    let details_tile = hero.clone();
+    let details_flight = flight.clone();
+    let mut primary_opens_page = false;
     let busy = s.store_ext.offer_busy.contains(&offer.store);
     let primary = if let Some(game) = owned {
         let id = game.id.clone();
@@ -1819,6 +1888,7 @@ fn hero_section(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> Opt
                 s.store_open_offer(store.clone(), "Steam".into(), url.clone());
             })
     } else {
+        primary_opens_page = true;
         let tile = hero.clone();
         Btn::primary("store-hero-details", "See details")
             .hero()
@@ -1828,6 +1898,22 @@ fn hero_section(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> Opt
             })
     };
     hero_view = hero_view.action(primary);
+    if !primary_opens_page {
+        hero_view = hero_view.action(
+            Btn::quiet("store-hero-game-details", "Game details")
+                .hero()
+                .ground(ground)
+                .aria_label(format!("Game details, {}", hero.name))
+                .on_press_tx(move |s: &mut AppState, tx| {
+                    s.store_open_tile_from(
+                        details_tile.clone(),
+                        None,
+                        Some(details_flight.clone()),
+                        tx,
+                    );
+                }),
+        );
+    }
     if owned.is_none() || wished {
         let tile = hero.clone();
         hero_view = hero_view.action(wishlist_button(
@@ -1844,28 +1930,24 @@ fn hero_section(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> Opt
         ));
     }
 
-    let mut errors: Vec<El> = Vec::new();
-    if let Some(msg) = s.store_ext.offer_errors.get(&offer.store) {
-        errors.push(
-            text(msg.clone())
-                .key("store-hero-offer-error")
+    let notice = |key: &'static str, message: &str| {
+        on_art_notice(
+            text(message.to_string())
+                .key(key)
                 .role("alert")
                 .font(type_detail())
                 .color(bad())
                 .wrap(),
-        );
+        )
+        .mt(10.0)
+    };
+    if let Some(msg) = s.store_ext.offer_errors.get(&offer.store) {
+        hero_view = hero_view.footer(notice("store-hero-offer-error", msg));
     }
     if let Some(msg) = s.store_ext.wishlist_error.as_ref()
         && s.store_ext.wishlist_loaded
     {
-        errors.push(
-            text(msg.clone())
-                .key("store-hero-wishlist-error")
-                .role("alert")
-                .font(type_detail())
-                .color(bad())
-                .wrap(),
-        );
+        hero_view = hero_view.footer(notice("store-hero-wishlist-error", msg));
     }
 
     let mut block = el().key("store-hero-section").w_full().child(
@@ -1874,10 +1956,9 @@ fn hero_section(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> Opt
             .min_h(stage.block_h)
             .justify_end()
             .items_start()
-            .pt(BACK_PILL_TOP + BACK_PILL_H - 8.0)
+            .pt(BACK_PILL_TOP + NAV_PILL_H - 8.0)
             .pb(8.0)
-            .child(hero_view.build())
-            .children((!errors.is_empty()).then(|| col().mt(10.0).gap(4.0).children(errors))),
+            .child(hero_view.build()),
     );
     if count > 1 {
         let names: Vec<String> = items.iter().map(|t| t.name.clone()).collect();
@@ -1889,6 +1970,15 @@ fn hero_section(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> Opt
         )));
     }
     Some(block)
+}
+
+pub fn on_art_notice(line: El) -> El {
+    el().self_start()
+        .px(10.0)
+        .py(6.0)
+        .radius(RADIUS_SMALL)
+        .fill(BG.alpha(NOTICE_SHADE))
+        .child(line)
 }
 
 pub fn wishlist_button(
@@ -1935,7 +2025,7 @@ fn home_body(s: &AppState, owned_lookup: Rc<OwnedGameLookup>, scale: f32) -> Opt
         rendered_any = true;
         body = body.child(hero);
     } else {
-        body = body.pt(BACK_PILL_TOP + BACK_PILL_H);
+        body = body.pt(BACK_PILL_TOP + NAV_PILL_H);
     }
 
     if let Some(msg) = s.store_ext.home_error.as_deref() {
@@ -2497,7 +2587,7 @@ mod tests {
     }
 
     #[test]
-    fn store_shelf_paging_disabled_arrows_and_featured_pager_work() {
+    fn store_shelf_paging_arrows_and_featured_pager_work() {
         let mut s = AppState::with_demo_games();
         s.switch_room(Room::Store);
         let items: Vec<StoreTile> = (0..14)
@@ -2531,14 +2621,9 @@ mod tests {
         rt.frame(2.0 / 60.0);
         assert_eq!(rt.state.store_hero_index, 1);
 
-        let (prev_rect, _) = rt.presented("shelf-prev-0").expect("prev presented");
-        rt.pointer_down(
-            prev_rect[0] + prev_rect[2] * 0.5,
-            prev_rect[1] + prev_rect[3] * 0.5,
-        );
-        rt.pointer_up(
-            prev_rect[0] + prev_rect[2] * 0.5,
-            prev_rect[1] + prev_rect[3] * 0.5,
+        assert!(
+            rt.presented("shelf-prev-0").is_none(),
+            "an arrow with nowhere to go is not shown"
         );
         rt.frame(3.0 / 60.0);
         assert_eq!(rt.state.store_shelf_x[0], 0.0);
@@ -2553,6 +2638,9 @@ mod tests {
             rt.state.store_shelf_x[0] >= metrics.stride(),
             "shelf next must advance by at least one card stride"
         );
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        assert!(rt.presented("shelf-prev-0").is_some());
     }
 
     #[test]
@@ -3275,6 +3363,107 @@ mod tests {
         }
         capture("home-125", base_state(), (1536, 864), 1.25, None);
         capture("game-125", stray_state(), (1536, 864), 1.25, None);
+
+        let pale = |mut s: AppState, id: &str, logo: bool| {
+            let cache = s.image_cache.as_ref().expect("proof cache");
+            let mut rgba = Vec::with_capacity(960 * 310 * 4);
+            for y in 0..310_u32 {
+                for x in 0..960_u32 {
+                    let haze = ((x as f32 / 70.0).sin() * (y as f32 / 45.0).cos() * 9.0) as i32;
+                    let tone = (236 + haze + (x / 120) as i32).clamp(0, 255) as u8;
+                    rgba.extend_from_slice(&[tone, tone, tone.saturating_add(4), 255]);
+                }
+            }
+            let art = cache.rgba(960, 310, rgba);
+            let _ = art.wait();
+            seed_url(&s, &StoreArt::steam_url(id, "hero"), &art, &[1440.0]);
+            if !logo {
+                let missing = cache.load_capped(b"none".to_vec(), 640.0, 1.0);
+                let _ = missing.wait();
+                seed_url(&s, &StoreArt::steam_url(id, "logo"), &missing, &[640.0]);
+            }
+            s.store_ext.page_needs_focus = false;
+            s
+        };
+        let long_pitch = || {
+            let mut s = base_state();
+            let now = s.clock_now();
+            s.store_keep_cached_game(
+                StoreGame {
+                    ok: true,
+                    app_id: "1030300".into(),
+                    name: "Hollow Knight: Silksong".into(),
+                    description: Some(
+                        "Hollow Knight: Silksong is a runs-based, high-stakes climb through a haunted kingdom ruled by silk and song, where every bell you ring wakes something older.\n\nMaster Hornet’s needle."
+                            .into(),
+                    ),
+                    developers: vec!["Team Cherry".into()],
+                    genres: vec!["Metroidvania".into()],
+                    ..Default::default()
+                },
+                now,
+            );
+            s
+        };
+        let long_about = |open: bool| {
+            let mut s = stray_state();
+            if let Some(game) = s.store_game.as_mut() {
+                let paragraph = "Explore the walled city at your own pace, from the neon slums to the rooftops, and learn what the robots remember about the people who built it. ";
+                game.description = Some(format!(
+                    "## A cat in a city of robots\n\n{}\n\n## Small paws, big problems\n\n{}\n\n## Your friend B-12\n\n{}",
+                    paragraph.repeat(4),
+                    paragraph.repeat(4),
+                    paragraph.repeat(3)
+                ));
+            }
+            s.store_ext.about_expanded = open;
+            s
+        };
+        for size in [(1280u32, 800u32), (1920u32, 1080u32)] {
+            capture(
+                "home-pale",
+                pale(base_state(), "1030300", true),
+                size,
+                1.0,
+                None,
+            );
+            capture(
+                "home-pale-title",
+                pale(long_pitch(), "1030300", false),
+                size,
+                1.0,
+                None,
+            );
+            capture(
+                "home-pale-scrolled",
+                pale(base_state(), "1030300", true),
+                size,
+                1.0,
+                scroll(300.0),
+            );
+            capture(
+                "game-pale",
+                pale(stray_state(), "1332010", true),
+                size,
+                1.0,
+                None,
+            );
+            capture("home-long-pitch", long_pitch(), size, 1.0, None);
+            capture(
+                "game-long-about",
+                long_about(false),
+                size,
+                1.0,
+                scroll(460.0),
+            );
+            capture(
+                "game-about-open",
+                long_about(true),
+                size,
+                1.0,
+                scroll(460.0),
+            );
+        }
     }
 
     #[test]
@@ -3339,5 +3528,709 @@ mod tests {
             (buy_logo[1] - buy_title[1]).abs() <= 0.5,
             "a logo must not move the buy row: {buy_logo:?} {buy_title:?}"
         );
+    }
+
+    const HOST_LOGO: &str = "900001";
+
+    fn host_tile(app_id: &str, name: &str, extra: serde_json::Value) -> serde_json::Value {
+        let mut tile = serde_json::json!({
+            "appId": app_id, "name": name, "final": null, "initial": null, "discount": 0,
+            "currency": null, "priceText": null, "wasText": null, "review": null,
+            "reviewPercent": null, "free": false, "art": null, "soon": false, "when": null,
+            "wished": false, "similarTo": []
+        });
+        for (key, value) in extra.as_object().expect("tile fields") {
+            tile[key] = value.clone();
+        }
+        tile
+    }
+
+    fn host_sale() -> serde_json::Value {
+        serde_json::json!({
+            "final": 1999, "initial": 3999, "discount": 50, "currency": "USD",
+            "priceText": "$19.99", "wasText": "$39.99", "review": "Very Positive",
+            "reviewPercent": 91
+        })
+    }
+
+    fn host_heroes() -> Vec<serde_json::Value> {
+        vec![
+            host_tile(HOST_LOGO, "Lantern Road", host_sale()),
+            host_tile("900002", "Quiet Harbour", serde_json::json!({})),
+            host_tile(
+                "900003",
+                "Tide Engine",
+                serde_json::json!({ "soon": true, "when": "Q1 2027" }),
+            ),
+            host_tile(
+                "900004",
+                "Paper Kites",
+                serde_json::json!({ "free": true, "final": 0 }),
+            ),
+            host_tile("900005", "Hades II", host_sale()),
+        ]
+    }
+
+    fn host_row(prefix: u32, count: u32) -> Vec<serde_json::Value> {
+        (0..count)
+            .map(|i| {
+                let extra = match i % 3 {
+                    0 => host_sale(),
+                    1 => serde_json::json!({}),
+                    _ => serde_json::json!({ "soon": true }),
+                };
+                host_tile(
+                    &format!("{}", prefix + i),
+                    &format!("Row Game {}", prefix + i),
+                    extra,
+                )
+            })
+            .collect()
+    }
+
+    fn host_state() -> AppState {
+        let mut state = AppState::with_demo_games();
+        state.switch_room(Room::Store);
+        let mut home: exo_rpc::StoreHome = serde_json::from_value(serde_json::json!({
+            "ok": true,
+            "at": "2026-11-30T09:00:00.0000000+00:00",
+            "hero": host_heroes(),
+            "shelves": [
+                { "id": "specials", "title": "On sale", "items": host_row(910_000, 6) },
+                { "id": "new", "title": "New and trending", "items": host_row(920_000, 14) },
+                { "id": "top", "title": "Top sellers", "items": host_row(930_000, 3) }
+            ]
+        }))
+        .expect("host home");
+        crate::store_page::sanitize_store_home(&mut home);
+        state.store_ensure_shelf_slots(home.shelves.len());
+        state.store_home = Some(home);
+        state.store_ext.wishlist = Vec::new();
+        state.store_ext.wishlist_loaded = false;
+        state.store_ext.wishlist_error = Some("Your wishlist could not be read. Try again.".into());
+
+        let cache = rune::ImageCache::with_budget(std::sync::Arc::new(|| {}), 32 << 20);
+        let dim = crate::image_cache::bucket_dim(640.0);
+        for hero in host_heroes() {
+            let app_id = hero["appId"].as_str().expect("app id");
+            let image = if app_id == HOST_LOGO {
+                cache.rgba(64, 32, vec![255u8; 64 * 32 * 4])
+            } else {
+                cache.load_capped(b"not a logo".to_vec(), dim, 1.0)
+            };
+            let _ = image.wait();
+            let url = StoreArt::steam_url(app_id, "logo");
+            state.images.borrow_mut().insert(
+                format!(
+                    "rem:{}@{dim:.0}",
+                    exo_rpc::remote_art::canonical_cache_key(&url)
+                ),
+                Some(image),
+                crate::image_cache::CacheRoom::Store,
+                dim,
+                1.0,
+            );
+        }
+        state.image_cache = Some(cache);
+        state
+    }
+
+    fn host_wishlist(state: &mut AppState, count: u32) {
+        let mut reply: exo_rpc::StoreWishlistReply = serde_json::from_value(serde_json::json!({
+            "ok": true,
+            "items": host_row(940_000, count)
+        }))
+        .expect("host wishlist");
+        for item in &mut reply.items {
+            crate::store_page::sanitize_store_tile(item);
+        }
+        state.store_ext.wishlist = reply.items;
+        state.store_ext.wishlist_loaded = true;
+        state.store_ext.wishlist_error = None;
+    }
+
+    fn host_game(app_id: &str, name: &str, extra: serde_json::Value) -> AppState {
+        let mut state = host_state();
+        let seed: StoreTile =
+            serde_json::from_value(host_tile(app_id, name, serde_json::json!({}))).expect("seed");
+        state.store_ext.seed = Some(seed);
+        state.open_store_game(app_id);
+        let url = format!("https://store.steampowered.com/app/{app_id}");
+        let mut reply = serde_json::json!({
+            "ok": true, "appId": app_id, "name": name, "description": null, "header": null,
+            "comingSoon": false, "released": null, "developers": [], "publishers": [],
+            "genres": [], "metacritic": null, "reviewWord": null, "reviewPercent": null,
+            "reviewCount": 0, "free": false, "tags": [], "drm": null, "account": null,
+            "controller": null, "playStation": false, "languages": [],
+            "offers": [{
+                "store": "1", "name": "Steam", "final": null, "initial": null, "discount": 0,
+                "currency": null, "priceText": null, "wasText": null, "url": url
+            }],
+            "media": [], "specs": [], "fit": null, "screenshots": [], "art": null
+        });
+        for (key, value) in extra.as_object().expect("game fields") {
+            reply[key] = value.clone();
+        }
+        let mut game: exo_rpc::StoreGame = serde_json::from_value(reply).expect("host game");
+        crate::store_page::sanitize_store_game(&mut game);
+        state.store_game = Some(game);
+        state.store_offers = Some(exo_rpc::StoreOtherOffers::default());
+        state.store_ext.offers_failed = true;
+        state.store_ext.recent_reviews = None;
+        state.store_ext.reviews_failed = true;
+        state
+    }
+
+    fn host_runtime(state: AppState) -> Runtime<AppState> {
+        let mut rt = Runtime::new(state, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        host_settle(&mut rt, 0.0);
+        rt
+    }
+
+    fn host_settle(rt: &mut Runtime<AppState>, from: f64) {
+        for step in 0..4 {
+            rt.frame(from + f64::from(step) / 60.0);
+            rt.settle_all();
+        }
+    }
+
+    fn host_buttons(rt: &Runtime<AppState>) -> Vec<(String, String, String)> {
+        let elements = rt.elements();
+        let room = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("room-store-scroll"))
+            .expect("store room")
+            .path
+            .clone();
+        let room = room
+            .rsplit_once('/')
+            .map_or(room.as_str(), |(parent, _)| parent);
+        elements
+            .iter()
+            .filter(|e| !e.exiting && !e.inert && e.path.starts_with(room))
+            .filter(|e| matches!(e.role, "button" | "link" | "option" | "tab" | "checkbox"))
+            .map(|e| {
+                let key = e
+                    .key
+                    .clone()
+                    .unwrap_or_else(|| panic!("unkeyed button {e:?}"));
+                let name = e.label.clone().unwrap_or_default();
+                let inside = format!("{}/", e.path);
+                let words: Vec<&str> = elements
+                    .iter()
+                    .filter(|c| !c.exiting && c.path.starts_with(&inside))
+                    .filter_map(|c| c.text.as_deref())
+                    .collect();
+                assert!(!name.trim().is_empty(), "{key} has no accessible name");
+                assert!(
+                    words.is_empty() || words.iter().any(|w| name.starts_with(w)),
+                    "{key}: the name {name:?} must start with its visible label {words:?}"
+                );
+                (key, name, e.path.clone())
+            })
+            .collect()
+    }
+
+    fn scrolled_out_of_strip(rt: &Runtime<AppState>, path: &str, x: f32) -> bool {
+        rt.elements().iter().any(|track| {
+            let strip = track
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("store-shelf-track") || key == "sg-media-strip");
+            strip
+                && path.starts_with(&format!("{}/", track.path))
+                && (x < track.rect[0] || x > track.rect[0] + track.rect[2])
+        })
+    }
+
+    fn host_effect(s: &AppState) -> String {
+        let ext = &s.store_ext;
+        format!(
+            "{:?}",
+            (
+                (
+                    s.room,
+                    s.store_tab,
+                    &ext.see_all,
+                    s.store_hero_index,
+                    &s.store_query.text,
+                    ext.seed.as_ref().map(|t| &t.app_id),
+                ),
+                (
+                    s.store_game.as_ref().map(|g| &g.app_id),
+                    &ext.game_error,
+                    &s.notice,
+                    ext.wishlist.iter().map(|t| &t.app_id).collect::<Vec<_>>(),
+                    ext.wishlist_loaded,
+                    &ext.wishlist_error,
+                ),
+                (
+                    (ext.wishlist_checked_until > 0.0, ext.about_expanded),
+                    ext.lightbox_index,
+                    ext.shown_media.is_some(),
+                    &ext.offer_errors,
+                    &ext.gg_error,
+                ),
+                (
+                    ext.media_x,
+                    ext.more_scroll_x,
+                    &s.store_shelf_x,
+                    &ext.extra_shelf_x,
+                    s.store_home.as_ref().and_then(|h| h.at.as_ref()),
+                    &ext.home_error,
+                ),
+            )
+        )
+    }
+
+    fn press_every_button(view: &str, state: impl Fn() -> AppState) -> Vec<String> {
+        let first = host_runtime(state());
+        let buttons = host_buttons(&first);
+        drop(first);
+        let mut pressed = Vec::new();
+        for (key, name, path) in buttons {
+            let mut rt = host_runtime(state());
+            let Some((rect, _)) = rt.presented(&key) else {
+                panic!("{view}: {key} disappeared on a second build");
+            };
+            if rect[0] + rect[2] * 0.5 > 1280.0 {
+                continue;
+            }
+            if rect[1] + rect[3] * 0.5 > 760.0 {
+                let to = (rect[1] - 360.0).max(0.0);
+                rt.update(|_, tx| tx.scroll_to_instant("room-store-scroll", 0.0, to));
+                host_settle(&mut rt, 1.0);
+            }
+            let current_page = key == format!("hero-dot-{}", rt.state.store_hero_index);
+            let (x, y) = rt
+                .find(&key)
+                .unwrap_or_else(|| panic!("{view}: {key} cannot be found"));
+            rt.pointer_move(x, y);
+            host_settle(&mut rt, 2.0);
+            let scrolled_away = scrolled_out_of_strip(&rt, &path, x);
+            if scrolled_away {
+                continue;
+            }
+            let before = host_effect(&rt.state);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            host_settle(&mut rt, 3.0);
+            assert!(
+                current_page || before != host_effect(&rt.state),
+                "{view}: pressing {key} ({name:?}) at {x},{y} did nothing"
+            );
+            pressed.push(key);
+        }
+        pressed
+    }
+
+    #[test]
+    fn every_hero_and_row_button_on_host_shaped_data_works_or_is_not_shown() {
+        let heroes = [
+            ("priced", "store-hero-buy", true),
+            ("no price", "store-hero-details", false),
+            ("coming soon", "store-hero-details", false),
+            ("free", "store-hero-buy", true),
+            ("owned", "store-hero-library", true),
+        ];
+        for (index, (case, primary, has_details)) in heroes.into_iter().enumerate() {
+            let pressed = press_every_button(case, || {
+                let mut s = host_state();
+                s.store_hero_index = index;
+                s
+            });
+            for key in [primary, "store-hero-open", "store-hero-wishlist"] {
+                if key == "store-hero-wishlist" && case == "owned" {
+                    continue;
+                }
+                assert!(
+                    pressed.iter().any(|k| k == key),
+                    "{case}: {key} in {pressed:?}"
+                );
+            }
+            assert_eq!(
+                pressed.iter().any(|k| k == "store-hero-game-details"),
+                has_details,
+                "{case}: {pressed:?}"
+            );
+            assert!(pressed.iter().any(|k| k == "store-home-wishlist-retry"));
+            assert!(!pressed.iter().any(|k| k == "store-see-all-wishlist"));
+        }
+
+        let with_wishes = press_every_button("home with wishes", || {
+            let mut s = host_state();
+            host_wishlist(&mut s, 4);
+            s
+        });
+        assert!(with_wishes.iter().any(|k| k == "store-see-all-wishlist"));
+        press_every_button("home with an empty wishlist", || {
+            let mut s = host_state();
+            host_wishlist(&mut s, 0);
+            s
+        });
+        for count in [0, 6] {
+            press_every_button("wishlist", || {
+                let mut s = host_state();
+                host_wishlist(&mut s, count);
+                s.store_tab = 1;
+                s
+            });
+        }
+        press_every_button("unreadable wishlist", || {
+            let mut s = host_state();
+            s.store_tab = 1;
+            s
+        });
+        press_every_button("see all", || {
+            let mut s = host_state();
+            s.store_ext.see_all = Some("new".into());
+            s
+        });
+        press_every_button("search", || {
+            let mut s = host_state();
+            s.store_query.text = "row".into();
+            s.store_ext.search_observed_query = "row".into();
+            s.store_ext.search_query_sent = "row".into();
+            s.store_search_results = Some(
+                serde_json::from_value(serde_json::Value::Array(host_row(950_000, 5)))
+                    .expect("host search"),
+            );
+            s
+        });
+        press_every_button("home that did not load", || {
+            let mut s = host_state();
+            s.store_home = None;
+            s.store_ext.home_error =
+                Some("The store could not be reached. Check your connection and try again.".into());
+            s
+        });
+
+        let bare = || host_game("900002", "Quiet Harbour", serde_json::json!({}));
+        let rt = host_runtime(bare());
+        for absent in [
+            "sg-fit",
+            "sg-price",
+            "sg-media",
+            "sg-fact-requirements",
+            "sg-fact-storage",
+        ] {
+            assert!(
+                rt.presented(absent).is_none(),
+                "{absent} has no data to show"
+            );
+        }
+        drop(rt);
+        let pressed = press_every_button("bare game page", bare);
+        for key in ["sg-back", "sg-offer-1", "sg-wishlist", "sg-ggdeals"] {
+            assert!(pressed.iter().any(|k| k == key), "{key} in {pressed:?}");
+        }
+
+        let media = || {
+            host_game(
+                "900001",
+                "Lantern Road",
+                serde_json::json!({
+                    "media": [
+                        { "thumb": "https://shared.fastly.steamstatic.com/a.jpg", "hls": null, "av1": null },
+                        { "thumb": "https://shared.fastly.steamstatic.com/b.jpg", "hls": "", "av1": null },
+                        { "thumb": "https://shared.fastly.steamstatic.com/c.jpg",
+                          "hls": "https://video.fastly.steamstatic.com/c.m3u8", "av1": null }
+                    ],
+                    "screenshots": ["https://shared.fastly.steamstatic.com/s0.jpg"]
+                }),
+            )
+        };
+        let pressed = press_every_button("game page with media", media);
+        assert!(!pressed.iter().any(|k| k == "sg-thumb-trailer-0"));
+        assert!(!pressed.iter().any(|k| k == "sg-thumb-trailer-1"));
+        assert!(pressed.iter().any(|k| k == "sg-thumb-trailer-2"));
+        assert!(pressed.iter().any(|k| k == "sg-thumb-shot-0"));
+        let long = press_every_button("long description", || {
+            let words = "A short run through a bright harbour. ".repeat(60);
+            host_game(
+                "900002",
+                "Quiet Harbour",
+                serde_json::json!({ "description": words }),
+            )
+        });
+        assert!(long.iter().any(|k| k == "sg-about-more"), "{long:?}");
+        press_every_button("screenshot viewer", || {
+            let mut s = media();
+            s.store_open_lightbox(0);
+            s
+        });
+
+        let no_link = press_every_button("offer without a link", || {
+            host_game(
+                "900002",
+                "Quiet Harbour",
+                serde_json::json!({
+                    "offers": [{ "store": "1", "name": "Steam", "final": 999, "url": "" }]
+                }),
+            )
+        });
+        assert!(!no_link.iter().any(|k| k == "sg-offer-1"), "{no_link:?}");
+        let unnamed = press_every_button("game without a name", || {
+            host_game("900002", "", serde_json::json!({}))
+        });
+        assert!(!unnamed.iter().any(|k| k == "sg-ggdeals"), "{unnamed:?}");
+
+        press_every_button("coming soon page", || {
+            host_game(
+                "900003",
+                "Tide Engine",
+                serde_json::json!({ "comingSoon": true, "released": "Q1 2027" }),
+            )
+        });
+        press_every_button("free page", || {
+            host_game("900004", "Paper Kites", serde_json::json!({ "free": true }))
+        });
+        let owned = press_every_button("owned page", || {
+            host_game("900005", "Hades II", serde_json::json!({}))
+        });
+        assert!(owned.iter().any(|k| k == "sg-open-library"));
+        let failed = press_every_button("page that did not load", || {
+            let mut s = host_game("900002", "Quiet Harbour", serde_json::json!({}));
+            s.store_game = None;
+            s.store_ext.game_error = Some("The store could not be reached.".into());
+            s
+        });
+        assert!(failed.iter().any(|k| k == "sg-retry"));
+    }
+
+    fn art_state(page: bool, shade: u8, (w, h): (f32, f32)) -> AppState {
+        let mut state = host_state();
+        state.store_hero_index = 1;
+        host_wishlist(&mut state, 3);
+        if page {
+            let sale = serde_json::json!({
+                "developers": ["Northwind"], "genres": ["Adventure"], "released": "Nov 2026",
+                "reviewPercent": 91, "reviewCount": 4210, "fit": "minimum",
+                "description": "A short run through a bright harbour. ".repeat(60),
+                "tags": ["Adventure", "Sailing"], "publishers": ["Northwind"],
+                "languages": ["English", "German", "French", "Japanese"],
+                "offers": [{
+                    "store": "1", "name": "Steam", "final": 1999, "initial": 3999,
+                    "discount": 50, "currency": "USD", "priceText": "$19.99",
+                    "wasText": "$39.99", "url": "https://store.steampowered.com/app/900002"
+                }],
+                "specs": [
+                    { "label": "Graphics", "minimum": "GTX 1060", "mine": "RTX 4070",
+                      "meets": "minimum" },
+                    { "label": "Storage", "minimum": "40 GB", "mine": "512 GB free",
+                      "meets": "minimum" }
+                ]
+            });
+            let game = host_game("900002", "Quiet Harbour", sale);
+            state.store_ext.seed = game.store_ext.seed;
+            state.store_game = game.store_game;
+            state.store_offers = game.store_offers;
+            state.store_ext.offers_failed = true;
+        } else if let Some(home) = state.store_home.as_mut() {
+            let sale: StoreTile =
+                serde_json::from_value(host_tile("900002", "Quiet Harbour", host_sale()))
+                    .expect("sale hero");
+            home.hero[1] = sale;
+        }
+        let cache = state.image_cache.as_ref().expect("host cache");
+        let art = cache.rgba(96, 40, [shade, shade, shade, 255].repeat(96 * 40));
+        let _ = art.wait();
+        let dim = crate::image_cache::bucket_dim(1440.0);
+        for kind in ["hero", "header"] {
+            let url = StoreArt::steam_url("900002", kind);
+            state.images.borrow_mut().insert(
+                format!(
+                    "rem:{}@{dim:.0}",
+                    exo_rpc::remote_art::canonical_cache_key(&url)
+                ),
+                Some(art.clone()),
+                crate::image_cache::CacheRoom::Store,
+                dim,
+                1.0,
+            );
+        }
+        state.chrome.window_height = h;
+        state.store_ext.viewport_width = w;
+        state
+    }
+
+    #[test]
+    fn store_pages_read_over_pure_white_and_pure_black_art() {
+        use exo_kit::proof::{Proof, contrast, settle};
+        let mut proof = Proof::new();
+        let tertiary = [0x8a_u8; 3];
+        let mut failures = Vec::new();
+        for (page, name) in [(false, "home"), (true, "game")] {
+            for shade in [255_u8, 0] {
+                for size in [(1280_u32, 800_u32), (1920, 1080)] {
+                    let view = (size.0 as f32, size.1 as f32);
+                    let state = art_state(page, shade, view);
+                    assert!(has_ambient(&state), "{name} draws the art");
+                    let stage_h = hero_stage(&state).block_h;
+                    let mut rt = Proof::runtime(state, shell::view, view, 1.0);
+                    settle(&mut rt);
+                    let mut hero: Option<exo_kit::proof::TextContrast> = None;
+                    let mut content: Option<exo_kit::proof::TextContrast> = None;
+                    let mut brightest = 0_u8;
+                    let mut titles = f32::INFINITY;
+                    for scroll in [0.0, view.1 * 0.5] {
+                        rt.update(|_, tx| {
+                            tx.scroll_to_instant("room-store-scroll", 0.0, scroll);
+                        });
+                        for step in 0..4 {
+                            rt.frame(1.0 + f64::from(step) / 60.0 + f64::from(scroll));
+                            rt.settle_all();
+                        }
+                        let top = if scroll > 0.0 {
+                            exo_kit::TOP_BAR_H
+                        } else {
+                            0.0
+                        };
+                        let room = proof
+                            .text_contrasts(&mut rt, size, top)
+                            .into_iter()
+                            .filter(|text| text.path.contains("/room-store/"))
+                            .collect::<Vec<_>>();
+                        for text in room {
+                            let middle = text.rect[0] + text.rect[2] * 0.5;
+                            if scrolled_out_of_strip(&rt, &text.path, middle) {
+                                continue;
+                            }
+                            if text.ratio < text.needs {
+                                failures.push(format!(
+                                    "{name} art {shade} {size:?} at {scroll}: {:?} {:.2}:1 on {:?}",
+                                    text.words, text.ratio, text.ground
+                                ));
+                            }
+                            let worst = if text.rect[1] + scroll < stage_h {
+                                &mut hero
+                            } else {
+                                &mut content
+                            };
+                            if text.needs < 4.5 {
+                                titles = titles.min(text.ratio);
+                            }
+                            let margin = text.ratio / text.needs;
+                            if worst.as_ref().is_none_or(|w| margin < w.ratio / w.needs) {
+                                *worst = Some(text);
+                            }
+                        }
+                        let pixels = proof.render(&mut rt, size);
+                        let from = (stage_h - scroll).max(exo_kit::TOP_BAR_H) as u32;
+                        for y in from..size.1 {
+                            for x in (4..24).chain(size.0 - 24..size.0 - 12) {
+                                let px = exo_kit::proof::pixel(&pixels, size.0, x, y);
+                                brightest = brightest.max(px[0]).max(px[1]).max(px[2]);
+                            }
+                        }
+                    }
+                    eprintln!(
+                        "LEGIBILITY {name} art {shade} {}x{}: ground under content <= {brightest} \
+                         (tertiary {:.2}:1)",
+                        size.0,
+                        size.1,
+                        contrast(tertiary, [brightest; 3])
+                    );
+                    eprintln!("LEGIBILITY   worst large title {titles:.2}:1 needs 3");
+                    for (area, worst) in [("hero", hero), ("content", content)] {
+                        let worst = worst.expect("text to measure");
+                        eprintln!(
+                            "LEGIBILITY   worst {area} text {:?} {:.2}:1 needs {} on {:?}",
+                            worst.words, worst.ratio, worst.needs, worst.ground
+                        );
+                    }
+                    assert!(
+                        contrast(tertiary, [brightest; 3]) >= 4.5,
+                        "{name} art {shade} {size:?}: ground under content reaches {brightest}"
+                    );
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn the_hero_pitch_takes_two_lines_and_cuts_at_a_sentence_or_a_word() {
+        let _fonts = rune::text::with_fonts(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
+        let fit = |words: &str| fit_pitch(words, exo_kit::type_pitch(), 440.0);
+        let lines = |words: &str| text_lines(words, exo_kit::type_pitch(), 440.0);
+        let short = "Race through the outer rim.";
+        assert_eq!(fit(short), short);
+
+        let two = "A runs-based, high-stakes racing adventure set in the lawless outer rim. \
+                   Build your speeder and chase your rival. Every season changes the circuit, \
+                   the crews and the price of losing.";
+        let cut = fit(two);
+        assert!(cut.ends_with("rival."), "{cut}");
+        assert_eq!(lines(&cut), 2);
+
+        let stub = "Race on. Then spend the long nights rebuilding a speeder from salvage while \
+                    the crews you beat come looking for what you owe them across every circuit.";
+        let cut = fit(stub);
+        assert!(
+            cut.ends_with('…') && cut.starts_with("Race on. Then"),
+            "{cut}"
+        );
+        assert_eq!(lines(&cut), 2);
+        assert!(stub.starts_with(cut.trim_end_matches('…')));
+        let next = stub[cut.len() - '…'.len_utf8()..].chars().next();
+        assert!(
+            next.is_some_and(|c| !c.is_alphanumeric()),
+            "{cut} splits a word"
+        );
+
+        let source = pitch_source(
+            "## About the game\n\nTHE RIM AWAITS\n\nRace on.\n\nBuild your speeder.\n\n• Boost",
+        )
+        .expect("prose");
+        assert_eq!(source, "Race on. Build your speeder.");
+        assert_eq!(
+            pitch_source("Only a caption").as_deref(),
+            Some("Only a caption")
+        );
+    }
+
+    #[test]
+    fn a_long_about_folds_and_opens_in_place_and_a_short_one_has_no_button() {
+        let page = |sentences: usize| {
+            let words = "A short run through a bright harbour. ".repeat(sentences);
+            host_runtime(host_game(
+                "900002",
+                "Quiet Harbour",
+                serde_json::json!({ "description": words, "tags": ["Sailing"] }),
+            ))
+        };
+        let toggle = |rt: &Runtime<AppState>, name: &str| {
+            rt.accessibility_tree()
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(name))
+                .and_then(|(_, node)| node.is_expanded())
+        };
+        assert!(page(3).presented("sg-about-more").is_none());
+
+        let mut rt = page(80);
+        let folded = rt.presented("sg-about").expect("about").0[3];
+        assert!(folded < 440.0, "folded to about twelve lines: {folded}");
+        assert_eq!(toggle(&rt, "Read more about Quiet Harbour"), Some(false));
+        rt.update(|_, tx| tx.scroll_to_instant("room-store-scroll", 0.0, 500.0));
+        host_settle(&mut rt, 1.0);
+        let (x, y) = rt.find("sg-about-more").expect("read more");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        host_settle(&mut rt, 2.0);
+        let open = rt.presented("sg-about").expect("about").0[3];
+        assert!(open > folded * 2.0, "{folded} -> {open}");
+        assert_eq!(toggle(&rt, "Show less about Quiet Harbour"), Some(true));
+        rt.update(|_, tx| tx.scroll_into_view("sg-about-more"));
+        host_settle(&mut rt, 3.0);
+        let (x, y) = rt.find("sg-about-more").expect("show less");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        host_settle(&mut rt, 4.0);
+        let again = rt.presented("sg-about").expect("about").0[3];
+        assert!((again - folded).abs() <= 1.0, "{folded} -> {again}");
+        let (button, _) = rt.presented("sg-about-more").expect("button");
+        assert!(button[1] >= 0.0 && button[1] < 800.0, "{button:?}");
     }
 }

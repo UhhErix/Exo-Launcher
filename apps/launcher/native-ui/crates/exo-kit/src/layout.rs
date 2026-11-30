@@ -1,24 +1,23 @@
 use crate::button::{Btn, BtnKind, IconBtn};
 use crate::components::{modal_card_transition, modal_scrim_transition};
 use crate::controls::value_field;
-use crate::icons::{icon_chevron_left, icon_close};
+use crate::icons::icon_close;
 use crate::material::{Ground, Material, Shape, material};
 use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
-    BACK_PILL_H, BG, CHANGED_DOT, CHANGED_DOT_GAP, CHANGED_INLINE_GAP, COLUMN_GAP, CONTROL_GAP,
-    CONTROL_H, DEVICE_CATEGORY_LH, DIALOG_MAX_W, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
-    LABEL_VALUE_GAP, LIST_ROW_PAD_X, METRIC_DETAIL_GAP, METRIC_HIT_X, METRIC_HIT_Y,
-    METRIC_LIST_DETAIL_GAP, METRIC_LIST_UNIT_GAP, METRIC_PAD_X, METRIC_PAD_X_DENSE,
-    METRIC_UNIT_GAP, METRIC_UNIT_W, MOTION_IN, MOTION_OUT, OPEN_LINE_HEIGHT, OPEN_ROW_BLEED,
-    PAGE_BOTTOM, PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X,
-    PANEL_PAD_BOTTOM, PANEL_PAD_TOP, PANEL_PAD_X, PENDING_BAR_H, RADIUS_FIELD, RADIUS_PILL,
-    ROW_GAP, ROW_MIN_H, ROW_MIN_H_OPEN, ROW_PAD_Y_OPEN, ROW_PRESS_SCALE, SECTION_HEAD_PAD,
-    SECTION_HEAD_TO_ROWS, SECTION_STATUS_GAP, TOAST_H, TOP_BAR_H, bad, fg_quiet, fg_secondary,
-    fg_tertiary, focus_ring_color, good, hairline, hairline_strong, hover_fill, pressed_fill,
-    scaled, scrim_fill, selected_fill, type_body, type_control, type_dialog_title, type_label,
-    type_metric, type_metric_list, type_metric_list_unit,
-    type_metric_unit, type_page_title, type_page_title_compact, type_panel_title, type_row_title,
-    type_section, type_title, warn,
+    BG, CHANGED_DOT, CHANGED_DOT_GAP, CHANGED_INLINE_GAP, COLUMN_GAP, CONTROL_GAP, CONTROL_H,
+    DEVICE_CATEGORY_LH, DIALOG_MAX_W, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, LABEL_VALUE_GAP,
+    LIST_ROW_PAD_X, METRIC_DETAIL_GAP, METRIC_HIT_X, METRIC_HIT_Y, METRIC_LIST_DETAIL_GAP,
+    METRIC_LIST_UNIT_GAP, METRIC_PAD_X, METRIC_PAD_X_DENSE, METRIC_UNIT_GAP, METRIC_UNIT_W,
+    MOTION_IN, MOTION_OUT, OPEN_LINE_HEIGHT, OPEN_ROW_BLEED, PAGE_BOTTOM, PAGE_SCROLL_FADE_BOTTOM,
+    PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X, PANEL_PAD_BOTTOM, PANEL_PAD_TOP, PANEL_PAD_X,
+    PENDING_BAR_H, RADIUS_FIELD, RADIUS_PILL, ROW_GAP, ROW_MIN_H, ROW_MIN_H_OPEN, ROW_PAD_Y_OPEN,
+    ROW_PRESS_SCALE, SECTION_HEAD_PAD, SECTION_HEAD_TO_ROWS, SECTION_STATUS_GAP, TOAST_H,
+    TOP_BAR_H, bad, fg_quiet, fg_secondary, fg_tertiary, focus_ring_color, good, hairline,
+    hairline_strong, hover_fill, pressed_fill, scaled, scrim_fill, selected_fill, type_body,
+    type_control, type_dialog_title, type_label, type_metric, type_metric_list,
+    type_metric_list_unit, type_metric_unit, type_page_title, type_page_title_compact,
+    type_panel_title, type_row_title, type_section, type_title, warn,
 };
 use rune::{
     Align, Color, Cursor, El, Key, Live, LiveText, ScrollFade, ScrollPos, ScrollSpec, TextStyle,
@@ -236,38 +235,6 @@ pub fn fact_row(
             .children(control),
         )
         .child(divider())
-}
-
-pub fn back_pill<S: 'static>(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    ground: Ground,
-    on_press: impl Fn(&mut S, &mut Tx) + 'static,
-) -> El {
-    let label = label.into();
-    let node = row()
-        .key(key)
-        .role("button")
-        .label(label.clone())
-        .h(BACK_PILL_H)
-        .pl(10.0)
-        .pr(15.0)
-        .gap(5.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(crate::tokens::PRESS_SCALE)
-        .hover(ground.control_hover())
-        .press(ground.control_pressed())
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .motion(MOTION_OUT)
-        .on_press_tx(on_press)
-        .child(icon_chevron_left(16.0, FG))
-        .child(text(label).font(type_control()).color(FG));
-    crate::focus::focus_rings(material(node, Material::Control, ground), RADIUS_PILL)
 }
 
 pub fn scroll_backing(key: &str) -> El {

@@ -16,7 +16,7 @@ use crate::layout::{
     open_row, panel, panel_row_ground, popover_row, popover_surface, section_head,
     section_head_status, section_status, status_text, toast_action,
 };
-use crate::material::{Ambient, Ground, HeroHeight, help_look};
+use crate::material::{Ambient, Ground, GroundScope, HeroHeight, help_look};
 use crate::menu::{
     MenuEntry, MenuItem, menu_rows, menu_section_label, menu_surface, palette_frame, palette_row,
 };
@@ -738,12 +738,10 @@ fn store_pieces(s: &Gallery) -> El {
             row()
                 .gap(CONTROL_GAP)
                 .center_y()
-                .child(back_pill(
-                    "g-back",
-                    "Store",
-                    ground,
-                    |_: &mut Gallery, _| {},
-                ))
+                .child({
+                    let _ground = GroundScope::enter(ground);
+                    back_pill("g-back", "Store", |_: &mut Gallery| {})
+                })
                 .child(info_chip("Adventure"))
                 .child(icon_heart_outline(16.0, FG))
                 .child(pager("g-pager", &names, 0, |_: &mut Gallery, _| {})),
