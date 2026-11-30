@@ -362,7 +362,7 @@ internal sealed partial class SystemTuning
         var win11_24H2 = system.OsBuild() >= Win11_24H2Build;
         var off = saved.Off;
 
-        void AddHklmItem(string key, string label, string onDetail, string offDetail, bool optIn = false, bool forceShow = true, bool needsRestart = true)
+        void AddHklmItem(string key, string label, string onDetail, string offDetail, bool optIn = false, bool forceShow = true, bool needsRestart = true, string? blocked = null)
         {
             var specs = ActiveHklmSpecs(key, laptop);
             var kept = saved.Kept.ContainsKey(key);
@@ -372,7 +372,7 @@ internal sealed partial class SystemTuning
                 ? (specs.Count == 1 && system.Dword(ControlKey, SvcHostSplitValue) is { } cur && cur >= specs[0].Dword!.Value)
                 : specs.Count > 0 && specs.All(s => SpecMatches(system, s));
             items.Add(new(key, label, tell(key, allSet ? onDetail : offDetail),
-                allSet || (isPend && kept), kept, off.Contains(key), optIn, isPend, NeedsRestart: needsRestart));
+                allSet || (isPend && kept), kept, off.Contains(key), optIn, isPend, Blocked: blocked, NeedsRestart: needsRestart));
         }
 
         var globalTimerActive = !laptop || win11_24H2;
@@ -497,7 +497,8 @@ internal sealed partial class SystemTuning
             "CPU Spectre/Meltdown mitigations off",
             "OS CPU Spectre/Meltdown mitigations are disabled.",
             "Less secure: disables OS CPU Spectre/Meltdown mitigations. Only for an isolated gaming PC. Takes a restart.",
-            optIn: true);
+            optIn: true,
+            blocked: TuningPolicy.Refusal(CpuMitigationsKey, IntegrityBlocked()));
 
         var mmKept = saved.Kept.ContainsKey(MemCompressionKey);
         if (memKb >= MinMemCompressionOffKb || mmKept)
