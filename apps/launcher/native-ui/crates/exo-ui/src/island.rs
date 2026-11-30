@@ -548,7 +548,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             let face = el()
                 .key(face_key)
                 .role("button")
-                .label(format!("{} options", member.name))
+                .label(format!("Open {} options", member.name))
                 .focusable(true)
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .hit()
@@ -621,7 +621,11 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     cap = cap
         .child(island_btn(
             "island-mute",
-            if voice.muted { "Unmute" } else { "Mute" },
+            if voice.muted {
+                "Unmute microphone"
+            } else {
+                "Mute microphone"
+            },
             if voice.muted {
                 icon_mic_off(15.0, bad())
             } else {

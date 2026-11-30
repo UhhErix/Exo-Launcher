@@ -347,6 +347,7 @@ fn graphics_menu_body(s: &AppState) -> El {
                 Some("Open your GPU maker’s own control panel".into()),
                 None,
                 Btn::secondary("gpu-open-panel", "Open")
+                    .aria_label("Open GPU control panel")
                     .compact()
                     .on_press(|s: &mut AppState| s.open_gpu_control_panel()),
             ));
@@ -909,11 +910,13 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
         format!("{completed} of {total} stages · {percent}%")
     };
     let headline = if running {
-        active_stage.map(|st| st.label).unwrap_or("Optimizing PC")
+        active_stage
+            .map(|st| st.label)
+            .unwrap_or("Optimizing this PC")
     } else if has_warn {
-        "Auto Tune finished"
+        "Auto tune finished"
     } else {
-        "PC tuned for peak performance"
+        "This PC is tuned"
     };
     let detail = if running {
         active_stage
@@ -1089,7 +1092,7 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
                         .on_press(|s: &mut AppState| s.run_auto_tune_pipeline()),
                 )
                 .child(
-                    Btn::primary("cine-done", "Done")
+                    Btn::primary("cine-done", "Finish")
                         .compact()
                         .on_press(|s: &mut AppState| {
                             s.pc.auto_tune_finished = false;
@@ -1428,7 +1431,7 @@ fn driver_install_overlay_layer(s: &AppState) -> Option<El> {
     if done || failed {
         panel = panel.child(
             row().w_full().justify_end().child(
-                Btn::primary("driver-install-dismiss", "Done")
+                Btn::primary("driver-install-dismiss", "Close installation")
                     .compact()
                     .on_press(|s: &mut AppState| s.dismiss_driver_install_overlay())
                     .autofocus(),
@@ -1577,7 +1580,7 @@ fn popover_single_action(s: &AppState, which: PcPartMenu) -> Option<El> {
             }
         }
         PcPartMenu::Drives => Some(
-            Btn::secondary("pop-action-storage", "Open Storage")
+            Btn::secondary("pop-action-storage", "Open storage")
                 .compact()
                 .on_press(|s: &mut AppState| {
                     s.pc.part_menu = None;
@@ -1973,13 +1976,13 @@ pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
         let (title, close_label, anchor, body_inner) = match which {
             PcPartMenu::Display => (
                 "Display & HDR",
-                "Close display",
+                "Close display details",
                 "live-tile-display",
                 display_menu_body(s),
             ),
             PcPartMenu::Board => (
                 "Motherboard",
-                "Close motherboard",
+                "Close motherboard details",
                 "live-tile-cpu",
                 board_menu_body(s),
             ),
@@ -1991,7 +1994,7 @@ pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
             ),
             _ => (
                 "GPU tuning",
-                "Close GPU tuning",
+                "Close GPU tuning details",
                 "live-tile-gpu",
                 graphics_menu_body(s),
             ),

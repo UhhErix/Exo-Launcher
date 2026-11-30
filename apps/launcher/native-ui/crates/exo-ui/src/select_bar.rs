@@ -20,17 +20,28 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
             .iter()
             .all(|g| g.installed && !g.can_stop && !g.is_running);
     let all_local = count > 0 && picked_games.iter().all(|g| g.store == "local");
-    let verb = if all_local { "Remove" } else { "Uninstall" };
+    let action_label = if all_local {
+        "Remove games"
+    } else {
+        "Uninstall games"
+    };
     let freed: u64 = picked_games.iter().filter_map(|g| g.size_bytes).sum();
-    let question = if verb == "Remove" {
+    let question = if all_local {
         format!(
-            "Remove {count} {} from Library? Files stay",
+            "Remove {count} {} from Library? Files stay on this PC.",
             if count == 1 { "game" } else { "games" }
         )
     } else if freed > 0 {
-        format!("Uninstall {count}? {}", format_bytes_short(freed))
+        format!(
+            "Uninstall {count} {} and free {}?",
+            if count == 1 { "game" } else { "games" },
+            format_bytes_short(freed)
+        )
     } else {
-        format!("Uninstall {count}?")
+        format!(
+            "Uninstall {count} {}?",
+            if count == 1 { "game" } else { "games" }
+        )
     };
 
     let count_label = if count > 0 {
@@ -46,7 +57,11 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
     };
     let hide_btn = Btn::secondary(
         "select-bar-hide",
-        if hidden_view { "Unhide" } else { "Hide" },
+        if hidden_view {
+            "Unhide games"
+        } else {
+            "Hide games"
+        },
     )
     .icon(hide_icon)
     .disabled(count == 0)
@@ -93,7 +108,11 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
     if removable {
         const CONFIRM_KEY: &str = "select-bar-uninstall";
         let armed = s.is_confirm_armed(CONFIRM_KEY);
-        let btn_label = if armed { question } else { verb.to_string() };
+        let btn_label = if armed {
+            question
+        } else {
+            action_label.to_string()
+        };
         let btn = Btn::danger("select-bar-uninstall", btn_label)
             .icon(icon_trash(15.0, if armed { PRIMARY_FG } else { bad() }))
             .armed(armed)
@@ -110,16 +129,16 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
 
     let rule = el().w(1.0).h(20.0).mx(4.0).fill(float_line());
     let all_or_clear = if count < total {
-        Btn::secondary("select-bar-all", "Select all")
+        Btn::secondary("select-bar-all", "Select all games")
             .on_press(|s: &mut AppState| s.pick_all_visible())
     } else {
-        Btn::secondary("select-bar-clear", "Clear").on_press(|s: &mut AppState| {
+        Btn::secondary("select-bar-clear", "Clear selection").on_press(|s: &mut AppState| {
             s.lib.picked.clear();
             s.lib.pick_anchor = None;
         })
     };
-    let done_btn =
-        Btn::primary("select-bar-done", "Done").on_press(|s: &mut AppState| s.exit_select_mode());
+    let done_btn = Btn::primary("select-bar-done", "Done selecting")
+        .on_press(|s: &mut AppState| s.exit_select_mode());
 
     bar = bar.child(rule).child(all_or_clear).child(done_btn);
 
@@ -148,7 +167,7 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
             })
             .collect();
         entries.push(MenuEntry::item(
-            MenuItem::new("sel-folder-new", "New folder")
+            MenuItem::new("sel-folder-new", "Create folder")
                 .icon(icon_folder_plus(15.0, FG))
                 .on_select(|s: &mut AppState, _| {
                     s.bulk_add_picked_to_folder(None);

@@ -41,7 +41,7 @@ pub fn route_short_label(route: Option<&FrameGenRoute>) -> String {
             if route.active {
                 "AMD Fluid Motion Frames".into()
             } else {
-                "AMD Fluid Motion Frames · off".into()
+                "AMD Fluid Motion Frames · Off".into()
             }
         }
         "driver_xess_override" => match route.choice_value.as_deref() {
@@ -317,7 +317,7 @@ pub fn view(s: &AppState, game: &Game) -> El {
                             .on_press(|st: &mut AppState| st.cancel_game_frame_gen_risk()),
                     )
                     .child(
-                        Btn::danger("gp-fg-risk-confirm", "Turn on anyway")
+                        Btn::danger("gp-fg-risk-confirm", "Turn on frame generation")
                             .armed(true)
                             .compact()
                             .disabled(s.frame_gen_busy)

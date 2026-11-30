@@ -585,7 +585,7 @@ impl AppState {
                     if ok {
                         "Shutting down Windows after the 30 s countdown.".into()
                     } else {
-                        "Windows couldn’t start shutdown.".into()
+                        "Windows couldn’t start shutdown. Use Windows to shut down.".into()
                     }
                 };
                 self.record_power_guard_event("shutdown-executed", msg.clone());

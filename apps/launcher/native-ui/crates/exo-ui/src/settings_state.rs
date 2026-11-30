@@ -652,7 +652,7 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
     },
     SettingsIndexEntry {
         id: "about-account-export",
-        label: "Export my data",
+        label: "Export data",
         section: SettingsSection::Account,
         page_label: "Account",
         scroll_key: None,
@@ -676,7 +676,7 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
     },
     SettingsIndexEntry {
         id: "about-privacy-delete",
-        label: "Delete my data",
+        label: "Delete data",
         section: SettingsSection::About,
         page_label: "About and privacy",
         scroll_key: None,

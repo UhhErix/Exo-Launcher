@@ -72,7 +72,7 @@ const TOUR_STEPS: [TourStepSpec; 9] = [
     TourStepSpec {
         id: "welcome",
         title: "Welcome to Exo",
-        body: "Every game, chat, song, device, and Windows tweak lives in one fast launcher. Take a quick interactive spin through each room, or skip anytime.",
+        body: "Games, chat, music, devices and Windows settings live in one app. Take a short tour through each room, or skip it.",
         hint: Some("You can replay this tour anytime from Settings or Ctrl+K."),
         shortcut: None,
         room: Room::Library,
@@ -81,7 +81,7 @@ const TOUR_STEPS: [TourStepSpec; 9] = [
     },
     TourStepSpec {
         id: "library",
-        title: "Your unified Library",
+        title: "One library",
         body: "Steam, Epic, GOG, Riot, Xbox, and local installs sit on one poster deck. Hover or use arrow keys and controller sticks to browse, and open the menu on any game for details, upscalers, and properties.",
         hint: None,
         shortcut: Some("Ctrl+1"),
@@ -131,8 +131,8 @@ const TOUR_STEPS: [TourStepSpec; 9] = [
     },
     TourStepSpec {
         id: "devices",
-        title: "Devices without vendor bloat",
-        body: "Tune Exo Mouse, Wooting rapid trigger and profile backups, headset EQ, and controller stick calibration right from one room.",
+        title: "Devices in one place",
+        body: "Tune Exo Mouse, Wooting rapid trigger, headset EQ and controller stick calibration in one room.",
         hint: None,
         shortcut: Some("Ctrl+5"),
         room: Room::Devices,
@@ -142,7 +142,7 @@ const TOUR_STEPS: [TourStepSpec; 9] = [
     TourStepSpec {
         id: "exoai",
         title: "Exo AI and Apps",
-        body: "Run one-click Auto Tune, update GPU and chipset drivers, inspect shaders and storage, or switch to Apps to clean leftovers and Windows startup clutter.",
+        body: "Run Auto tune, update GPU and chipset drivers, inspect shaders and storage, or switch to Apps to clean leftovers and Windows startup clutter.",
         hint: None,
         shortcut: Some("Ctrl+6"),
         room: Room::ExoAi,
@@ -151,7 +151,7 @@ const TOUR_STEPS: [TourStepSpec; 9] = [
     },
     TourStepSpec {
         id: "settings",
-        title: "Make Exo yours",
+        title: "Set up Exo",
         body: "Connect your game stores, sync Riot hours automatically, customize text size or Liquid Glass, and replay this tour anytime from Settings \u{203a} About.",
         hint: None,
         shortcut: Some("Ctrl+,"),
@@ -1163,7 +1163,7 @@ fn setup_restore_card(s: &AppState) -> Option<El> {
         .w_full()
         .padding(18.0)
         .gap(10.0)
-        .child(text("Restore your data").font(type_body()).color(FG))
+        .child(text("Backup found").font(type_body()).color(FG))
         .child(
             text(format!(
                 "Exo found a backup from {day}: your settings, library folders, collections, custom covers, playtime and notes. You sign in again afterward."
@@ -1175,11 +1175,7 @@ fn setup_restore_card(s: &AppState) -> Option<El> {
     let mut actions = row().gap(8.0).center_y();
     let restore_btn = Btn::primary(
         "setup-restore-now",
-        if busy {
-            "Restoring…"
-        } else {
-            "Restore my data"
-        },
+        if busy { "Restoring…" } else { "Restore data" },
     )
     .disabled(busy || held)
     .on_press(|s: &mut AppState| s.wp4_restore_backup_offer());
@@ -1282,7 +1278,11 @@ fn setup_cleanup_card(s: &AppState) -> Option<El> {
         let ctrl = if gone {
             text("Removed").font(type_small()).color(good())
         } else if confirming {
-            let question = if app.installed { "Remove?" } else { "Clear?" };
+            let question = if app.installed {
+                "Remove app?"
+            } else {
+                "Clear files?"
+            };
             row()
                 .gap(6.0)
                 .center_y()
@@ -1292,6 +1292,7 @@ fn setup_cleanup_card(s: &AppState) -> Option<El> {
                 )
                 .child(
                     Btn::danger(format!("setup-clean-go-{id}"), question)
+                        .aria_label(format!("{question} {}", app.name))
                         .armed(true)
                         .disabled(busy_other)
                         .on_press(move |s: &mut AppState| {
@@ -1299,13 +1300,18 @@ fn setup_cleanup_card(s: &AppState) -> Option<El> {
                         }),
                 )
         } else {
-            let label = if app.installed { "Remove" } else { "Clear" };
+            let label = if app.installed {
+                "Remove app"
+            } else {
+                "Clear files"
+            };
             let mut r = row().gap(8.0).center_y();
             if app.installed && !amount.is_empty() {
                 r = r.child(text(amount).font(type_small()).color(fg_muted()));
             }
             r.child(
                 Btn::danger(format!("setup-clean-{id}"), label)
+                    .aria_label(format!("{label} {}", app.name))
                     .disabled(busy_other)
                     .on_press(move |s: &mut AppState| {
                         s.wp4.replaced_confirm = Some(id.clone());
@@ -1887,7 +1893,7 @@ fn tour_stage(s: &AppState, scale: f32) -> El {
     let covers = cover_pool(s, scale, false);
     let hero_name = games
         .first()
-        .map_or("Your library".to_string(), |g| g.title.clone());
+        .map_or("Library".to_string(), |g| g.title.clone());
     let mut grid = col().w_full().grow(1.0).min_h(0.0).gap(12.0);
     for line_idx in 0..2usize {
         let mut line = row().w_full().grow(1.0).min_h(0.0).gap(12.0);
@@ -2160,7 +2166,7 @@ fn done(s: &AppState, scale: f32) -> El {
         .justify_between()
         .child(
             text(if has_skipped {
-                "Skipped steps stay quietly available under Settings › Setup."
+                "Skipped steps stay under Settings › Setup."
             } else {
                 "Nothing is left to set up. Settings › Setup stays available."
             })
@@ -2256,7 +2262,7 @@ fn footer(s: &AppState) -> El {
     let mut actions = row().gap(10.0).center_y();
     if stage > 0 && stage < DONE_STAGE {
         actions = actions.child(
-            Btn::secondary("setup-back", "Back").on_press(|s: &mut AppState| s.setup_back()),
+            Btn::secondary("setup-back", "Go back").on_press(|s: &mut AppState| s.setup_back()),
         );
     }
     if stage < TOUR_STAGE {
@@ -2461,14 +2467,14 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
         );
     }
 
-    let skip_btn = Btn::secondary("exo-tour-skip", "Skip")
+    let skip_btn = Btn::secondary("exo-tour-skip", "Skip tour")
         .compact()
         .on_press(|s: &mut AppState| s.finish_tour());
 
     let mut actions = row().gap(8.0).center_y();
     if !is_first {
         actions = actions.child(
-            Btn::secondary("exo-tour-back", "Back")
+            Btn::secondary("exo-tour-back", "Go back")
                 .compact()
                 .icon(icon_chevron_left(14.0, FG))
                 .on_press(|s: &mut AppState| s.tour_back()),
@@ -2478,7 +2484,7 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
     let next_label = if is_first {
         "Start tour"
     } else if is_last {
-        "Done"
+        "Finish tour"
     } else {
         "Next"
     };

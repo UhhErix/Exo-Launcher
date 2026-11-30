@@ -651,6 +651,7 @@ pub(crate) fn mouse_page(
         .center_y()
         .child(
             Btn::secondary("mouse-dpi-minus-big", "−200")
+                .aria_label("Decrease DPI by 200")
                 .compact()
                 .disabled(at_min_dpi)
                 .on_press(move |s: &mut AppState| {
@@ -665,6 +666,7 @@ pub(crate) fn mouse_page(
         )
         .child(
             Btn::secondary("mouse-dpi-minus", format!("−{step}"))
+                .aria_label(format!("Decrease DPI by {step}"))
                 .compact()
                 .disabled(at_min_dpi)
                 .on_press(move |s: &mut AppState| {
@@ -684,6 +686,7 @@ pub(crate) fn mouse_page(
         )
         .child(
             Btn::secondary("mouse-dpi-plus", format!("+{step}"))
+                .aria_label(format!("Increase DPI by {step}"))
                 .compact()
                 .disabled(at_max_dpi)
                 .on_press(move |s: &mut AppState| {
@@ -698,6 +701,7 @@ pub(crate) fn mouse_page(
         )
         .child(
             Btn::secondary("mouse-dpi-plus-big", "+200")
+                .aria_label("Increase DPI by 200")
                 .compact()
                 .disabled(at_max_dpi)
                 .on_press(move |s: &mut AppState| {
@@ -874,6 +878,7 @@ pub(crate) fn mouse_page(
             Some("Compensates for natural wrist tilt (−30° to +30°)."),
             controls(vec![
                 Btn::secondary("mouse-rot-minus", "−1°")
+                    .aria_label("Decrease sensor rotation by one degree")
                     .compact()
                     .disabled(deg <= caps.rotation_min_deg)
                     .on_press(|s: &mut AppState| {
@@ -885,6 +890,7 @@ pub(crate) fn mouse_page(
                     }),
                 text(format!("{deg:+}°")).font(type_control()).color(FG),
                 Btn::secondary("mouse-rot-plus", "+1°")
+                    .aria_label("Increase sensor rotation by one degree")
                     .compact()
                     .disabled(deg >= caps.rotation_max_deg)
                     .on_press(|s: &mut AppState| {
@@ -905,6 +911,7 @@ pub(crate) fn mouse_page(
             Some("Helps prevent accidental double-clicks."),
             controls(vec![
                 Btn::secondary("mouse-deb-minus", "−1 ms")
+                    .aria_label("Decrease click delay by one millisecond")
                     .compact()
                     .disabled(ms <= caps.debounce_min_ms)
                     .on_press(|s: &mut AppState| {
@@ -916,6 +923,7 @@ pub(crate) fn mouse_page(
                     }),
                 text(format!("{ms} ms")).font(type_control()).color(FG),
                 Btn::secondary("mouse-deb-plus", "+1 ms")
+                    .aria_label("Increase click delay by one millisecond")
                     .compact()
                     .disabled(ms >= caps.debounce_max_ms)
                     .on_press(|s: &mut AppState| {

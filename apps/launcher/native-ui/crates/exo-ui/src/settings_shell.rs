@@ -109,7 +109,7 @@ pub(crate) struct SearchHit {
 pub(crate) fn search_hits(prefix: &'static str, hits: Vec<SearchHit>) -> El {
     if hits.is_empty() {
         return el().w_full().px(12.0).py(8.0).child(
-            text("No matching settings")
+            text("No matching settings. Try another search.")
                 .font(type_small())
                 .color(fg_muted()),
         );

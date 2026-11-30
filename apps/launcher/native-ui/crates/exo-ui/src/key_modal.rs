@@ -297,9 +297,13 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .gap(12.0)
         .child(text("Activate key").font(type_title()).color(FG))
         .child(
-            IconBtn::quiet("key-close", "Close", icon_close(15.0, fg_muted()))
-                .compact()
-                .on_press(|s: &mut AppState| s.close_key_modal()),
+            IconBtn::quiet(
+                "key-close",
+                "Close key dialog",
+                icon_close(15.0, fg_muted()),
+            )
+            .compact()
+            .on_press(|s: &mut AppState| s.close_key_modal()),
         );
 
     let mut content = col()
@@ -353,9 +357,9 @@ pub fn layers(s: &AppState) -> Vec<El> {
     .on_press_tx(|s: &mut AppState, tx| s.copy_key_to_clipboard(tx));
 
     let open_label = if s.key_submitting {
-        "Opening…".to_string()
+        "Opening redeem page…".to_string()
     } else if !trimmed_nonempty {
-        "Activate".to_string()
+        "Activate key".to_string()
     } else {
         format!("Open {}", store_label_for_key(&s.key_modal.store))
     };
@@ -480,7 +484,9 @@ mod tests {
         let submit = tree
             .nodes
             .iter()
-            .find(|(_, n)| n.label() == Some("Activate"))
+            .find(|(_, n)| {
+                n.role() == rune::accesskit::Role::Button && n.label() == Some("Activate key")
+            })
             .map(|(_, n)| n)
             .expect("neutral Activate button when empty");
         assert!(submit.is_disabled());

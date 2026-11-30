@@ -1088,7 +1088,7 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                         let opener_key = format!("sg-banner-{}", game.app_id);
                         stage = stage
                             .role("button")
-                            .label("View screenshot fullscreen")
+                            .label("View screenshot full screen")
                             .focusable(true)
                             .focus_ring(ring_w, ring_off, ring_col)
                             .hit()
@@ -1134,7 +1134,7 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                         );
                         stage = stage
                             .role("button")
-                            .label("View screenshot fullscreen")
+                            .label("View screenshot full screen")
                             .focusable(true)
                             .focus_ring(ring_w, ring_off, ring_col)
                             .hit()
@@ -1209,7 +1209,7 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
         let btn = col()
             .key(format!("sg-thumb-trailer-{i}"))
             .role("option")
-            .label(format!("Trailer {}", i + 1))
+            .label(format!("Show trailer {}", i + 1))
             .checked(selected)
             .focus_selected(selected)
             .focusable(true)
@@ -1263,7 +1263,7 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
         let btn = col()
             .key(format!("sg-thumb-shot-{i}"))
             .role("option")
-            .label(format!("Screenshot {}", i + 1))
+            .label(format!("Show screenshot {}", i + 1))
             .checked(selected)
             .focus_selected(selected)
             .focusable(true)
@@ -1457,14 +1457,14 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
     if total > 1 {
         let prev = IconBtn::secondary(
             "store-lightbox-prev",
-            "Previous screenshot",
+            "Show previous screenshot",
             icon_chevron_left(18.0, FG),
         )
         .glass(lb_glass)
         .on_press(|s: &mut AppState| s.store_step_lightbox(-1));
         let next = IconBtn::secondary(
             "store-lightbox-next",
-            "Next screenshot",
+            "Show next screenshot",
             icon_chevron_right(18.0, FG),
         )
         .glass(lb_glass)

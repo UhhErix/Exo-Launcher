@@ -950,7 +950,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
                 .on_press(|s: &mut AppState| s.dismiss_driver_install());
             let restart = Btn::primary(
                 "driver-restart-now",
-                if busy { "Restarting…" } else { "Restart now" },
+                if busy { "Restarting…" } else { "Restart PC" },
             )
             .disabled(busy)
             .on_press(|s: &mut AppState| s.restart_windows_for_driver());
@@ -969,7 +969,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
                     ),
                 )
                 .child(
-                    primary_button("driver-close", "Close", None)
+                    primary_button("driver-close", "Close dialog", None)
                         .on_press(|s: &mut AppState| s.dismiss_driver_install()),
                 );
         }

@@ -134,7 +134,7 @@ fn game_store_pill(
             row()
                 .key("gp-sources-pill")
                 .role("tablist")
-                .label("Game source")
+                .label("Game sources")
                 .focus_group()
                 .h(34.0)
                 .px(4.0)
@@ -216,9 +216,9 @@ fn primary_action_view(
     let cancel_armed = progress.is_some() && s.is_confirm_armed("gp-cancel-transfer");
     let dequeue_armed = waiting && s.is_confirm_armed("gp-dequeue-transfer");
     let cancel_q = if action == PrimaryActionKind::Update {
-        "Stop the update?"
+        "Cancel update?"
     } else {
-        "Stop the download?"
+        "Cancel download?"
     };
 
     let (btn_key, label, icon, disabled, danger_fill) = if let Some(prog) = progress {
@@ -240,7 +240,7 @@ fn primary_action_view(
     } else if paused {
         (
             "gp-resume",
-            "Resume".into(),
+            "Resume download".into(),
             Some(icon_play(14.0, PRIMARY_FG)),
             busy,
             false,
@@ -249,7 +249,7 @@ fn primary_action_view(
         (
             "gp-queued",
             if dequeue_armed {
-                "Remove from the queue?".into()
+                "Remove this game from the download queue?".into()
             } else {
                 "Queued".into()
             },
@@ -263,7 +263,7 @@ fn primary_action_view(
             if busy {
                 "Closing…".into()
             } else {
-                "Stop".into()
+                "Close game".into()
             },
             Some(icon_stop(14.0, PRIMARY_FG)),
             busy,
@@ -279,7 +279,13 @@ fn primary_action_view(
         )
     } else {
         let cta = if busy {
-            "Preparing…".into()
+            match action {
+                PrimaryActionKind::Play => "Starting game…",
+                PrimaryActionKind::Install => "Starting install…",
+                PrimaryActionKind::Update => "Starting update…",
+                PrimaryActionKind::None => "Unavailable",
+            }
+            .into()
         } else {
             primary_cta_label(game, action, buy_url)
         };
@@ -396,7 +402,11 @@ fn primary_action_view(
         let gid_pause = game.id.clone();
         let pause_btn = glass_icon_circle_opt(
             "gp-pause-transfer",
-            "Pause download",
+            if action == PrimaryActionKind::Update {
+                "Pause update"
+            } else {
+                "Pause download"
+            },
             44.0,
             icon_pause(16.0, FG),
             hero_glass,
@@ -409,7 +419,7 @@ fn primary_action_view(
         let id_folder = game.id.clone();
         let folder_btn = glass_icon_circle_opt(
             "gp-folder",
-            "Open folder",
+            "Open game folder",
             44.0,
             icon_folder(16.0, FG),
             hero_glass,
@@ -530,7 +540,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
 
     let hero_glass = !crate::shell::modal_scrim_active(s);
     let hero_backdrop = GlassBackdrop::from_media(hero_glass);
-    let back_btn = Btn::secondary("gp-back", "Library")
+    let back_btn = Btn::secondary("gp-back", "Back to Library")
         .icon(icon_chevron_left(16.0, FG))
         .glass(hero_glass)
         .on_press_tx(|st: &mut AppState, tx| {
@@ -1147,9 +1157,12 @@ mod tests {
         );
         assert_eq!(
             ban_question("Easy Anti-Cheat"),
-            "Risk an Easy Anti-Cheat ban?"
+            "Allow upscaler updates and risk an Easy Anti-Cheat ban?"
         );
-        assert_eq!(ban_question("BattlEye"), "Risk a BattlEye ban?");
+        assert_eq!(
+            ban_question("BattlEye"),
+            "Allow upscaler updates and risk a BattlEye ban?"
+        );
 
         let fg = FrameGenMod {
             ok: true,
@@ -1174,7 +1187,7 @@ mod tests {
         };
         assert_eq!(
             optimize_word(&gs, false, false, false, Some("yourChangesKept")).text,
-            "Applied, your changes kept"
+            "Applied with your changes kept"
         );
         assert_eq!(
             optimize_word(&gs, false, false, false, Some("putBackAfterUpdate")).text,
@@ -1241,7 +1254,10 @@ mod tests {
             default_section_id(&secs),
             crate::game_actions::PropsSectionId::General
         );
-        assert_eq!(download_question(Some(2_147_483_648)), "Download 2.0 GB?");
+        assert_eq!(
+            download_question("Pack", Some(2_147_483_648)),
+            "Download Pack (2.0 GB)?"
+        );
         assert!(is_noise_status("Uninstalled."));
         assert!(!is_noise_status("Could not open folder."));
     }

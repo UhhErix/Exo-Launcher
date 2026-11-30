@@ -4,7 +4,7 @@
 
 ## Platform
 
-web
+Windows 11 desktop
 
 ## Users
 
@@ -14,15 +14,15 @@ Release positioning: Your games. Your music. Your space.
 
 ## Product Purpose
 
-Exo Launcher launches, installs, updates and shows the library. Other store clients stay installed as invisible backends. Success is: signed-out and offline still work; Play / Install / Update is one action; store chrome stays hidden.
+Exo is a Windows 11 desktop suite for games, Discord, music, this PC, devices and other apps. Official store clients stay installed as invisible backends. Success is: signed-out and offline still work; Play / Install / Update is one action; store chrome stays hidden.
 
 ## Positioning
 
-One UI. Other clients become invisible dependencies, not apps you open. Buy in the vendor's store if you must. Install, update and launch only in Exo.
+One quiet app. Other clients become invisible dependencies, not apps you open. Buy in the vendor's store if you must. Install, update and launch only in Exo.
 
 ## Operating Context
 
-Windows 11 x64. Shipped copy at `%LOCALAPPDATA%\ExoLauncher\app\ExoLauncher.exe`. A WinUI 3 host with one WebView2. Rooms: Library, Store, Discord (Exo's own client), Music, System, Devices (Exo Mouse). Settings is the gear. No Profile or Optimize room.
+Windows 11 x64. Shipped copy at `%LOCALAPPDATA%\ExoLauncher\app\ExoLauncher.exe`. A WinUI 3 / .NET 11 host spawns the native Rust UI (`exo-ui.exe`) over named pipes. WebView2 remains for browser-hosted pages such as music web players, Exo Mouse and store sign-in. Rooms: Library, Store, Discord (Exo's own client), Music, Exo AI (this PC), Devices (mouse, audio, controller), Apps. Settings is the gear. No Profile or Optimize room.
 
 ## Capabilities and Constraints
 
@@ -36,9 +36,10 @@ Windows 11 x64. Shipped copy at `%LOCALAPPDATA%\ExoLauncher\app\ExoLauncher.exe`
 
 - Quiet voice. Prefer "not yet" over vaporware.
 - No emoji in UI chrome.
-- Inter. One primary action per view: the ink's color, white on Void.
+- Katagami Sans and Katagami Mono. One primary action per view.
+- Neutral monochrome chrome. The page background is Void `#070707`; colour comes from game art.
 - Responsive desktop layout with configurable text size.
-- One look: Void black and Liquid Glass. One Bar of glass capsules with the window controls in its Tools capsule; the current tab lit `--exo-selected`.
+- Liquid Glass only on floating controls. One Bar of glass capsules with the window controls in its Tools capsule.
 
 ## Evidence on Hand
 

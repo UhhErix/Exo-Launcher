@@ -687,7 +687,7 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
     let max_palette_h = 580.0;
     let body = if items.is_empty() {
         el().w_full().h(72.0).center().child(
-            text("No matching games or commands")
+            text("No matches. Try another search.")
                 .font(type_small())
                 .color(fg_muted()),
         )

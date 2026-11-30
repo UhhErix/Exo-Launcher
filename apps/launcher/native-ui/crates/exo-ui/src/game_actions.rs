@@ -565,7 +565,7 @@ pub fn primary_cta_label(game: &Game, action: PrimaryActionKind, buy_url: Option
         };
     }
     if game.can_stop {
-        return "Stop".into();
+        return "Close game".into();
     }
     if let Some(blocked) = blocked_entitlement_label(game, action) {
         return blocked.into();
@@ -668,7 +668,7 @@ pub fn install_verb(progress: &InstallProgress, action: PrimaryActionKind) -> &'
     }
     if phase == "installing" {
         return if action == PrimaryActionKind::Update {
-            "Applying"
+            "Updating"
         } else {
             "Installing"
         };
@@ -1201,7 +1201,7 @@ pub fn ban_question(anti_cheat: &str) -> String {
         Some('a' | 'e' | 'i' | 'o' | 'u') => "an",
         _ => "a",
     };
-    format!("Risk {article} {name} ban?")
+    format!("Allow upscaler updates and risk {article} {name} ban?")
 }
 
 pub fn frame_gen_word(state: &FrameGenMod) -> Option<LineWord> {
@@ -1294,7 +1294,7 @@ pub fn optimize_word(
             if kept == Some("wontKeepSome") {
                 LineWord::plain("The game won’t keep some settings")
             } else if kept == Some("yourChangesKept") {
-                LineWord::good("Applied, your changes kept")
+                LineWord::good("Applied with your changes kept")
             } else if state.again == Some(true) || kept == Some("putBackAfterUpdate") {
                 LineWord::good("Applied again after an update")
             } else {
@@ -1340,7 +1340,7 @@ pub fn compress_words(c: &CompressState) -> String {
         "uncompressing" => c
             .held
             .clone()
-            .unwrap_or_else(|| format!("Putting back{pct}")),
+            .unwrap_or_else(|| format!("Uncompressing{pct}")),
         "queued" => "Waiting its turn".into(),
         "paused" => "Paused".into(),
         "compressed" => format!("Saved {}", format_size(c.saved)),
@@ -1426,10 +1426,10 @@ pub fn default_section_id(sections: &[(PropsSectionId, String)]) -> PropsSection
         .unwrap_or(PropsSectionId::Files)
 }
 
-pub fn download_question(bytes: Option<u64>) -> String {
+pub fn download_question(name: &str, bytes: Option<u64>) -> String {
     match bytes.filter(|&b| b > 0) {
-        Some(b) => format!("Download {}?", format_size(b)),
-        None => "Download it?".into(),
+        Some(b) => format!("Download {name} ({})?", format_size(b)),
+        None => format!("Download {name}?"),
     }
 }
 
@@ -2328,14 +2328,14 @@ impl AppState {
                                         .message
                                         .filter(|m| !m.trim().is_empty())
                                         .unwrap_or_else(|| {
-                                            "Exo couldn’t do that. Try again.".into()
+                                            "Could not change compression. Try again.".into()
                                         }),
                                 );
                             }
                         }
                         Err(_) => {
                             s.game_page.compress_error =
-                                Some("Exo couldn’t do that. Try again.".into());
+                                Some("Could not change compression. Try again.".into());
                         }
                     }
                 });
@@ -2934,7 +2934,7 @@ impl AppState {
                         }
                     }
                     Err(_) => {
-                        let msg = "Exo couldn’t take it off the queue. Try again.";
+                        let msg = "Could not remove this game from the queue. Try again.";
                         s.game_page.status_msg = Some(msg.into());
                         s.notice = Some(msg.into());
                     }
@@ -3421,7 +3421,7 @@ impl AppState {
                         s.push_notice_with_action(
                             text,
                             NoticeTone::Neutral,
-                            "Download",
+                            "Download upscalers",
                             NoticeAction::DownloadNewerUpscalers,
                         );
                     });
@@ -3510,7 +3510,10 @@ pub fn format_dlss_newer_notice(items: &[DlssNewerItem]) -> Option<String> {
     match families.len() {
         0 => None,
         1 => Some(format!("A newer {} is available", families[0])),
-        _ => Some(format!("Newer {} are available", families.join(", "))),
+        _ => Some(format!(
+            "Newer versions are available for {}",
+            families.join(", ")
+        )),
     }
 }
 
@@ -3612,7 +3615,7 @@ mod upscaler_cache_tests {
                     version: "2.1.0".into(),
                 },
             ]),
-            Some("Newer DLSS, XeSS are available".into())
+            Some("Newer versions are available for DLSS, XeSS".into())
         );
     }
 

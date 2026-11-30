@@ -187,7 +187,7 @@ impl AppState {
         let action = game_id
             .starts_with("steam:")
             .then(|| crate::notice::NoticeActionSpec {
-                label: "Open Steam".into(),
+                label: "Open Steam downloads".into(),
                 primary: false,
                 danger: false,
                 busy: false,
@@ -236,8 +236,7 @@ impl AppState {
                         s.downloads.error = None;
                     }
                     Err(_) => {
-                        s.downloads.error =
-                            Some("Exo couldn’t load your downloads. Try again.".into());
+                        s.downloads.error = Some("Unable to load downloads. Try again.".into());
                     }
                 }
             },
@@ -271,13 +270,13 @@ impl AppState {
                                 .message
                                 .filter(|m| !m.trim().is_empty())
                                 .unwrap_or_else(|| {
-                                    "That download action failed. Try again.".into()
+                                    "Unable to change the download. Try again.".into()
                                 }),
                         );
                     }
                 }
                 Err(_) => {
-                    s.downloads.error = Some("That download action failed. Try again.".into());
+                    s.downloads.error = Some("Unable to change the download. Try again.".into());
                 }
             }
             s.load_downloads();
@@ -464,14 +463,14 @@ pub fn layers(s: &AppState) -> Vec<El> {
         None
     } else if paused_by_player {
         Some(
-            Btn::primary("dl-resume-all", "Resume all")
+            Btn::primary("dl-resume-all", "Resume all downloads")
                 .icon(icon_play(14.0, PRIMARY_FG))
                 .busy(busy_all)
                 .on_press(|s: &mut AppState| s.downloads_resume_all()),
         )
     } else {
         Some(
-            Btn::secondary("dl-pause-all", "Pause all")
+            Btn::secondary("dl-pause-all", "Pause all downloads")
                 .icon(icon_pause(14.0, FG))
                 .disabled(busy_all)
                 .busy(busy_all)
@@ -479,7 +478,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         )
     };
 
-    let close_btn = IconBtn::quiet("dl-close", "Close", icon_close(16.0, FG))
+    let close_btn = IconBtn::quiet("dl-close", "Close downloads", icon_close(16.0, FG))
         .on_press(|s: &mut AppState| s.close_downloads())
         .autofocus();
 
@@ -553,8 +552,8 @@ pub fn layers(s: &AppState) -> Vec<El> {
         );
     } else if list.is_some() && lines.is_empty() {
         body = body.child(empty_state(
-            "Nothing is downloading.",
-            Some("Active installs, updates, and queued games appear here."),
+            "No downloads yet",
+            Some("Install or update a game to see it here."),
             None,
             EmptyTone::Neutral,
             Vec::new(),
@@ -578,7 +577,8 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 if line.can_pause {
                     let gid = line.game_id.clone();
                     acts.push(
-                        Btn::secondary(format!("dl-pause-{}", line.game_id), "Pause")
+                        Btn::secondary(format!("dl-pause-{}", line.game_id), "Pause download")
+                            .aria_label(format!("Pause {}", line.title))
                             .icon(icon_pause(14.0, FG))
                             .compact()
                             .disabled(busy)
@@ -587,7 +587,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 }
                 let gid_stop = line.game_id.clone();
                 acts.push(
-                    Btn::secondary(format!("dl-stop-{}", line.game_id), "Cancel")
+                    Btn::secondary(format!("dl-stop-{}", line.game_id), "Cancel download")
                         .aria_label(format!("Cancel {}", line.title))
                         .compact()
                         .disabled(busy)
@@ -596,7 +596,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 download_row(line, busy, prog, acts)
             })
             .collect();
-        body = body.child(group_section("Now", rows));
+        body = body.child(group_section("In progress", rows));
     }
 
     if !queued.is_empty() {
@@ -612,7 +612,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 let acts = vec![
                     IconBtn::quiet(
                         format!("dl-up-{}", line.game_id),
-                        format!("Move {} up", line.title),
+                        format!("Move {} up in the queue", line.title),
                         icon_chevron_up(16.0, FG),
                     )
                     .compact()
@@ -620,7 +620,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                     .on_press(move |s: &mut AppState| s.downloads_move(gid_up.clone(), -1)),
                     IconBtn::quiet(
                         format!("dl-dn-{}", line.game_id),
-                        format!("Move {} down", line.title),
+                        format!("Move {} down in the queue", line.title),
                         icon_chevron_down(16.0, FG),
                     )
                     .compact()
@@ -649,7 +649,8 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 let gid_res = line.game_id.clone();
                 let gid_rm = line.game_id.clone();
                 let acts = vec![
-                    Btn::secondary(format!("dl-resume-{}", line.game_id), "Resume")
+                    Btn::secondary(format!("dl-resume-{}", line.game_id), "Resume download")
+                        .aria_label(format!("Resume {}", line.title))
                         .icon(icon_play(14.0, FG))
                         .compact()
                         .disabled(busy)
@@ -742,7 +743,7 @@ mod tests {
         assert_eq!(n.text, "Steam stopped the download.");
         assert_eq!(
             n.action.as_ref().map(|a| a.label.as_str()),
-            Some("Open Steam")
+            Some("Open Steam downloads")
         );
 
         assert!(s.apply_host_event(failed("epic:abc", "The install didn’t finish.")));
@@ -846,10 +847,10 @@ mod tests {
         );
         let tree = rt.accessibility_tree();
         assert!(
-            !tree
-                .nodes
-                .iter()
-                .any(|(_, n)| matches!(n.label(), Some("Pause all" | "Resume all"))),
+            !tree.nodes.iter().any(|(_, n)| matches!(
+                n.label(),
+                Some("Pause all downloads" | "Resume all downloads")
+            )),
             "Pause all / Resume all must be hidden when empty"
         );
         assert!(rt.presented("dl-pause-all").is_none());

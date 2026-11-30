@@ -447,24 +447,25 @@ pub fn store_shelf_row(
         );
 
     if can_prev || can_next {
-        let prev_btn = IconBtn::secondary(
-            prev_key,
-            format!("Back in {title}"),
-            icon_chevron_left(14.0, FG),
-        )
-        .disabled(!can_prev)
-        .on_press_tx(move |s: &mut AppState, tx| {
-            if let Some(i) = shelf_idx {
-                s.store_page_any_shelf(i, -1.0, visible_count, tx);
-            } else {
-                s.store_page_more(-1.0, visible_count, tx);
-            }
-        });
+        let prev_label = if title.to_ascii_lowercase().starts_with("more ") {
+            "Show previous games".to_string()
+        } else {
+            format!("Show previous games in {title}")
+        };
+        let prev_btn = IconBtn::secondary(prev_key, prev_label, icon_chevron_left(14.0, FG))
+            .disabled(!can_prev)
+            .on_press_tx(move |s: &mut AppState, tx| {
+                if let Some(i) = shelf_idx {
+                    s.store_page_any_shelf(i, -1.0, visible_count, tx);
+                } else {
+                    s.store_page_more(-1.0, visible_count, tx);
+                }
+            });
 
         let next_label = if title.to_ascii_lowercase().starts_with("more ") {
-            format!("Next in {title}")
+            "Show more games like this".to_string()
         } else {
-            format!("More {title}")
+            format!("Show more games in {title}")
         };
         let next_btn = IconBtn::secondary(next_key, next_label, icon_chevron_right(14.0, FG))
             .disabled(!can_next)
@@ -656,14 +657,14 @@ fn wishlist_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El
         return body.child(
             col()
                 .role("status")
-                .label("Loading your wishlist")
+                .label("Loading wishlist")
                 .w_full()
                 .h(220.0)
                 .center()
                 .gap(10.0)
                 .child(spinner("store-wishlist-loading-spinner", 18.0, fg_muted()))
                 .child(
-                    text("Loading your wishlist…")
+                    text("Loading wishlist…")
                         .font(type_section())
                         .color(fg_muted()),
                 ),
@@ -678,11 +679,7 @@ fn wishlist_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El
                 .min_h(260.0)
                 .center()
                 .gap(14.0)
-                .child(
-                    text("Your wishlist is empty")
-                        .font(type_control())
-                        .color(FG),
-                )
+                .child(text("Wishlist is empty").font(type_control()).color(FG))
                 .child(
                     Btn::secondary("store-wishlist-browse", "Browse the store").on_press(
                         |s: &mut AppState| {
@@ -856,7 +853,7 @@ fn search_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El {
                 .center()
                 .gap(16.0)
                 .child(
-                    text(format!("Nothing on the store matches “{shown_q}”"))
+                    text(format!("No store results for “{shown_q}”"))
                         .font(type_control())
                         .color(FG),
                 )
@@ -993,7 +990,7 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     .center_y()
                     .radius(RADIUS_PILL)
                     .child(icon_bookmark_filled(12.0, FG))
-                    .child(text("On your wishlist").font(type_small()).color(FG)),
+                    .child(text("On wishlist").font(type_small()).color(FG)),
                 ExoGlass::ClearMedia,
                 hero_backdrop,
             ));
@@ -1483,7 +1480,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .child(sub_bar);
 
     if let Some(err) = status_err {
-        let safe_msg = friendly_store_error(Some(err.msg), "Something went wrong. Try again.");
+        let safe_msg = friendly_store_error(Some(err.msg), "Unable to load the store. Try again.");
         page = page.child(
             row()
                 .key("store-status-error")
@@ -1592,7 +1589,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 .center()
                 .gap(14.0)
                 .child(
-                    text("The store has nothing to show right now.")
+                    text("No store content is available.")
                         .font(type_control())
                         .color(FG),
                 )

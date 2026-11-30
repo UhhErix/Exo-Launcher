@@ -510,7 +510,7 @@ fn library_item_row(s: &AppState, i: usize, scale: f32) -> El {
             .child(
                 IconBtn::quiet(
                     more_key.clone(),
-                    format!("More for {}", card.title),
+                    format!("Open options for {}", card.title),
                     icon_more_horiz(14.0, fg_muted()),
                 )
                 .compact()
@@ -1240,7 +1240,7 @@ fn main_panel(s: &AppState, scale: f32) -> El {
         .center_y();
     if !s.media.music_history.is_empty() {
         head = head.child(
-            IconBtn::secondary("music-back-btn", "Back", icon_back(16.0, FG))
+            IconBtn::secondary("music-back-btn", "Go back", icon_back(16.0, FG))
                 .on_press(|s: &mut AppState| s.music_go_back()),
         );
     }
@@ -1627,9 +1627,9 @@ fn playback_controls(s: &AppState, prefix: &str) -> El {
     let can_play_now =
         has_track || (prefix != "music-immersion" && s.music_fallback_play_target().is_some());
     let play_label = if playing {
-        "Pause"
+        "Pause music"
     } else if can_play_now {
-        "Play"
+        "Play music"
     } else {
         "Nothing to play"
     };
@@ -1911,11 +1911,7 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
         let on = s.media.music_video;
         right = right.child(bar_icon_btn(
             "music-video-toggle",
-            if on {
-                "Play the song"
-            } else {
-                "Play the music video"
-            },
+            if on { "Play song" } else { "Play music video" },
             icon_video(15.0, if on { good() } else { glass_secondary() }),
             false,
             Some(on),
@@ -2870,9 +2866,9 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         })
         .help(if full {
             if muted {
-                "Unmute".to_string()
+                "Unmute music".to_string()
             } else {
-                format!("Mute ({vol_pct}%)")
+                format!("Mute music ({vol_pct}%)")
             }
         } else {
             format!("Volume {vol_pct}%")

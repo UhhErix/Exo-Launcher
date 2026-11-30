@@ -86,7 +86,7 @@ const MUTE_DURATIONS: [(i32, &str); 6] = [
     (180, "For 3 hours"),
     (480, "For 8 hours"),
     (1440, "For 24 hours"),
-    (0, "Until I turn it back on"),
+    (0, "Until you turn it back on"),
 ];
 
 fn status_duration_submenu(code: &'static str) -> Vec<MenuEntry<AppState>> {
@@ -543,7 +543,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
                 }
                 _ => {
                     items.push(MenuEntry::item(
-                        MenuItem::new("ctx-nav-search", "Search")
+                        MenuItem::new("ctx-nav-search", "Open search")
                             .icon(icon_search(15.0, FG))
                             .hint("Ctrl+K")
                             .on_select(|s: &mut AppState, tx| s.open_palette(tx)),
@@ -552,7 +552,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
             }
             items.push(MenuEntry::Separator);
             items.push(MenuEntry::item(
-                MenuItem::new("ctx-nav-settings", "Settings")
+                MenuItem::new("ctx-nav-settings", "Open settings")
                     .icon(icon_settings(15.0, FG))
                     .hint("Ctrl+,")
                     .on_select(|s: &mut AppState, _| s.switch_room(Room::Settings)),
@@ -598,7 +598,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
                 ),
                 MenuEntry::Separator,
                 MenuEntry::item(
-                    MenuItem::new("ctx-cap-open", "Open Captures")
+                    MenuItem::new("ctx-cap-open", "Open captures")
                         .icon(icon_camera(15.0, FG))
                         .on_select(|s: &mut AppState, _| s.open_captures(None)),
                 ),
@@ -613,7 +613,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
             let text_size = s.settings.text_size.as_deref().unwrap_or("normal");
             vec![
                 MenuEntry::item(
-                    MenuItem::new("ctx-set-open", "Open Settings")
+                    MenuItem::new("ctx-set-open", "Open settings")
                         .icon(icon_settings(15.0, FG))
                         .hint("Ctrl+,")
                         .on_select(|s: &mut AppState, _| s.switch_room(Room::Settings)),
@@ -717,13 +717,20 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
             }
             let gid_hide = game_id.clone();
             items.push(MenuEntry::item(
-                MenuItem::new("ctx-game-hide", if is_hidden { "Unhide" } else { "Hide" })
-                    .icon(if is_hidden {
-                        icon_eye(15.0, FG)
+                MenuItem::new(
+                    "ctx-game-hide",
+                    if is_hidden {
+                        "Unhide game"
                     } else {
-                        icon_eye_off(15.0, FG)
-                    })
-                    .on_select(move |s: &mut AppState, _| s.toggle_hide_game(&gid_hide)),
+                        "Hide game"
+                    },
+                )
+                .icon(if is_hidden {
+                    icon_eye(15.0, FG)
+                } else {
+                    icon_eye_off(15.0, FG)
+                })
+                .on_select(move |s: &mut AppState, _| s.toggle_hide_game(&gid_hide)),
             ));
             if !is_hidden {
                 let gid_new_folder = game_id.clone();
@@ -813,7 +820,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
                 MenuItem::new(
                     "ctx-folder-delete",
                     if del_armed {
-                        "Delete? Games stay"
+                        "Delete folder? Games stay"
                     } else {
                         "Delete folder"
                     },
@@ -1837,7 +1844,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
                         }),
                 ),
                 MenuEntry::item(
-                    MenuItem::new("dc-mem-call", "Call")
+                    MenuItem::new("dc-mem-call", "Start a call")
                         .icon(icon_volume(15.0, FG))
                         .on_select({
                             let u = user_id.clone();
@@ -1853,7 +1860,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
                         .submenu(voice_volume_submenu(&user_id, mix.volume)),
                 ));
                 items.push(MenuEntry::item(
-                    MenuItem::new("dc-mem-mute", "Mute")
+                    MenuItem::new("dc-mem-mute", "Mute user")
                         .checked(mix.muted)
                         .on_select({
                             let u = user_id.clone();

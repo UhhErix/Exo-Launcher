@@ -602,7 +602,7 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
             }
         }
         let Some(c) = connected else {
-            state.status = state::HostStatus::Error("Connect failed".into());
+            state.status = state::HostStatus::Error("Couldn’t connect to Exo.".into());
             state.refreshing = false;
             return state;
         };
@@ -2522,7 +2522,9 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
         );
     }),
     ("boot-error", |s: &mut AppState| {
-        s.status = state::HostStatus::Error("Could not connect to Exo host.".into());
+        s.status = state::HostStatus::Error(
+            "Couldn’t connect to Exo. Check that the host is running, then try again.".into(),
+        );
     }),
     ("game", |s: &mut AppState| {
         let target = s
@@ -2680,7 +2682,7 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
         s.switch_room(state::Room::Library);
         s.games.clear();
         s.refreshing = false;
-        s.lib.library_error = Some("Host connection failed".into());
+        s.lib.library_error = Some("Couldn’t connect to Exo host".into());
     }),
     ("store", |s: &mut AppState| {
         s.switch_room(state::Room::Store)
@@ -4161,7 +4163,7 @@ fn main() {
                         connect_handle.update(move |s, _| {
                             s.refreshing = false;
                             s.status = state::HostStatus::Error(msg.clone());
-                            s.notice = Some(format!("Could not connect to host: {msg}"));
+                            s.notice = Some(format!("Couldn’t connect to Exo. {msg}"));
                         });
                     }
                 }

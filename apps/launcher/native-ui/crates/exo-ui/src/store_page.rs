@@ -1189,12 +1189,12 @@ impl AppState {
                         Ok(reply) => {
                             s.store_ext.wishlist_error = Some(friendly_store_error(
                                 reply.message.as_deref(),
-                                "Your wishlist couldn’t be loaded. Try again.",
+                                "Unable to load the wishlist. Try again.",
                             ));
                         }
                         Err(_) => {
                             s.store_ext.wishlist_error =
-                                Some("Your wishlist couldn’t be loaded. Try again.".into());
+                                Some("Unable to load the wishlist. Try again.".into());
                         }
                     });
                 },
@@ -1259,7 +1259,7 @@ impl AppState {
                                         s,
                                         friendly_store_error(
                                             Some(&msg),
-                                            "Your wishlist couldn’t be updated. Try again.",
+                                            "Unable to update the wishlist. Try again.",
                                         ),
                                     );
                                 } else if mine == s.store_ext.wishlist_seq {
@@ -1272,7 +1272,7 @@ impl AppState {
                                 }
                             }
                             Err(_) => {
-                                undo(s, "Your wishlist couldn’t be updated. Try again.".into());
+                                undo(s, "Unable to update the wishlist. Try again.".into());
                             }
                         }
                     });
@@ -1540,7 +1540,7 @@ impl AppState {
         if url.trim().is_empty() {
             return;
         }
-        let failed = format!("{store_name}’s page couldn’t be opened.");
+        let failed = format!("{store_name}’s page couldn’t be opened. Try again.");
         let decision = match self
             .store_ext
             .native_engine
@@ -1604,7 +1604,7 @@ impl AppState {
             Ok(u) => u,
             Err(reason) => {
                 eprintln!("[exo-ui:store_open_external_url] refused: {reason}");
-                let msg = "That link couldn’t be opened.".to_string();
+                let msg = "Unable to open that link. Try again.".to_string();
                 self.store_ext.gg_error = Some(msg.clone());
                 self.notice = Some(msg);
                 return;
@@ -1637,14 +1637,14 @@ impl AppState {
                             Ok(r) => {
                                 let msg = friendly_store_error(
                                     r.message.as_deref(),
-                                    "Couldn’t open that page. Try again.",
+                                    "Unable to open that page. Try again.",
                                 );
                                 s.store_ext.gg_error = Some(msg.clone());
                                 s.notice = Some(msg);
                             }
                             Err(err) => {
                                 eprintln!("[exo-ui:shell.openUrl] {err}");
-                                let msg = "Couldn’t open that page. Try again.".to_string();
+                                let msg = "Unable to open that page. Try again.".to_string();
                                 s.store_ext.gg_error = Some(msg.clone());
                                 s.notice = Some(msg);
                             }
@@ -1747,7 +1747,7 @@ impl AppState {
                                 s.store_search_results = None;
                                 s.store_ext.search_error = Some(friendly_store_error(
                                     reply.message.as_deref(),
-                                    "Search didn’t work. Try again.",
+                                    "Unable to search the store. Try again.",
                                 ));
                             }
                             Err(err) => {
@@ -2526,11 +2526,7 @@ fn buy_panel(
 
     let wish_btn = Btn::secondary(
         "sg-wishlist",
-        if wished {
-            "On your wishlist"
-        } else {
-            "Wishlist"
-        },
+        if wished { "On wishlist" } else { "Wishlist" },
     )
     .icon(if wished {
         icon_check(14.0, good())
@@ -2578,7 +2574,7 @@ fn buy_panel(
         let lib_btn = row()
             .key("sg-open-library")
             .role("button")
-            .label("In your library")
+            .label("Open in Library")
             .focusable(true)
             .focus_ring(ring_w, ring_off, ring_col)
             .hit()
@@ -2600,7 +2596,7 @@ fn buy_panel(
                 s.store_open_owned_in_library(&gid, tx);
             })
             .child(
-                text("In your library")
+                text("Open in Library")
                     .font(type_control())
                     .color(PRIMARY_FG)
                     .grow(1.0)
@@ -2626,7 +2622,7 @@ fn buy_panel(
         if s.store_ext.gg_opening {
             "Opening GG.deals…"
         } else {
-            "GG.deals"
+            "Open GG.deals"
         },
     )
     .icon(icon_external(14.0, FG))
@@ -2757,7 +2753,7 @@ fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
             }
             if resolved.is_empty() {
                 card = card.child(
-                    text("No description available.")
+                    text("No description is available.")
                         .font(type_body())
                         .color(FG)
                         .w_full()
@@ -3030,9 +3026,9 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
     });
 
     let verdict_badge = reconcile_spec_fit(fit, specs, show_recommended).and_then(|v| match v {
-        "recommended" => Some(status_badge("Runs at Recommended".into(), BadgeTone::Good)),
-        "minimum" => Some(status_badge("Meets Minimum".into(), BadgeTone::Neutral)),
-        "below" => Some(status_badge("Below Minimum".into(), BadgeTone::Bad)),
+        "recommended" => Some(status_badge("Runs at recommended".into(), BadgeTone::Good)),
+        "minimum" => Some(status_badge("Meets minimum".into(), BadgeTone::Neutral)),
+        "below" => Some(status_badge("Below minimum".into(), BadgeTone::Bad)),
         _ => None,
     });
 
@@ -3295,7 +3291,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
     let right_w = (page_w * 0.30).clamp(380.0, 520.0);
     let stack_cols = page_w < 860.0;
 
-    let back_btn = Btn::quiet("sg-back", "Store")
+    let back_btn = Btn::quiet("sg-back", "Back to Store")
         .compact()
         .icon(icon_chevron_left(14.0, FG))
         .on_press_tx(|s: &mut AppState, tx| {
@@ -4501,8 +4497,8 @@ mod tests {
         }
         let a11y = rt.a11y_json();
         assert!(!a11y.contains("Recommended"));
-        assert!(a11y.contains("Meets Minimum"));
-        assert!(!a11y.contains("Runs at Recommended"));
+        assert!(a11y.contains("Meets minimum"));
+        assert!(!a11y.contains("Runs at recommended"));
         assert!(!a11y.contains("Runs it well"));
     }
 
@@ -4985,10 +4981,10 @@ mod tests {
         let a11y_unjudged = rt.a11y_json();
         assert!(a11y_unjudged.contains("Ryzen 5 5600X"));
         assert!(
-            !a11y_unjudged.contains("Runs at Recommended"),
+            !a11y_unjudged.contains("Runs at recommended"),
             "badge must not claim Runs at Recommended when Processor row is unjudged: {a11y_unjudged}"
         );
-        assert!(!a11y_unjudged.contains("Meets Minimum"));
+        assert!(!a11y_unjudged.contains("Meets minimum"));
 
         rt.update(|st, _| {
             if let Some(ref mut g) = st.store_game {
@@ -4996,7 +4992,7 @@ mod tests {
             }
         });
         rt.frame(2.0 / 60.0);
-        assert!(rt.a11y_json().contains("Runs at Recommended"));
+        assert!(rt.a11y_json().contains("Runs at recommended"));
 
         rt.update(|st, _| {
             if let Some(ref mut g) = st.store_game {
@@ -5005,7 +5001,7 @@ mod tests {
             }
         });
         rt.frame(3.0 / 60.0);
-        assert!(rt.a11y_json().contains("Below Minimum"));
+        assert!(rt.a11y_json().contains("Below minimum"));
     }
 
     #[test]

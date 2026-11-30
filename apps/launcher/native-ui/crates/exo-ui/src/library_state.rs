@@ -1320,7 +1320,10 @@ impl AppState {
                             s.bump_library_revision();
                         }
                         Err(_) => {
-                            s.push_notice("That change did not save. Try again.", NoticeTone::Bad);
+                            s.push_notice(
+                                "Could not save Library folders. Try again.",
+                                NoticeTone::Bad,
+                            );
                         }
                     });
                 },
@@ -1343,7 +1346,10 @@ impl AppState {
                             s.bump_library_revision();
                         }
                         Err(_) => {
-                            s.push_notice("That change did not save. Try again.", NoticeTone::Bad);
+                            s.push_notice(
+                                "Could not save hidden games. Try again.",
+                                NoticeTone::Bad,
+                            );
                         }
                     });
                 },
@@ -1742,9 +1748,9 @@ impl AppState {
         let count = picked_games.len();
         let noun = if count == 1 { "game" } else { "games" };
         let label = if self.library_show_hidden {
-            format!("Unhid {count} {noun}")
+            format!("{count} {noun} shown in Library")
         } else {
-            format!("Hid {count} {noun}")
+            format!("{count} {noun} hidden")
         };
         self.exit_select_mode();
         self.save_hidden_games(next);
@@ -1828,7 +1834,7 @@ impl AppState {
                     } else if handoff {
                         s.push_notice("Finish uninstalling in the store app.", NoticeTone::Neutral);
                     } else if queued {
-                        s.push_notice("Queued.", NoticeTone::Neutral);
+                        s.push_notice("Uninstall queued.", NoticeTone::Neutral);
                     } else {
                         s.push_notice(done_word, NoticeTone::Good);
                     }
@@ -2166,7 +2172,7 @@ impl AppState {
                                 s.refresh_library();
                             }
                             Ok(_) => {
-                                s.lib.refresh_error = Some("Try again.".into());
+                                s.lib.refresh_error = Some("Unable to refresh the library.".into());
                                 s.refreshing = false;
                             }
                             Err(err) => {
@@ -2201,7 +2207,7 @@ impl AppState {
                 release_at: None,
             },
         );
-        self.notice = Some("Preparing launch…".into());
+        self.notice = Some(format!("Starting {title}…"));
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             let gid = id.to_string();

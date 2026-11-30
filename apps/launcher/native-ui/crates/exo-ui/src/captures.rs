@@ -2045,9 +2045,9 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
             Btn::secondary(
                 "clip-ed-play",
                 if s.media.clip_playing {
-                    "Pause"
+                    "Pause clip"
                 } else {
-                    "Play"
+                    "Play clip"
                 },
             )
             .icon(if s.media.clip_playing {
@@ -2060,7 +2060,11 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
         .child(
             Btn::secondary(
                 "clip-ed-mute",
-                if s.media.clip_muted { "Unmute" } else { "Mute" },
+                if s.media.clip_muted {
+                    "Unmute clip"
+                } else {
+                    "Mute clip"
+                },
             )
             .icon(if s.media.clip_muted {
                 icon_volume_off(14.0, FG)
@@ -2276,7 +2280,7 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
         .child(
-            Btn::secondary("cap-viewer-back", "Back")
+            Btn::secondary("cap-viewer-back", "Back to captures")
                 .icon(icon_back(14.0, FG))
                 .on_press(|s: &mut AppState| s.close_capture_item()),
         )
@@ -2333,7 +2337,7 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                 if is_fav {
                     "Remove from favorites"
                 } else {
-                    "Favorite"
+                    "Add to favorites"
                 },
                 if is_fav {
                     icon_star_filled(14.0, warn())
@@ -2348,17 +2352,21 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
         )
         .child(info_btn)
         .child(
-            IconBtn::danger("cap-viewer-del", "Delete", icon_trash(14.0, bad()))
+            IconBtn::danger("cap-viewer-del", "Delete capture", icon_trash(14.0, bad()))
                 .on_press(move |s: &mut AppState| s.capture_viewer_action(&id_del, "delete")),
         )
         .child(
-            IconBtn::secondary("cap-viewer-more", "More", icon_more_horiz(16.0, FG))
-                .disabled(busy)
-                .expanded(ui.viewer_more_open)
-                .on_press(|s: &mut AppState| {
-                    s.media.captures_ui.viewer_more_open = !s.media.captures_ui.viewer_more_open;
-                    s.media.captures_ui.viewer_share_open = false;
-                }),
+            IconBtn::secondary(
+                "cap-viewer-more",
+                "Open capture options",
+                icon_more_horiz(16.0, FG),
+            )
+            .disabled(busy)
+            .expanded(ui.viewer_more_open)
+            .on_press(|s: &mut AppState| {
+                s.media.captures_ui.viewer_more_open = !s.media.captures_ui.viewer_more_open;
+                s.media.captures_ui.viewer_share_open = false;
+            }),
         );
 
     let stage = if item.kind == "video" {
@@ -2396,9 +2404,9 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                             Btn::secondary(
                                 "cap-play-toggle",
                                 if s.media.clip_playing {
-                                    "Pause"
+                                    "Pause clip"
                                 } else {
-                                    "Play"
+                                    "Play clip"
                                 },
                             )
                             .icon(if s.media.clip_playing {
@@ -2411,7 +2419,11 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                         .child(
                             Btn::secondary(
                                 "cap-mute-toggle",
-                                if s.media.clip_muted { "Unmute" } else { "Mute" },
+                                if s.media.clip_muted {
+                                    "Unmute clip"
+                                } else {
+                                    "Mute clip"
+                                },
                             )
                             .icon(if s.media.clip_muted {
                                 icon_volume_off(14.0, FG)
@@ -2921,7 +2933,7 @@ pub(crate) fn settings_body(s: &AppState) -> Vec<crate::settings_shell::Group> {
             "Press keys".to_string()
         } else {
             let k = keys_label(keys);
-            if k.is_empty() { "Set".into() } else { k }
+            if k.is_empty() { "Set keys".into() } else { k }
         };
         let err: Option<String> = settings_err_for(s, field)
             .or_else(|| (!ok).then(|| "Another app already uses these keys. Pick others.".into()));
@@ -3316,7 +3328,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                         if del_n > 0 {
                             format!("Delete {del_n}")
                         } else {
-                            "Delete".into()
+                            "Delete captures".into()
                         },
                     )
                     .icon(icon_trash(14.0, bad()))
@@ -3334,15 +3346,17 @@ pub fn view(s: &AppState, scale: f32) -> El {
         } else {
             if any_items {
                 head_actions = head_actions.child(
-                    Btn::secondary("cap-select-btn", "Select").on_press(|s: &mut AppState| {
-                        s.media.captures_ui.selection = Some(HashSet::new());
-                        s.media.captures_ui.sheet_note = None;
-                    }),
+                    Btn::secondary("cap-select-btn", "Select captures").on_press(
+                        |s: &mut AppState| {
+                            s.media.captures_ui.selection = Some(HashSet::new());
+                            s.media.captures_ui.sheet_note = None;
+                        },
+                    ),
                 );
             }
             if present {
                 head_actions = head_actions.child(
-                    Btn::secondary("cap-open-settings", "Settings")
+                    Btn::secondary("cap-open-settings", "Open capture settings")
                         .icon(icon_settings(14.0, FG))
                         .on_press(|s: &mut AppState| s.open_capture_settings()),
                 );
@@ -3359,7 +3373,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
             }
         }
         head_actions = head_actions.child(
-            IconBtn::quiet("cap-close", "Close", icon_close(16.0, FG))
+            IconBtn::quiet("cap-close", "Close captures", icon_close(16.0, FG))
                 .on_press(|s: &mut AppState| s.close_captures())
                 .autofocus(),
         );

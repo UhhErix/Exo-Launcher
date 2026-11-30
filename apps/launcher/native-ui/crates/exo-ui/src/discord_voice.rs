@@ -272,6 +272,11 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                         "dc-stream-mute",
                         if mix.stream_muted { "Unmute" } else { "Mute" },
                     )
+                    .aria_label(if mix.stream_muted {
+                        "Unmute stream"
+                    } else {
+                        "Mute stream"
+                    })
                     .compact()
                     .checked(mix.stream_muted)
                     .icon(if mix.stream_muted {
@@ -533,7 +538,7 @@ fn my_stream_tile(s: &AppState, members: &[DiscordVoiceMember], tile_w: f32, sca
         .voice_ui
         .golive_title
         .clone()
-        .unwrap_or_else(|| "Your stream".into());
+        .unwrap_or_else(|| "Live stream".into());
     let stats_line = s
         .discord
         .voice_ui
@@ -652,9 +657,13 @@ fn close_golive_layer(s: &mut AppState) {
 
 fn golive_modal(s: &AppState) -> El {
     let (w, max_h) = dc_modal_size(s, 860.0, 600.0);
-    let close_btn = IconBtn::quiet("dc-gl-close", "Close", icon_close(15.0, fg_muted()))
-        .compact()
-        .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::None));
+    let close_btn = IconBtn::quiet(
+        "dc-gl-close",
+        "Close share screen",
+        icon_close(15.0, fg_muted()),
+    )
+    .compact()
+    .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::None));
 
     if let Some(chosen) = s.discord.voice_ui.golive_step_chosen.as_ref() {
         let title = chosen.game.as_deref().unwrap_or(&chosen.title).to_string();
@@ -853,7 +862,7 @@ fn golive_modal(s: &AppState) -> El {
                     .wrap()
             }))
             .child(
-                Btn::primary("dc-gl-start", "Go Live")
+                Btn::primary("dc-gl-start", "Start stream")
                     .icon(icon_screen_share(14.0, PRIMARY_FG))
                     .on_press(|s: &mut AppState| {
                         s.discord.voice_ui.golive_preview_shown = true;
@@ -1092,7 +1101,7 @@ fn golive_modal(s: &AppState) -> El {
 
     dc_finish_modal(
         modal_host("dc-golive-panel", close_golive_layer)
-            .label("Share your screen")
+            .label("Share screen")
             .surface(ExoGlass::Panel)
             .width(w)
             .max_h(max_h)
@@ -1684,7 +1693,11 @@ pub fn call_dock(s: &AppState) -> Option<El> {
                 .child(
                     dock_action_btn(
                         "dc-dock-cam",
-                        "Camera",
+                        if cam {
+                            "Turn off camera"
+                        } else {
+                            "Turn on camera"
+                        },
                         cam,
                         icon_video(14.0, if cam { PRIMARY_FG } else { FG }),
                     )
@@ -1702,7 +1715,7 @@ pub fn call_dock(s: &AppState) -> Option<El> {
                 .child(
                     dock_action_btn(
                         "dc-dock-sb",
-                        "Soundboard",
+                        "Open soundboard",
                         s.discord.voice_ui.panel == VoicePanel::Soundboard,
                         icon_music(
                             14.0,
@@ -2448,8 +2461,16 @@ pub fn voice_stage_view(
             .child(
                 bar_word_btn(
                     "dc-voice-mute",
-                    if muted { "Unmute" } else { "Mute" },
-                    if muted { "Unmute" } else { "Mute" },
+                    if muted {
+                        "Unmute microphone"
+                    } else {
+                        "Mute microphone"
+                    },
+                    if muted {
+                        "Unmute microphone"
+                    } else {
+                        "Mute microphone"
+                    },
                     false,
                     muted,
                     compact_bar,
@@ -2513,7 +2534,7 @@ pub fn voice_stage_view(
                     "dc-voice-share",
                     if is_golive { "Live" } else { "Share screen" },
                     if is_golive {
-                        "Your stream"
+                        "Open stream options"
                     } else {
                         "Share screen"
                     },
@@ -2536,8 +2557,8 @@ pub fn voice_stage_view(
             .child(
                 bar_word_btn(
                     "dc-voice-sb",
-                    "Soundboard",
-                    "Soundboard",
+                    "Open soundboard",
+                    "Open soundboard",
                     s.discord.voice_ui.panel == VoicePanel::Soundboard,
                     false,
                     compact_bar,

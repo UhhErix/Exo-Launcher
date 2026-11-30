@@ -303,7 +303,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 }
             });
             let right = if off {
-                Btn::secondary("gp-hdr-turn-on", "Turn on")
+                Btn::secondary("gp-hdr-turn-on", "Turn on HDR")
                     .compact()
                     .disabled(s.game_page.hdr_busy)
                     .on_press(|st: &mut AppState| st.turn_on_hdr_for_games())
@@ -398,7 +398,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                     name: "Optimize",
                     word: Some(word),
                     disabled,
-                    armed_question: armed.then_some("Put back your settings?"),
+                    armed_question: armed.then_some("Restore original game settings?"),
                     trailing_icon: None,
                     control: window_ctrl,
                 },
@@ -416,7 +416,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
             if let Some(sm) = gs.smooth_motion {
                 let gid_sm = game.id.clone();
                 let sm_word = if sm {
-                    LineWord::good("On (without in-game DLSS frame generation)")
+                    LineWord::good("On, except in-game DLSS frame generation")
                 } else {
                     LineWord::plain("Off")
                 };
@@ -440,7 +440,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
             } else if gg.amd_software == Some(true) {
                 LineWord::plain("On")
             } else {
-                LineWord::bad("AMD Software isn’t running. Open AMD Software, then try again.")
+                LineWord::bad("AMD Software isn’t running. Open AMD Software and try again.")
             };
             rows.push(perf_reading_row("Fluid Motion Frames", Some(word), None));
         } else {
@@ -489,11 +489,11 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
     game_glass_card()
         .key("gp-perf-card")
         .child(
-            el().w_full()
-                .pt(18.0)
-                .px(20.0)
-                .pb(14.0)
-                .child(text("Performance & graphics").font(type_title()).color(FG)),
+            el().w_full().pt(18.0).px(20.0).pb(14.0).child(
+                text("Performance and graphics")
+                    .font(type_title())
+                    .color(FG),
+            ),
         )
         .children(rows)
 }
@@ -603,15 +603,15 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
                             );
                             let explain = match mod_name {
                                 Some(mn) => format!(
-                                    "{cur} · {} · Game uses {mn} instead of the game’s own file",
+                                    "{cur} · {} · Game uses {mn} instead of its own file",
                                     m.file_name
                                 ),
                                 None => format!(
-                                    "{cur} · {} · Game uses the mod copy instead of the game’s own file",
+                                    "{cur} · {} · Game uses the mod copy instead of its own file",
                                     m.file_name
                                 ),
                             };
-                            (explain, "Using mod", BadgeTone::Neutral)
+                            (explain, "Mod in use", BadgeTone::Neutral)
                         }
                         (Some(m), None) => {
                             let mod_name = crate::game_actions::plain_upscaler_mod_name(
@@ -625,15 +625,14 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
                             (explain, "Mod", BadgeTone::Neutral)
                         }
                         _ => {
-                            let detail = match (
-                                primary.state.as_deref(),
-                                primary.latest_version.as_deref(),
-                            ) {
-                                (Some("outdated"), Some(latest)) if !latest.is_empty() => {
-                                    format!("{cur} → {latest} · {}", primary.file_name)
-                                }
-                                _ => format!("{cur} · {}", primary.file_name),
-                            };
+                            let detail =
+                                match (primary.state.as_deref(), primary.latest_version.as_deref())
+                                {
+                                    (Some("outdated"), Some(latest)) if !latest.is_empty() => {
+                                        format!("{cur} → {latest} · {}", primary.file_name)
+                                    }
+                                    _ => format!("{cur} · {}", primary.file_name),
+                                };
                             let (badge_text, tone) = match primary.state.as_deref() {
                                 Some("outdated") => ("Update available", BadgeTone::Warn),
                                 Some("current" | "newer") => ("Up to date", BadgeTone::Good),
@@ -663,7 +662,7 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
                             "Exo leaves upscaler files untouched in protected games unless you allow updates.",
                         ))
                         .control(
-                            Btn::secondary("gp-upscalers-allow", "Allow updates")
+                            Btn::secondary("gp-upscalers-allow", "Allow upscaler updates")
                                 .compact()
                                 .disabled(game.is_running || busy.is_some())
                                 .busy(consenting)
@@ -703,20 +702,20 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
     if can_restore {
         let gid_r = gid.clone();
         footer = footer.child(
-            Btn::secondary("gp-upscalers-restore", "Restore original")
+            Btn::secondary("gp-upscalers-restore", "Restore original files")
                 .disabled(game.is_running || busy.is_some())
                 .busy(restoring)
                 .on_press(move |st: &mut AppState| st.dlss_restore_game(&gid_r)),
         );
     }
     footer = footer.child(
-        Btn::secondary("gp-upscalers-done", "Close")
+        Btn::secondary("gp-upscalers-done", "Close upscaler settings")
             .on_press(|st: &mut AppState| st.close_game_perf_sheet()),
     );
     if can_update {
         let gid_u = gid.clone();
         footer = footer.child(
-            Btn::primary("gp-upscalers-update", "Update all")
+            Btn::primary("gp-upscalers-update", "Update all upscalers")
                 .disabled(game.is_running || busy.is_some())
                 .busy(updating)
                 .on_press(move |st: &mut AppState| st.dlss_update_all_game(&gid_u)),
@@ -783,7 +782,7 @@ fn shaders_sheet(s: &AppState, game: &Game) -> El {
         _ => clean_reason
             .map(str::to_string)
             .or_else(|| estimate.map(|e| format!("Estimated compile time: {e}")))
-            .unwrap_or_else(|| "Shader status for this game.".into()),
+            .unwrap_or_else(|| "No shader status is available for this game.".into()),
     };
 
     let mut body_items: Vec<El> = vec![
@@ -825,7 +824,7 @@ fn shaders_sheet(s: &AppState, game: &Game) -> El {
         .justify_end()
         .center_y()
         .child(
-            Btn::secondary("gp-shaders-done", "Close")
+            Btn::secondary("gp-shaders-done", "Close shader settings")
                 .on_press(|st: &mut AppState| st.close_game_perf_sheet()),
         );
     if can_compile {
@@ -1184,10 +1183,10 @@ mod tests {
             "duplicate DLL entries for the same upscaler must merge into one row"
         );
         assert!(
-            a11y.contains("Game uses OptiScaler instead of the game’s own file"),
+            a11y.contains("Game uses OptiScaler instead of its own file"),
             "merged mod + game row must explain which copy the game uses"
         );
-        assert!(a11y.contains("Using mod"));
+        assert!(a11y.contains("Mod in use"));
     }
 
     #[test]
@@ -1309,7 +1308,7 @@ mod tests {
         );
         assert!(a11y.contains("OptiScaler"));
         assert_eq!(
-            a11y.matches("Using mod").count(),
+            a11y.matches("Mod in use").count(),
             2,
             "Only Frame Generation and OptiScaler files should be tagged Using mod"
         );

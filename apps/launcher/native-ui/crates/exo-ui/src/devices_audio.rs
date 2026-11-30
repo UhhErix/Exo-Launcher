@@ -1569,6 +1569,7 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
         if picked.is_some() {
             btns.push(
                 Btn::secondary("eq-hp-none", "None")
+                    .aria_label("Clear headphone profile")
                     .disabled(busy_hp)
                     .on_press(|s: &mut AppState| s.pick_eq_headphone(None)),
             );

@@ -452,7 +452,7 @@ fn steam_library_panel(s: &AppState) -> El {
                     .border(1.0, control_border())
                     .center()
                     .child(
-                        Btn::primary("steam-qr-new", "New code")
+                        Btn::primary("steam-qr-new", "Get a new code")
                             .disabled(busy)
                             .on_press(|s: &mut AppState| s.wp4_steam_start_qr()),
                     )
@@ -496,7 +496,7 @@ fn steam_library_panel(s: &AppState) -> El {
             if ended {
                 let err = step
                     .and_then(|st| st.message.clone())
-                    .unwrap_or_else(|| "Could not start the sign-in. Try again.".into());
+                    .unwrap_or_else(|| "Couldn’t start sign-in. Try again.".into());
                 steps = steps.child(text(err).font(type_small()).color(bad()).wrap());
             }
 
@@ -602,7 +602,7 @@ fn steam_library_panel(s: &AppState) -> El {
                 if ended {
                     let err = step
                         .and_then(|st| st.message.clone())
-                        .unwrap_or_else(|| "Could not start the sign-in. Try again.".into());
+                        .unwrap_or_else(|| "Couldn’t start sign-in. Try again.".into());
                     form = form.child(text(err).font(type_small()).color(bad()).wrap());
                 }
                 form.child(row().child(btn))
@@ -666,7 +666,7 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
     let control = if editing {
         let next_save = draft.clone();
         let saved_cancel = saved_id.clone();
-        let save_btn = Btn::secondary("set-riot-save", "Save")
+        let save_btn = Btn::secondary("set-riot-save", "Save Riot ID")
             .disabled(!ready || busy)
             .on_press(move |s: &mut AppState| {
                 s.wp4_save_riot_id(next_save.clone());
@@ -701,7 +701,7 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
             .center_y()
             .child(text(saved_id.clone()).font(type_small()).color(good()))
             .child(
-                Btn::secondary("set-riot-replace", "Replace")
+                Btn::secondary("set-riot-replace", "Replace Riot ID")
                     .disabled(busy)
                     .on_press(move |s: &mut AppState| {
                         s.wp4.riot_draft = TextEdit::new(&saved_id);
@@ -709,7 +709,7 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
                     }),
             )
             .child(
-                Btn::secondary("set-riot-remove", "Remove")
+                Btn::secondary("set-riot-remove", "Remove Riot ID")
                     .disabled(busy)
                     .on_press(|s: &mut AppState| s.wp4_save_riot_id(String::new())),
             )
@@ -749,7 +749,7 @@ fn riot_baseline_row(s: &AppState, hi: bool) -> El {
         let t = parse_hours_input(&s.wp4.riot_tft_input.text);
         let ready =
             matches!((v, l, t), (Ok(a), Ok(b), Ok(c)) if a.is_some() || b.is_some() || c.is_some());
-        let save_btn = Btn::secondary("set-riot-base-save", "Save")
+        let save_btn = Btn::secondary("set-riot-base-save", "Save starting hours")
             .disabled(!ready || busy)
             .on_press(|s: &mut AppState| s.wp4_save_riot_baseline());
         row()
@@ -1088,7 +1088,7 @@ fn render_installed_store(
         controls = controls.child(
             Btn::secondary(
                 format!("set-store-acct-{id}"),
-                if acct_busy { "Working…" } else { "Account" },
+                if acct_busy { "Switching…" } else { "Account" },
             )
             .expanded(menu_open)
             .disabled(busy.is_some() || acct_busy)
