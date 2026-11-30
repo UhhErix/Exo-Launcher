@@ -2887,23 +2887,22 @@ fn shop_grid_cols(s: &AppState) -> usize {
     } else {
         1280.0
     };
-    let sc = match s.settings.text_size.as_deref() {
+    let sc: f32 = match s.settings.text_size.as_deref() {
         Some("small") => 0.9,
         Some("large") => 1.14,
         _ => 1.0,
     };
-    let classic_rail = if s.settings.discord_layout.as_deref() == Some("classic") {
-        68.0 * sc + GAP
-    } else {
-        0.0
-    };
-    let dm_w = 400.0 * sc;
+    let chrome = crate::discord::RAIL_W
+        + crate::discord::LIST_W
+        + crate::discord::MAIN_GAP
+        + 1.0
+        + 2.0 * exo_kit::PAGE_X;
     let inbox_w = if s.discord.inbox_open {
         (360.0 * sc).min(win_w * 0.48).max(280.0) + GAP
     } else {
         0.0
     };
-    let avail = (win_w - classic_rail - dm_w - inbox_w - 72.0).max(240.0);
+    let avail = (win_w - chrome - inbox_w).max(240.0);
     ((avail + 12.0) / 268.0).floor().clamp(1.0, 4.0) as usize
 }
 
@@ -6833,7 +6832,7 @@ fn events_modal(s: &AppState) -> El {
                     .h(36.0)
                     .px(12.0)
                     .radius(RADIUS_SMALL)
-                    .fill(BG)
+                    .fill(exo_kit::control_fill_raised())
                     .color(FG)
                     .single_line()
                     .on_edit(edit_access(|s: &mut AppState| {
@@ -7661,7 +7660,7 @@ fn channel_settings_modal(s: &AppState) -> El {
                     .h(36.0)
                     .px(12.0)
                     .radius(RADIUS_SMALL)
-                    .fill(BG)
+                    .fill(exo_kit::control_fill_raised())
                     .color(FG)
                     .single_line()
                     .on_edit(edit_access(|s: &mut AppState| {
@@ -7686,7 +7685,7 @@ fn channel_settings_modal(s: &AppState) -> El {
                             .px(12.0)
                             .py(8.0)
                             .radius(RADIUS_SMALL)
-                            .fill(BG)
+                            .fill(exo_kit::control_fill_raised())
                             .color(FG)
                             .on_edit(edit_access(|s: &mut AppState| {
                                 s.discord.admin.ch_dirty = true;
@@ -8103,7 +8102,7 @@ fn server_settings_modal(s: &AppState) -> El {
                         .h(36.0)
                         .px(12.0)
                         .radius(RADIUS_SMALL)
-                        .fill(BG)
+                        .fill(exo_kit::control_fill_raised())
                         .color(FG)
                         .single_line()
                         .on_edit(edit_access(|s: &mut AppState| {
@@ -8121,7 +8120,7 @@ fn server_settings_modal(s: &AppState) -> El {
                         .px(12.0)
                         .py(8.0)
                         .radius(RADIUS_SMALL)
-                        .fill(BG)
+                        .fill(exo_kit::control_fill_raised())
                         .color(FG)
                         .on_edit(edit_access(|s: &mut AppState| {
                             s.discord.admin.srv_dirty = true;
@@ -8242,7 +8241,7 @@ fn server_settings_modal(s: &AppState) -> El {
                             .h(34.0)
                             .px(10.0)
                             .radius(RADIUS_SMALL)
-                            .fill(BG)
+                            .fill(exo_kit::control_fill_raised())
                             .color(FG)
                             .single_line()
                             .on_edit(edit_access(|s: &mut AppState| {

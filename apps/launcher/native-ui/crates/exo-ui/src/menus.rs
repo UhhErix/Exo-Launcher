@@ -1728,45 +1728,41 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
                         }),
                 ));
             } else {
-                items.push(MenuEntry::item(
-                    MenuItem::new("dc-msg-report", "Report message")
-                        .danger()
-                        .on_select({
-                            let cid = channel_id.clone();
-                            let mid = message_id.clone();
-                            let aname = author_name.clone();
-                            let preview = content.clone();
-                            move |s: &mut AppState, _| {
-                                s.open_report_message_dialog(&cid, &mid, &aname, &preview)
-                            }
-                        }),
-                ));
-            }
-            if !mine {
+                let quick = MenuItem::new("dc-msg-report-quick", "Quick report").on_select({
+                    let cid = channel_id.clone();
+                    let mid = message_id.clone();
+                    let aname = author_name.clone();
+                    let preview = content.clone();
+                    move |s: &mut AppState, _| {
+                        s.open_report_message_dialog(&cid, &mid, &aname, &preview)
+                    }
+                });
+                let full =
+                    MenuItem::new("dc-msg-report-discord", "Report to Discord…").on_select({
+                        let cid = channel_id.clone();
+                        let mid = message_id.clone();
+                        let aid = author_id.clone();
+                        let aname = author_name.clone();
+                        let body = content.clone();
+                        move |s: &mut AppState, _| {
+                            let mut ids = std::collections::HashMap::new();
+                            ids.insert("channel_id".into(), cid.clone());
+                            ids.insert("message_id".into(), mid.clone());
+                            s.open_discord_report(ReportTarget {
+                                kind: "message".into(),
+                                ids,
+                                preview_name: aname.clone(),
+                                preview_text: Some(body.clone()),
+                                user_id: Some(aid.clone()),
+                                can_delete: false,
+                            });
+                        }
+                    });
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-msg-report", "Report message")
                         .icon(icon_flag(15.0, bad()))
                         .danger()
-                        .on_select({
-                            let cid = channel_id.clone();
-                            let mid = message_id.clone();
-                            let aid = author_id.clone();
-                            let aname = author_name.clone();
-                            let body = content.clone();
-                            move |s: &mut AppState, _| {
-                                let mut ids = std::collections::HashMap::new();
-                                ids.insert("channel_id".into(), cid.clone());
-                                ids.insert("message_id".into(), mid.clone());
-                                s.open_discord_report(ReportTarget {
-                                    kind: "message".into(),
-                                    ids,
-                                    preview_name: aname.clone(),
-                                    preview_text: Some(body.clone()),
-                                    user_id: Some(aid.clone()),
-                                    can_delete: false,
-                                });
-                            }
-                        }),
+                        .submenu(vec![MenuEntry::item(full), MenuEntry::item(quick)]),
                 ));
             }
             items.push(MenuEntry::item(

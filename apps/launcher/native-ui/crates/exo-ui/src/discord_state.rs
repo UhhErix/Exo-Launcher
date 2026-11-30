@@ -22,12 +22,10 @@ use exo_rpc::{
     METHOD_DISCORD_SIGN_OUT, METHOD_DISCORD_STATUS, METHOD_DISCORD_STREAM, METHOD_DISCORD_UNREADS,
     METHOD_DISCORD_VIEW, METHOD_DISCORD_VOICE, METHOD_FRIENDS_BADGE,
 };
-use rune::{ScrollPos, TextEdit, Tx, WheelEvent};
+use rune::{TextEdit, Tx};
 use serde_json::json;
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -96,32 +94,12 @@ pub enum DiscordFriendsTab {
 }
 
 impl DiscordFriendsTab {
-    pub const ALL: [Self; 4] = [Self::Online, Self::All, Self::Pending, Self::Blocked];
-
     pub fn key(self) -> &'static str {
         match self {
             Self::Online => "dc-friends-tab-online",
             Self::All => "dc-friends-tab-all",
             Self::Pending => "dc-friends-tab-pending",
             Self::Blocked => "dc-friends-tab-blocked",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Online => "Online",
-            Self::All => "All",
-            Self::Pending => "Pending",
-            Self::Blocked => "Blocked",
-        }
-    }
-
-    pub fn section_label(self) -> &'static str {
-        match self {
-            Self::Online => "Online",
-            Self::All => "All friends",
-            Self::Pending => "Pending",
-            Self::Blocked => "Blocked",
         }
     }
 }
@@ -187,7 +165,6 @@ pub enum DiscordServerHoverTarget {
 pub struct DiscordServerHoverCard {
     pub target: DiscordServerHoverTarget,
     pub anchor_key: String,
-    pub classic: bool,
 }
 
 pub struct DiscordState {
@@ -259,13 +236,9 @@ pub struct DiscordState {
     pub(crate) members_requested_at: HashMap<String, (usize, Instant)>,
     pub(crate) last_snapshot_saved_at: Option<Instant>,
     pub(crate) last_snapshot_hash: Option<u64>,
-    pub band_scroll: Rc<Cell<ScrollPos>>,
-    pub band_wrap_width: f32,
-    pub band_can_left: bool,
-    pub band_can_right: bool,
-    pub band_scroll_target: Option<f32>,
     pub band_revealed_guild: Option<String>,
-    pub band_recheck_reveal: bool,
+    pub requests_open: bool,
+    pub main_width: f32,
     pub server_hover_card: Option<DiscordServerHoverCard>,
     pub server_hover_icon_inside: bool,
     pub server_hover_card_inside: bool,
@@ -350,13 +323,9 @@ impl DiscordState {
             members_requested_at: HashMap::new(),
             last_snapshot_saved_at: None,
             last_snapshot_hash: None,
-            band_scroll: Rc::new(Cell::new(ScrollPos::default())),
-            band_wrap_width: 0.0,
-            band_can_left: false,
-            band_can_right: false,
-            band_scroll_target: None,
             band_revealed_guild: None,
-            band_recheck_reveal: false,
+            requests_open: false,
+            main_width: 0.0,
             server_hover_card: None,
             server_hover_icon_inside: false,
             server_hover_card_inside: false,
@@ -1933,7 +1902,6 @@ impl AppState {
         self.discord.place = DiscordPlace::Servers;
         self.discord.active_guild_id = Some(guild_id.to_string());
         self.discord.band_revealed_guild = None;
-        self.discord.band_scroll_target = None;
         self.discord.admin.active_server_page = None;
         if self.discord.shop_open {
             self.discord.shop_open = false;
@@ -2365,7 +2333,6 @@ impl AppState {
 
     pub fn toggle_discord_folder(&mut self, folder_id: &str) {
         self.close_discord_server_hover();
-        self.discord.band_scroll_target = None;
         if !self.discord.expanded_folders.remove(folder_id) {
             self.discord.expanded_folders.insert(folder_id.to_string());
         }
@@ -2382,7 +2349,6 @@ impl AppState {
         &mut self,
         target: DiscordServerHoverTarget,
         anchor_key: String,
-        classic: bool,
         inside: bool,
         tx: &mut Tx,
     ) {
@@ -2393,11 +2359,7 @@ impl AppState {
             }
             self.discord.server_hover_icon_inside = true;
             self.discord.server_hover_from_focus = false;
-            let next = DiscordServerHoverCard {
-                target,
-                anchor_key,
-                classic,
-            };
+            let next = DiscordServerHoverCard { target, anchor_key };
             if self.discord.server_hover_card.as_ref() == Some(&next) {
                 tx.live_only();
             } else {
@@ -2427,16 +2389,11 @@ impl AppState {
         &mut self,
         target: DiscordServerHoverTarget,
         anchor_key: String,
-        classic: bool,
     ) {
         if self.context_menu.is_some() || self.discord.server_hover_card.is_none() {
             return;
         }
-        let next = DiscordServerHoverCard {
-            target,
-            anchor_key,
-            classic,
-        };
+        let next = DiscordServerHoverCard { target, anchor_key };
         self.discord.server_hover_icon_inside = true;
         self.discord.server_hover_from_focus = false;
         if self.discord.server_hover_card.as_ref() != Some(&next) {
@@ -2462,16 +2419,11 @@ impl AppState {
         &mut self,
         target: DiscordServerHoverTarget,
         anchor_key: String,
-        classic: bool,
     ) {
         if self.context_menu.is_some() {
             return;
         }
-        let next = DiscordServerHoverCard {
-            target,
-            anchor_key,
-            classic,
-        };
+        let next = DiscordServerHoverCard { target, anchor_key };
         self.discord.server_hover_from_focus = true;
         self.discord.server_hover_icon_inside = false;
         self.discord.server_hover_card_inside = false;
@@ -2483,7 +2435,6 @@ impl AppState {
         self.discord.place = DiscordPlace::Servers;
         self.discord.active_guild_id = Some(guild_id.to_string());
         self.discord.band_revealed_guild = None;
-        self.discord.band_scroll_target = None;
         self.discord.admin.active_server_page = None;
         if self.discord.shop_open {
             self.discord.shop_open = false;
@@ -2496,182 +2447,6 @@ impl AppState {
         self.open_discord_channel(channel_id);
         self.load_discord_guild(guild_id, false);
         self.load_discord_guild_colors(guild_id);
-    }
-
-    pub(crate) fn sync_discord_band_scroll(&mut self, tx: &mut Tx) {
-        let pos = self.discord.band_scroll.get();
-        let max_x = pos.max[0].max(0.0);
-        let arrow_slot = exo_kit::CONTROL_H_COMPACT + 6.0;
-        let arrow_reserve = (if self.discord.band_can_left {
-            arrow_slot
-        } else {
-            0.0
-        }) + (if self.discord.band_can_right {
-            arrow_slot
-        } else {
-            0.0
-        });
-        let content_w = pos.viewport[0] + max_x;
-        let full_viewport = if self.discord.band_wrap_width > 1.0 {
-            self.discord.band_wrap_width
-        } else {
-            pos.viewport[0] + arrow_reserve
-        };
-        if let Some(target) = self.discord.band_scroll_target {
-            let clamped = target.clamp(0.0, max_x);
-            if (pos.offset[0] - clamped).abs() <= 1.5 {
-                self.discord.band_scroll_target = None;
-            }
-        }
-        let effective_x = self
-            .discord
-            .band_scroll_target
-            .map_or(pos.offset[0], |t| t.clamp(0.0, max_x));
-        let has_overflow = content_w > full_viewport + 1.0 && max_x > 1.0;
-        let can_left = has_overflow && effective_x > 1.0;
-        let can_right = has_overflow && effective_x + 1.0 < max_x;
-        if !has_overflow && self.discord.band_scroll_target.is_none() && pos.offset[0] > 0.5 {
-            tx.scroll_to_x("dc-band-strip", 0.0);
-        }
-        if can_left != self.discord.band_can_left || can_right != self.discord.band_can_right {
-            self.discord.band_can_left = can_left;
-            self.discord.band_can_right = can_right;
-            if self.discord.band_recheck_reveal {
-                self.discord.band_recheck_reveal = false;
-                if self.discord.place == DiscordPlace::Servers
-                    && let Some(gid) = self.discord.active_guild_id.clone()
-                {
-                    let path = self.band_guild_scroll_path(&gid);
-                    tx.scroll_into_view_in("dc-band-strip", path);
-                }
-            }
-        } else {
-            self.discord.band_recheck_reveal = false;
-            tx.live_only();
-        }
-    }
-
-    pub(crate) fn page_discord_band(&mut self, dir: f32, tile_stride: f32, tx: &mut Tx) {
-        let hover_closed = self.close_discord_server_hover();
-        self.discord.band_recheck_reveal = false;
-        let pos = self.discord.band_scroll.get();
-        let max_x = pos.max[0].max(0.0);
-        if max_x <= 1.0 {
-            self.discord.band_scroll_target = None;
-            self.discord.band_can_left = false;
-            self.discord.band_can_right = false;
-            return;
-        }
-        let arrow_slot = exo_kit::CONTROL_H_COMPACT + 6.0;
-        let arrow_reserve = (if self.discord.band_can_left {
-            arrow_slot
-        } else {
-            0.0
-        }) + (if self.discord.band_can_right {
-            arrow_slot
-        } else {
-            0.0
-        });
-        let full_viewport = if self.discord.band_wrap_width > 1.0 {
-            self.discord.band_wrap_width
-        } else {
-            pos.viewport[0] + arrow_reserve
-        };
-        let page_viewport = (full_viewport - 2.0 * arrow_slot).max(tile_stride);
-        let step = (page_viewport - tile_stride).max(tile_stride);
-        let base = self
-            .discord
-            .band_scroll_target
-            .unwrap_or(pos.offset[0])
-            .clamp(0.0, max_x);
-        let raw_target = (base + dir * step).clamp(0.0, max_x);
-        let target = if raw_target <= 1.0 {
-            0.0
-        } else if max_x - raw_target <= 1.0 {
-            max_x
-        } else {
-            raw_target
-        };
-        let next_left = target > 1.0;
-        let next_right = target + 1.0 < max_x;
-        let arrows_changed =
-            next_left != self.discord.band_can_left || next_right != self.discord.band_can_right;
-        self.discord.band_can_left = next_left;
-        self.discord.band_can_right = next_right;
-        if self.settings.reduce_motion {
-            self.discord.band_scroll_target = None;
-            tx.scroll_to_instant("dc-band-strip", target, 0.0);
-        } else {
-            self.discord.band_scroll_target = Some(target);
-            tx.scroll_to_with("dc-band-strip", target, 0.0, exo_kit::MOTION_IN);
-        }
-        if !arrows_changed && !hover_closed {
-            tx.live_only();
-        }
-    }
-
-    pub(crate) fn wheel_discord_band(&mut self, ev: WheelEvent, tx: &mut Tx) -> bool {
-        let hover_closed = self.close_discord_server_hover();
-        self.discord.band_recheck_reveal = false;
-        if ev.mods.ctrl {
-            if !hover_closed {
-                tx.live_only();
-            }
-            return false;
-        }
-        let pos = self.discord.band_scroll.get();
-        let max_x = pos.max[0].max(0.0);
-        if max_x <= 1.0 {
-            if !hover_closed {
-                tx.live_only();
-            }
-            return false;
-        }
-        if ev.dx.abs() > ev.dy.abs() {
-            self.discord.band_scroll_target = None;
-            if !hover_closed {
-                tx.live_only();
-            }
-            return false;
-        }
-        if ev.dy.abs() < 0.001 {
-            if !hover_closed {
-                tx.live_only();
-            }
-            return false;
-        }
-        let base = if ev.precise {
-            pos.offset[0]
-        } else {
-            self.discord.band_scroll_target.unwrap_or(pos.offset[0])
-        }
-        .clamp(0.0, max_x);
-        let raw_target = (base - ev.dy).clamp(0.0, max_x);
-        let target = if raw_target <= 1.0 {
-            0.0
-        } else if max_x - raw_target <= 1.0 {
-            max_x
-        } else {
-            raw_target
-        };
-        let next_left = target > 1.0;
-        let next_right = target + 1.0 < max_x;
-        let arrows_changed =
-            next_left != self.discord.band_can_left || next_right != self.discord.band_can_right;
-        if ev.precise || self.settings.reduce_motion {
-            self.discord.band_scroll_target = None;
-            tx.scroll_to_x("dc-band-strip", target);
-        } else {
-            self.discord.band_scroll_target = Some(target);
-            tx.scroll_to_with("dc-band-strip", target, 0.0, exo_kit::MOTION_OUT);
-        }
-        if arrows_changed {
-            self.discord.band_can_left = next_left;
-            self.discord.band_can_right = next_right;
-        } else if !hover_closed {
-            tx.live_only();
-        }
-        true
     }
 
     pub(crate) fn band_guild_scroll_path(&self, guild_id: &str) -> String {
@@ -2701,10 +2476,9 @@ impl AppState {
 
     pub(crate) fn reveal_discord_band_guild(&mut self, guild_id: &str, tx: &mut Tx) {
         self.discord.band_revealed_guild = Some(guild_id.to_string());
-        self.discord.band_recheck_reveal = true;
-        self.discord.band_scroll_target = None;
+
         let path = self.band_guild_scroll_path(guild_id);
-        tx.scroll_into_view_in("dc-band-strip", path);
+        tx.scroll_into_view_in("dc-rail-list", path);
     }
 
     pub fn handle_discord_state(&mut self, ev: DiscordStateEvent) {
