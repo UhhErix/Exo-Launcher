@@ -1697,7 +1697,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         root = root.children(menus::dropdown_overlay(s));
     }
     if s.context_menu.is_some() {
-        root = root.children(menus::context_menu_overlay(s));
+        root = root.children(menus::context_menu_overlay(s, cx));
     }
     if s.gamepad_connected {
         root = root.child(gamepad::bar_view(s));

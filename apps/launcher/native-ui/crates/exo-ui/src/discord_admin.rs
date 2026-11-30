@@ -1,3 +1,4 @@
+use crate::discord::DcFocus;
 use crate::discord::avatar_box;
 use crate::discord_chat;
 use crate::discord_threads::{
@@ -7,14 +8,13 @@ use crate::discord_threads::{
 use crate::image_cache::CacheRoom;
 use crate::state::{AppState, ContextMenuTarget, HostStatus, Room};
 use exo_kit::{
-    BG, Btn, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, IconBtn, MOTION_IN, MOTION_OUT,
-    Material, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE,
-    SearchField, TRANSPARENT, Tone, avatar_fill, bad, chip_row, control_fill, discount_tag,
-    fg_secondary, focus_ring_color, good, hairline, hex, hover_fill, icon_check,
-    icon_chevron_right, icon_close, icon_eye, icon_pause, icon_play, icon_plus, icon_search,
-    icon_settings, icon_sparkles, modal_host, placeholder_fill, pressed_fill, selected_fill,
-    status_text, switch_pill_keyed, type_body, type_control, type_detail, type_label, type_section,
-    type_title,
+    BG, Btn, Chip, FG, GAP, IconBtn, MOTION_IN, MOTION_OUT, Material, PRIMARY_FG, RADIUS_COVER,
+    RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, SearchField, TRANSPARENT, Tone,
+    avatar_fill, bad, chip_row, control_fill, discount_tag, fg_secondary, good, hairline, hex,
+    hover_fill, icon_check, icon_chevron_right, icon_close, icon_eye, icon_pause, icon_play,
+    icon_plus, icon_search, icon_settings, icon_sparkles, modal_host, placeholder_fill,
+    pressed_fill, selected_fill, status_text, switch_pill_keyed, type_body, type_control,
+    type_detail, type_label, type_section, type_title,
 };
 use exo_rpc::discord_types::{DiscordDecoration, DiscordLook, DiscordNameplate};
 use exo_rpc::{
@@ -5506,7 +5506,7 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                 .role("button")
                 .label(th.name.clone())
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_COVER)
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
@@ -5680,7 +5680,7 @@ fn server_guide_body(
                         .role("button")
                         .label(act.title.clone())
                         .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .dc_focus(RADIUS_COVER)
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -5724,7 +5724,7 @@ fn server_guide_body(
                         .role("button")
                         .label(title.clone())
                         .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .dc_focus(RADIUS_COVER)
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -5961,7 +5961,7 @@ fn server_members_body(
                     .role("button")
                     .label(name.clone())
                     .focusable(true)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(RADIUS_SMALL)
                     .w_full()
                     .py(8.0)
                     .px(12.0)
@@ -6222,7 +6222,7 @@ fn render_shop_product_card(
             .label(a11y_label)
             .focusable(true)
             .focus_selected(is_focused)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_COVER)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
@@ -6257,7 +6257,7 @@ fn render_shop_product_card(
         .label(a11y_label)
         .focusable(true)
         .focus_selected(is_focused)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(RADIUS_COVER)
         .cursor(Cursor::Pointer)
         .hit()
         .press_on_down()
@@ -7584,7 +7584,7 @@ fn channel_settings_modal(s: &AppState) -> El {
             .checked(active)
             .focus_selected(active)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_SMALL)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
@@ -7614,7 +7614,7 @@ fn channel_settings_modal(s: &AppState) -> El {
             .checked(active)
             .focus_selected(active)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_SMALL)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
@@ -8046,7 +8046,7 @@ fn server_settings_modal(s: &AppState) -> El {
             .checked(active)
             .focus_selected(active)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_SMALL)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
@@ -8928,7 +8928,7 @@ fn report_modal(s: &AppState) -> El {
                         .role("button")
                         .label(lbl.clone())
                         .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .dc_focus(RADIUS_SMALL)
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -12123,7 +12123,6 @@ mod tests {
         std::fs::write(&disk_path, &png_bytes).expect("write avatar png");
 
         let mut s = AppState::with_demo_games();
-        s.settings.discord_layout = Some("classic".into());
         s.settings.reduce_motion = true;
         s.remote_cache_dir = Some(dir.clone());
         s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
@@ -12167,7 +12166,6 @@ mod tests {
             rt.frame(step as f64 / 60.0);
             rt.settle_all();
         }
-        assert_eq!(rt.state.settings.discord_layout.as_deref(), Some("classic"));
         assert!(
             rt.state
                 .discord_remote_image_sized(&avatar_url, 64.0, 1.0)

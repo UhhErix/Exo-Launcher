@@ -1,15 +1,16 @@
+use crate::discord::DcFocus;
 use crate::discord::avatar_box;
 use crate::discord_chat_state::ProfileTab;
 use crate::discord_md;
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, Chip, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, INSET_X, INSET_Y,
-    IconBtn, MOTION_IN, MOTION_OUT, Material, PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP,
-    PAGE_X, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H,
-    TRANSPARENT, bad, chip_row, divider, fg_secondary, focus_ring_color, good, hex, hover_fill,
-    icon_check, icon_close, icon_external, icon_hash, icon_plus, icon_search, icon_trash,
-    icon_user_plus, icon_users, modal_host, on_art_fill, placeholder_fill, pressed_fill, scaled,
-    selected_fill, switch_pill, type_body, type_detail, type_label, type_section, type_title,
+    BG, Btn, Chip, DISABLED_ALPHA, FG, INSET_X, INSET_Y, IconBtn, MOTION_IN, MOTION_OUT, Material,
+    PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_X, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL,
+    RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT, bad, chip_row, divider, fg_secondary,
+    good, hex, hover_fill, icon_check, icon_close, icon_external, icon_hash, icon_plus,
+    icon_search, icon_trash, icon_user_plus, icon_users, modal_host, on_art_fill, placeholder_fill,
+    pressed_fill, scaled, selected_fill, switch_pill, type_body, type_detail, type_label,
+    type_section, type_title,
 };
 use exo_rpc::{DiscordMessage, DiscordPoll};
 use rune::{
@@ -207,7 +208,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .hover(hover_fill())
                     .press(pressed_fill())
                     .hover_motion(MOTION_IN, MOTION_OUT)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(0.0)
                     .on_press(move |s: &mut AppState| s.toggle_create_dm_friend(&fid));
             }
             frow = frow
@@ -667,7 +668,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
                 .label(accessible_label)
                 .checked(picked)
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_SMALL)
                 .w_full()
                 .h(36.0)
                 .px(10.0)
@@ -1175,7 +1176,7 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             .label(t.name.clone())
             .checked(on)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_SMALL)
             .w_full()
             .h(36.0)
             .px(8.0)
@@ -1465,7 +1466,7 @@ pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
                     .checked(active)
                     .focus_selected(active)
                     .focusable(true)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(RADIUS_SMALL)
                     .w_full()
                     .min_h(34.0)
                     .px(10.0)
@@ -2138,7 +2139,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                 .role("button")
                                 .label(name.clone())
                                 .focusable(true)
-                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                                .dc_focus(RADIUS_SMALL)
                                 .w_full()
                                 .h(40.0)
                                 .px(8.0)
@@ -2201,7 +2202,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                             .role("button")
                             .label(g.name.clone())
                             .focusable(true)
-                            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                            .dc_focus(RADIUS_SMALL)
                             .w_full()
                             .h(40.0)
                             .px(8.0)
@@ -2377,7 +2378,7 @@ fn profile_roles_section(s: &AppState) -> El {
                     .hover_motion(MOTION_IN, MOTION_OUT)
                     .press_on_down()
                     .press_scale(PRESS_SCALE)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(0.0)
                     .on_press(move |s: &mut AppState| s.change_profile_role(&rid_rm, false));
             } else {
                 rm = rm.opacity(DISABLED_ALPHA);
@@ -2461,7 +2462,7 @@ fn profile_roles_section(s: &AppState) -> El {
                     .hover_motion(MOTION_IN, MOTION_OUT)
                     .press_on_down()
                     .press_scale(ROW_PRESS_SCALE)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(0.0)
                     .on_press(move |s: &mut AppState| s.change_profile_role(&rid, true));
             } else {
                 opt = opt.opacity(DISABLED_ALPHA);
@@ -2829,11 +2830,12 @@ mod tests {
             setup(&mut state);
             state.chrome.top_bar_width = w as f32;
             state.chrome.window_height = h as f32;
-            let mut rt = rune::Runtime::new(
+            let mut rt = rune::Runtime::with_text(
                 *state,
                 crate::shell::view,
                 (w as f32, h as f32),
                 rune::Env::new(true, 1.0),
+                rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES),
             );
             exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
@@ -2841,13 +2843,15 @@ mod tests {
             rt.settle_all();
             rt.frame(2.0 / 60.0);
             rt.settle_all();
-            rt.frame(3.0 / 60.0);
-            rt.settle_all();
-            rt.frame(4.0 / 60.0);
+            for i in 3..=4 {
+                rt.frame(i as f64 / 60.0);
+                rt.settle_all();
+            }
             renderer.set_srgb_blend(rt.srgb_blend());
             renderer.set_fade_stops(rt.fade_stops());
             renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
             renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
             renderer.prepare(
                 &gpu.device,
                 &gpu.queue,

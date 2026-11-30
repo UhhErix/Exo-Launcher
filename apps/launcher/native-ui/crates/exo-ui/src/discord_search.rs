@@ -1,3 +1,4 @@
+use crate::discord::DcFocus;
 use crate::discord::avatar_box;
 use crate::discord_chat_state::{
     ChatDrawer, InboxTab, SearchChip, SearchFilterKey, SearchSort, discord_deeplink_target,
@@ -6,11 +7,10 @@ use crate::discord_md;
 use crate::discord_threads::{dc_drawer_transition, dc_scroll_fade, dc_window_bounds};
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, MOTION_IN, MOTION_OUT,
-    PRESS_SCALE, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, bad,
-    chip_row, fg_secondary, focus_ring_color, good, hover_fill, icon_bookmark, icon_check,
-    icon_close, icon_filter, icon_hash, icon_pin, icon_search, placeholder_fill, pressed_fill,
-    type_detail, type_label, type_section,
+    BG, Btn, Chip, FG, IconBtn, MOTION_IN, MOTION_OUT, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL,
+    RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, bad, chip_row, fg_secondary, good, hover_fill,
+    icon_bookmark, icon_check, icon_close, icon_filter, icon_hash, icon_pin, icon_search,
+    placeholder_fill, pressed_fill, type_detail, type_label, type_section,
 };
 use exo_rpc::{DiscordMessage, DiscordPlaceRef};
 use rune::{Cursor, El, Key, ScrollSpec, col, edit_access, el, row, text, text_input};
@@ -334,7 +334,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                             .role("button")
                             .label_static("Remove filter")
                             .focusable(true)
-                            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                            .dc_focus(RADIUS_PILL)
                             .size(24.0, 24.0)
                             .radius(RADIUS_PILL)
                             .hover(hover_fill())
@@ -719,7 +719,7 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
                     .role("button")
                     .label(item.body.clone().unwrap_or_else(|| "Notification".into()))
                     .focusable(true)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(0.0)
                     .hover(hover_fill())
                     .press(pressed_fill())
                     .hover_motion(MOTION_IN, MOTION_OUT)
@@ -821,11 +821,7 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                     .role("button")
                                     .label(ch.name.clone())
                                     .focusable(true)
-                                    .focus_ring(
-                                        FOCUS_RING_WIDTH,
-                                        FOCUS_RING_OFFSET,
-                                        focus_ring_color(),
-                                    )
+                                    .dc_focus(RADIUS_SMALL)
                                     .min_h(28.0)
                                     .px(6.0)
                                     .gap(5.0)
@@ -871,7 +867,7 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                 .role("button")
                                 .label(m.display_name().to_string())
                                 .focusable(true)
-                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                                .dc_focus(RADIUS_SMALL)
                                 .w_full()
                                 .min_h(28.0)
                                 .gap(6.0)

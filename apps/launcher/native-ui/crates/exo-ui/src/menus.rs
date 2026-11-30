@@ -360,7 +360,59 @@ fn discord_audio_quick_entries(s: &AppState, input: bool) -> Vec<MenuEntry<AppSt
     items
 }
 
-pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
+const WINDOW_MARGIN: f32 = 8.0;
+
+fn keep_below_bar(
+    anchor: MenuAnchor,
+    width: f32,
+    menu_h: Option<f32>,
+    window_h: f32,
+    rect_of: impl Fn(&str) -> Option<[f32; 4]>,
+) -> MenuAnchor {
+    let Some(h) = menu_h.filter(|h| *h > 0.0 && window_h > 0.0) else {
+        return anchor;
+    };
+    let top = exo_kit::TOP_BAR_CAPSULE_Y + exo_kit::TOP_BAR_CAPSULE_H;
+    let bottom = window_h - WINDOW_MARGIN;
+    let (r, side, align, gap) = match &anchor {
+        MenuAnchor::Point(x, y) => ([*x, *y, *x, *y], Side::Bottom, Align::Start, 1.0),
+        MenuAnchor::Element {
+            key,
+            side,
+            align,
+            gap,
+        } => match (side, rect_of(key)) {
+            (Side::Top | Side::Bottom, Some([x, y, w, h])) => {
+                ([x, y, x + w, y + h], *side, *align, *gap)
+            }
+            _ => return anchor,
+        },
+    };
+    let fits_below = r[3] + gap + h <= bottom;
+    let fits_above = r[1] - gap - h >= top;
+    let keep = match side {
+        Side::Bottom => fits_below,
+        _ => fits_above,
+    };
+    if keep {
+        return anchor;
+    }
+    let x = match align {
+        Align::Start => r[0],
+        Align::Center => (r[0] + r[2] - width) * 0.5,
+        Align::End => r[2] - width,
+    };
+    let y = if fits_below {
+        r[3] + gap - 1.0
+    } else if fits_above {
+        r[1] - gap - h - 1.0
+    } else {
+        (bottom - h).max(top) - 1.0
+    };
+    MenuAnchor::Point(x.max(WINDOW_MARGIN), y)
+}
+
+pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
     let Some(ref cm) = s.context_menu else {
         return Vec::new();
     };
@@ -2121,6 +2173,13 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
     if is_library_card_menu && let Some(ref rf) = return_focus {
         live_refs.push(rf.as_str());
     }
+    let anchor = keep_below_bar(
+        anchor,
+        width,
+        cx.layout_size(&format!("{menu_id}-menu")).map(|sz| sz[1]),
+        s.chrome.window_height,
+        |k| cx.window_layout(k),
+    );
     let spec = ContextMenuSpec {
         id: menu_id,
         anchor,

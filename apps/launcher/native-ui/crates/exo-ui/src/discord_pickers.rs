@@ -1,3 +1,4 @@
+use crate::discord::DcFocus;
 use crate::discord::avatar_box;
 use crate::discord_chat_state::{
     ExpressionTab, GifTab, SlashCommandEntry, active_mention_token, flatten_slash_commands,
@@ -8,13 +9,12 @@ use crate::discord_threads::{
 };
 use crate::state::{AppState, HostStatus, RemoteImageStatus};
 use exo_kit::{
-    BG, Btn, Chip, DISABLED_ALPHA, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground,
-    IconBtn, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, RADIUS_PILL, RADIUS_RAISED,
-    RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT, bad, chip_row, fg_secondary, focus_ring_color,
-    good, hairline, hex, hover_fill, icon_close, icon_hash, icon_plus, icon_search, icon_star,
-    icon_star_filled, icon_trash, material, modal_host, on_art_fill, placeholder_fill,
-    pressed_fill, scaled, selected_fill, switch_pill_keyed, type_body, type_control, type_detail,
-    type_label, type_section,
+    BG, Btn, Chip, DISABLED_ALPHA, ExoScrollBar, FG, Ground, IconBtn, MOTION_IN, MOTION_OUT,
+    Material, PRESS_SCALE, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT,
+    bad, chip_row, fg_secondary, good, hairline, hex, hover_fill, icon_close, icon_hash, icon_plus,
+    icon_search, icon_star, icon_star_filled, icon_trash, material, modal_host, on_art_fill,
+    placeholder_fill, pressed_fill, scaled, selected_fill, switch_pill_keyed, type_body,
+    type_control, type_detail, type_label, type_section,
 };
 use exo_rpc::{DiscordGif, DiscordMessage, DiscordReaction};
 use rune::{
@@ -1596,7 +1596,7 @@ fn custom_emoji_tile(
             .hover_motion(MOTION_IN, MOTION_OUT)
             .press_on_down()
             .press_scale(PRESS_SCALE)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(0.0)
             .on_hover_change(move |s: &mut AppState, on, _| {
                 if on {
                     s.discord.chat.picker.hovered_name = Some(hover_k.clone());
@@ -1723,7 +1723,7 @@ fn unicode_emoji_tile(
         .role("button")
         .label(emoji_aria_label(name))
         .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(8.0)
         .size(34.0, 34.0)
         .radius(8.0)
         .hover(hover_fill())
@@ -1813,7 +1813,7 @@ fn render_gif_card(s: &AppState, item: &GifRowItem, starred: bool, scale: f32) -
         .role("button")
         .label(item.title.clone())
         .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(RADIUS_SMALL)
         .w_full()
         .h(124.0)
         .radius(RADIUS_SMALL)
@@ -1926,7 +1926,7 @@ fn render_gif_card(s: &AppState, item: &GifRowItem, starred: bool, scale: f32) -
         })
         .checked(starred)
         .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(13.0)
         .size(26.0, 26.0)
         .radius(13.0)
         .fill(BG.alpha(0.86))
@@ -2397,7 +2397,7 @@ fn render_sticker_tile(
             .hover_motion(MOTION_IN, MOTION_OUT)
             .press_on_down()
             .press_scale(PRESS_SCALE)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(0.0)
             .on_hover_change(move |s: &mut AppState, on, _| {
                 if on {
                     s.discord.chat.picker.hovered_sticker_id = Some(hover_id.clone());
@@ -2435,7 +2435,7 @@ fn render_sticker_tile(
                 .label(star_label)
                 .checked(is_fav)
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(12.0)
                 .size(24.0, 24.0)
                 .radius(12.0)
                 .fill(BG.alpha(0.86))
@@ -2547,7 +2547,7 @@ fn ac_option_row(key: impl Into<String>, label: impl Into<String>, height: f32) 
         .role("option")
         .label(label)
         .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(RADIUS_SMALL)
         .w_full()
         .h(height)
         .px(10.0)
@@ -3254,7 +3254,7 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             .checked(active)
             .focus_selected(active)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_SMALL)
             .w_full()
             .h(34.0)
             .px(10.0)
