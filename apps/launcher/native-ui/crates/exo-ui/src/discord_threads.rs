@@ -230,7 +230,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .truncate(),
                 );
             if picked {
-                frow = frow.child(icon_check(14.0, good()));
+                frow = frow.child(icon_check(14.0, FG));
             }
             list = list.child(frow);
         }
@@ -618,7 +618,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
                 0
             };
             let fill_col = if mine {
-                good().alpha(0.18)
+                exo_kit::track_fill()
             } else {
                 placeholder_fill()
             };
@@ -648,7 +648,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
                 r = r.child(el().grow(1.0));
             }
             if mine {
-                r = r.child(icon_check(13.0, good()));
+                r = r.child(icon_check(13.0, FG));
             }
             r = r.child(
                 text(format!("{cnt} · {pct}%"))
@@ -675,7 +675,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
                 .center_y()
                 .radius(RADIUS_SMALL)
                 .fill(if picked {
-                    good().alpha(0.16)
+                    exo_kit::track_fill()
                 } else {
                     placeholder_fill()
                 })
@@ -706,7 +706,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
                 btn = btn.child(el().grow(1.0));
             }
             if picked {
-                btn = btn.child(icon_check(13.0, good()));
+                btn = btn.child(icon_check(13.0, FG));
             }
             answers_col = answers_col.child(btn);
         }
@@ -1221,7 +1221,7 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .color(fg_secondary()),
             );
         if on {
-            r = r.child(icon_check(14.0, good()));
+            r = r.child(icon_check(14.0, FG));
         }
         list = list.child(r);
     }
@@ -1488,11 +1488,7 @@ pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
                         }
                     })
                     .child(text(reason).font(type_detail()).color(FG))
-                    .child(if active {
-                        icon_check(13.0, good())
-                    } else {
-                        el()
-                    }),
+                    .child(if active { icon_check(13.0, FG) } else { el() }),
             );
         }
         body = body.child(reasons);
@@ -1782,7 +1778,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             actions = actions.child(
                 Btn::quiet("dc-pf-acc-btn", "Accept")
                     .compact()
-                    .icon(icon_check(13.0, good()))
+                    .icon(icon_check(13.0, FG))
                     .on_press(move |s: &mut AppState| s.accept_discord_friend(&uid_add)),
             );
         }
@@ -2032,7 +2028,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                             .fill(placeholder_fill())
                             .child(text(acc.name.clone()).font(type_detail()).color(FG))
                             .child(if acc.verified {
-                                icon_check(11.0, good())
+                                icon_check(11.0, FG)
                             } else {
                                 icon_external(11.0, fg_secondary())
                             }),

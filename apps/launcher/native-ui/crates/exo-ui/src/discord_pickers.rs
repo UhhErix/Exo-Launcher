@@ -1081,7 +1081,12 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
             .key("dc-expr-picker")
             .role("dialog")
             .label(dialog_label)
-            .pin(None, None, Some(12.0), Some(64.0))
+            .pin(
+                None,
+                None,
+                Some(crate::discord_chat::CHAT_PAD_R),
+                Some(crate::discord_chat::PICKER_BOTTOM),
+            )
             .w(picker_w)
             .h(picker_h)
             .padding(12.0)
@@ -1339,7 +1344,7 @@ fn emoji_footer_bar(s: &AppState, scale: f32) -> El {
                 "dc-exp-fav-toggle",
                 star_label,
                 if is_fav {
-                    icon_star_filled(14.0, good())
+                    icon_star_filled(14.0, FG)
                 } else {
                     icon_star(14.0, FG)
                 },
@@ -1763,7 +1768,7 @@ fn unicode_emoji_tile(
             el().pin(None, Some(2.0), Some(2.0), None)
                 .size(5.0, 5.0)
                 .radius(2.5)
-                .fill(good()),
+                .fill(FG),
         );
     }
     tile
@@ -1938,7 +1943,7 @@ fn render_gif_card(s: &AppState, item: &GifRowItem, starred: bool, scale: f32) -
             s.toggle_gif_favorite(&url_star, &src_star, gw, gh);
         })
         .child(if starred {
-            icon_star_filled(13.0, good())
+            icon_star_filled(13.0, FG)
         } else {
             icon_star(13.0, FG)
         });
@@ -2445,7 +2450,7 @@ fn render_sticker_tile(
                 .press_scale(PRESS_SCALE)
                 .on_press(move |s: &mut AppState| s.toggle_sticker_favorite(&star_id))
                 .child(if is_fav {
-                    icon_star_filled(12.0, good())
+                    icon_star_filled(12.0, FG)
                 } else {
                     icon_star(12.0, FG)
                 }),
@@ -2917,7 +2922,7 @@ pub fn slash_command_form(s: &AppState) -> Option<El> {
         el().px(8.0)
             .py(4.0)
             .radius(RADIUS_PILL)
-            .fill(good().alpha(0.18))
+            .fill(exo_kit::track_fill())
             .child(text(format!("/{full_name}")).font(type_detail()).color(FG)),
     );
 
@@ -3273,7 +3278,7 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .color(fg_secondary()),
             );
         if burst {
-            tab = tab.child(icon_star_filled(10.0, good()));
+            tab = tab.child(icon_star_filled(10.0, FG));
         }
         if active {
             tab = tab.autofocus();

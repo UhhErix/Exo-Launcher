@@ -1,4 +1,5 @@
 pub mod art;
+pub mod badge;
 pub mod button;
 pub mod chart;
 pub mod components;
@@ -21,6 +22,7 @@ pub mod tokens;
 pub mod ui_theme;
 
 pub use art::*;
+pub use badge::*;
 pub use button::*;
 pub use chart::*;
 pub use components::*;

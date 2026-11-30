@@ -332,6 +332,42 @@ fn controls_column(s: &Gallery) -> El {
                     .build(),
             ),
         )
+        .child(badges_row())
+}
+
+fn badges_row() -> El {
+    use crate::badge::{
+        count_pill_on, live_tag, quick_action, quick_bar, quick_bar_divider, unread_dot_on,
+    };
+    row()
+        .key("g-badges")
+        .gap(14.0)
+        .center_y()
+        .child(count_pill_on(3, BG))
+        .child(unread_dot_on(BG))
+        .child(live_tag())
+        .child(
+            quick_bar("g-quick-bar", "Message actions")
+                .child(quick_action(
+                    "g-qa-react",
+                    "Add reaction",
+                    crate::icons::icon_smile(16.0, FG),
+                    false,
+                ))
+                .child(quick_bar_divider())
+                .child(quick_action(
+                    "g-qa-reply",
+                    "Reply",
+                    crate::icons::icon_reply(16.0, FG),
+                    true,
+                ))
+                .child(quick_action(
+                    "g-qa-more",
+                    "More",
+                    crate::icons::icon_more_horiz(16.0, FG),
+                    false,
+                )),
+        )
 }
 
 fn page_column(s: &Gallery) -> El {

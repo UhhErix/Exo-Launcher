@@ -18,6 +18,7 @@ use exo_kit::{
     pressed_fill, switch_pill, type_body, type_control, type_detail, type_label, type_section,
     type_title, warn,
 };
+use exo_kit::{CONTROL_GAP, RADIUS_TAG, fg_tertiary};
 use exo_rpc::{
     DiscordChannel, DiscordGoLiveStatsEvent, DiscordSoundItem, DiscordVoiceMember, GoLiveSource,
 };
@@ -25,6 +26,8 @@ use rune::{
     Cursor, El, Key, ScrollSpec, SurfaceFit, TextEdit, col, edit_access, el, row, text, text_input,
 };
 use serde_json::json;
+
+const DOCK_PAD_X: f32 = 10.0;
 
 pub fn fit_tiles(width: f32, height: f32, count: usize, gap: f32) -> f32 {
     if count == 0 || width <= 0.0 || height <= 0.0 {
@@ -139,22 +142,6 @@ fn bar_divider() -> El {
         .child(el().w(1.0).h(24.0).fill(hairline()))
 }
 
-fn dock_action_btn(key: &'static str, label: &'static str, active: bool, icon: El) -> El {
-    let kind = if active {
-        BtnKind::Primary
-    } else {
-        BtnKind::Quiet
-    };
-    IconBtn::new(kind, key, label, icon)
-        .compact()
-        .checked(active)
-        .build()
-        .grow(1.0)
-        .min_w(30.0)
-        .h(30.0)
-        .radius(RADIUS_SMALL)
-}
-
 fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -> El {
     let streamer_name = members
         .iter()
@@ -243,13 +230,7 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                 .center_y()
                 .grow(1.0)
                 .min_w(0.0)
-                .child(
-                    el().px(8.0)
-                        .py(3.0)
-                        .radius(RADIUS_PILL)
-                        .fill(bad().alpha(0.24))
-                        .child(text("Live").font(type_label()).color(bad())),
-                )
+                .child(exo_kit::live_tag())
                 .child(text(streamer_name).font(type_section()).color(FG))
                 .child(
                     text(telemetry)
@@ -425,7 +406,7 @@ fn participant_tile(
                 .center_y()
                 .radius(RADIUS_PILL)
                 .fill(if is_watching {
-                    good().alpha(0.20)
+                    exo_kit::track_fill()
                 } else {
                     control_fill()
                 })
@@ -471,13 +452,8 @@ fn participant_tile(
 
     if m.stream {
         tile = tile.child(
-            row()
-                .pin(None, Some(10.0), Some(10.0), None)
-                .px(8.0)
-                .py(3.0)
-                .radius(RADIUS_PILL)
-                .fill(bad())
-                .child(text("Live").font(type_label()).color(PRIMARY_FG)),
+            el().pin(None, Some(10.0), Some(10.0), None)
+                .child(exo_kit::live_tag()),
         );
     }
 
@@ -560,7 +536,7 @@ fn my_stream_tile(s: &AppState, members: &[DiscordVoiceMember], tile_w: f32, sca
                 .h_full()
                 .center()
                 .gap(8.0)
-                .child(icon_screen_share(28.0, good()))
+                .child(icon_screen_share(28.0, FG))
                 .child(text(title.clone()).font(type_section()).color(FG)),
         );
     }
@@ -1467,15 +1443,11 @@ fn audio_diag_popover(s: &AppState) -> El {
                                 .color(FG),
                         )
                         .child(
-                            row()
-                                .gap(6.0)
-                                .center_y()
-                                .child(icon_lock(11.0, good()))
-                                .child(
-                                    text(format!("End-to-end encrypted · {dur}"))
-                                        .font(type_label())
-                                        .color(fg_secondary()),
-                                ),
+                            row().gap(6.0).center_y().child(icon_lock(11.0, FG)).child(
+                                text(format!("End-to-end encrypted · {dur}"))
+                                    .font(type_label())
+                                    .color(fg_secondary()),
+                            ),
                         ),
                 ),
         );
@@ -1591,143 +1563,145 @@ pub fn call_dock(s: &AppState) -> Option<El> {
         "live" | "connecting" | "starting"
     );
     let cam = s.discord.voice_ui.camera_on;
+    let tone = if connected { good() } else { warn() };
+    let detail = match dur {
+        Some(ref d) if connected => format!("{label} · {d}"),
+        _ => label,
+    };
+
+    let status = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(3.0)
+        .child(
+            row()
+                .key("dc-dock-status")
+                .role("button")
+                .label(if connected {
+                    "Voice connected, voice connection details"
+                } else {
+                    "Connecting, voice connection details"
+                })
+                .focusable(true)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .cursor(Cursor::Pointer)
+                .hit()
+                .press_on_down()
+                .self_start()
+                .gap(7.0)
+                .center_y()
+                .radius(RADIUS_TAG)
+                .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Audio))
+                .child(icon_volume(16.0, tone))
+                .child(
+                    text(if connected {
+                        "Voice connected"
+                    } else {
+                        "Connecting"
+                    })
+                    .font(type_control())
+                    .color(tone),
+                ),
+        )
+        .child(
+            row()
+                .key("dc-dock-channel")
+                .role("button")
+                .label(format!("Open voice channel, {detail}"))
+                .focusable(true)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .cursor(Cursor::Pointer)
+                .hit()
+                .press_on_down()
+                .self_start()
+                .min_w(0.0)
+                .radius(RADIUS_TAG)
+                .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .on_press(|s: &mut AppState| s.open_active_voice_channel())
+                .child(
+                    text(detail)
+                        .font(type_detail())
+                        .color(fg_tertiary())
+                        .truncate(),
+                ),
+        );
 
     let mut dock = col()
         .key("dc-call-dock")
         .w_full()
-        .px(10.0)
-        .py(9.0)
-        .gap(8.0)
-        .fill(BG)
-        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
+        .px(DOCK_PAD_X)
+        .gap(10.0)
         .transition(modal_card_transition())
         .child(
             row()
                 .w_full()
-                .justify_between()
+                .gap(CONTROL_GAP)
                 .center_y()
-                .gap(6.0)
+                .child(status)
                 .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(
-                            row()
-                                .key("dc-dock-status")
-                                .role("button")
-                                .label("Voice connection details")
-                                .focusable(true)
-                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                                .cursor(Cursor::Pointer)
-                                .hit()
-                                .press_on_down()
-                                .min_h(24.0)
-                                .px(4.0)
-                                .gap(6.0)
-                                .center_y()
-                                .radius(RADIUS_SMALL)
-                                .hover(hover_fill())
-                                .press(pressed_fill())
-                                .hover_motion(MOTION_IN, MOTION_OUT)
-                                .motion(MOTION_OUT)
-                                .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Audio))
-                                .child(el().size(7.0, 7.0).radius(3.5).fill(if connected {
-                                    good()
-                                } else {
-                                    warn()
-                                }))
-                                .child(
-                                    text(if connected {
-                                        match dur {
-                                            Some(ref d) => format!("Voice connected · {d}"),
-                                            None => "Voice connected".into(),
-                                        }
-                                    } else {
-                                        "Connecting".into()
-                                    })
-                                    .font(type_label())
-                                    .color(if connected { good() } else { warn() })
-                                    .truncate(),
-                                ),
-                        )
-                        .child(
-                            row()
-                                .key("dc-dock-channel")
-                                .role("button")
-                                .label("Open voice channel")
-                                .focusable(true)
-                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                                .cursor(Cursor::Pointer)
-                                .hit()
-                                .press_on_down()
-                                .min_h(24.0)
-                                .px(4.0)
-                                .center_y()
-                                .radius(RADIUS_SMALL)
-                                .hover(hover_fill())
-                                .press(pressed_fill())
-                                .hover_motion(MOTION_IN, MOTION_OUT)
-                                .motion(MOTION_OUT)
-                                .on_press(|s: &mut AppState| s.open_active_voice_channel())
-                                .child(
-                                    text(label)
-                                        .font(type_detail())
-                                        .color(fg_secondary())
-                                        .truncate(),
-                                ),
-                        ),
-                )
-                .child(
-                    IconBtn::destructive(
-                        "dc-dock-leave",
-                        "Leave call",
-                        icon_phone_off(14.0, bad()),
-                    )
-                    .compact()
-                    .on_press(|s: &mut AppState| s.leave_discord_voice()),
+                    Btn::quiet("dc-dock-leave", "Leave")
+                        .compact()
+                        .aria_label("Leave, leave call")
+                        .icon(icon_phone_off(16.0, FG))
+                        .on_press(|s: &mut AppState| s.leave_discord_voice()),
                 ),
         );
     if connected {
+        let tool =
+            |key: &'static str, label: &'static str, aria: &'static str, on: bool, icon: El| {
+                Btn::plain(key, label)
+                    .compact()
+                    .aria_label(aria)
+                    .icon(icon)
+                    .checked(on)
+                    .build()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .px(0.0)
+                    .fill(if on { control_fill() } else { TRANSPARENT })
+            };
+        let sb_open = s.discord.voice_ui.panel == VoicePanel::Soundboard;
         dock = dock.child(
             row()
+                .key("dc-dock-tools")
                 .w_full()
-                .gap(6.0)
+                .gap(4.0)
                 .child(
-                    dock_action_btn(
+                    tool(
                         "dc-dock-cam",
+                        "Camera",
                         if cam {
-                            "Turn off camera"
+                            "Camera, turn off camera"
                         } else {
-                            "Turn on camera"
+                            "Camera, turn on camera"
                         },
                         cam,
-                        icon_video(14.0, if cam { PRIMARY_FG } else { FG }),
+                        icon_video(16.0, FG),
                     )
                     .on_press(|s: &mut AppState| s.toggle_discord_camera()),
                 )
                 .child(
-                    dock_action_btn(
+                    tool(
                         "dc-dock-share",
-                        "Share screen",
+                        "Share",
+                        "Share, share screen",
                         is_golive,
-                        icon_screen_share(14.0, if is_golive { PRIMARY_FG } else { FG }),
+                        icon_screen_share(16.0, FG),
                     )
                     .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::GoLive)),
                 )
                 .child(
-                    dock_action_btn(
+                    tool(
                         "dc-dock-sb",
-                        "Open soundboard",
-                        s.discord.voice_ui.panel == VoicePanel::Soundboard,
-                        icon_music(
-                            14.0,
-                            if s.discord.voice_ui.panel == VoicePanel::Soundboard {
-                                PRIMARY_FG
-                            } else {
-                                FG
-                            },
-                        ),
+                        "Sounds",
+                        "Sounds, open soundboard",
+                        sb_open,
+                        icon_music(16.0, FG),
                     )
                     .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Soundboard)),
                 ),
@@ -1816,9 +1790,9 @@ pub fn voice_stage_view(
                 .gap(6.0)
                 .center_y()
                 .radius(RADIUS_PILL)
-                .fill(tone.alpha(0.14))
-                .hover(tone.alpha(0.22))
-                .press(tone.alpha(0.30))
+                .fill(control_fill())
+                .hover(exo_kit::control_hover())
+                .press(exo_kit::control_pressed())
                 .hover_motion(MOTION_IN, MOTION_OUT)
                 .motion(MOTION_OUT)
                 .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Audio))
@@ -1928,7 +1902,7 @@ pub fn voice_stage_view(
                         .py(3.0)
                         .radius(RADIUS_PILL)
                         .fill(if ch.stage_topic.is_some() {
-                            good().alpha(0.18)
+                            exo_kit::track_fill()
                         } else {
                             control_fill()
                         })
@@ -1971,7 +1945,7 @@ pub fn voice_stage_view(
                             .h(34.0)
                             .px(10.0)
                             .radius(RADIUS_SMALL)
-                            .fill(BG)
+                            .fill(exo_kit::control_fill_raised())
                             .color(FG)
                             .single_line()
                             .on_edit(edit_access(|s: &mut AppState| {
@@ -2125,7 +2099,7 @@ pub fn voice_stage_view(
                         .center_y()
                         .radius(RADIUS_PILL)
                         .fill(control_fill())
-                        .child(icon_music(12.0, good()))
+                        .child(icon_music(12.0, FG))
                         .child(text(line).font(type_label()).color(FG).truncate()),
                 );
             }
@@ -2368,8 +2342,8 @@ pub fn voice_stage_view(
                 .justify_between()
                 .center_y()
                 .radius(RADIUS_SMALL)
-                .fill(bad().alpha(0.14))
-                .child(text(err.clone()).font(type_detail()).color(FG))
+                .fill(control_fill())
+                .child(text(err.clone()).font(type_detail()).color(bad()))
                 .child(
                     IconBtn::plain("dc-voice-err-x", "Dismiss error", icon_close(12.0, FG))
                         .compact()
@@ -2718,9 +2692,9 @@ pub fn incoming_call_overlay(s: &AppState) -> Option<El> {
                         .press_scale(PRESS_SCALE)
                         .size(34.0, 34.0)
                         .radius(RADIUS_PILL)
-                        .fill(good())
-                        .hover(BG.alpha(0.10))
-                        .press(BG.alpha(0.18))
+                        .fill(FG)
+                        .hover(exo_kit::primary_hover_fill())
+                        .press(exo_kit::primary_press_fill())
                         .hover_motion(MOTION_IN, MOTION_OUT)
                         .motion(MOTION_OUT)
                         .center()
@@ -2769,14 +2743,14 @@ pub fn incoming_call_overlay(s: &AppState) -> Option<El> {
                         .press_scale(PRESS_SCALE)
                         .size(34.0, 34.0)
                         .radius(RADIUS_PILL)
-                        .fill(bad())
-                        .hover(BG.alpha(0.10))
-                        .press(BG.alpha(0.18))
+                        .fill(exo_kit::quiet_on_glass())
+                        .hover(hover_fill())
+                        .press(pressed_fill())
                         .hover_motion(MOTION_IN, MOTION_OUT)
                         .motion(MOTION_OUT)
                         .center()
                         .on_press(move |s: &mut AppState| s.decline_discord_call(&cid_dec))
-                        .child(icon_phone_off(15.0, FG)),
+                        .child(icon_phone_off(16.0, bad())),
                 ),
         );
     card = material(card, Material::Smoke, crate::shell::top_bar_backdrop(s)).raise();

@@ -854,7 +854,7 @@ pub(crate) mod tests {
     fn selected_chip_is_solid_ink_and_others_take_the_control_fill() {
         let rt = settled(
             discord_settings(DiscordSettingsPage::Chat),
-            (1920.0, 1080.0),
+            (1920.0, 2200.0),
         );
         let fill = |key: &str| {
             let r = rect(&rt, key);
@@ -874,9 +874,9 @@ pub(crate) mod tests {
                 && (c[2] - exo_kit::FG.b).abs() < 0.02
                 && c[3] > 0.95
         };
-        assert!(fill("dc-set-layout-0").iter().any(ink), "selected is ink");
+        assert!(fill("dc-set-density-0").iter().any(ink), "selected is ink");
         assert!(
-            !fill("dc-set-layout-1").iter().any(ink),
+            !fill("dc-set-density-1").iter().any(ink),
             "unselected is a control"
         );
     }
