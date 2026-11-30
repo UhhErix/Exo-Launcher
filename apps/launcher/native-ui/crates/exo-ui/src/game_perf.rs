@@ -502,6 +502,7 @@ pub fn perf_sheet_overlay(s: &AppState, game: &Game) -> Option<El> {
 }
 
 fn upscalers_sheet(s: &AppState, game: &Game) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlss = s.game_page.dlss.as_ref();
     let view = upscaler_view(dlss);
     let busy = s.game_page.props_busy.as_deref();
@@ -733,6 +734,7 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
 }
 
 fn shaders_sheet(s: &AppState, game: &Game) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let sh = s.game_page.shaders.as_ref();
     let busy = s.game_page.props_busy.as_deref() == Some("shaders");
     let gid = game.id.clone();

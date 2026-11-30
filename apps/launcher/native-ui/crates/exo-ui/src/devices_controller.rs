@@ -2267,6 +2267,7 @@ fn layers_panel(s: &AppState, layers: &exo_rpc::ControllerLayers) -> El {
 }
 
 fn calibrate_dialog_overlay(s: &AppState, card: &PeripheralCard, edge: bool) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = &s.pc.controller_ui.calibrate_dialog;
     if !dlg.open {
         return None;
@@ -2540,6 +2541,7 @@ fn profile_choice_rows(
 }
 
 fn profile_editor_overlay(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ed = s.pc.controller_ui.profile_editor.as_ref()?;
     let profiles = s.pc.controller_ui.game_profiles.as_deref().unwrap_or(&[]);
 

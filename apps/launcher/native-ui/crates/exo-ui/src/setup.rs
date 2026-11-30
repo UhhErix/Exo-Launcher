@@ -7,13 +7,13 @@ use crate::settings_state::{
 use crate::state::{AppState, HostStatus, Room};
 use exo_kit::{
     BG, Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, MOTION_IN, MOTION_OUT, PRESS_SCALE,
-    PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, Switch, TRANSPARENT, bad,
-    exo_mark, fg_secondary, fg_tertiary, floating_panel, focus_ring_color, good, hairline,
-    hover_fill, icon_chat, icon_check, icon_chevron_left, icon_close, icon_gamepad,
-    icon_headphones, icon_keyboard, icon_library, icon_microphone, icon_mouse, icon_music,
-    icon_search, icon_settings, icon_shield, icon_sparkles, icon_store, modal_card_transition,
-    on_art_fill, placeholder_fill, pressed_fill, progress_bar_fill, scaled, scrim_fill,
-    store_logo_or_fallback, type_body, type_detail, type_page_title, type_title,
+    PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, Switch, TRANSPARENT, bad, exo_mark,
+    fg_secondary, fg_tertiary, floating_panel, focus_ring_color, good, hairline, hover_fill,
+    icon_chat, icon_check, icon_chevron_left, icon_close, icon_gamepad, icon_headphones,
+    icon_keyboard, icon_library, icon_microphone, icon_mouse, icon_music, icon_search,
+    icon_settings, icon_shield, icon_sparkles, icon_store, modal_card_transition, on_art_fill,
+    placeholder_fill, pressed_fill, progress_bar_fill, scaled, scrim_fill, store_logo_or_fallback,
+    type_body, type_detail, type_page_title, type_title,
 };
 use rune::{
     Align, Color, Cursor, El, ScrollFade, ScrollSpec, Side, SpringPair, SurfaceFit, Transition,
@@ -2372,6 +2372,7 @@ fn tour_step_icon(icon: TourIcon) -> El {
 }
 
 pub fn tour_layers(s: &AppState) -> Vec<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(raw_step) = s.setup.beat else {
         return Vec::new();
     };
@@ -2533,9 +2534,7 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
             .w(scaled(408.0))
             .role("dialog")
             .label(spec.title)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default)
             .padding(20.0)

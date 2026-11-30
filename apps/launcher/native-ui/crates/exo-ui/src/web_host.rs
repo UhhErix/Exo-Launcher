@@ -613,6 +613,7 @@ impl AppState {
 }
 
 pub fn overlay_layers(s: &AppState) -> Vec<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(ref active) = s.web_host.active else {
         return Vec::new();
     };
@@ -715,11 +716,9 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
         col()
             .key("web-host-card")
             .pin(Some(48.0), Some(68.0), Some(48.0), Some(32.0))
-            .radius(RADIUS_COVER)
             .continuous_corners()
-            .clip_rounded(RADIUS_COVER)
             .transition(modal_card_transition()),
-        Material::Raised,
+        Material::Raised.shaped(exo_kit::Shape::Radius(RADIUS_COVER)),
         Ground::Void,
     )
     .child(header)

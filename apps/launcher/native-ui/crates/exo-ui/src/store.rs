@@ -4,11 +4,11 @@ use exo_kit::{
     BG, Btn, CONTROL_H, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, IconBtn, MOTION_FLIGHT,
     MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
     RADIUS_RAISED, RADIUS_SMALL, TOP_BAR_H, TRANSPARENT, Tone, bad, discount_tag, fg_secondary,
-    fg_tertiary, focus_ring_color, good, header_glass_tint, hover_fill, icon_arrow_right,
-    icon_bookmark_filled, icon_check, icon_chevron_left, icon_chevron_right, icon_close,
-    icon_refresh, icon_search, material, placeholder_fill, pressed_fill, scaled, selected_fill,
-    spinner, status_text, type_body, type_control, type_detail, type_label, type_page_title,
-    type_read, type_section, type_title,
+    fg_tertiary, focus_ring_color, good, hover_fill, icon_arrow_right, icon_bookmark_filled,
+    icon_check, icon_chevron_left, icon_chevron_right, icon_close, icon_refresh, icon_search,
+    material, on_art_fill, placeholder_fill, pressed_fill, scaled, selected_fill, spinner,
+    status_text, type_body, type_control, type_detail, type_label, type_page_title, type_read,
+    type_section, type_title,
 };
 use exo_rpc::{StoreArt, StoreTile, types::format_cents};
 use rune::{
@@ -319,7 +319,7 @@ fn store_tile_card_with_owned(
                 .size(28.0, 28.0)
                 .radius(RADIUS_PILL)
                 .center()
-                .fill(header_glass_tint())
+                .fill(on_art_fill())
                 .child(icon_bookmark_filled(14.0, FG)),
         );
     }
@@ -986,7 +986,7 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         let mut tags = row().gap(8.0).center_y().flex_wrap();
         if hero.soon {
             tags = tags.child(material(
-                el().px(12.0).py(4.0).radius(RADIUS_PILL).child(
+                el().px(12.0).py(4.0).child(
                     text(hero_when(hero.when.as_deref()))
                         .font(type_detail())
                         .color(FG),
@@ -1002,7 +1002,6 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     .py(4.0)
                     .gap(6.0)
                     .center_y()
-                    .radius(RADIUS_PILL)
                     .child(icon_bookmark_filled(12.0, FG))
                     .child(text("On wishlist").font(type_detail()).color(FG)),
                 Material::Control,
@@ -1034,13 +1033,7 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         true,
     ) {
         copy_col = copy_col.child(material(
-            row()
-                .h(32.0)
-                .px(14.0)
-                .gap(8.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .child(price_el),
+            row().h(32.0).px(14.0).gap(8.0).center_y().child(price_el),
             Material::Control,
             hero_backdrop,
         ));
@@ -1353,7 +1346,6 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .center_y()
             .hit()
             .cursor(Cursor::Text)
-            .radius(RADIUS_PILL)
             .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .child(icon_search(14.0, FG.alpha(0.82)))
             .child(search_input),
@@ -1382,7 +1374,6 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .px(2.0)
             .py(2.0)
             .center_y()
-            .radius(RADIUS_PILL)
             .child(
                 tab_pill("store-tab-discover", "Discover", active_home, gamepad).on_press(
                     |s: &mut AppState| {

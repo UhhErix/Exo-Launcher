@@ -4497,7 +4497,7 @@ pub fn timeline_and_composer(
             .radius(RADIUS_COVER)
             .fill(card_surface());
         composer = if s.discord.chat.drop_hover {
-            composer.outline(2.0, 2.0, FG)
+            composer.fill(exo_kit::segment_selected())
         } else {
             composer
         };
@@ -5285,9 +5285,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 )
                 .w(232.0)
                 .padding(MENU_PAD)
-                .radius(RADIUS_COVER + 2.0)
                 .continuous_corners()
-                .clip_rounded(RADIUS_COVER + 2.0)
                 .hit()
                 .transition(popover_transition_from(rune::Vec2::new(0.0, 1.0))),
             Material::Smoke,
@@ -5365,9 +5363,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                     )
                     .w(300.0)
                     .padding(MENU_PAD)
-                    .radius(RADIUS_COVER + 2.0)
                     .continuous_corners()
-                    .clip_rounded(RADIUS_COVER + 2.0)
                     .hit()
                     .transition(popover_transition_from(rune::Vec2::new(0.0, 0.0))),
                 Material::Smoke,
@@ -5469,10 +5465,9 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 .px(MENU_PAD)
                 .gap(4.0)
                 .center_y()
-                .radius(RADIUS_PILL)
                 .hit()
                 .transition(popover_transition_from(rune::Vec2::new(1.0, 1.0))),
-            Material::Smoke,
+            Material::Smoke.shaped(exo_kit::Shape::Pill),
             Ground::Void,
         )
         .raise();
@@ -5545,9 +5540,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 .anchored_fit(pt_key.clone(), rune::Side::Bottom, rune::Align::Start, 1.0)
                 .w(196.0)
                 .padding(MENU_PAD)
-                .radius(RADIUS_COVER + 2.0)
                 .continuous_corners()
-                .clip_rounded(RADIUS_COVER + 2.0)
                 .hit()
                 .transition(popover_transition_from(rune::Vec2::new(0.0, 0.0))),
             Material::Smoke,

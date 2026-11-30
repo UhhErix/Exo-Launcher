@@ -3,16 +3,17 @@ use crate::snip_editor;
 use crate::state::{AppState, HostStatus, InputMode};
 use exo_kit::{
     BG, Btn, Chip, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, IconBtn,
-    ListRow, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER,
-    RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT, Tone, bad,
-    chip_row, control_fill, fg_secondary, focus_ring_color, good, hairline, header_glass_tint,
-    hover_fill, icon_back, icon_camera, icon_check, icon_chevron_down, icon_chevron_up, icon_close,
-    icon_external, icon_film, icon_gallery, icon_info, icon_more_horiz, icon_pause, icon_play,
-    icon_record_dot, icon_replay, icon_scissors, icon_settings, icon_star, icon_star_filled,
-    icon_trash, icon_volume, icon_volume_off, list_section, material, modal_card_transition,
-    placeholder_fill, popover_transition_for, pressed_fill, progress_bar_fill, scaled, scrim_fill,
-    selected_fill, slider_range, smoke_tint, spinner, status_text, switch_pill, type_body,
-    type_control, type_detail, type_label, type_page_title, type_section, type_title, warn,
+    ListRow, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL,
+    RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT, Tone, bad, chip_row,
+    control_fill, fg_secondary, focus_ring_color, good, hairline, hover_fill, icon_back,
+    icon_camera, icon_check, icon_chevron_down, icon_chevron_up, icon_close, icon_external,
+    icon_film, icon_gallery, icon_info, icon_more_horiz, icon_pause, icon_play, icon_record_dot,
+    icon_replay, icon_scissors, icon_settings, icon_star, icon_star_filled, icon_trash,
+    icon_volume, icon_volume_off, list_section, material, modal_card_transition, on_art_fill,
+    on_art_hover, placeholder_fill, popover_transition_for, pressed_fill, progress_bar_fill,
+    scaled, scrim_fill, selected_fill, slider_range, smoke_still, spinner, status_text,
+    switch_pill, type_body, type_control, type_detail, type_label, type_page_title, type_section,
+    type_title, warn,
 };
 use exo_rpc::local_time::{LocalDate, iso_to_epoch_secs, to_local_date};
 use exo_rpc::{
@@ -1326,9 +1327,7 @@ pub fn popover_layers(s: &AppState) -> Vec<El> {
         col()
             .key("capture-popover-menu")
             .min_w(scaled(264.0))
-            .radius(RADIUS_COVER)
             .continuous_corners()
-            .clip_rounded(RADIUS_COVER)
             .hit()
             .cursor(Cursor::Default),
         Material::Smoke,
@@ -1483,7 +1482,7 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
                 .px(8.0)
                 .py(2.0)
                 .radius(RADIUS_PILL)
-                .fill(header_glass_tint())
+                .fill(on_art_fill())
                 .child(text(b).font(type_label()).color(FG)),
         );
     }
@@ -1492,7 +1491,7 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
             el().pin(Some(6.0), None, None, Some(6.0))
                 .size(22.0, 22.0)
                 .radius(RADIUS_PILL)
-                .fill(if is_selected { FG } else { header_glass_tint() })
+                .fill(if is_selected { FG } else { on_art_fill() })
                 .center()
                 .children(is_selected.then(|| icon_check(12.0, PRIMARY_FG))),
         );
@@ -1511,8 +1510,8 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
                     .press_scale(PRESS_SCALE)
                     .size(24.0, 24.0)
                     .radius(RADIUS_PILL)
-                    .fill(header_glass_tint())
-                    .hover(smoke_tint())
+                    .fill(on_art_fill())
+                    .hover(on_art_hover())
                     .hover_alone()
                     .press(BG)
                     .hover_motion(MOTION_IN, MOTION_OUT)
@@ -1531,7 +1530,7 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
                 .px(6.0)
                 .py(2.0)
                 .radius(RADIUS_PILL)
-                .fill(header_glass_tint())
+                .fill(on_art_fill())
                 .child(text(format_duration_ms(dur)).font(type_label()).color(FG)),
         );
     }
@@ -1584,6 +1583,7 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
 }
 
 fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = &s.media.captures_ui.send_dialog;
     if !dlg.open {
         return None;
@@ -1740,9 +1740,7 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
             .max_h(h_room)
             .padding(20.0)
             .gap(12.0)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default),
         Material::Raised,
@@ -2015,7 +2013,7 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
                 .min_w(24.0)
                 .h_full()
                 .radius(4.0)
-                .border(2.0, FG)
+                .fill(selected_fill())
                 .justify_between()
                 .center_y()
                 .child(start_handle)
@@ -3253,6 +3251,7 @@ fn viewer_menu_layers(s: &AppState) -> Vec<El> {
 }
 
 pub fn view(s: &AppState, scale: f32) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let viewer_open = s.media.open_capture_id.is_some();
     let sheet_inner = if let Some(item) = s
         .media
@@ -3653,7 +3652,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 |s: &mut AppState| &mut s.media.lightbox,
             )
             .backdrop_color(BG.alpha(0.92))
-            .surface_color(smoke_tint())
+            .surface_color(smoke_still())
             .text_color(FG)
             .border_color(exo_kit::TRANSPARENT)
             .on_index_change(|s: &mut AppState, _, _| s.wake_top_bar_from_input())
@@ -3723,9 +3722,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                             .max_w(1280.0)
                             .h_full()
                             .max_h(900.0)
-                            .radius(RADIUS_RAISED)
                             .continuous_corners()
-                            .clip_rounded(RADIUS_RAISED)
                             .hit()
                             .on_press(|_: &mut AppState| {})
                             .cursor(Cursor::Default),

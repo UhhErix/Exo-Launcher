@@ -641,6 +641,7 @@ fn close_golive_layer(s: &mut AppState) {
 }
 
 fn golive_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let (w, max_h) = dc_modal_size(s, 860.0, 600.0);
     let close_btn = IconBtn::plain(
         "dc-gl-close",
@@ -1151,6 +1152,7 @@ fn soundboard_section(heading: &str, items: &[&DiscordSoundItem]) -> El {
 }
 
 fn soundboard_popover(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let sb_muted = s
         .discord
         .voice_ui
@@ -1400,6 +1402,7 @@ fn soundboard_popover(s: &AppState) -> El {
 }
 
 fn audio_diag_popover(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let connected = s.discord.voice.state == "connected";
     let heading = if connected {
         "Voice connected"

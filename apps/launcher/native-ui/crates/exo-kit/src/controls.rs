@@ -1,13 +1,12 @@
 use crate::button::{BtnKind, IconBtn};
 use crate::icons::{icon_close, icon_search};
-use crate::material::{Ground, Material, material};
+use crate::material::{Ground, Material, Shape, material};
 use crate::tokens::{
-    CONTROL_GAP, CONTROL_H, DISABLED_ALPHA, FG, FIELD_MIN_W, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
-    MOTION_IN, MOTION_OUT, PRESS_SCALE, RADIUS_FIELD, RADIUS_PILL, SEGMENT_PAD, SWITCH_H,
-    SWITCH_KNOB, SWITCH_W, TAB_GAP, TAB_H, chip_on_glass, fg_secondary, fg_tertiary,
-    focus_ring_color, hairline_strong, hover_fill, segment_selected, shadow_contact,
-    switch_off_fill, switch_off_knob, switch_on_knob, type_control, type_detail, type_label,
-    type_row_title,
+    CONTROL_GAP, CONTROL_H, DISABLED_ALPHA, FG, FIELD_MIN_W, MOTION_IN, MOTION_OUT, PRESS_SCALE,
+    RADIUS_FIELD, RADIUS_PILL, RADIUS_SMALL, SEGMENT_PAD, SWITCH_H, SWITCH_KNOB, SWITCH_W, TAB_GAP,
+    TAB_H, chip_on_glass, fg_secondary, fg_tertiary, hairline_strong, hover_fill, on_art_fill,
+    segment_selected, shadow_contact, switch_off_fill, switch_off_knob, switch_on_knob,
+    type_control, type_detail, type_label, type_row_title,
 };
 use rune::{Cursor, El, Shadow, TextEdit, Tx, el, row, text, text_input};
 use std::rc::Rc;
@@ -40,6 +39,7 @@ pub struct Switch {
     on: bool,
     size: SwitchSize,
     disabled: bool,
+    ground: Ground,
 }
 
 impl Switch {
@@ -50,6 +50,7 @@ impl Switch {
             on,
             size: SwitchSize::Standard,
             disabled: false,
+            ground: Ground::current(),
         }
     }
 
@@ -67,21 +68,44 @@ impl Switch {
         self
     }
 
+    pub fn ground(mut self, ground: Ground) -> Self {
+        self.ground = ground;
+        self
+    }
+
     pub fn build(self) -> El {
         let interactive = !self.disabled;
         let (w, h) = self.size.track_size();
         let k = self.size.knob_size();
         let inset = (h - k) * 0.5;
+        let over_art = self.ground.is_art();
         let knob = el()
             .size(k, k)
             .radius(RADIUS_PILL)
-            .fill(if self.on {
-                switch_on_knob()
-            } else {
-                switch_off_knob()
+            .fill(match (self.on, over_art) {
+                (true, _) => switch_on_knob(),
+                (false, true) => FG,
+                (false, false) => switch_off_knob(),
             })
             .absolute(if self.on { w - k - inset } else { inset }, inset)
             .motion(MOTION_IN);
+        let mut track = el()
+            .size(w, h)
+            .radius(RADIUS_PILL)
+            .fill(match (self.on, self.ground) {
+                (true, _) => FG,
+                (false, Ground::Art) => on_art_fill(),
+                (false, Ground::Glass) => chip_on_glass(),
+                (false, _) => switch_off_fill(),
+            })
+            .motion(MOTION_IN)
+            .child(knob);
+        if over_art {
+            track = track.box_shadow(knob_shadow());
+        }
+        if interactive {
+            track = crate::focus::focus_rings(track, RADIUS_PILL);
+        }
         let mut node = el()
             .key(self.key)
             .role("switch")
@@ -97,19 +121,9 @@ impl Switch {
             } else {
                 Cursor::NotAllowed
             })
-            .child(
-                el().size(w, h)
-                    .radius(RADIUS_PILL)
-                    .fill(if self.on { FG } else { switch_off_fill() })
-                    .motion(MOTION_IN)
-                    .child(knob),
-            );
+            .child(track);
         if interactive {
-            node = node.press_on_down().press_scale(PRESS_SCALE).focus_ring(
-                FOCUS_RING_WIDTH,
-                FOCUS_RING_OFFSET,
-                focus_ring_color(),
-            );
+            node = node.press_on_down().press_scale(PRESS_SCALE);
         } else {
             node = node.opacity(DISABLED_ALPHA);
         }
@@ -146,35 +160,45 @@ pub fn switch_pill_keyed(key: impl Into<String>, label: impl Into<String>, on: b
 }
 
 pub fn text_field(input: El) -> El {
-    text_field_on(input, Ground::Void)
+    text_field_on(input, Ground::current())
 }
 
 pub fn text_field_on(input: El, ground: Ground) -> El {
-    row()
-        .role("textbox")
-        .w_full()
-        .min_h(CONTROL_H)
-        .px(12.0)
-        .center_y()
-        .cursor(Cursor::Text)
-        .radius(RADIUS_FIELD)
-        .fill(ground.control_fill())
-        .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .child(input.grow(1.0).color(FG))
+    let field = material(
+        row()
+            .min_h(CONTROL_H)
+            .px(12.0)
+            .center_y()
+            .cursor(Cursor::Text)
+            .child(input.grow(1.0).color(FG)),
+        Material::Control.shaped(Shape::Radius(RADIUS_FIELD)),
+        ground,
+    );
+    crate::focus::focus_within_rings(row().w_full(), field, RADIUS_FIELD)
 }
 
 pub fn value_field(value: impl Into<String>, unit: Option<&str>) -> El {
-    row()
-        .h(CONTROL_H)
-        .min_w(FIELD_MIN_W)
-        .px(12.0)
-        .gap(5.0)
-        .justify_end()
-        .center_y()
-        .radius(RADIUS_FIELD)
-        .fill(crate::tokens::control_fill())
-        .child(text(value.into()).font(type_control()).color(FG))
-        .children(unit.map(|u| text(u.to_string()).font(type_label()).color(fg_tertiary())))
+    value_field_on(value, unit, Ground::current())
+}
+
+pub fn value_field_on(value: impl Into<String>, unit: Option<&str>, ground: Ground) -> El {
+    material(
+        row()
+            .h(CONTROL_H)
+            .min_w(FIELD_MIN_W)
+            .px(12.0)
+            .gap(5.0)
+            .justify_end()
+            .center_y()
+            .child(text(value.into()).font(type_control()).color(FG))
+            .children(unit.map(|u| {
+                text(u.to_string())
+                    .font(type_label())
+                    .color(ground.muted_ink())
+            })),
+        Material::Control.shaped(Shape::Radius(RADIUS_FIELD)),
+        ground,
+    )
 }
 
 pub struct SearchField<'a> {
@@ -198,7 +222,7 @@ impl<'a> SearchField<'a> {
             placeholder: None,
             clear_label: "Clear search".into(),
             width: None,
-            ground: Ground::Void,
+            ground: Ground::current(),
         }
     }
 
@@ -234,30 +258,25 @@ impl<'a> SearchField<'a> {
     fn assemble(self, input: El, clear_btn: Option<El>) -> El {
         let has_clear = clear_btn.is_some();
         let mut bar = row()
-            .role("textbox")
             .h(CONTROL_H)
             .pl(14.0)
             .pr(if has_clear { 4.0 } else { 14.0 })
             .gap(9.0)
             .center_y()
             .hit()
-            .cursor(Cursor::Text)
-            .radius(RADIUS_PILL)
-            .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
-        bar = match self.width {
-            Some(w) => bar.w(w),
-            None => bar.w_full(),
-        };
-        bar = if self.ground == Ground::Glass {
-            bar.fill(chip_on_glass())
-        } else {
-            material(bar, Material::Control, self.ground)
-        };
-        bar = bar.child(icon_search(16.0, fg_secondary())).child(input);
+            .cursor(Cursor::Text);
+        bar = material(bar, Material::Control, self.ground);
+        bar = bar
+            .child(icon_search(16.0, self.ground.muted_ink()))
+            .child(input);
         if let Some(btn) = clear_btn {
             bar = bar.child(btn);
         }
-        bar
+        let frame = match self.width {
+            Some(w) => row().w(w),
+            None => row().w_full(),
+        };
+        crate::focus::focus_within_rings(frame, bar, RADIUS_PILL)
     }
 
     fn base_input(&self) -> El {
@@ -278,7 +297,7 @@ impl<'a> SearchField<'a> {
         .min_w(0.0)
         .single_line()
         .color(FG)
-        .placeholder(placeholder, fg_tertiary())
+        .placeholder(placeholder, self.ground.muted_ink())
     }
 
     fn clear_key_name(&self) -> String {
@@ -293,7 +312,7 @@ impl<'a> SearchField<'a> {
                 BtnKind::Plain,
                 self.clear_key_name(),
                 self.clear_label.clone(),
-                icon_close(14.0, fg_secondary()),
+                icon_close(14.0, self.ground.muted_ink()),
             )
             .size_px(26.0)
             .tooltip(false)
@@ -464,7 +483,7 @@ impl<S: 'static> Segmented<S> {
             label: label.into(),
             options: Vec::new(),
             selected: selected.into(),
-            ground: Ground::Void,
+            ground: Ground::current(),
             on_pick: Rc::new(on_pick),
         }
     }
@@ -499,14 +518,15 @@ impl<S: 'static> Segmented<S> {
                 .focusable(true)
                 .cursor(Cursor::Pointer)
                 .press_on_down()
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .motion(MOTION_OUT)
-                .on_press_tx(move |s: &mut S, tx| pick(s, &picked, tx))
-                .child(text(label).font(type_control()).color(if on {
+                .on_press_tx(move |s: &mut S, tx| pick(s, &picked, tx));
+            seg = crate::focus::focus_rings(seg, RADIUS_PILL).child(
+                text(label).font(type_control()).color(if on {
                     FG
                 } else {
-                    fg_secondary()
-                }));
+                    self.ground.muted_ink()
+                }),
+            );
             seg = if on {
                 seg.fill(segment_selected())
             } else {
@@ -523,8 +543,7 @@ impl<S: 'static> Segmented<S> {
                 .focus_group()
                 .h(CONTROL_H)
                 .padding(SEGMENT_PAD)
-                .center_y()
-                .radius(RADIUS_PILL),
+                .center_y(),
             Material::Control,
             self.ground,
         )
@@ -585,7 +604,7 @@ impl<S: 'static> Tabs<S> {
             let on = value == self.selected;
             let pick = Rc::clone(&self.on_pick);
             let picked = value.clone();
-            row()
+            let tab = row()
                 .key(format!("{key}-{value}"))
                 .role("tab")
                 .label(label.clone())
@@ -598,8 +617,9 @@ impl<S: 'static> Tabs<S> {
                 .focusable(true)
                 .cursor(Cursor::Pointer)
                 .press_on_down()
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .on_press_tx(move |s: &mut S, tx| pick(s, &picked, tx))
+                .radius(RADIUS_SMALL)
+                .on_press_tx(move |s: &mut S, tx| pick(s, &picked, tx));
+            crate::focus::focus_rings(tab, RADIUS_SMALL)
                 .child(text(label).font(type_row_title()).color(if on {
                     FG
                 } else {

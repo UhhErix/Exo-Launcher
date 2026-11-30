@@ -7,12 +7,12 @@ use crate::state::{AppState, ContextMenuTarget, InputMode, LibrarySort};
 use exo_kit::{
     BG, Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, FOLDER_COLOR_IDS, IconBtn, MOTION_FLIGHT,
     MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
-    RADIUS_RAISED, RADIUS_SMALL, SelectOption, SelectTrigger, TOP_BAR_H, bad, fg_secondary,
-    focus_ring_color, folder_color_label, folder_color_mix_black, folder_color_swatch, hover_fill,
-    icon_check, icon_edit, icon_image_upload, icon_zoom_in, icon_zoom_out, modal_card_transition,
+    RADIUS_SMALL, SelectOption, SelectTrigger, TOP_BAR_H, bad, fg_secondary, focus_ring_color,
+    folder_color_label, folder_color_mix_black, folder_color_swatch, hover_fill, icon_check,
+    icon_edit, icon_image_upload, icon_zoom_in, icon_zoom_out, modal_card_transition,
     modal_scrim_transition, on_art_fill, pressed_fill, scrim_fill, search_field,
     select_menu_layers, select_trigger, slider_drag_fraction, slider_range, slider_track,
-    smoke_tint, status_dot_color, type_body, type_detail, type_section, type_title,
+    smoke_still, status_dot_color, type_body, type_detail, type_section, type_title,
 };
 use exo_rpc::Game;
 use rune::{
@@ -81,10 +81,10 @@ fn folder_art_el_refs(
             .pb(12.0)
             .justify_end()
             .gap(2.0)
-            .radius(RADIUS_COVER)
-            .continuous_corners()
-            .clip_rounded(RADIUS_COVER),
-        Material::Control,
+            .continuous_corners(),
+        Material::Control
+            .shaped(exo_kit::Shape::Radius(RADIUS_COVER))
+            .clipped(),
         exo_kit::Ground::from_media(art_url.is_some()),
     );
 
@@ -311,12 +311,7 @@ fn folder_card_inner(
     }
 
     if drop_into_active {
-        let accent = if folder_color == "gray" {
-            FG
-        } else {
-            folder_color_swatch(folder_color, 0.95)
-        };
-        card = card.outline(2.0, 2.0, accent);
+        card = exo_kit::art_selection(card, true);
     }
     card = card.focus_ring(2.0, 3.0, FG);
 
@@ -382,6 +377,7 @@ pub fn folder_card(
 }
 
 pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(folder) = s.open_folder_view() else {
         return Vec::new();
     };
@@ -536,9 +532,7 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .pt(26.0)
             .pb(32.0)
             .gap(20.0)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default)
             .transition(modal_card_transition())
@@ -644,7 +638,7 @@ fn folder_panel_game_tile(
             .drag_preview(move |_: &AppState| {
                 el().size(card_w * 0.72, card_h * 0.72)
                     .radius(RADIUS_COVER)
-                    .fill(smoke_tint())
+                    .fill(smoke_still())
                     .center()
                     .px(8.0)
                     .child(text(preview_title.clone()).font(type_detail()).color(FG))
@@ -702,22 +696,17 @@ fn folder_panel_game_tile(
 }
 
 pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(sheet) = s.lib.folder_sheet.as_ref() else {
         return Vec::new();
     };
-    let accent = if sheet.color == "gray" {
-        FG
-    } else {
-        folder_color_swatch(sheet.color, 1.0)
-    };
-
     let body_transition = Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT));
     let body = if let Some(crop) = s.lib.folder_cropper.as_ref() {
         folder_cropper_body(s, crop, sheet.name.text.trim())
             .key("folder-sheet-cropper-body")
             .transition(body_transition)
     } else {
-        folder_sheet_body(s, sheet, accent, scale)
+        folder_sheet_body(s, sheet, scale)
             .key("folder-sheet-edit-body")
             .transition(body_transition)
     };
@@ -748,9 +737,7 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .px(32.0)
             .pt(26.0)
             .pb(24.0)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default)
             .transition(modal_card_transition())
@@ -793,7 +780,7 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
                 }
             });
         if sheet.file_hover {
-            panel = panel.outline(2.0, -8.0, accent);
+            panel = panel.fill(exo_kit::control_fill_raised());
         }
     }
 
@@ -808,7 +795,6 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
 fn folder_sheet_body(
     s: &AppState,
     sheet: &crate::library_state::FolderSheetState,
-    accent: rune::Color,
     scale: f32,
 ) -> El {
     let (library, _, _) = s.shelf_shelves();
@@ -836,7 +822,7 @@ fn folder_sheet_body(
         .iter()
         .map(|&cid| {
             let selected = sheet.color == cid;
-            let mut sw = el()
+            let sw = el()
                 .key(format!("folder-swatch-{cid}"))
                 .role("radio")
                 .label(folder_color_label(cid))
@@ -860,10 +846,7 @@ fn folder_sheet_body(
                         sh.color = cid;
                     }
                 });
-            if selected {
-                sw = sw.outline(2.0, 2.0, FG);
-            }
-            sw
+            exo_kit::art_selection(sw, selected)
         })
         .collect();
 
@@ -1045,7 +1028,7 @@ fn folder_sheet_body(
                                     .clip_rounded(RADIUS_SMALL),
                             );
                         if on {
-                            tile = tile.outline(2.0, 2.0, accent).child(
+                            tile = exo_kit::art_selection(tile, true).child(
                                 el().pin(None, Some(6.0), Some(6.0), None)
                                     .size(22.0, 22.0)
                                     .radius(RADIUS_PILL)
@@ -1172,7 +1155,6 @@ fn folder_cropper_body(
         .radius(RADIUS_COVER)
         .continuous_corners()
         .clip_rounded(RADIUS_COVER)
-        .border(1.0, FG.alpha(0.70))
         .child(
             el().pin(Some(img_left), Some(img_top), None, None)
                 .size(img_w, img_h)

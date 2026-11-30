@@ -4,10 +4,9 @@ use crate::layout::compact_scroll_fade;
 use crate::material::{Ground, Material, material};
 use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
-    CONTROL_H, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MENU_PAD, MENU_ROW_GAP,
-    MENU_ROW_H, MENU_ROW_PAD_X, MOTION_IN, MOTION_OUT, PRESS_SCALE, RADIUS_MENU_ROW, RADIUS_PILL,
-    ROW_PRESS_SCALE, TRANSPARENT, fg_secondary, focus_ring_color, hover_fill, pressed_fill, scaled,
-    type_control, type_menu,
+    CONTROL_H, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, MENU_PAD, MENU_ROW_GAP, MENU_ROW_H,
+    MENU_ROW_PAD_X, MOTION_IN, MOTION_OUT, PRESS_SCALE, RADIUS_MENU_ROW, RADIUS_PILL,
+    ROW_PRESS_SCALE, TRANSPARENT, hover_fill, pressed_fill, scaled, type_control, type_menu,
 };
 use rune::{Align, Cursor, El, Key, ScrollSpec, Side, Tx, Vec2, col, el, row, text};
 use std::rc::Rc;
@@ -68,7 +67,7 @@ impl SelectTrigger {
             open: false,
             disabled: false,
             gamepad_focus: false,
-            ground: Ground::Void,
+            ground: Ground::current(),
         }
     }
 
@@ -126,7 +125,6 @@ pub fn select_trigger<S: 'static>(
         .pr(10.0)
         .gap(6.0)
         .center_y()
-        .radius(RADIUS_PILL)
         .hit()
         .disabled(disabled)
         .focusable(!disabled)
@@ -151,19 +149,6 @@ pub fn select_trigger<S: 'static>(
             })
             .press(ground.control_pressed())
             .hover_motion(MOTION_IN, MOTION_OUT)
-            .focus_ring(
-                if gamepad_focus { 2.0 } else { FOCUS_RING_WIDTH },
-                if gamepad_focus {
-                    3.0
-                } else {
-                    FOCUS_RING_OFFSET
-                },
-                if gamepad_focus {
-                    FG
-                } else {
-                    focus_ring_color()
-                },
-            )
             .on_press_tx(move |s: &mut S, tx| toggle_press(s, tx))
             .on_key(move |s: &mut S, ev, tx| {
                 let is_space = matches!(&ev.key, Key::Text(t) if t == " ");
@@ -173,6 +158,15 @@ pub fn select_trigger<S: 'static>(
                 }
                 false
             });
+        trigger = crate::focus::focus_rings_at(
+            trigger,
+            RADIUS_PILL,
+            if gamepad_focus {
+                3.0
+            } else {
+                FOCUS_RING_OFFSET
+            },
+        );
     } else {
         trigger = trigger.opacity(DISABLED_ALPHA).on_hover(|_: &mut S| {});
     }
@@ -189,7 +183,7 @@ pub fn select_trigger<S: 'static>(
                 .min_w(0.0)
                 .truncate(),
         )
-        .child(icon_chevron_down(16.0, fg_secondary()))
+        .child(icon_chevron_down(16.0, ground.muted_ink()))
 }
 
 pub struct SelectMenuSpec<S: 'static> {
@@ -263,23 +257,19 @@ pub fn select_menu_layers<S: 'static>(spec: SelectMenuSpec<S>) -> Vec<El> {
                     .press(pressed_fill())
                     .hover_motion(MOTION_IN, MOTION_OUT)
                     .focus_fill(hover_fill())
-                    .focus_ring(
-                        if gamepad_focus { 2.0 } else { FOCUS_RING_WIDTH },
-                        if gamepad_focus {
-                            3.0
-                        } else {
-                            FOCUS_RING_OFFSET
-                        },
-                        if gamepad_focus {
-                            FG
-                        } else {
-                            focus_ring_color()
-                        },
-                    )
                     .on_press_tx(move |s: &mut S, tx| {
                         select_cb(s, &value, tx);
                         dismiss_cb(s, tx);
                     });
+                item = crate::focus::focus_rings_at(
+                    item,
+                    RADIUS_MENU_ROW,
+                    if gamepad_focus {
+                        3.0
+                    } else {
+                        FOCUS_RING_OFFSET
+                    },
+                );
             } else {
                 item = item.opacity(DISABLED_ALPHA).on_hover(|_: &mut S| {});
             }

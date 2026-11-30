@@ -51,7 +51,6 @@ fn game_shared_badge(game: &Game, backdrop: Ground) -> Option<El> {
             .px(12.0)
             .gap(5.0)
             .center_y()
-            .radius(RADIUS_PILL)
             .child(icon_users(12.0, FG))
             .child(text(label).font(type_detail()).color(FG)),
         Material::Control,
@@ -139,7 +138,6 @@ fn game_store_pill(
                 .px(4.0)
                 .gap(2.0)
                 .center_y()
-                .radius(RADIUS_PILL)
                 .children(pills),
             Material::Control,
             backdrop,
@@ -156,7 +154,6 @@ fn game_store_pill(
             .px(12.0)
             .gap(8.0)
             .center_y()
-            .radius(RADIUS_PILL)
             .child(store_logo_or_fallback(&game.store, 15.0))
             .child(text(game.store_display()).font(type_control()).color(FG)),
         Material::Control,
@@ -741,11 +738,11 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                     .pb(15.0)
                     .px(4.0)
                     .items_start()
-                    .radius(RADIUS_RAISED)
                     .continuous_corners()
-                    .clip_rounded(RADIUS_RAISED)
                     .children(stat_items),
-                Material::Control,
+                Material::Control
+                    .shaped(exo_kit::Shape::Radius(RADIUS_RAISED))
+                    .clipped(),
                 hero_backdrop,
             ));
         }

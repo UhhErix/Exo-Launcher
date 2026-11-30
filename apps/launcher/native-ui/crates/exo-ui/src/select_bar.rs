@@ -2,8 +2,8 @@ use crate::library_state::format_bytes_short;
 use crate::state::{AppState, InputMode};
 use exo_kit::{
     Btn, FG, Ground, MOTION_IN, MOTION_OUT, Material, MenuAnchor, MenuEntry, MenuItem, PRIMARY_FG,
-    RADIUS_PILL, bad, context_menu_layers, hairline, icon_eye, icon_eye_off, icon_folder,
-    icon_folder_plus, icon_trash, material, type_control,
+    bad, context_menu_layers, hairline, icon_eye, icon_eye_off, icon_folder, icon_folder_plus,
+    icon_trash, material, type_control,
 };
 use rune::{Align, El, Side, SpringPair, Transition, Tx, el, row, text};
 use std::rc::Rc;
@@ -77,7 +77,6 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
             .pr(10.0)
             .gap(6.0)
             .center_y()
-            .radius(RADIUS_PILL)
             .motion(MOTION_IN)
             .transition(
                 Transition::offset(0.0, 8.0)

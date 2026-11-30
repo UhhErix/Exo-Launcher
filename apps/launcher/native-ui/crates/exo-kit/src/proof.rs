@@ -247,4 +247,107 @@ mod tests {
             "Smoke tint over Void drew {smoke:?}, CSS draws {want:?}"
         );
     }
+
+    fn fixture(bytes: &[u8]) -> (Vec<u8>, u32) {
+        let px = rune::Pixels::from_png(bytes).expect("fixture decodes");
+        (px.rgba().to_vec(), px.size().0)
+    }
+
+    fn mean(px: &[u8], w: u32, xs: std::ops::Range<u32>, ys: &[std::ops::Range<u32>]) -> [u8; 3] {
+        let mut sum = [0u32; 3];
+        let mut n = 0;
+        for y in ys.iter().flat_map(|r| r.clone()) {
+            for x in xs.clone() {
+                let p = pixel(px, w, x, y);
+                (0..3).for_each(|c| sum[c] += u32::from(p[c]));
+                n += 1;
+            }
+        }
+        sum.map(|s| (s as f32 / n as f32).round() as u8)
+    }
+
+    fn captured_bar_glass() -> rune::LiquidGlass {
+        crate::material::quiet_glass(
+            30.0,
+            1.4,
+            1.0,
+            crate::tokens::bar_fill(),
+            crate::tokens::bar_still(),
+        )
+    }
+
+    fn glass_over_view(under: &[u8; 3], _: &mut Cx<[u8; 3]>) -> El {
+        el().w_full()
+            .h_full()
+            .fill(crate::tokens::srgb(under[0], under[1], under[2], 1.0))
+            .child(
+                el().absolute(20.0, 20.0)
+                    .size(140.0, 36.0)
+                    .radius(18.0)
+                    .liquid_glass(captured_bar_glass()),
+            )
+    }
+
+    #[test]
+    fn proof_glass_matches_a_real_window_capture_of_a_bar_over_art() {
+        let (real, w) = fixture(include_bytes!("../tests/fixtures/window-bar-over-art.png"));
+        let backdrop = mean(&real, w, 40..60, &[2..9, 47..69]);
+        let capsule = pixel(&real, w, 50, 28);
+        let mut proof = Proof::new();
+        let mut rt = Proof::runtime(backdrop, glass_over_view, (180.0, 76.0), 1.0);
+        rt.set_glass_policy(crate::material::EXO_GLASS_POLICY);
+        settle(&mut rt);
+        let pixels = proof.render(&mut rt, (180, 76));
+        let drawn = pixel(&pixels, 180, 90, 38);
+        for c in 0..3 {
+            assert!(
+                drawn[c].abs_diff(capsule[c]) <= 2,
+                "bar glass over {backdrop:?}: proof {drawn:?}, real window {capsule:?}"
+            );
+        }
+        assert!(
+            capsule[0] > backdrop[0] + 12,
+            "the capture's capsule reads above the art: {capsule:?} over {backdrop:?}"
+        );
+    }
+
+    fn sheet_view(_: &(), _: &mut Cx<()>) -> El {
+        el().w_full()
+            .h_full()
+            .fill(BG)
+            .child(
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .fill(crate::tokens::scrim_fill()),
+            )
+            .child(crate::material::material(
+                el().absolute(0.0, 0.0).size(50.0, 57.0),
+                crate::material::Material::Raised,
+                crate::material::Ground::Void,
+            ))
+    }
+
+    #[test]
+    fn proof_raised_sheet_and_dimmed_room_match_a_real_window_capture() {
+        let (real, w) = fixture(include_bytes!(
+            "../tests/fixtures/window-sheet-over-dimmed-room.png"
+        ));
+        let real_sheet = pixel(&real, w, 20, 20);
+        let real_dim = pixel(&real, w, 80, 80);
+        let mut proof = Proof::new();
+        let mut rt = Proof::runtime((), sheet_view, (100.0, 100.0), 1.0);
+        settle(&mut rt);
+        let pixels = proof.render(&mut rt, (100, 100));
+        let sheet = pixel(&pixels, 100, 20, 20);
+        let dim = pixel(&pixels, 100, 80, 80);
+        for c in 0..3 {
+            assert!(
+                sheet[c].abs_diff(real_sheet[c]) <= 1,
+                "raised sheet: proof {sheet:?}, real window {real_sheet:?}"
+            );
+            assert!(
+                dim[c].abs_diff(real_dim[c]) <= 1,
+                "Void under the scrim: proof {dim:?}, real window {real_dim:?}"
+            );
+        }
+    }
 }

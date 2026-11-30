@@ -6589,6 +6589,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
 }
 
 fn forum_new_post_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ad = &s.discord.admin;
     let mut body = col()
         .w_full()
@@ -6696,6 +6697,7 @@ fn forum_new_post_modal(s: &AppState) -> El {
 }
 
 fn guide_resource_modal(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ad = &s.discord.admin;
     let res_cid = ad.guide_open_resource.as_deref()?;
     let gid = ad
@@ -6781,6 +6783,7 @@ fn close_events_modal(s: &mut AppState) {
 }
 
 fn events_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ad = &s.discord.admin;
     let gid = ad.events_guild_id.clone().unwrap_or_default();
     let can_manage = s
@@ -6991,6 +6994,7 @@ fn events_modal(s: &AppState) -> El {
 }
 
 fn create_channel_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(dlg) = s.discord.admin.create_channel.as_ref() else {
         return el();
     };
@@ -7091,6 +7095,7 @@ fn create_channel_modal(s: &AppState) -> El {
 }
 
 fn invite_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(dlg) = s.discord.admin.invite_dialog.as_ref() else {
         return el();
     };
@@ -7183,6 +7188,7 @@ fn invite_modal(s: &AppState) -> El {
 }
 
 fn server_privacy_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(gid) = s.discord.admin.server_privacy_guild.clone() else {
         return el();
     };
@@ -7327,6 +7333,7 @@ fn simple_switch_row(
 }
 
 fn voice_status_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(dlg) = s.discord.admin.voice_status_dialog.as_ref() else {
         return el();
     };
@@ -7397,6 +7404,7 @@ fn voice_status_modal(s: &AppState) -> El {
 }
 
 fn member_dialog_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(dlg) = s.discord.admin.member_dialog.as_ref() else {
         return el();
     };
@@ -7543,6 +7551,7 @@ fn member_dialog_modal(s: &AppState) -> El {
 }
 
 fn channel_settings_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ad = &s.discord.admin;
     let cid = ad.channel_settings_id.clone().unwrap_or_default();
     let data = ad.channel_settings_data.as_ref();
@@ -8005,6 +8014,7 @@ fn channel_settings_modal(s: &AppState) -> El {
 }
 
 fn server_settings_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ad = &s.discord.admin;
     let gid = ad.server_settings_guild_id.clone().unwrap_or_default();
     let chans = s.discord.channels_by_guild.get(&gid);
@@ -8446,6 +8456,7 @@ fn server_settings_modal(s: &AppState) -> El {
 }
 
 fn shop_product_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ad = &s.discord.admin;
     let Some(prod) = ad.shop_selected.as_ref() else {
         return el();
@@ -8761,6 +8772,7 @@ fn shop_product_modal(s: &AppState) -> El {
 }
 
 fn report_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(st) = s.discord.admin.report.as_ref() else {
         return el();
     };

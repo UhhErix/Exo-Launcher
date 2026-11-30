@@ -880,6 +880,7 @@ fn sessions_menu_body(s: &AppState) -> El {
 }
 
 fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let running = s.pc.auto_tune_running;
     let finished = s.pc.auto_tune_finished;
     if !running && !finished {
@@ -1130,9 +1131,7 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
             .max_w(620.0)
             .shrink()
             .min_h(0.0)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default)
             .role("alertdialog")
@@ -1165,6 +1164,7 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
 }
 
 fn driver_consent_layer(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     if !s.pc.gpu_driver_consent_open {
         return None;
     }
@@ -1319,9 +1319,7 @@ fn driver_consent_layer(s: &AppState) -> Option<El> {
             .max_w(540.0)
             .shrink()
             .min_h(0.0)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default)
             .role("dialog")
@@ -1349,6 +1347,7 @@ fn driver_consent_layer(s: &AppState) -> Option<El> {
 }
 
 fn driver_install_overlay_layer(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let install = s.pc.driver_install_overlay.as_ref()?;
     let title = match (install.name.as_deref(), install.version.as_deref()) {
         (Some(n), Some(v)) => format!("{n} {v}"),
@@ -1625,6 +1624,7 @@ fn popover_single_action(s: &AppState, which: PcPartMenu) -> Option<El> {
 }
 
 fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Glass);
     let facts = crate::pc_ai::part_facts(s, which);
     let (bindings, series, range, graph_label) = popover_series_and_bindings(s, which);
     let popover_max_w = if s.chrome.top_bar_width > 0.0 {
@@ -1801,9 +1801,7 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
             .key("pc-facts-pop")
             .w(scaled(420.0))
             .max_w(popover_max_w)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default)
             .transition(popover_transition_for(Side::Bottom, Align::Start))
@@ -1824,7 +1822,7 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
             .child(head)
             .child(body.exo_scroll_bar())
             .children(footer),
-        Material::Smoke,
+        Material::Smoke.shaped(exo_kit::Shape::Radius(RADIUS_RAISED)),
         Ground::Void,
     )
     .raise();
@@ -1932,6 +1930,7 @@ fn board_menu_body(s: &AppState) -> El {
 }
 
 pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     if s.room != Room::ExoAi {
         return Vec::new();
     }
@@ -2050,9 +2049,7 @@ pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
                 .max_w(580.0)
                 .shrink()
                 .min_h(0.0)
-                .radius(RADIUS_RAISED)
                 .continuous_corners()
-                .clip_rounded(RADIUS_RAISED)
                 .hit()
                 .cursor(Cursor::Default)
                 .role("dialog")

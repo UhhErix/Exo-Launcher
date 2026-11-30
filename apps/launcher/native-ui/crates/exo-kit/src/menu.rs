@@ -4,9 +4,9 @@ use crate::layout::compact_scroll_fade;
 use crate::material::{Ground, Material, material};
 use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
-    DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MENU_PAD, MENU_ROW_GAP, MENU_ROW_H,
-    MENU_ROW_PAD_X, MOTION_IN, MOTION_OUT, RADIUS_MENU_ROW, ROW_PRESS_SCALE, TRANSPARENT, bad,
-    fg_tertiary, focus_ring_color, hairline, hover_fill, pressed_fill, type_label, type_menu,
+    DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, MENU_PAD, MENU_ROW_GAP, MENU_ROW_H, MENU_ROW_PAD_X,
+    MOTION_IN, MOTION_OUT, RADIUS_MENU_ROW, ROW_PRESS_SCALE, TRANSPARENT, bad, danger_hover_fill,
+    fg_secondary, fg_tertiary, hairline, hover_fill, pressed_fill, type_label, type_menu,
 };
 use rune::{Align, Cursor, El, Key, ScrollSpec, Side, Tx, Vec2, col, el, row, text};
 use std::rc::Rc;
@@ -152,7 +152,7 @@ pub fn menu_surface(key: String, width: f32, origin: Vec2, rows: Vec<El>) -> El 
 }
 
 pub fn menu_hint(hint: impl Into<String>) -> El {
-    text(hint.into()).font(type_label()).color(fg_tertiary())
+    text(hint.into()).font(type_label()).color(fg_secondary())
 }
 
 pub fn menu_separator() -> El {
@@ -385,25 +385,31 @@ fn build_menu_rows<S: 'static>(
                         .press_scale(ROW_PRESS_SCALE)
                         .hover(if is_sub_open {
                             TRANSPARENT
+                        } else if danger {
+                            danger_hover_fill()
                         } else {
                             hover_fill()
                         })
-                        .press(pressed_fill())
+                        .press(if danger {
+                            danger_hover_fill()
+                        } else {
+                            pressed_fill()
+                        })
                         .hover_motion(MOTION_IN, MOTION_OUT)
-                        .focus_fill(hover_fill())
-                        .focus_ring(
-                            if gamepad_focus { 2.0 } else { FOCUS_RING_WIDTH },
-                            if gamepad_focus {
-                                3.0
-                            } else {
-                                FOCUS_RING_OFFSET
-                            },
-                            if gamepad_focus {
-                                FG
-                            } else {
-                                focus_ring_color()
-                            },
-                        );
+                        .focus_fill(if danger {
+                            danger_hover_fill()
+                        } else {
+                            hover_fill()
+                        });
+                    item_row = crate::focus::focus_rings_at(
+                        item_row,
+                        RADIUS_MENU_ROW,
+                        if gamepad_focus {
+                            3.0
+                        } else {
+                            FOCUS_RING_OFFSET
+                        },
+                    );
 
                     if has_sub {
                         let on_sub_hover = Rc::clone(on_submenu);
@@ -491,7 +497,7 @@ fn build_menu_rows<S: 'static>(
                     item_row = item_row.child(icon_check(16.0, FG));
                 }
                 if has_sub {
-                    item_row = item_row.child(icon_chevron_right(16.0, fg_tertiary()));
+                    item_row = item_row.child(icon_chevron_right(16.0, fg_secondary()));
                 }
 
                 rows.push(item_row);

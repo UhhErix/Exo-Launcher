@@ -806,7 +806,6 @@ fn trailer_control_strip(
             .px(10.0)
             .gap(10.0)
             .center_y()
-            .radius(RADIUS_PILL)
             .child(play_btn)
             .child(track)
             .child(time_el)
@@ -928,7 +927,7 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                             .center()
                             .child(material(
-                                el().px(14.0).py(8.0).radius(RADIUS_PILL).child(
+                                el().px(14.0).py(8.0).child(
                                     text("Trailers aren’t available in offline preview.")
                                         .font(type_detail())
                                         .color(FG),
@@ -1074,7 +1073,6 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                         let mut expand_badge = material(
                             el().pin(None, None, Some(12.0), Some(12.0))
                                 .size(32.0, 32.0)
-                                .radius(RADIUS_PILL)
                                 .center()
                                 .child(icon_maximize(14.0, FG)),
                             Material::Control,
@@ -1425,7 +1423,6 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
             .h(34.0)
             .px(14.0)
             .center()
-            .radius(RADIUS_PILL)
             .child(
                 text(format!("{} / {}", idx + 1, total))
                     .font(type_control())

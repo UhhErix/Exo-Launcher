@@ -1,8 +1,8 @@
 use crate::pc_state::SettingsSection;
 use crate::state::{AppState, Room};
 use exo_kit::{
-    FG, GAP, MOTION_IN, MOTION_OUT, Material, RADIUS_PILL, RADIUS_SMALL, fg_secondary,
-    icon_gamepad, selected_fill, type_detail,
+    FG, GAP, MOTION_IN, MOTION_OUT, Material, RADIUS_SMALL, fg_secondary, icon_gamepad,
+    selected_fill, type_detail,
 };
 use rune::{El, SpringPair, Transition, el, row, text};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -265,7 +265,6 @@ pub fn bar_view(s: &AppState) -> El {
                 .px(14.0)
                 .gap(10.0)
                 .center_y()
-                .radius(RADIUS_PILL)
                 .transition(bar_transition)
                 .child(icon_gamepad(14.0, FG))
                 .child(
@@ -304,7 +303,6 @@ pub fn bar_view(s: &AppState) -> El {
             .px(12.0)
             .gap(12.0)
             .center_y()
-            .radius(RADIUS_PILL)
             .transition(bar_transition)
             .child(icon_gamepad(14.0, FG))
             .children(hints.into_iter().map(|(keys, label)| {

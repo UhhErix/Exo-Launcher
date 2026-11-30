@@ -1,22 +1,10 @@
 use crate::controls::knob_shadow;
+use crate::material::Ground;
 use crate::tokens::{
     DISABLED_ALPHA, FG, MOTION_IN, MOTION_OUT, RADIUS_PILL, SLIDER_HIT, SLIDER_THUMB, SLIDER_TRACK,
-    track_fill,
+    motion_reduced, on_art_fill, track_fill,
 };
 use rune::{Cursor, Drag, El, Phase, el};
-use std::cell::Cell;
-
-thread_local! {
-    static MOTION_REDUCED: Cell<bool> = const { Cell::new(false) };
-}
-
-pub fn set_motion_reduced(on: bool) {
-    MOTION_REDUCED.with(|cell| cell.set(on));
-}
-
-pub fn motion_reduced() -> bool {
-    MOTION_REDUCED.with(Cell::get)
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Axis {
@@ -55,6 +43,63 @@ pub fn slider_drag_fraction_vertical(d: &mut Drag, fraction: f32) -> f32 {
     grab_fraction(d.phase, d.h - d.y, d.h, fraction, &mut d.data)
 }
 
+pub struct Slider {
+    key: String,
+    label: String,
+    len: f32,
+    fraction: f32,
+    dragging: bool,
+    disabled: bool,
+    axis: Axis,
+    reveal: bool,
+    ground: Ground,
+}
+
+impl Slider {
+    pub fn new(key: impl Into<String>, label: impl Into<String>, len: f32, fraction: f32) -> Self {
+        Self {
+            key: key.into(),
+            label: label.into(),
+            len,
+            fraction,
+            dragging: false,
+            disabled: false,
+            axis: Axis::Across,
+            reveal: false,
+            ground: Ground::current(),
+        }
+    }
+
+    pub fn dragging(mut self, dragging: bool) -> Self {
+        self.dragging = dragging;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn ground(mut self, ground: Ground) -> Self {
+        self.ground = ground;
+        self
+    }
+
+    pub fn reveal_thumb(mut self) -> Self {
+        self.reveal = true;
+        self
+    }
+
+    pub fn vertical(mut self) -> Self {
+        self.axis = Axis::Up;
+        self
+    }
+
+    pub fn build(self) -> El {
+        slider_body(self)
+    }
+}
+
 pub fn slider_track(
     key: impl Into<String>,
     label: impl Into<String>,
@@ -63,16 +108,10 @@ pub fn slider_track(
     dragging: bool,
     disabled: bool,
 ) -> El {
-    slider_body(
-        key.into(),
-        label.into(),
-        width,
-        fraction,
-        dragging,
-        disabled,
-        Axis::Across,
-        false,
-    )
+    Slider::new(key, label, width, fraction)
+        .dragging(dragging)
+        .disabled(disabled)
+        .build()
 }
 
 pub fn slider_bar(
@@ -83,16 +122,11 @@ pub fn slider_bar(
     dragging: bool,
     disabled: bool,
 ) -> El {
-    slider_body(
-        key.into(),
-        label.into(),
-        width,
-        fraction,
-        dragging,
-        disabled,
-        Axis::Across,
-        true,
-    )
+    Slider::new(key, label, width, fraction)
+        .dragging(dragging)
+        .disabled(disabled)
+        .reveal_thumb()
+        .build()
 }
 
 pub fn slider_track_vertical(
@@ -103,37 +137,35 @@ pub fn slider_track_vertical(
     dragging: bool,
     disabled: bool,
 ) -> El {
-    slider_body(
-        key.into(),
-        label.into(),
-        height,
+    Slider::new(key, label, height, fraction)
+        .dragging(dragging)
+        .disabled(disabled)
+        .vertical()
+        .build()
+}
+
+fn slider_body(s: Slider) -> El {
+    let Slider {
+        key,
+        label,
+        len,
         fraction,
         dragging,
         disabled,
-        Axis::Up,
-        false,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn slider_body(
-    key: String,
-    label: String,
-    len: f32,
-    fraction: f32,
-    dragging: bool,
-    disabled: bool,
-    axis: Axis,
-    reveal: bool,
-) -> El {
+        axis,
+        reveal,
+        ground,
+    } = s;
     let len = len.max(SLIDER_THUMB);
     let filled = len * unit(fraction);
     let thumb_at = thumb_center(len, filled) - SLIDER_THUMB * 0.5;
     let bar_at = (SLIDER_HIT - SLIDER_TRACK) * 0.5;
     let thumb_side = (SLIDER_HIT - SLIDER_THUMB) * 0.5;
     let across = axis == Axis::Across;
+    let glide = !dragging && !motion_reduced();
+    let glides = |node: El| if glide { node.motion(MOTION_OUT) } else { node };
 
-    let fill = el().radius(RADIUS_PILL).fill(FG).motion(MOTION_OUT);
+    let fill = glides(el().radius(RADIUS_PILL).fill(FG));
     let fill = if across {
         fill.w(filled).h(SLIDER_TRACK)
     } else {
@@ -144,7 +176,11 @@ fn slider_body(
         .a11y_hidden()
         .radius(RADIUS_PILL)
         .clip_rounded(RADIUS_PILL)
-        .fill(track_fill())
+        .fill(if ground.is_art() {
+            on_art_fill()
+        } else {
+            track_fill()
+        })
         .child(fill);
     let bar = if across {
         bar.absolute(0.0, bar_at).w(len).h(SLIDER_TRACK)
@@ -180,23 +216,24 @@ fn slider_body(
     } else {
         (thumb_side, len - SLIDER_THUMB - thumb_at)
     };
-    let thumb = el()
-        .key("thumb")
-        .a11y_hidden()
-        .absolute(x, y)
-        .size(SLIDER_THUMB, SLIDER_THUMB)
-        .radius(RADIUS_PILL)
-        .fill(FG)
-        .box_shadow(knob_shadow())
-        .scale(if dragging { 1.08 } else { 1.0 })
-        .motion(MOTION_OUT);
+    let thumb = glides(
+        el().key("thumb")
+            .a11y_hidden()
+            .absolute(x, y)
+            .size(SLIDER_THUMB, SLIDER_THUMB)
+            .radius(RADIUS_PILL)
+            .fill(FG)
+            .box_shadow(knob_shadow())
+            .scale(if dragging { 1.08 } else { 1.0 }),
+    );
     let thumb = if reveal {
         thumb.group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0)
     } else {
         thumb
     };
 
-    root.hover_group()
+    crate::focus::focus_rings(root, RADIUS_PILL)
+        .hover_group()
         .hover_motion(MOTION_IN, MOTION_OUT)
         .child(bar)
         .child(thumb)
@@ -247,6 +284,7 @@ pub fn slider_stepped(value: f64, min: f64, max: f64, step: f64, delta: i32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tokens::set_motion_reduced;
     use rune::{Cx, Env, Key, KeyEvent, Mods, Runtime, col};
 
     #[derive(Default)]
@@ -429,6 +467,63 @@ mod tests {
         );
     }
 
+    fn fill_width(rt: &Runtime<Probe>) -> f32 {
+        let bar = rt.presented("probe/bar").expect("bar").0;
+        rt.instances
+            .iter()
+            .filter(|i| {
+                i.rect[1] >= bar[1] - 0.5
+                    && i.rect[3] <= bar[3] + 0.5
+                    && (i.rect[0] - bar[0]).abs() <= 0.5
+                    && i.fill[3] > 0.99
+                    && i.fill[0] > 0.99
+            })
+            .map(|i| i.rect[2])
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn the_fill_snaps_while_dragging_and_under_reduced_motion() {
+        let mut rt = runtime(Probe {
+            value: 0.2,
+            ..Probe::default()
+        });
+        rt.update(|s, _| s.value = 0.8);
+        rt.frame(2.0 / 60.0);
+        assert!((fill_width(&rt) - W * 0.8).abs() > 1.0, "a step glides");
+
+        set_motion_reduced(true);
+        let mut rt = runtime(Probe {
+            value: 0.2,
+            ..Probe::default()
+        });
+        rt.set_system_reduced_motion(true);
+        rt.update(|s, _| s.value = 0.8);
+        rt.frame(2.0 / 60.0);
+        rt.frame(3.0 / 60.0);
+        assert!(
+            (fill_width(&rt) - W * 0.8).abs() < 0.5,
+            "reduced motion snaps"
+        );
+        set_motion_reduced(false);
+
+        let mut rt = runtime(half());
+        let [left, top, _, h] = slider_rect(&rt);
+        let y = top + h * 0.5;
+        let on_thumb = left + W * 0.5;
+        rt.pointer_move(on_thumb, y);
+        rt.pointer_down(on_thumb, y);
+        rt.frame(2.0 / 60.0);
+        rt.pointer_move(on_thumb + 40.0, y);
+        rt.frame(3.0 / 60.0);
+        assert!((rt.state.value - 0.7).abs() < 1e-4);
+        assert!(rt.state.dragging);
+        assert!(
+            (fill_width(&rt) - W * 0.7).abs() < 0.5,
+            "the fill follows the pointer with no lag: {}",
+            fill_width(&rt)
+        );
+    }
     #[test]
     fn thumb_stays_inside_the_bar() {
         assert_eq!(thumb_center(200.0, 0.0), SLIDER_THUMB * 0.5);

@@ -145,6 +145,7 @@ fn choice_pill(key: String, label: &str, active: bool) -> Chip {
 }
 
 pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.create_dm.as_ref()?;
     let q = dlg.query.text.trim().to_lowercase();
     let left = 9usize.saturating_sub(dlg.picked.len());
@@ -360,6 +361,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
 }
 
 pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let pc = s.discord.chat.poll_creator.as_ref()?;
     let mut answers_col = col().w_full().gap(6.0);
     for (i, ans) in pc.answers.iter().enumerate() {
@@ -767,6 +769,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
 }
 
 pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.invite_dialog.as_ref()?;
     if dlg.editing {
         let exp_row = row()
@@ -1122,6 +1125,7 @@ struct ForwardTarget {
 }
 
 pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.forward_dialog.as_ref()?;
     let q = dlg.query.text.trim().to_lowercase();
     let mut targets: Vec<ForwardTarget> = Vec::new();
@@ -1348,6 +1352,7 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
 }
 
 pub fn new_thread_dialog_overlay(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.new_thread_dialog.as_ref()?;
     let (w, max_h) = dc_modal_size(s, 400.0, 320.0);
     let mut body = col().w_full().gap(10.0).child(
@@ -1417,6 +1422,7 @@ pub fn new_thread_dialog_overlay(s: &AppState) -> Option<El> {
 }
 
 pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.report_dialog.as_ref()?;
     let (w, max_h) = dc_modal_size(s, 440.0, 560.0);
     let mut body = col().w_full().gap(12.0).child(
@@ -1540,6 +1546,7 @@ pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
 }
 
 pub fn modify_attachment_overlay(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let draft = s.discord.chat.modifying_attachment.as_ref()?;
     let (w, max_h) = dc_modal_size(s, 420.0, 460.0);
     let mut body = col().w_full().gap(12.0).child(
@@ -1653,6 +1660,7 @@ pub fn modify_attachment_overlay(s: &AppState) -> Option<El> {
 }
 
 pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.profile_dialog.as_ref()?;
     let me_id = s.discord.home.me.as_ref().map(|m| m.id.as_str());
     let is_me = me_id == Some(dlg.user_id.as_str());

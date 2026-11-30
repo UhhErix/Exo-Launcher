@@ -28,33 +28,33 @@ Every native colour, size, radius and motion is a token in `tokens.rs`; a new va
 | Raised surface (sheets, dialogs, a stage that needs a container) | `raised()` | `#131313`, radius 22, no border |
 | Control fill on Void / hover / pressed | `control_fill()`, `control_hover()`, `control_pressed()` | `#1e1e1e` / `#262626` / `#2c2c2c` |
 | Control fill on a raised surface | `control_fill_raised()` | `#222222` (hover `#2a2a2a`) |
-| Control on art | `on_art_fill()` + blur 30 | white 12% over black 32%, so white labels survive bright art; hover white 6.8% more |
+| Control on art | `Material::Control` on `Ground::Art`: blur 30, the art dimmed to 36% (`ON_ART_BACKDROP`), then a white 8% veil (`on_art_veil()`); `on_art_fill()` is the same floor without blur | dark glass over bright art: white labels hold 5.5:1 over pure white art (hover 4.7:1, pressed 4.6:1); hover white 6.8%, pressed 9% |
 | Primary | `FG` fill, `PRIMARY_FG` ink | white pill, black words; 44 high in heroes, 34 elsewhere |
 | Text | `FG`, `fg_secondary()`, `fg_tertiary()` | `#ffffff`, `#a6a6a6`, `#8a8a8a` |
 | Status (text and dots only) | `good()`, `warn()`, `bad()` | `#3ddc97`, `#f5a524`, `#ff5c5c` |
 | Hairlines | `hairline()`, `hairline_strong()` | white 7% between rows, 10% under section headers and between metrics; never around a shape |
 | Hover on rows and quiet controls | `hover_fill()`, `pressed_fill()`, `selected_fill()` | white 8%, 12%, 9% |
-| Bar capsule | `bar_fill()` (+ blur 30, saturate 1.4 over art), `bar_still()` over Void | white 7.5% |
-| Smoke | `smoke_tint()` + blur 50, saturate 1.7 | `rgba(30,30,30,.70)`; shadows 0 24 60 black 60% and 0 2 8 black 35%; inset top highlight white 8% |
-| Scroll header glass | `header_glass_tint()` + blur 40, saturate 1.5 | dark 72% with a 7% hairline below |
+| Bar capsule | `bar_fill()` (+ blur 30, saturate 1.4, the art dimmed to 36% over art), `bar_still()` over Void | white 7.5%; white words hold 5.6:1 over pure white art |
+| Smoke | blur 50, saturate 1.7, the backdrop dimmed to 18% (`SMOKE_BACKDROP`), then `smoke_tint()` | `rgba(30,30,30,.70)`; shadows 0 24 60 black 60% and 0 2 8 black 35%; inset top highlight white 8%; worst case over pure white art: white 15.8:1, secondary 6.5:1, tertiary 4.6:1; on a hovered row in it secondary holds 5.1:1 and tertiary is not used |
+| Scroll header glass | blur 40, saturate 1.5, the backdrop dimmed to 38% (`HEADER_BACKDROP`), then `header_glass_tint()` | `rgba(10,10,10,.72)`, which lands on Void over Void; a 7% hairline below; worst case over pure white art: secondary 6.5:1, tertiary 4.6:1 |
 | Scrim | `scrim_fill()` | near-black 62% |
 | Radii | `RADIUS_PILL`, `RADIUS_RAISED`, `RADIUS_FLOAT`, `RADIUS_COVER`, `RADIUS_FIELD`, `RADIUS_TOOLTIP`, `RADIUS_MENU_ROW`, `RADIUS_SMALL`, `RADIUS_TAG` | 99, 22, 16, 14, 12, 10, 10, 8, 6 |
 | Space | `PAGE_X`, `PAGE_TOP`, `SECTION_GAP`, `COLUMN_GAP`, `ROW_PAD_Y`, `CONTROL_GAP` | 40, 88 (under the 60 bar), 52, 56, 15, 8 |
 | Type | `type_display`, `type_page_title`, `type_metric` + `type_metric_unit`, `type_title`, `type_section`, `type_row_title`, `type_body`, `type_control`, `type_detail`, `type_tag`, `type_mono` | 54/700, 30/650 (22 when scrolled), 40/600 + 16/500, 20/650, 13/600 secondary, 14/600, 14, 13/600, 12.5 tertiary, 12.5/650, Katagami Mono 12.5 |
 | Icons | `icon_stroke(size)`, `set_icon_stroke` | one stroke family, round caps; 1.75 px at 16, 2 px at 20; draw at 16 or 20 only |
-| Motion | `MOTION_IN`, `MOTION_OUT`, `MOTION_PRESS`, `MOTION_FLIGHT`, `MOTION_ART_FADE`, `MOTION_INTRO` | 160 ms, 100 ms, 75 ms, 300 ms, 450 ms, 250 ms; no bounce |
+| Motion | `MOTION_IN`, `MOTION_OUT`, `MOTION_FLIGHT`, `MOTION_ART_FADE`, `MOTION_INTRO` | 160 ms, 100 ms, 300 ms, 450 ms, 250 ms; no bounce; under Reduce motion the kit's transitions are off and a dragged slider follows the pointer with no glide |
 
 ## Materials
 
-`material(node, Material, Ground)` is the one way to give a surface its material; `Ground` says what is behind it (`Void`, `Raised`, `Art`, `Glass`).
+`material(node, surface, Ground)` is the one way to give a surface its material and its shape; `Ground` says what is behind it (`Void`, `Raised`, `Art`, `Glass`). `surface` is a `Material` with its own shape (Smoke 16, Raised and Dialog 22, Control and Bar a pill, Header square) or `Material::X.shaped(Shape::Radius(r))` for a card, flap, bar or pill of another radius; `.clipped()` clips a control's content too (floating and raised surfaces always clip). A caller never sets `.radius` or `.clip_rounded` on a surface itself (`material.rs` `only_the_material_sets_a_surface_shape`). Controls take the ground of the surface they sit on: built inside `GroundScope::enter(Ground::Raised)`, as every raised sheet does, they take the raised fill.
 
-- **Smoke** (`Material::Smoke`, `smoke()`): every floating layer. Over art it takes the art's colour; over Void it reads as charcoal.
-- **Tooltip** (`help_look()` on `Cx::help_look`, set once at the app root): radius 10, near-opaque `#1e1e1e` until Rune's tooltips can blur.
-- **Dialog** (`Material::Dialog`): a confirm dialog, radius 22; Smoke over art, still over Void.
-- **Raised** (`Material::Raised`, `raised_sheet()`): Settings and sheets, `#131313`, radius 22, no outline.
+- **Smoke** (`Material::Smoke`): every floating layer. It dims what is behind it before the tint, so it still takes the art's colour while every text level in it reads at 4.5:1 over pure white art; over Void it reads as charcoal.
+- **Tooltip** (`help_look()` on `Cx::help_look`, set once at the app root): the one tooltip path, Smoke's still fill and shadows, radius 10. Rune's tooltips cannot blur yet (`HelpLook` takes a fill and shadows only), so it is Smoke without the blur.
+- **Dialog** (`Material::Dialog`, `ConfirmDialog::ground`, `ModalHost::ground`): a confirm dialog, radius 22. It sits over the dimmed room: given the room's ground it is Smoke over a room with something in it, still over plain Void.
+- **Raised** (`Material::Raised`): Settings and sheets, `#131313`, radius 22, no outline.
 - **Control** (`Material::Control`): filled on Void and Raised, on-art glass over art.
 - **Bar** (`Material::Bar`, `bar_capsule(key, ground)`): the top bar's capsules; blur only over art.
-- **Header** (`header_glass`, `PageHeader`): appears only when content scrolls under a page header.
+- **Header** (`Material::Header`, `PageHeader`): appears only when content scrolls under a page header.
 - **Ambient** (`Ambient`, `AmbientHero`): the item's art, blurred and darkened, behind the whole page, with the sharp art on top fading into it.
 
 Blur is spent only where something is behind it. Tests hold the line: `exo-kit/src/material.rs` (no Liquid Glass optics; only floating layers blur over plain black), `exo-kit/src/kit_proof.rs` (blur budget, contrast of every text level on Void, raised, Smoke over Void and on-art controls), `exo-ui/src/glass_proof.rs` (clean interiors and white words over bright art), `exo-ui/src/settings.rs` and `shell.rs` (zero blur over black, room budgets).

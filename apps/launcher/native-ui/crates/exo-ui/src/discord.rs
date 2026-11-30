@@ -6506,9 +6506,7 @@ pub fn overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 .py(10.0)
                 .gap(8.0)
                 .center_y()
-                .radius(RADIUS_COVER)
                 .continuous_corners()
-                .clip_rounded(RADIUS_COVER)
                 .hit()
                 .transition(popover_transition_from(rune::Vec2::new(1.0, 0.0))),
             Material::Smoke,

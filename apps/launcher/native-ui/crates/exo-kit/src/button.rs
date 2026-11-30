@@ -1,11 +1,11 @@
 use crate::material::{Ground, Material, material};
 use crate::tokens::{
     ACTIVITY_PERIOD, CONTROL_GAP, CONTROL_H, CONTROL_H_COMPACT, CONTROL_H_HERO, CONTROL_ICON_GAP,
-    CONTROL_PAD_X, CONTROL_PAD_X_COMPACT, CONTROL_PAD_X_HERO, DISABLED_ALPHA, FG,
-    FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT, PRESS_SCALE, PRIMARY_FG,
-    PRIMARY_HERO_PAD_X, RADIUS_PILL, RADIUS_TAG, TAG_H, TRANSPARENT, bad, chip_on_glass,
-    fg_on_art_faint, fg_tertiary, focus_ring_color, hover_fill, pressed_fill, primary_hover_fill,
-    primary_press_fill, tag_fill, type_control, type_control_hero, type_detail, type_tag,
+    CONTROL_PAD_X, CONTROL_PAD_X_COMPACT, CONTROL_PAD_X_HERO, DISABLED_ALPHA, FG, MOTION_IN,
+    MOTION_OUT, PRESS_SCALE, PRIMARY_FG, PRIMARY_HERO_PAD_X, RADIUS_PILL, RADIUS_TAG, TAG_H,
+    TRANSPARENT, bad, chip_on_glass, danger_hover_fill, fg_tertiary, hover_fill, pressed_fill,
+    primary_hover_fill, primary_press_fill, tag_fill, type_control, type_control_hero, type_detail,
+    type_tag,
 };
 use rune::{Color, Cursor, El, LoopSpec, Shape, Tx, canvas, el, row, text};
 
@@ -99,8 +99,10 @@ fn ink(kind: BtnKind) -> Color {
 }
 
 fn surface(node: El, kind: BtnKind, ground: Ground, interactive: bool) -> El {
+    let danger_on_glass = kind == BtnKind::Destructive && ground == Ground::Glass;
     let styled = match kind {
         BtnKind::Primary => node.fill(FG),
+        BtnKind::Destructive if danger_on_glass => node.fill(danger_hover_fill()),
         BtnKind::Quiet | BtnKind::Destructive => material(node, Material::Control, ground),
         BtnKind::Plain => node.fill(TRANSPARENT),
     };
@@ -109,6 +111,7 @@ fn surface(node: El, kind: BtnKind, ground: Ground, interactive: bool) -> El {
     }
     let (hover, press) = match kind {
         BtnKind::Primary => (primary_hover_fill(), primary_press_fill()),
+        BtnKind::Destructive if danger_on_glass => (primary_hover_fill(), primary_press_fill()),
         BtnKind::Quiet | BtnKind::Destructive => (ground.control_hover(), ground.control_pressed()),
         BtnKind::Plain => (hover_fill(), pressed_fill()),
     };
@@ -138,11 +141,7 @@ fn interaction(node: El, interactive: bool, busy: bool, disabled: bool) -> El {
         node = node.busy(true);
     }
     if interactive {
-        node.press_on_down().press_scale(PRESS_SCALE).focus_ring(
-            FOCUS_RING_WIDTH,
-            FOCUS_RING_OFFSET,
-            focus_ring_color(),
-        )
+        crate::focus::focus_rings(node.press_on_down().press_scale(PRESS_SCALE), RADIUS_PILL)
     } else if disabled && !busy {
         node.opacity(DISABLED_ALPHA)
     } else {
@@ -175,7 +174,7 @@ impl Btn {
             aria_label: None,
             icon: None,
             trailing: None,
-            ground: Ground::Void,
+            ground: Ground::current(),
             disabled: false,
             busy: false,
             checked: None,
@@ -342,7 +341,7 @@ impl IconBtn {
             key: key.into(),
             label: label.into(),
             icon,
-            ground: Ground::Void,
+            ground: Ground::current(),
             disabled: false,
             busy: false,
             checked: None,
@@ -481,7 +480,7 @@ impl ToolPill {
             label: label.into(),
             icon,
             count: None,
-            ground: Ground::Void,
+            ground: Ground::current(),
             expanded: None,
             disabled: false,
         }
@@ -513,11 +512,7 @@ impl ToolPill {
             Some(c) => format!("{} {c}", self.label),
             None => self.label.clone(),
         };
-        let count_ink = if self.ground.is_art() {
-            fg_on_art_faint()
-        } else {
-            fg_tertiary()
-        };
+        let count_ink = self.ground.muted_ink();
         let mut node = row()
             .key(self.key)
             .role("button")
@@ -586,7 +581,7 @@ impl Chip {
             role: "tab",
             icon: None,
             min_w: None,
-            ground: Ground::Void,
+            ground: Ground::current(),
             disabled: false,
         }
     }
@@ -661,12 +656,12 @@ impl Chip {
             (PRIMARY_FG, crate::tokens::chip_count_on_primary())
         } else {
             (
-                crate::tokens::chip_ink(),
                 if self.ground.is_art() {
-                    fg_on_art_faint()
+                    FG
                 } else {
-                    fg_tertiary()
+                    crate::tokens::chip_ink()
                 },
+                self.ground.muted_ink(),
             )
         };
         node = if self.active {

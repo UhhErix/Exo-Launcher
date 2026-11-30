@@ -9,11 +9,11 @@ use crate::{
 use exo_kit::{
     BG, CAPTION_BUTTON_GAP, CAPTION_BUTTON_HEIGHT, CAPTION_BUTTON_WIDTH, CAPTION_CAPSULE_PAD,
     CAPTION_TRAILING_INSET, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, Ground,
-    MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
-    TOP_BAR_CAPSULE_H, TOP_BAR_CAPSULE_Y, TOP_BAR_X, TOP_TAB_H, TRANSPARENT, bad, bar_capsule,
-    exo_titlebar, fg_secondary, focus_ring_color, good, hover_fill, icon_camera, icon_chat,
-    icon_chat_filled, icon_close, icon_grid, icon_grid_filled, icon_library, icon_library_filled,
-    icon_minimize, icon_mouse, icon_mouse_filled, icon_music, icon_music_filled, icon_settings,
+    MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, TOP_BAR_CAPSULE_H,
+    TOP_BAR_CAPSULE_Y, TOP_BAR_X, TOP_TAB_H, TRANSPARENT, bad, bar_capsule, exo_titlebar,
+    fg_secondary, focus_ring_color, good, hover_fill, icon_camera, icon_chat, icon_chat_filled,
+    icon_close, icon_grid, icon_grid_filled, icon_library, icon_library_filled, icon_minimize,
+    icon_mouse, icon_mouse_filled, icon_music, icon_music_filled, icon_settings,
     icon_settings_filled, icon_sparkles, icon_sparkles_filled, icon_store, icon_store_filled,
     icon_volume, icon_volume_low, icon_volume_off, icon_win_maximize, icon_win_restore, material,
     popover_transition_for, pressed_fill, primary_hover_fill, primary_press_fill, recording,
@@ -882,31 +882,22 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
     let vol_pct = (s.media.music_volume.clamp(0.0, 1.0) * 100.0).round() as i32;
     let slider = mini_volume_slider(s, "mini-vol-pop-slider", 124.0);
 
-    let mute_icon_btn = el()
-        .key("mini-vol-pop-mute")
-        .role("button")
-        .label(if muted { "Unmute music" } else { "Mute music" })
-        .focusable(true)
-        .autofocus()
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .size(28.0, 28.0)
-        .radius(RADIUS_PILL)
-        .center()
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .motion(MOTION_OUT)
-        .on_press(|s: &mut AppState| s.toggle_mini_mute())
-        .child(if muted {
-            icon_volume_off(16.0, fg_secondary())
+    let mute_icon_btn = exo_kit::IconBtn::plain(
+        "mini-vol-pop-mute",
+        if muted { "Unmute music" } else { "Mute music" },
+        if muted {
+            icon_volume_off(16.0, FG)
         } else if vol_pct < 50 {
-            icon_volume_low(16.0, fg_secondary())
+            icon_volume_low(16.0, FG)
         } else {
-            icon_volume(16.0, fg_secondary())
-        });
+            icon_volume(16.0, FG)
+        },
+    )
+    .ground(Ground::Glass)
+    .size_px(28.0)
+    .build()
+    .autofocus()
+    .on_press(|s: &mut AppState| s.toggle_mini_mute());
 
     let card = material(
         col()
@@ -914,9 +905,7 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
             .role("dialog")
             .label("Music volume")
             .w(216.0)
-            .radius(RADIUS_COVER)
             .continuous_corners()
-            .clip_rounded(RADIUS_COVER)
             .hit()
             .cursor(Cursor::Default),
         Material::Smoke,
@@ -949,7 +938,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     s.chrome.system_reduced_motion.set(sys_reduced);
     cx.reduced_motion(s.settings.reduce_motion || sys_reduced);
     set_motion_reduced(cx.is_reduced_motion());
-    cx.focus_ring(1.5, 1.5, FG.alpha(0.45));
+    cx.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
     set_text_scale(s.text_scale());
     let has_modal_scrim = s.palette_open
         || s.key_modal_open
@@ -968,7 +957,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     cx.caption_color(if has_modal_scrim {
         fg_secondary().alpha(0.28)
     } else {
-        fg_secondary()
+        top_bar_backdrop(s).muted_ink()
     });
 
     let insets = cx.chrome_insets();
@@ -1032,6 +1021,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .label("Open search")
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .child(exo_kit::focus_contrast(RADIUS_PILL, FOCUS_RING_OFFSET))
         .hit()
         .cursor(Cursor::Pointer)
         .press_scale(PRESS_SCALE)
@@ -1151,9 +1141,13 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 );
             }
             if gamepad_focus {
-                tab = tab.focus_ring(2.0, 3.0, FG);
+                tab = tab
+                    .focus_ring(2.0, 3.0, FG)
+                    .child(exo_kit::focus_contrast(RADIUS_PILL, 3.0));
             } else {
-                tab = tab.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
+                tab = tab
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .child(exo_kit::focus_contrast(RADIUS_PILL, FOCUS_RING_OFFSET));
             }
             tab
         }));
@@ -1173,6 +1167,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .label("Stop recording")
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .child(exo_kit::focus_contrast(RADIUS_PILL, FOCUS_RING_OFFSET))
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -1201,6 +1196,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .expanded(s.capture_menu_open)
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .child(exo_kit::focus_contrast(RADIUS_PILL, FOCUS_RING_OFFSET))
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -1231,15 +1227,20 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 if s.capture_menu_open || s.media.captures_open {
                     FG
                 } else {
-                    fg_secondary()
+                    top_bar_backdrop(s).muted_ink()
                 },
             ))
             .children(replay_on.then(|| {
-                el().pin(None, Some(5.0), Some(6.0), None)
+                let dot = el()
+                    .pin(None, Some(5.0), Some(6.0), None)
                     .size(6.0, 6.0)
                     .radius(3.0)
-                    .fill(good())
-                    .outline(2.0, 0.0, BG)
+                    .fill(good());
+                if top_bar_backdrop(s).is_art() {
+                    dot
+                } else {
+                    dot.outline(2.0, 0.0, exo_kit::bar_still())
+                }
             }))
     };
 
@@ -1256,6 +1257,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .label("Open downloads")
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .child(exo_kit::focus_contrast(RADIUS_PILL, FOCUS_RING_OFFSET))
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -1299,6 +1301,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .label("Open settings")
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .child(exo_kit::focus_contrast(RADIUS_PILL, FOCUS_RING_OFFSET))
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
@@ -1337,7 +1340,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .pr(CAPTION_CAPSULE_PAD)
             .gap(CAPTION_BUTTON_GAP)
             .center_y()
-            .radius(RADIUS_PILL)
             .children(downloads_btn)
             .child(capture_btn)
             .child(settings_btn),
@@ -1357,6 +1359,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .label("Minimize window")
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .child(exo_kit::focus_contrast(RADIUS_PILL, FOCUS_RING_OFFSET))
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -1382,6 +1385,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             })
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .child(exo_kit::focus_contrast(RADIUS_PILL, FOCUS_RING_OFFSET))
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -1410,6 +1414,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .label("Close Exo")
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .child(exo_kit::focus_contrast(RADIUS_PILL, FOCUS_RING_OFFSET))
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -1871,60 +1876,316 @@ mod tests {
         assert!(rt.state.palette_open, "palette must open on click release");
     }
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum AllowedLine {
+        SelectionRing,
+        SpeakingRing,
+        FocusRing,
+        StatusDotCutout,
+        HairlineDivider,
+    }
+
+    fn grow(r: [f32; 4], g: f32) -> [f32; 4] {
+        [r[0] - g, r[1] - g, r[2] + 2.0 * g, r[3] + 2.0 * g]
+    }
+
+    fn near(a: [f32; 4], b: [f32; 4], tol: f32) -> bool {
+        (0..4).all(|i| (a[i] - b[i]).abs() <= tol)
+    }
+
+    fn ink_is(border: [f32; 4], c: rune::Color) -> bool {
+        border[3] > 0.0
+            && [c.r, c.g, c.b]
+                .iter()
+                .zip(border)
+                .all(|(want, got)| (want - got / border[3]).abs() < 0.02)
+    }
+
+    fn concentric_gap(inst: [f32; 4], e: [f32; 4]) -> Option<f32> {
+        let g = e[0] - inst[0];
+        (near(inst, grow(e, g), 1.5)).then_some(g)
+    }
+
+    fn holds_focus(elements: &[rune::ElementInfo], i: usize) -> bool {
+        elements.iter().any(|e| {
+            let mut up = e.focused.then_some(e.parent).flatten();
+            while let Some(p) = up {
+                if p == i {
+                    return true;
+                }
+                up = elements[p].parent;
+            }
+            false
+        })
+    }
+
+    fn in_focused_control(elements: &[rune::ElementInfo], mut i: usize) -> bool {
+        if holds_focus(elements, i) {
+            return true;
+        }
+        loop {
+            if elements[i].focused {
+                return true;
+            }
+            if elements[i].focusable && i != 0 {
+                return false;
+            }
+            match elements[i].parent {
+                Some(p) => i = p,
+                None => return false,
+            }
+        }
+    }
+
+    fn classify_line(
+        inst: &rune::render::Instance,
+        elements: &[rune::ElementInfo],
+        focus_shown: bool,
+    ) -> Option<AllowedLine> {
+        let one_sided = inst.uv.iter().any(|w| *w > 0.0) && inst.uv.contains(&0.0);
+        if one_sided && ink_is(inst.border, exo_kit::FG) {
+            return Some(AllowedLine::HairlineDivider);
+        }
+        let round = |e: &rune::ElementInfo| e.radius * 2.0 >= e.rect[2].min(e.rect[3]) - 1.0;
+        let selection = |e: &rune::ElementInfo| {
+            let s = e.scale.max(0.01);
+            near(
+                inst.rect,
+                grow(
+                    e.rect,
+                    (exo_kit::ART_RING_GAP + exo_kit::ART_RING_WIDTH) * s,
+                ),
+                1.5,
+            )
+        };
+        if ink_is(inst.border, exo_kit::art_ring()) && elements.iter().any(selection) {
+            return Some(AllowedLine::SelectionRing);
+        }
+        let focus_ink = ink_is(inst.border, exo_kit::focus_ring_color())
+            || ink_is(inst.border, exo_kit::focus_ring_contrast());
+        if focus_shown
+            && focus_ink
+            && elements.iter().enumerate().any(|(i, e)| {
+                in_focused_control(elements, i)
+                    && concentric_gap(inst.rect, e.rect).is_some_and(|g| (0.0..=12.0).contains(&g))
+            })
+        {
+            return Some(AllowedLine::FocusRing);
+        }
+        let around_round = |max: f32| {
+            elements.iter().any(|e| {
+                round(e)
+                    && e.rect[2] <= max
+                    && (0..=4).any(|g| near(inst.rect, grow(e.rect, g as f32), 1.0))
+            })
+        };
+        if ink_is(inst.border, exo_kit::voice_speaking())
+            && elements
+                .iter()
+                .any(|e| (0..=4).any(|g| near(inst.rect, grow(e.rect, g as f32), 1.0)))
+        {
+            return Some(AllowedLine::SpeakingRing);
+        }
+        let surface_ink = [exo_kit::BG, exo_kit::bar_still(), exo_kit::raised()]
+            .into_iter()
+            .any(|c| ink_is(inst.border, c));
+        if surface_ink && around_round(24.0) {
+            return Some(AllowedLine::StatusDotCutout);
+        }
+        None
+    }
+
+    fn outlined_shapes<S: 'static>(rt: &Runtime<S>, scene: &str, out: &mut Vec<String>) {
+        use rune::render::KIND_RECT;
+        let elements = rt.elements();
+        let focus_shown = elements.iter().any(|e| e.focus_visible);
+        for inst in &rt.instances {
+            if inst.params[1] != KIND_RECT || inst.params[0] <= 0.0 || inst.border[3] <= 0.01 {
+                continue;
+            }
+            if classify_line(inst, &elements, focus_shown).is_some() {
+                continue;
+            }
+            let owner = elements
+                .iter()
+                .filter(|e| e.key.is_some())
+                .min_by(|a, b| {
+                    let d = |e: &rune::ElementInfo| {
+                        (0..4)
+                            .map(|i| (e.rect[i] - inst.rect[i]).abs())
+                            .sum::<f32>()
+                    };
+                    d(a).total_cmp(&d(b))
+                })
+                .and_then(|e| e.key.clone())
+                .unwrap_or_default();
+            out.push(format!(
+                "{scene}: near `{owner}` rect {:?} width {} ink {:?}",
+                inst.rect, inst.params[0], inst.border
+            ));
+        }
+    }
+
+    fn settle_frames(rt: &mut Runtime<AppState>, t: &mut f64) {
+        for _ in 0..3 {
+            *t += 1.0 / 60.0;
+            rt.frame(*t);
+            rt.settle_all();
+        }
+    }
+
+    #[test]
+    fn outline_guard_flags_boxes_and_names_only_the_allowed_lines() {
+        fn probe(bad: &bool, _: &mut rune::Cx<bool>) -> El {
+            let ring = exo_kit::art_selection(el().key("art").size(90.0, 120.0), true);
+            let dot = el()
+                .key("dot")
+                .size(10.0, 10.0)
+                .radius(RADIUS_PILL)
+                .fill(exo_kit::good())
+                .border(2.0, BG);
+            let speaking = el()
+                .key("tile")
+                .size(120.0, 80.0)
+                .border(2.0, exo_kit::voice_speaking());
+            let divider = el()
+                .key("row")
+                .size(200.0, 40.0)
+                .border_sides([0.0, 0.0, 1.0, 0.0], exo_kit::hairline());
+            let mut root = row()
+                .padding(40.0)
+                .gap(40.0)
+                .child(ring)
+                .child(dot)
+                .child(speaking)
+                .child(divider);
+            if *bad {
+                root = root
+                    .child(
+                        el().key("boxed")
+                            .size(120.0, 40.0)
+                            .border(1.0, FG.alpha(0.2)),
+                    )
+                    .child(
+                        el().key("pill")
+                            .size(120.0, 40.0)
+                            .radius(RADIUS_PILL)
+                            .outline(2.0, 2.0, FG),
+                    );
+            }
+            root
+        }
+        for bad in [false, true] {
+            let mut rt = Runtime::new(bad, probe, (900.0, 300.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            let mut found = Vec::new();
+            outlined_shapes(&rt, "probe", &mut found);
+            if bad {
+                assert_eq!(found.len(), 2, "{found:?}");
+                assert!(found.iter().any(|f| f.contains("`boxed`")), "{found:?}");
+                assert!(found.iter().any(|f| f.contains("`pill`")), "{found:?}");
+            } else {
+                assert!(found.is_empty(), "{found:?}");
+            }
+        }
+    }
+
     #[test]
     fn rooms_draw_no_outlined_shapes() {
         use crate::pc_state::SettingsSection;
         use crate::settings_shell::tests::{app_settings, discord_settings};
-        use rune::render::KIND_RECT;
-        fn room(room: Room) -> AppState {
+        fn demo() -> AppState {
             let mut s = AppState::with_demo_games();
-            if room == Room::Discord {
-                s.discord = crate::discord_state::DiscordState::demo();
-            }
-            s.switch_room(room);
+            s.discord = crate::discord_state::DiscordState::demo();
             s
         }
-        type Scene = (&'static str, fn() -> AppState);
-        let scenes: [Scene; 9] = [
-            ("library", || room(Room::Library)),
-            ("store", || room(Room::Store)),
-            ("discord", || room(Room::Discord)),
-            ("music", || room(Room::Music)),
-            ("devices", || room(Room::Devices)),
-            ("exo-ai", || room(Room::ExoAi)),
-            ("apps", || room(Room::Apps)),
-            ("settings", || app_settings(SettingsSection::General)),
-            ("discord-settings", || {
-                discord_settings(crate::discord_state::DiscordSettingsPage::Chat)
-            }),
+        type Build = Box<dyn Fn() -> AppState>;
+        let mut scenes: Vec<(String, Build)> = Vec::new();
+        for room in [
+            Room::Library,
+            Room::Store,
+            Room::Discord,
+            Room::Music,
+            Room::Devices,
+            Room::ExoAi,
+            Room::Apps,
+        ] {
+            scenes.push((
+                format!("{room:?}"),
+                Box::new(move || {
+                    let mut s = demo();
+                    s.switch_room(room);
+                    s
+                }),
+            ));
+        }
+        scenes.push((
+            "settings".into(),
+            Box::new(|| app_settings(SettingsSection::General)),
+        ));
+        scenes.push((
+            "discord-settings".into(),
+            Box::new(|| discord_settings(crate::discord_state::DiscordSettingsPage::Chat)),
+        ));
+        for (name, setup) in crate::PARITY_SCENES {
+            scenes.push((
+                (*name).to_string(),
+                Box::new(move || {
+                    let mut s = demo();
+                    setup(&mut s);
+                    s
+                }),
+            ));
+        }
+        let hover_roles = [
+            "button", "tab", "option", "menuitem", "link", "switch", "radio",
         ];
         let mut offenders = Vec::new();
-        for (name, state) in scenes {
-            let mut rt = Runtime::new(state(), view, (1440.0, 900.0), Env::new(true, 1.0));
-            rt.frame(0.0);
-            rt.settle_all();
-            rt.frame(1.0 / 60.0);
-            rt.settle_all();
-            rt.frame(1.0 / 60.0);
-            for inst in &rt.instances {
-                let width = inst.params[0];
-                if inst.params[1] != KIND_RECT || width <= 0.0 || inst.border[3] <= 0.01 {
-                    continue;
-                }
-                let cutout = [BG.r, BG.g, BG.b]
-                    .iter()
-                    .zip(inst.border)
-                    .all(|(want, got)| (want - got).abs() < 0.01);
-                let ring = width >= 1.9 && inst.border[3] >= 0.99;
-                let divider = inst.uv.iter().any(|w| *w > 0.0) && inst.uv.contains(&0.0);
-                if !cutout && !ring && !divider {
-                    offenders.push((name, inst.rect, width, inst.border));
-                }
+        let mut walked = 0usize;
+        for (name, build) in scenes {
+            let mut rt = Runtime::new(build(), view, (1440.0, 900.0), Env::new(true, 1.0));
+            let mut t = 0.0;
+            rt.frame(t);
+            settle_frames(&mut rt, &mut t);
+            outlined_shapes(&rt, &name, &mut offenders);
+            let targets: Vec<(String, [f32; 4])> = rt
+                .elements()
+                .into_iter()
+                .filter(|e| {
+                    hover_roles.contains(&e.role)
+                        && !e.inert
+                        && !e.exiting
+                        && e.rect[2] > 4.0
+                        && e.rect[3] > 4.0
+                        && e.visible[2] > 4.0
+                        && e.visible[3] > 4.0
+                })
+                .filter_map(|e| Some((e.key.clone()?, e.visible)))
+                .collect();
+            let step = (targets.len() / 6).max(1);
+            for (key, r) in targets.iter().step_by(step).take(6) {
+                rt.pointer_move(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
+                settle_frames(&mut rt, &mut t);
+                outlined_shapes(&rt, &format!("{name} hovering {key}"), &mut offenders);
             }
+            rt.pointer_move(-10.0, -10.0);
+            for _ in 0..2 {
+                rt.key(rune::KeyEvent {
+                    key: rune::Key::Tab,
+                    mods: rune::Mods::default(),
+                });
+            }
+            settle_frames(&mut rt, &mut t);
+            outlined_shapes(&rt, &format!("{name} with keyboard focus"), &mut offenders);
+            walked += 1;
         }
+        assert!(walked > 100, "walked {walked} scenes");
+        offenders.sort();
+        offenders.dedup();
         assert!(
             offenders.is_empty(),
-            "only dividers, cutouts and solid selection or speaking rings may draw a line around a shape: {offenders:?}"
+            "only selection, speaking and focus rings, status-dot cutouts and hairline dividers may draw a line around a shape:\n{}",
+            offenders.join("\n")
         );
     }
 

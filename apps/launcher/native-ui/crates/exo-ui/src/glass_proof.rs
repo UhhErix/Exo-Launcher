@@ -1,5 +1,5 @@
 use exo_kit::proof::{Proof, settle};
-use exo_kit::{BG, Ground, Material, RADIUS_PILL, material};
+use exo_kit::{BG, Ground, Material, material};
 use rune::{Color, Cx, El, el};
 
 fn bright_album_backdrop(w: f32, h: f32) -> El {
@@ -96,12 +96,9 @@ fn material_view(s: &MaterialScene, _: &mut Cx<MaterialScene>) -> El {
     } else {
         bright_album_backdrop(s.w, s.h)
     };
-    let mut panel = el()
+    let panel = el()
         .absolute(s.rect[0], s.rect[1])
         .size(s.rect[2], s.rect[3]);
-    if s.material == Material::Control {
-        panel = panel.radius(RADIUS_PILL);
-    }
     el().size(s.w, s.h)
         .fill(BG)
         .child(backdrop)
@@ -189,15 +186,15 @@ fn materials_draw_clean_interiors_over_bright_art_and_keep_white_words_legible()
             24u32,
         ),
         (
-            Material::Tooltip,
-            Ground::Void,
-            [610.0, 420.0, 220.0, 40.0],
-            8,
-        ),
-        (
             Material::Dialog,
             Ground::Void,
             [470.0, 300.0, 500.0, 260.0],
+            24,
+        ),
+        (
+            Material::Raised,
+            Ground::Void,
+            [420.0, 200.0, 600.0, 420.0],
             24,
         ),
         (
@@ -212,6 +209,7 @@ fn materials_draw_clean_interiors_over_bright_art_and_keep_white_words_legible()
             [560.0, 428.0, 320.0, 44.0],
             10,
         ),
+        (Material::Bar, Ground::Art, [130.0, 500.0, 1180.0, 36.0], 10),
         (Material::Header, Ground::Art, [0.0, 0.0, 1440.0, 124.0], 10),
     ];
     for (m, g, rect, inset) in cases {
@@ -234,7 +232,13 @@ fn materials_draw_clean_interiors_over_bright_art_and_keep_white_words_legible()
         );
         assert_eq!(stats.isolated_black, 0, "{m:?} black specks: {stats:?}");
     }
-    for m in [Material::Smoke, Material::Dialog, Material::Header] {
+    for m in [
+        Material::Smoke,
+        Material::Dialog,
+        Material::Header,
+        Material::Control,
+        Material::Bar,
+    ] {
         let scene = MaterialScene {
             w: 400.0,
             h: 240.0,

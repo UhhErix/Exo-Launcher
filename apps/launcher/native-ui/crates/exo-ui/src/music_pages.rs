@@ -2272,6 +2272,7 @@ pub(crate) fn track_row_full(s: &AppState, a: TrackRowArgs<'_>) -> El {
 }
 
 pub(crate) fn playlist_sheet_overlay(s: &AppState, sheet: &PlaylistSheetState, scale: f32) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let creating = sheet.uri.is_none();
     let heading = if creating {
         "New playlist"

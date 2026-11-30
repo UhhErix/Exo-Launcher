@@ -2,7 +2,7 @@ use crate::art::{AmbientHero, CoverTile, Lift, art_image, meta_line, shelf};
 use crate::button::{Btn, Chip, IconBtn, ToolPill, chip_row, discount_tag, was_price};
 use crate::components::{bar_capsule, top_tab};
 use crate::controls::{
-    Segmented, Switch, Tabs, search_field, slider_with_value, text_field, value_field,
+    Segmented, Switch, Tabs, search_field, slider_with_value, text_field_on, value_field_on,
 };
 use crate::icons::{
     icon_check, icon_chevron_right, icon_close, icon_download, icon_folder, icon_grid,
@@ -18,12 +18,12 @@ use crate::material::{Ambient, Ground, HeroHeight, help_look};
 use crate::menu::{
     MenuEntry, MenuItem, menu_rows, menu_section_label, menu_surface, palette_frame, palette_row,
 };
-use crate::slider::slider_track;
+use crate::slider::Slider;
 use crate::tokens::window_glyph_ink;
 use crate::tokens::{
-    BG, CONTROL_GAP, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PAGE_X, PRIMARY_FG, TOP_BAR_H,
-    TOP_BAR_X, bad, fg_secondary, fg_tertiary, focus_ring_color, good, type_control, type_menu,
-    type_section,
+    BG, CONTROL_GAP, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PAGE_X, PRIMARY_FG, TOOLTIP_H,
+    TOP_BAR_H, TOP_BAR_X, bad, fg_secondary, fg_tertiary, focus_ring_color, good, type_control,
+    type_menu, type_section,
 };
 use rune::{Cx, El, Pixels, TextEdit, Vec2, col, el, row, text, text_input};
 
@@ -180,6 +180,7 @@ fn controls_column(s: &Gallery) -> El {
             row()
                 .gap(CONTROL_GAP)
                 .center_y()
+                .pb(TOOLTIP_H + 14.0)
                 .child(
                     ToolPill::new("g-tool-search", "Search", icon_search(16.0, FG))
                         .ground(ground)
@@ -275,19 +276,30 @@ fn controls_column(s: &Gallery) -> El {
                 .gap(14.0)
                 .center_y()
                 .child(
-                    el().w(200.0).child(text_field(
+                    el().w(200.0).child(text_field_on(
                         text_input(&s.name, crate::tokens::type_body())
                             .key("g-name")
                             .label("Collection name")
                             .single_line(),
+                        ground,
                     )),
                 )
-                .child(Switch::new("g-sw-on", "Open Exo when Windows starts", true).build())
-                .child(Switch::new("g-sw-off", "Pause downloads while playing", false).build()),
+                .child(
+                    Switch::new("g-sw-on", "Open Exo when Windows starts", true)
+                        .ground(ground)
+                        .build(),
+                )
+                .child(
+                    Switch::new("g-sw-off", "Pause downloads while playing", false)
+                        .ground(ground)
+                        .build(),
+                ),
         )
         .child(slider_with_value(
-            slider_track("g-slider", "Stage 3", 260.0, 0.31, false, false),
-            value_field("1600", Some("DPI")),
+            Slider::new("g-slider", "Stage 3", 260.0, 0.31)
+                .ground(ground)
+                .build(),
+            value_field_on("1600", Some("DPI"), ground),
         ))
 }
 
@@ -417,7 +429,7 @@ fn art_column(s: &Gallery) -> El {
                 .build(),
         )
         .child(label("Covers"))
-        .child(el().h(250.0).w_full().clip_rounded(0.0).child(shelf(
+        .child(el().h(262.0).w_full().child(shelf(
             "g-shelf",
             vec![
                     CoverTile::new("g-cover-a", "Elden Ring", cover(0))
@@ -650,7 +662,7 @@ pub fn gallery_view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 GalleryGround::Art => "Over game art",
             })
             .font(type_section())
-            .color(FG.alpha(0.55))
+            .color(crate::tokens::fg_on_art_faint())
             .pin(None, None, Some(28.0), Some(14.0)),
         )
         .key("g-root")

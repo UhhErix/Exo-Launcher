@@ -1928,13 +1928,12 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
             .pl(14.0)
             .pr(16.0)
             .gap(18.0)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
             .center_y()
             .child(left)
             .child(center)
             .child(right),
-        Material::Bar,
+        Material::Bar.shaped(exo_kit::Shape::Radius(RADIUS_RAISED)),
         Ground::Void,
     );
 
@@ -2080,9 +2079,7 @@ fn immersion_drawer_panel(s: &AppState, panel: MusicPanel, avail_h: f32, scale: 
             .h(drawer_h)
             .padding(14.0)
             .gap(10.0)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .child(
                 row()
                     .w_full()
@@ -2115,7 +2112,9 @@ fn immersion_drawer_panel(s: &AppState, panel: MusicPanel, avail_h: f32, scale: 
                     .child(body)
                     .exo_scroll_bar(),
             ),
-        Material::Control,
+        Material::Control
+            .shaped(exo_kit::Shape::Radius(RADIUS_RAISED))
+            .clipped(),
         Ground::from_media(!crate::shell::modal_scrim_active(s)),
     )
     .transition(
@@ -2606,13 +2605,13 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
             .px(20.0)
             .py(10.0)
             .gap(6.0)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .justify_center()
             .child(progress)
             .child(controls_row),
-        Material::Control,
+        Material::Control
+            .shaped(exo_kit::Shape::Radius(RADIUS_RAISED))
+            .clipped(),
         imm_backdrop,
     );
 

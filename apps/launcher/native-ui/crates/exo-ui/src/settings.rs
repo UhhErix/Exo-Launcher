@@ -669,6 +669,7 @@ fn reveal_marker(target: String) -> El {
 }
 
 pub fn view(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let at = s.pc.settings_section;
     let tab = at.tab();
     let q = s.pc.settings_query.text.trim().to_string();

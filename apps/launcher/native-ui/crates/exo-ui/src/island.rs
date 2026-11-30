@@ -812,12 +812,10 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
         col()
             .key("island-person-menu")
             .w(scaled(204.0))
-            .radius(RADIUS_COVER)
             .continuous_corners()
-            .clip_rounded(RADIUS_COVER)
             .hit()
             .cursor(Cursor::Default),
-        Material::Smoke,
+        Material::Smoke.shaped(exo_kit::Shape::Radius(RADIUS_COVER)),
         crate::shell::top_bar_backdrop(s),
     )
     .raise()

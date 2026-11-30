@@ -3,9 +3,9 @@ use crate::library_state::gift_key;
 use crate::state::AppState;
 use exo_kit::{
     BG, Btn, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT,
-    Material, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, TOP_BAR_H, Tone, bad,
-    fg_secondary, focus_ring_color, hover_fill, icon_gift, material, popover_transition_for,
-    pressed_fill, scrim_fill, status_dot, type_detail, type_section,
+    Material, PRESS_SCALE, RADIUS_COVER, RADIUS_RAISED, TOP_BAR_H, Tone, bad, fg_secondary,
+    focus_ring_color, hover_fill, icon_gift, material, popover_transition_for, pressed_fill,
+    scrim_fill, status_dot, type_detail, type_section,
 };
 use exo_rpc::StoreGift;
 use rune::{Align, Cursor, El, ScrollFade, ScrollSpec, Side, SurfaceFit, Tx, col, el, row, text};
@@ -35,7 +35,6 @@ pub fn gifts_pill(s: &AppState) -> Option<El> {
             .px(12.0)
             .gap(7.0)
             .center_y()
-            .radius(RADIUS_PILL)
             .hover(hover_fill())
             .press(pressed_fill())
             .hover_motion(MOTION_IN, MOTION_OUT)
@@ -73,12 +72,10 @@ pub fn gifts_popover_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .role("dialog")
             .label("Gifts waiting")
             .w(560.0)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default),
-        Material::Smoke,
+        Material::Smoke.shaped(exo_kit::Shape::Radius(RADIUS_RAISED)),
         exo_kit::Ground::Void,
     )
     .raise()

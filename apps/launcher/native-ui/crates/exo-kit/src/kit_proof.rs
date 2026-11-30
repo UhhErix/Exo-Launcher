@@ -5,7 +5,7 @@ use crate::icons::{icon_check, icon_play, icon_refresh, icon_search, icon_trash}
 use crate::layout::{
     EmptyTone, ListRow, empty_state, list_section, modal_host, page_frame, section_head,
 };
-use crate::material::{EXO_GLASS_POLICY, Ground};
+use crate::material::{EXO_GLASS_POLICY, Ground, Material, material};
 use crate::menu::{ContextMenuSpec, MenuAnchor, MenuEntry, MenuItem, context_menu_layers};
 use crate::proof::{Proof, as_window, out_dir, settle};
 use crate::select::{
@@ -199,7 +199,9 @@ fn chip_view(s: &ChipProbe, _: &mut Cx<ChipProbe>) -> El {
             Chip::new("c-1", "Installed", s.picked == 1)
                 .count("21")
                 .on_press(|st: &mut ChipProbe| st.picked = 1),
-            Chip::new("c-2", "Locked", false).disabled(true).build(),
+            Chip::new("c-2", "Locked", false)
+                .disabled(true)
+                .on_press(|st: &mut ChipProbe| st.picked = 2),
         ]))
 }
 
@@ -215,36 +217,43 @@ fn active_chip_is_white_and_others_take_the_control_fill() {
     rt.frame(1.0);
     assert_eq!(rt.state.picked, 1);
     assert!(has_a11y(&rt, "Installed 21", "Tab"));
+    let (x, y) = rt.find("c-2").expect("c-2");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.1);
+    assert_eq!(rt.state.picked, 1, "a disabled chip never fires");
 }
 
 fn rows_view(_: &(), _: &mut Cx<()>) -> El {
     let long = "Automatically synchronize spatial audio equalization profiles across every connected USB DAC and wireless headset";
     col().w_full().h_full().fill(BG).padding(24.0).child(
-        el().w(460.0).child(
-            list_section(
-                Some("Audio devices"),
-                Some(Btn::quiet("rs-action", "Rescan").build()),
-                vec![
-                    ListRow::new("Short row")
-                        .key("row-short")
-                        .control(Btn::quiet("ctrl-short", "Test").build())
-                        .build(),
-                    ListRow::new(long)
-                        .key("row-long")
-                        .detail(Some(
-                            "Exo reapplies the profile without interrupting audio.",
-                        ))
-                        .control(Btn::primary("ctrl-apply", "Apply").build())
-                        .build(),
-                    ListRow::new("Polling rate")
-                        .key("row-changed")
-                        .changed(Some("Changed from 1000 Hz"))
-                        .control(Switch::new("ctrl-sw", "Polling", true).build())
-                        .build(),
-                ],
+        el().w(460.0)
+            .child(
+                list_section(
+                    Some("Audio devices"),
+                    Some(Btn::quiet("rs-action", "Rescan").build()),
+                    vec![
+                        ListRow::new("Short row")
+                            .key("row-short")
+                            .control(Btn::quiet("ctrl-short", "Test").build())
+                            .build(),
+                        ListRow::new(long)
+                            .key("row-long")
+                            .detail(Some(
+                                "Exo reapplies the profile without interrupting audio.",
+                            ))
+                            .control(Btn::primary("ctrl-apply", "Apply").build())
+                            .build(),
+                        ListRow::new("Polling rate")
+                            .key("row-changed")
+                            .changed(Some("Changed from 1000 Hz"))
+                            .control(Switch::new("ctrl-sw", "Polling", true).build())
+                            .build(),
+                    ],
+                )
+                .key("rows-card"),
             )
-            .key("rows-card"),
-        ),
+            .child(row().child(Btn::primary("ref-apply", "Apply").build())),
     )
 }
 
@@ -261,6 +270,17 @@ fn rows_are_open_with_a_hairline_below_and_controls_keep_their_place() {
     let label = rect(&rt, "row-long-label");
     let apply = rect(&rt, "ctrl-apply");
     assert!(label[0] + label[2] <= apply[0] - ROW_GAP + 1.0);
+    let sub = rect(&rt, "row-long-sub");
+    assert!(
+        sub[0] + sub[2] <= apply[0] - ROW_GAP + 1.0,
+        "the detail never runs under the control: {sub:?} {apply:?}"
+    );
+    let reference = rect(&rt, "ref-apply");
+    assert!(
+        (apply[2] - reference[2]).abs() <= 0.5,
+        "a row's control keeps its natural width: {apply:?} vs {reference:?}"
+    );
+    assert!(((apply[0] + apply[2]) - (card[0] + card[2])).abs() <= 1.0);
     let hairline_below = rt.instances.iter().any(|i| {
         (i.rect[1] - (short[1] + short[3] - 1.0)).abs() <= 1.0
             && i.rect[3] <= 1.01
@@ -340,6 +360,11 @@ fn switch_view(s: &SwitchProbe, _: &mut Cx<SwitchProbe>) -> El {
                 .disabled(true)
                 .on_press(|st: &mut SwitchProbe| st.disabled_hits += 1),
         )
+        .child(
+            Switch::new("sw-cmp", "Compact", false)
+                .compact()
+                .on_press(|st: &mut SwitchProbe| st.on = !st.on),
+        )
 }
 
 #[test]
@@ -347,17 +372,41 @@ fn switch_is_44_by_26_and_disabled_never_fires() {
     let mut rt = runtime(SwitchProbe::default(), switch_view, (400.0, 200.0));
     let r = rect(&rt, "sw");
     assert_eq!((r[2], r[3]), (SWITCH_W, SWITCH_H));
+    assert!(
+        rect(&rt, "sw-cmp")[3] >= 24.0,
+        "a compact switch keeps a 24 px hit"
+    );
     let (x, y) = rt.find("sw").expect("sw");
+    rt.pointer_move(x, y);
     rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
     rt.frame(1.0);
+    assert!(rt.presented_pose("sw").expect("pose").scale() < 1.0);
+    rt.pointer_up(x, y);
+    rt.frame(1.05);
     assert!(rt.state.on);
     let d = rect(&rt, "sw-dis");
+    rt.pointer_move(d[0] + 4.0, d[1] + 4.0);
     rt.pointer_down(d[0] + 4.0, d[1] + 4.0);
-    rt.pointer_up(d[0] + 4.0, d[1] + 4.0);
     rt.frame(1.1);
+    let scale = rt.presented_pose("sw-dis").expect("pose").scale();
+    assert!(
+        (scale - 1.0).abs() < 1e-4,
+        "a disabled switch never scales: {scale}"
+    );
+    rt.pointer_up(d[0] + 4.0, d[1] + 4.0);
+    rt.frame(1.15);
     assert_eq!(rt.state.disabled_hits, 0);
-    assert!(has_a11y(&rt, "Standard", "Switch"));
+    let tree = rt.accessibility_tree();
+    let node = |name: &str| {
+        tree.nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(name) && format!("{:?}", n.role()) == "Switch")
+            .map(|(_, n)| n.clone())
+            .unwrap_or_else(|| panic!("switch {name}"))
+    };
+    assert_eq!(format!("{:?}", node("Standard").toggled()), "Some(True)");
+    assert!(!node("Standard").is_disabled());
+    assert!(node("Locked").is_disabled());
 }
 
 #[derive(Default)]
@@ -365,6 +414,7 @@ struct MenuProbe {
     menu_open: bool,
     select_open: bool,
     picked: String,
+    trigger_hits: usize,
 }
 
 fn menu_view(s: &MenuProbe, cx: &mut Cx<MenuProbe>) -> El {
@@ -377,6 +427,10 @@ fn menu_view(s: &MenuProbe, cx: &mut Cx<MenuProbe>) -> El {
         .child(select_trigger(
             SelectTrigger::new("sel", "Display mode", "Borderless").open(s.select_open),
             |st: &mut MenuProbe, _| st.select_open = !st.select_open,
+        ))
+        .child(select_trigger(
+            SelectTrigger::new("sel-scale", "Sort", "Recent"),
+            |st: &mut MenuProbe, _| st.trigger_hits += 1,
         ));
     if s.menu_open {
         root = root.children(context_menu_layers(ContextMenuSpec {
@@ -451,6 +505,11 @@ fn menus_are_smoke_with_34_rows_and_keep_their_keyboard_paths() {
         .1;
     assert_eq!(format!("{:?}", fav.toggled()), "Some(True)");
     let mut t = 1.0;
+    let off = rect(&rt, "mi-off");
+    rt.pointer_down(off[0] + off[2] * 0.5, off[1] + off[3] * 0.5);
+    rt.pointer_up(off[0] + off[2] * 0.5, off[1] + off[3] * 0.5);
+    settle_at(&mut rt, &mut t);
+    assert!(rt.state.picked.is_empty(), "a disabled row never fires");
     let before = rt.instances.len();
     rt.update(|_, tx| tx.focus("mi-play", true));
     settle_at(&mut rt, &mut t);
@@ -466,6 +525,18 @@ fn menus_are_smoke_with_34_rows_and_keep_their_keyboard_paths() {
     assert_eq!(rt.state.picked, "play");
     assert!(!rt.state.menu_open);
 
+    let (kx, ky) = rt.find("sel-scale").expect("sel-scale");
+    rt.pointer_move(kx, ky);
+    rt.pointer_down(kx, ky);
+    t += 0.5;
+    rt.frame(t);
+    assert!(
+        rt.presented_pose("sel-scale").expect("pose").scale() < 1.0,
+        "the select trigger presses in"
+    );
+    rt.pointer_up(kx, ky);
+    settle_at(&mut rt, &mut t);
+    assert_eq!(rt.state.trigger_hits, 1);
     let (sx, sy) = rt.find("sel").expect("sel");
     rt.pointer_down(sx, sy);
     rt.pointer_up(sx, sy);
@@ -473,11 +544,19 @@ fn menus_are_smoke_with_34_rows_and_keep_their_keyboard_paths() {
     assert!(rt.state.select_open);
     assert_eq!(rect(&rt, "sl-opt-full")[3], MENU_ROW_H);
     assert_eq!(rect(&rt, "sel")[3], CONTROL_H);
+    let before = rt.instances.len();
+    rt.update(|_, tx| tx.focus("sl-opt-full", true));
+    settle_at(&mut rt, &mut t);
+    assert!(
+        rt.instances.len() > before,
+        "keyboard focus on a select option draws a visible indicator"
+    );
 }
 
 #[derive(Default)]
 struct ModalProbe {
     open: bool,
+    short: bool,
 }
 
 fn modal_view(s: &ModalProbe, cx: &mut Cx<ModalProbe>) -> El {
@@ -493,7 +572,7 @@ fn modal_view(s: &ModalProbe, cx: &mut Cx<ModalProbe>) -> El {
             modal_host("m", |st: &mut ModalProbe| st.open = false)
                 .title("Long dialog")
                 .width(560.0)
-                .children((0..40).map(|i| {
+                .children((0..if s.short { 2 } else { 40 }).map(|i| {
                     el().key(format!("m-row-{i}"))
                         .w_full()
                         .h(44.0)
@@ -507,7 +586,9 @@ fn modal_view(s: &ModalProbe, cx: &mut Cx<ModalProbe>) -> El {
 
 #[test]
 fn raised_sheet_clamps_inside_the_window_and_closes_on_escape() {
-    let mut rt = runtime(ModalProbe { open: true }, modal_view, (1280.0, 800.0));
+    let mut rt = runtime(ModalProbe::default(), modal_view, (1280.0, 800.0));
+    rt.update(|s, _| s.open = true);
+    settle(&mut rt);
     let card = rect(&rt, "m");
     assert!(
         card[1] >= TOP_BAR_H && card[1] + card[3] <= 800.0,
@@ -515,19 +596,38 @@ fn raised_sheet_clamps_inside_the_window_and_closes_on_escape() {
     );
     assert_eq!(glass_draws(&rt), 0, "a raised sheet never blurs");
     assert_eq!(fill_of(&rt, "m"), raised());
+    assert!(has_a11y(&rt, "Long dialog", "Dialog"));
+    let elements = rt.elements();
+    let mut up = elements.iter().position(|e| e.focused);
+    let mut inside = false;
+    while let Some(i) = up {
+        inside |= elements[i].key.as_deref() == Some("m");
+        up = elements[i].parent;
+    }
+    assert!(inside, "opening the sheet moves focus into it");
     rt.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::default(),
     });
     settle(&mut rt);
     assert!(!rt.state.open);
+    rt.update(|s, _| {
+        s.open = true;
+        s.short = true;
+    });
+    settle(&mut rt);
+    let short = rect(&rt, "m");
+    assert!(
+        short[3] < 360.0,
+        "a short sheet keeps its natural height: {short:?}"
+    );
 }
 
 #[test]
 fn modal_open_and_close_pass_the_motion_gate() {
     use rune::motion_gate::Run;
     for reduce in [false, true] {
-        let mut rt = runtime(ModalProbe { open: false }, modal_view, (1280.0, 800.0));
+        let mut rt = runtime(ModalProbe::default(), modal_view, (1280.0, 800.0));
         rt.set_system_reduced_motion(reduce);
         let mut run = Run::new(rt, 120.0);
         run.idle(0.5);
@@ -626,80 +726,292 @@ fn over(c: Color, under: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|i| c.a * fg[i] + (1.0 - c.a) * under[i])
 }
 
-#[test]
-fn every_text_level_reads_at_4_5_on_every_stage_surface() {
-    let void = encoded(BG);
-    let raised_px = encoded(raised());
-    let smoke_over_void = over(smoke_tint(), void);
-    let control_on_void = encoded(control_fill());
-    let control_on_raised = encoded(control_fill_raised());
-    let surfaces = [
-        ("Void", void),
-        ("raised", raised_px),
-        ("Smoke over Void", smoke_over_void),
-        ("control on Void", control_on_void),
-        ("control on raised", control_on_raised),
-    ];
-    let levels = [
-        ("primary", encoded(FG)),
-        ("secondary", encoded(fg_secondary())),
-        ("tertiary", encoded(fg_tertiary())),
-    ];
-    for (surface, bg) in surfaces {
-        for (level, fg) in levels {
-            let c = contrast(fg, bg);
-            assert!(c >= 4.5, "{level} on {surface}: {c:.2}:1");
+#[derive(Clone, Copy, Debug)]
+struct GlassRecipe {
+    tone: [f32; 4],
+    tint: [f32; 4],
+}
+
+fn recipe_view(s: &(Material, Ground), _: &mut Cx<(Material, Ground)>) -> El {
+    el().w_full()
+        .h_full()
+        .fill(BG)
+        .child(material(el().size(120.0, 60.0), s.0, s.1))
+}
+
+fn recipe(m: Material, ground: Ground) -> GlassRecipe {
+    let rt = runtime((m, ground), recipe_view, (200.0, 120.0));
+    let sh = rt.liquid_glass_frame().shapes[0];
+    GlassRecipe {
+        tone: sh.tone,
+        tint: sh.tint,
+    }
+}
+
+impl GlassRecipe {
+    fn through(self, backdrop: [f32; 3]) -> [f32; 3] {
+        let [k, q, sat, _] = self.tone;
+        let c = backdrop.map(|v| ((v / 255.0) * k - 0.5) * q + 0.5);
+        let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let c = c.map(|v| (l + (v - l) * sat).clamp(0.0, 1.0));
+        std::array::from_fn(|i| (c[i] * (1.0 - self.tint[3]) + self.tint[i]) * 255.0)
+    }
+}
+
+fn worst_backdrops() -> Vec<[f32; 3]> {
+    let mut out = vec![[255.0; 3], encoded(BG), [0.0; 3]];
+    let steps = [0.0, 64.0, 128.0, 191.0, 255.0];
+    for r in steps {
+        for g in steps {
+            for b in steps {
+                out.push([r, g, b]);
+            }
         }
-        let steps: Vec<f32> = levels.iter().map(|(_, fg)| contrast(*fg, bg)).collect();
-        assert!(
-            steps[0] > steps[1] && steps[1] > steps[2],
-            "levels step down on {surface}"
-        );
     }
-    for (name, status) in [("good", good()), ("warn", warn()), ("bad", bad())] {
-        for (surface, bg) in [
-            ("Void", void),
-            ("raised", raised_px),
-            ("Smoke", smoke_over_void),
-        ] {
-            let c = contrast(encoded(status), bg);
-            assert!(c >= 4.5, "{name} on {surface}: {c:.2}:1");
-        }
-    }
-    let art = on_art_fill();
-    for (backdrop, under) in [("dark art", [20.0; 3]), ("mid-grey art", [128.0; 3])] {
-        let control = over(art, under);
-        let c = contrast(encoded(FG), control);
-        assert!(
-            c >= 4.5,
-            "white on an on-art control over {backdrop}: {c:.2}:1"
-        );
-    }
-    let primary_ink = contrast(encoded(PRIMARY_FG), encoded(FG));
-    assert!(primary_ink >= 15.0);
+    out
+}
+
+struct Surface {
+    name: &'static str,
+    floor: Box<dyn Fn([f32; 3]) -> [f32; 3]>,
+    levels: Vec<(&'static str, Color)>,
+}
+
+fn text_levels() -> [(&'static str, Color); 6] {
+    [
+        ("primary", FG),
+        ("secondary", fg_secondary()),
+        ("tertiary", fg_tertiary()),
+        ("good", good()),
+        ("warn", warn()),
+        ("bad", bad()),
+    ]
+}
+
+fn stage_surfaces() -> Vec<Surface> {
+    let smoke = recipe(Material::Smoke, Ground::Void);
+    let dialog = recipe(Material::Dialog, Ground::Art);
+    let header = recipe(Material::Header, Ground::Art);
+    let control = recipe(Material::Control, Ground::Art);
+    let bar = recipe(Material::Bar, Ground::Art);
+    let all = text_levels().to_vec();
+    let primary = vec![("primary", FG)];
+    let on_glass = vec![("primary", FG), ("muted", Ground::Glass.muted_ink())];
+    let on_rows = vec![("primary", FG), ("secondary", fg_secondary())];
+    let solid = |c: Color| Box::new(move |_: [f32; 3]| encoded(c)) as Box<dyn Fn(_) -> _>;
+    let on = |under: Box<dyn Fn([f32; 3]) -> [f32; 3]>, top: Color| {
+        Box::new(move |b: [f32; 3]| over(top, under(b))) as Box<dyn Fn(_) -> _>
+    };
+    let glass = |r: GlassRecipe| Box::new(move |b: [f32; 3]| r.through(b)) as Box<dyn Fn(_) -> _>;
+    vec![
+        Surface {
+            name: "Void",
+            floor: solid(BG),
+            levels: all.clone(),
+        },
+        Surface {
+            name: "raised sheet",
+            floor: solid(raised()),
+            levels: all.clone(),
+        },
+        Surface {
+            name: "control on Void",
+            floor: solid(control_fill()),
+            levels: vec![
+                ("primary", FG),
+                ("secondary", fg_secondary()),
+                ("tertiary", fg_tertiary()),
+            ],
+        },
+        Surface {
+            name: "hovered control on Void",
+            floor: on(solid(control_fill()), control_hover()),
+            levels: vec![("primary", FG), ("muted", Ground::Void.muted_ink())],
+        },
+        Surface {
+            name: "hovered control on raised",
+            floor: on(solid(control_fill_raised()), control_hover()),
+            levels: vec![("primary", FG), ("muted", Ground::Raised.muted_ink())],
+        },
+        Surface {
+            name: "Smoke",
+            floor: glass(smoke),
+            levels: all.clone(),
+        },
+        Surface {
+            name: "Smoke dialog over art",
+            floor: glass(dialog),
+            levels: all.clone(),
+        },
+        Surface {
+            name: "hovered row in Smoke",
+            floor: on(glass(smoke), hover_fill()),
+            levels: on_rows.clone(),
+        },
+        Surface {
+            name: "hovered danger row in Smoke",
+            floor: on(glass(smoke), danger_hover_fill()),
+            levels: vec![("bad", bad())],
+        },
+        Surface {
+            name: "control on Smoke",
+            floor: on(glass(smoke), Ground::Glass.control_fill()),
+            levels: on_glass.clone(),
+        },
+        Surface {
+            name: "hovered control on Smoke",
+            floor: on(
+                on(glass(smoke), Ground::Glass.control_fill()),
+                Ground::Glass.control_hover(),
+            ),
+            levels: on_glass.clone(),
+        },
+        Surface {
+            name: "destructive control on Smoke",
+            floor: on(glass(smoke), danger_hover_fill()),
+            levels: vec![("bad", bad())],
+        },
+        Surface {
+            name: "hovered destructive control on Smoke",
+            floor: on(on(glass(smoke), danger_hover_fill()), primary_hover_fill()),
+            levels: vec![("bad", bad())],
+        },
+        Surface {
+            name: "tooltip",
+            floor: on(Box::new(|b| b), smoke_still()),
+            levels: vec![("primary", FG), ("keycap", fg_tertiary())],
+        },
+        Surface {
+            name: "scroll header glass",
+            floor: glass(header),
+            levels: vec![
+                ("primary", FG),
+                ("secondary", fg_secondary()),
+                ("tertiary", fg_tertiary()),
+            ],
+        },
+        Surface {
+            name: "on-art control",
+            floor: glass(control),
+            levels: primary.clone(),
+        },
+        Surface {
+            name: "hovered on-art control",
+            floor: on(glass(control), on_art_hover()),
+            levels: primary.clone(),
+        },
+        Surface {
+            name: "pressed on-art control",
+            floor: on(glass(control), on_art_pressed()),
+            levels: primary.clone(),
+        },
+        Surface {
+            name: "on-art fill without blur",
+            floor: on(Box::new(|b| b), on_art_fill()),
+            levels: primary.clone(),
+        },
+        Surface {
+            name: "bar capsule over art",
+            floor: glass(bar),
+            levels: primary.clone(),
+        },
+        Surface {
+            name: "hovered bar tab over art",
+            floor: on(glass(bar), hover_fill()),
+            levels: primary,
+        },
+    ]
 }
 
 #[test]
-fn smoke_over_void_renders_at_the_css_value_on_the_gpu() {
-    fn view(_: &(), _: &mut Cx<()>) -> El {
-        el().w_full()
-            .h_full()
-            .fill(BG)
-            .child(crate::material::smoke(
-                el().key("smoke").absolute(20.0, 20.0).size(200.0, 120.0),
-            ))
+fn every_text_level_a_surface_carries_reads_at_4_5_over_white_art_and_void() {
+    let mut failures = Vec::new();
+    for surface in stage_surfaces() {
+        for backdrop in worst_backdrops() {
+            let floor = (surface.floor)(backdrop);
+            for (level, ink) in &surface.levels {
+                let c = contrast(encoded(*ink), floor);
+                if c < 4.5 {
+                    failures.push(format!(
+                        "{level} on {} over {backdrop:?} (floor {floor:.0?}): {c:.2}:1",
+                        surface.name
+                    ));
+                }
+            }
+        }
     }
-    let mut proof = Proof::new();
-    let mut rt = Proof::runtime((), view, (240.0, 160.0), 1.0);
-    settle(&mut rt);
-    let px = proof.render(&mut rt, (240, 160));
-    let inside = crate::proof::pixel(&px, 240, 120, 80);
-    let want = crate::proof::srgb_over([30, 30, 30], 0.70, [7, 7, 7]);
-    for c in 0..3 {
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    let white = [255.0; 3];
+    for surface in stage_surfaces() {
+        let floor = (surface.floor)(white);
+        let steps: Vec<f32> = surface
+            .levels
+            .iter()
+            .filter(|(l, _)| matches!(*l, "primary" | "secondary" | "tertiary"))
+            .map(|(_, ink)| contrast(encoded(*ink), floor))
+            .collect();
         assert!(
-            inside[c].abs_diff(want[c]) <= 2,
-            "Smoke over Void drew {inside:?}, CSS draws {want:?}"
+            steps.windows(2).all(|w| w[0] > w[1]),
+            "levels step down on {}",
+            surface.name
         );
+    }
+    assert!(contrast(encoded(PRIMARY_FG), encoded(FG)) >= 15.0);
+    assert!(contrast(encoded(PRIMARY_FG), over(primary_hover_fill(), encoded(FG))) >= 12.0);
+    assert!(contrast(encoded(PRIMARY_FG), over(primary_press_fill(), encoded(FG))) >= 10.0);
+}
+
+#[test]
+fn markdown_and_status_tokens_read_on_their_surfaces() {
+    let block = encoded(md_code_block_bg());
+    let inline = over(md_code_bg(), encoded(BG));
+    assert!(contrast(encoded(md_code_comment()), block) >= 4.5);
+    assert!(contrast(encoded(md_code_fg()), block) >= 7.0);
+    assert!(contrast(encoded(md_code_fg()), inline) >= 7.0);
+    assert!(contrast(encoded(md_code_keyword()), block) >= 7.0);
+    assert!(contrast(encoded(md_mention_fg()), over(md_mention_bg(), encoded(BG))) >= 4.5);
+    assert!(contrast(encoded(md_link_fg()), encoded(BG)) >= 7.0);
+    for (name, c) in [
+        ("voice speaking", voice_speaking()),
+        ("recording", recording()),
+    ] {
+        assert!(contrast(encoded(c), encoded(BG)) >= 4.5, "{name}");
+    }
+}
+
+fn material_over_view(s: &(Material, Ground, Color), _: &mut Cx<(Material, Ground, Color)>) -> El {
+    el().w_full().h_full().fill(s.2).child(material(
+        el().key("probe").absolute(20.0, 20.0).size(200.0, 120.0),
+        s.0,
+        s.1,
+    ))
+}
+
+#[test]
+fn glass_recipes_render_their_modelled_colour_on_the_gpu() {
+    let mut proof = Proof::new();
+    for (m, g) in [
+        (Material::Smoke, Ground::Void),
+        (Material::Control, Ground::Art),
+        (Material::Bar, Ground::Art),
+        (Material::Header, Ground::Art),
+    ] {
+        let model = recipe(m, g);
+        for under in [Color::WHITE, BG, srgb(200, 80, 40, 1.0)] {
+            let mut rt = Proof::runtime((m, g, under), material_over_view, (240.0, 160.0), 1.0);
+            rt.set_glass_policy(EXO_GLASS_POLICY);
+            settle(&mut rt);
+            let px = proof.render(&mut rt, (240, 160));
+            let inside = crate::proof::pixel(&px, 240, 120, 80);
+            let want = model.through(encoded(under));
+            for c in 0..3 {
+                assert!(
+                    (f32::from(inside[c]) - want[c]).abs() <= 2.5,
+                    "{m:?} over {:?} drew {inside:?}, the model says {want:.1?}",
+                    encoded(under)
+                );
+            }
+        }
     }
 }
 
@@ -758,56 +1070,120 @@ fn synthetic_cover(seed: u32) -> rune::Pixels {
 #[test]
 fn gallery_glass_stays_inside_the_blur_budget_and_off_void_controls() {
     let mut proof = Proof::new();
-    let mut void = gallery_runtime(GalleryGround::Void, (1920, 1200));
-    proof.render(&mut void, (1920, 1200));
-    let void_stats = proof.glass_stats();
-    let mut art = gallery_runtime(GalleryGround::Art, (1920, 1200));
-    proof.render(&mut art, (1920, 1200));
-    let art_stats = proof.glass_stats();
-    assert!(
-        void_stats.epochs <= EXO_MAX_BACKDROP_BLURS,
-        "void band captures: {void_stats:?}"
-    );
-    assert!(
-        art_stats.epochs <= EXO_MAX_BACKDROP_BLURS,
-        "art band captures: {art_stats:?}"
-    );
-    assert!(
-        art_stats.shapes > void_stats.shapes,
-        "controls over art blur, over Void they do not: art {art_stats:?} void {void_stats:?}"
-    );
-    let void_controls_blurring = void
-        .elements()
-        .into_iter()
-        .filter(|e| e.role == "button" && e.key.as_deref().is_some_and(|k| k.starts_with("g-")))
-        .count();
-    assert!(void_controls_blurring > 0);
-    assert!(
-        void_stats.shapes <= 16,
-        "over Void only the bar capsules and floating layers blur: {void_stats:?}"
-    );
+    let floating = [
+        "g-menu",
+        "g-submenu",
+        "g-palette",
+        "g-toast-dl",
+        "g-toast-ok",
+        "g-toast-err",
+        "g-pending",
+        "g-popover",
+        "g-select-list",
+        "g-header-scrolled-glass",
+    ];
+    let near = |a: [f32; 4], b: [f32; 4]| (0..4).all(|i| (a[i] - b[i]).abs() <= 1.0);
+    for ground in [GalleryGround::Void, GalleryGround::Art] {
+        let mut rt = gallery_runtime(ground, (1920, 1200));
+        proof.render(&mut rt, (1920, 1200));
+        let stats = proof.glass_stats();
+        assert!(
+            stats.epochs <= EXO_MAX_BACKDROP_BLURS,
+            "{ground:?} band captures: {stats:?}"
+        );
+        let shapes: Vec<[f32; 4]> = rt
+            .liquid_glass_frame()
+            .shapes
+            .iter()
+            .map(|s| s.rect)
+            .collect();
+        let floating_rects: Vec<[f32; 4]> = floating.iter().map(|k| rect(&rt, k)).collect();
+        let controls: Vec<(String, [f32; 4])> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                [
+                    "button",
+                    "switch",
+                    "slider",
+                    "radiogroup",
+                    "combobox",
+                    "tab",
+                ]
+                .contains(&&*e.role)
+                    && e.key.as_deref().is_some_and(|k| k.starts_with("g-"))
+            })
+            .filter_map(|e| {
+                let k = e.key.clone()?;
+                Some((k.clone(), rect(&rt, &k)))
+            })
+            .collect();
+        assert!(!controls.is_empty());
+        for f in &floating_rects {
+            assert!(
+                shapes.iter().any(|s| near(*s, *f)),
+                "{ground:?}: floating layer at {f:?} does not blur"
+            );
+        }
+        let control_shapes: Vec<&String> = controls
+            .iter()
+            .filter(|(_, r)| shapes.iter().any(|s| near(*s, *r)))
+            .map(|(k, _)| k)
+            .collect();
+        match ground {
+            GalleryGround::Void => {
+                assert!(
+                    control_shapes.is_empty(),
+                    "controls blur over Void: {control_shapes:?}"
+                );
+                assert_eq!(
+                    shapes.len(),
+                    floating.len(),
+                    "over Void only the floating layers blur: {shapes:?}"
+                );
+            }
+            GalleryGround::Art => {
+                for k in ["g-hero-details", "g-sessions", "g-select", "g-dpi"] {
+                    assert!(
+                        control_shapes.iter().any(|c| c.as_str() == k),
+                        "{k} has on-art glass over art"
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn ring_around(inner: [f32; 4], gap: f32, width: f32) -> [f32; 4] {
+    let g = gap + width;
+    [
+        inner[0] - g,
+        inner[1] - g,
+        inner[2] + 2.0 * g,
+        inner[3] + 2.0 * g,
+    ]
 }
 
 #[test]
 fn gallery_emits_no_border_outside_rings_and_dividers() {
     for ground in [GalleryGround::Void, GalleryGround::Art] {
         let rt = gallery_runtime(ground, (1920, 1200));
-        let ring_owners = ["g-cover-a", "g-cover-b"];
+        let rings: Vec<[f32; 4]> = ["g-cover-a-tile", "g-cover-b-tile"]
+            .iter()
+            .map(|k| ring_around(rect(&rt, k), ART_RING_GAP, ART_RING_WIDTH))
+            .collect();
         let mut offenders = Vec::new();
         for inst in &rt.instances {
-            let is_rect = inst.params[1] == KIND_RECT;
             let width = inst.params[0];
-            if !is_rect || width <= 0.0 || inst.border[3] <= 0.0 {
+            if inst.params[1] != KIND_RECT || width <= 0.0 || inst.border[3] <= 0.0 {
                 continue;
             }
-            let ring = ring_owners.iter().any(|k| {
-                rt.presented(k).is_some_and(|(r, _)| {
-                    let out = ART_RING_GAP + ART_RING_WIDTH;
-                    inst.rect[2] > r[2] + out && inst.rect[3] > r[3] + out
-                })
-            });
-            if !ring {
-                offenders.push((inst.rect, width, inst.border));
+            let selection_ring = (width - ART_RING_WIDTH).abs() < 0.15
+                && rings
+                    .iter()
+                    .any(|r| (0..4).all(|i| (inst.rect[i] - r[i]).abs() <= 1.5));
+            if !selection_ring {
+                offenders.push((inst.params[1], inst.rect, width, inst.border));
             }
         }
         assert!(
@@ -899,4 +1275,604 @@ fn section_head_is_a_label_on_a_ten_percent_hairline() {
     });
     assert!(line, "section header sits on a 10% hairline");
     let _ = Ground::Void;
+}
+
+fn progress_probe_view(_: &(), _: &mut Cx<()>) -> El {
+    col()
+        .w_full()
+        .h_full()
+        .fill(BG)
+        .padding(24.0)
+        .gap(16.0)
+        .child(crate::components::progress_bar(200.0, 0.5).key("pb-fixed"))
+        .child(
+            el().w(300.0)
+                .child(crate::components::progress_bar_fill(0.4).key("pb-frac-300")),
+        )
+        .child(
+            el().w(500.0)
+                .child(crate::components::activity_bar(Some(0.25)).key("pb-frac-500")),
+        )
+        .child(
+            el().w(400.0)
+                .child(crate::components::activity_bar(None).key("pb-indet")),
+        )
+}
+
+#[test]
+fn progress_bar_fraction_fills_parent_width_and_uses_track_fill() {
+    let rt = runtime((), progress_probe_view, (600.0, 240.0));
+    let fixed = rect(&rt, "pb-fixed");
+    assert_eq!((fixed[2], fixed[3]), (200.0, PROGRESS_H));
+    assert_eq!(fill_of(&rt, "pb-fixed"), track_fill());
+    let fill_of_width = |r: [f32; 4], w: f32| {
+        rt.instances.iter().any(|i| {
+            (i.rect[0] - r[0]).abs() <= 0.75
+                && (i.rect[1] - r[1]).abs() <= 0.75
+                && (i.rect[3] - PROGRESS_H).abs() <= 0.75
+                && (i.rect[2] - w).abs() <= 1.0
+        })
+    };
+    let r300 = rect(&rt, "pb-frac-300");
+    assert_eq!((r300[2], r300[3]), (300.0, PROGRESS_H));
+    assert!(fill_of_width(r300, 120.0), "0.4 of 300 px draws 120 px");
+    let r500 = rect(&rt, "pb-frac-500");
+    assert!(fill_of_width(r500, 125.0), "0.25 of 500 px draws 125 px");
+    assert_eq!(rect(&rt, "pb-indet")[2], 400.0);
+    assert!(has_a11y(&rt, "Progress", "ProgressIndicator"));
+}
+
+#[test]
+fn page_frame_non_scrollable_grows_full_height_children() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        page_frame("Devices")
+            .key("pf-non-scroll")
+            .scrollable(false)
+            .child(el().key("pf-fill-body").w_full().grow(1.0).min_h(0.0))
+            .build()
+    }
+    let rt = runtime((), view, (1280.0, 800.0));
+    let body = rect(&rt, "pf-fill-body");
+    assert!(body[3] > 500.0, "the child fills the page: {body:?}");
+    assert!(
+        (body[1] + body[3] - (800.0 - PAGE_BOTTOM)).abs() <= 1.5,
+        "the child reaches the bottom gutter: {body:?}"
+    );
+}
+
+#[derive(Default)]
+struct SizeProbe {
+    hits: usize,
+}
+
+fn icon_size_view(_: &SizeProbe, _: &mut Cx<SizeProbe>) -> El {
+    row()
+        .w_full()
+        .h_full()
+        .fill(BG)
+        .padding(24.0)
+        .gap(12.0)
+        .child(
+            IconBtn::primary("play-40", "Play", icon_play(18.0, PRIMARY_FG))
+                .size_px(40.0)
+                .on_press(|s: &mut SizeProbe| s.hits += 1),
+        )
+        .child(
+            IconBtn::primary("play-44", "Play big", icon_play(20.0, PRIMARY_FG))
+                .size_px(44.0)
+                .disabled(true)
+                .on_press(|s: &mut SizeProbe| s.hits += 10),
+        )
+}
+
+#[test]
+fn icon_btn_size_px_renders_custom_diameter_and_gates_disabled() {
+    let mut rt = runtime(SizeProbe::default(), icon_size_view, (400.0, 160.0));
+    let r40 = rect(&rt, "play-40");
+    let r44 = rect(&rt, "play-44");
+    assert_eq!((r40[2], r40[3]), (40.0, 40.0));
+    assert_eq!((r44[2], r44[3]), (44.0, 44.0));
+    for r in [r40, r44] {
+        rt.pointer_down(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
+        rt.pointer_up(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
+        settle(&mut rt);
+    }
+    assert_eq!(rt.state.hits, 1);
+}
+
+#[test]
+fn list_row_derives_text_keys_from_row_key_and_keeps_unkeyed_keys() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        col()
+            .w_full()
+            .h_full()
+            .fill(BG)
+            .padding(24.0)
+            .child(list_section(
+                Some("Audio"),
+                None,
+                vec![
+                    ListRow::new("Volume")
+                        .key("aud-output-vol")
+                        .detail(Some("Speakers"))
+                        .build(),
+                    ListRow::new("Volume")
+                        .key("aud-mic-vol")
+                        .detail(Some("Microphone"))
+                        .build(),
+                    ListRow::new("Legacy row")
+                        .detail(Some("Unkeyed subtitle"))
+                        .build(),
+                ],
+            ))
+    }
+    let rt = runtime((), view, (800.0, 400.0));
+    let out_l = rect(&rt, "aud-output-vol-label");
+    let mic_l = rect(&rt, "aud-mic-vol-label");
+    assert!(rt.presented("aud-output-vol-sub").is_some());
+    assert!(rt.presented("aud-mic-vol-sub").is_some());
+    assert!(mic_l[1] > out_l[1] + 20.0);
+    assert!(rt.presented("set-label-Volume").is_none());
+    assert!(rt.presented("set-label-Legacy row").is_some());
+    assert!(rt.presented("set-sub-Legacy row").is_some());
+}
+
+#[derive(Default)]
+struct CoverProbe {
+    opened: usize,
+    played: usize,
+}
+
+fn cover_view(_: &CoverProbe, cx: &mut Cx<CoverProbe>) -> El {
+    cx.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
+    let art = || el().w_full().h_full().fill(placeholder_fill());
+    row()
+        .w_full()
+        .h_full()
+        .fill(BG)
+        .padding(40.0)
+        .gap(40.0)
+        .child(el().key("before").focusable(true).size(10.0, 10.0))
+        .child(
+            crate::art::CoverTile::new("cover", "Elden Ring", art())
+                .width(150.0)
+                .selected(true)
+                .play(
+                    Btn::primary("cover-play", "Play").on_press(|s: &mut CoverProbe| s.played += 1),
+                )
+                .on_press(|s: &mut CoverProbe| s.opened += 1),
+        )
+}
+
+#[test]
+fn cover_tile_is_a_group_whose_art_and_play_are_sibling_controls() {
+    let mut rt = runtime(CoverProbe::default(), cover_view, (600.0, 400.0));
+    let tree = rt.accessibility_tree();
+    let role = |name: &str| {
+        tree.nodes
+            .iter()
+            .filter(|(_, n)| n.label() == Some(name))
+            .map(|(id, n)| (*id, format!("{:?}", n.role())))
+            .collect::<Vec<_>>()
+    };
+    let roles: Vec<String> = role("Elden Ring").into_iter().map(|(_, r)| r).collect();
+    assert!(roles.contains(&"Group".to_string()), "{roles:?}");
+    assert!(roles.contains(&"Button".to_string()), "{roles:?}");
+    let surface = rt
+        .elements()
+        .into_iter()
+        .position(|e| e.key.as_deref() == Some("cover"))
+        .expect("cover surface");
+    let play = rt
+        .elements()
+        .into_iter()
+        .position(|e| e.key.as_deref() == Some("cover-play"))
+        .expect("play");
+    let elements = rt.elements();
+    let mut up = elements[play].parent;
+    while let Some(p) = up {
+        assert_ne!(p, surface, "Play must not sit inside the cover's button");
+        up = elements[p].parent;
+    }
+    rt.key(KeyEvent {
+        key: Key::Tab,
+        mods: Mods::default(),
+    });
+    rt.key(KeyEvent {
+        key: Key::Tab,
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    let focused: Vec<Option<String>> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.focused)
+        .map(|e| e.key)
+        .collect();
+    assert_eq!(
+        focused,
+        vec![Some("cover".to_string())],
+        "Tab reaches the cover"
+    );
+    rt.key(KeyEvent {
+        key: Key::Text(" ".into()),
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    assert_eq!(rt.state.opened, 1, "Space opens the focused cover");
+    rt.key(KeyEvent {
+        key: Key::Tab,
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    let focused: Vec<Option<String>> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.focused)
+        .map(|e| e.key)
+        .collect();
+    assert_eq!(
+        focused,
+        vec![Some("cover-play".to_string())],
+        "Play is its own Tab stop after the cover"
+    );
+    rt.key(KeyEvent {
+        key: Key::Text(" ".into()),
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    assert_eq!((rt.state.opened, rt.state.played), (1, 1));
+    rt.key(KeyEvent {
+        key: Key::Tab,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    settle(&mut rt);
+    let tile = rect(&rt, "cover-tile");
+    let selection = ART_RING_GAP + ART_RING_WIDTH;
+    let rings: Vec<[f32; 4]> = rt
+        .instances
+        .iter()
+        .filter(|i| i.params[1] == KIND_RECT && i.params[0] > 0.0 && i.border[3] > 0.5)
+        .map(|i| i.rect)
+        .collect();
+    let outside = |g: f32| {
+        rings.iter().any(|r| {
+            (r[0] - (tile[0] - g)).abs() <= 1.5 && (r[2] - (tile[2] + 2.0 * g)).abs() <= 3.0
+        })
+    };
+    assert!(outside(selection), "the selection ring stays: {rings:?}");
+    assert!(
+        outside(selection + FOCUS_RING_OFFSET + FOCUS_RING_WIDTH),
+        "the focus ring sits outside the selection ring: {rings:?}"
+    );
+}
+
+struct FieldProbe {
+    name: TextEdit,
+    query: TextEdit,
+}
+
+fn field_view(s: &FieldProbe, _: &mut Cx<FieldProbe>) -> El {
+    col()
+        .w_full()
+        .h_full()
+        .fill(BG)
+        .padding(24.0)
+        .gap(12.0)
+        .child(crate::controls::text_field(
+            rune::text_input(&s.name, type_body())
+                .key("tf")
+                .label("Collection name")
+                .single_line(),
+        ))
+        .child(search_field("sf", &s.query, "Search your games").build())
+}
+
+#[test]
+fn text_fields_expose_one_named_textbox_each() {
+    let rt = runtime(
+        FieldProbe {
+            name: TextEdit::new(""),
+            query: TextEdit::new(""),
+        },
+        field_view,
+        (500.0, 200.0),
+    );
+    let tree = rt.accessibility_tree();
+    let boxes: Vec<Option<String>> = tree
+        .nodes
+        .iter()
+        .filter(|(_, n)| {
+            ["TextInput", "SearchInput", "MultilineTextInput"]
+                .contains(&format!("{:?}", n.role()).as_str())
+        })
+        .map(|(_, n)| n.label().map(str::to_string))
+        .collect();
+    assert_eq!(
+        boxes,
+        vec![
+            Some("Collection name".to_string()),
+            Some("Search your games".to_string())
+        ],
+        "{boxes:?}"
+    );
+}
+
+#[test]
+fn reduced_motion_turns_kit_transitions_off() {
+    set_motion_reduced(true);
+    let off = [
+        crate::components::popover_transition(),
+        crate::components::modal_card_transition(),
+        crate::components::scale_enter(0.97, rune::Vec2::new(0.5, 0.5)),
+    ];
+    set_motion_reduced(false);
+    for t in off {
+        assert_eq!(t.springs, rune::SpringPair::NONE);
+    }
+    assert_ne!(
+        crate::components::popover_transition().springs,
+        rune::SpringPair::NONE
+    );
+}
+
+#[derive(Default)]
+struct FocusProbe {
+    on: bool,
+}
+
+fn focus_view(s: &FocusProbe, cx: &mut Cx<FocusProbe>) -> El {
+    cx.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
+    row()
+        .w_full()
+        .h_full()
+        .fill(BG)
+        .padding(40.0)
+        .gap(40.0)
+        .child(el().key("before").focusable(true).size(10.0, 10.0))
+        .child(Switch::new("sw", "Pill", s.on).on_press(|st: &mut FocusProbe| st.on = !st.on))
+}
+
+#[test]
+fn focus_rings_follow_the_control_shape_with_a_dark_inner_ring() {
+    let mut rt = runtime(FocusProbe::default(), focus_view, (400.0, 160.0));
+    for _ in 0..2 {
+        rt.key(KeyEvent {
+            key: Key::Tab,
+            mods: Mods::default(),
+        });
+    }
+    settle(&mut rt);
+    let sw = rect(&rt, "sw");
+    let ring_at = |g: f32| {
+        rt.instances.iter().find(|i| {
+            i.params[1] == KIND_RECT
+                && i.params[0] > 0.0
+                && i.border[3] > 0.5
+                && (i.rect[0] - (sw[0] - g)).abs() <= 1.0
+                && (i.rect[2] - (sw[2] + 2.0 * g)).abs() <= 1.0
+        })
+    };
+    let white = ring_at(FOCUS_RING_OFFSET + FOCUS_RING_WIDTH).expect("white focus ring");
+    assert!(white.border[0] > 0.9, "white: {:?}", white.border);
+    assert!(
+        white.radii[0] >= white.rect[3] * 0.5 - 0.5,
+        "a pill switch gets a pill ring: {:?} {:?}",
+        white.radii,
+        white.rect
+    );
+    let dark = ring_at(FOCUS_RING_WIDTH).expect("dark inner ring");
+    assert!(dark.border[0] < 0.05, "dark: {:?}", dark.border);
+}
+
+fn dialog_view(g: &Ground, _: &mut Cx<Ground>) -> El {
+    el().w_full().h_full().fill(BG).child(
+        crate::layout::ConfirmDialog::new(
+            "dlg",
+            "Uninstall?",
+            "Uninstall",
+            |_: &mut Ground, _| {},
+            |_: &mut Ground, _| {},
+        )
+        .ground(*g)
+        .card(),
+    )
+}
+
+#[test]
+fn dialogs_blur_the_room_behind_them_and_never_plain_black() {
+    let over_art = runtime(Ground::Art, dialog_view, (600.0, 300.0));
+    assert!(glass_draws(&over_art) > 0);
+    let over_void = runtime(Ground::Void, dialog_view, (600.0, 300.0));
+    assert_eq!(glass_draws(&over_void), 0);
+}
+
+#[test]
+fn controls_built_inside_a_raised_scope_take_the_raised_fill() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        let raised_btn = {
+            let _ground = crate::material::GroundScope::enter(Ground::Raised);
+            Btn::quiet("in-sheet", "Reset").build()
+        };
+        col()
+            .w_full()
+            .h_full()
+            .fill(BG)
+            .padding(24.0)
+            .gap(12.0)
+            .child(raised_btn)
+            .child(Btn::quiet("on-page", "Reset").build())
+    }
+    let rt = runtime((), view, (400.0, 200.0));
+    assert_eq!(fill_of(&rt, "in-sheet"), control_fill_raised());
+    assert_eq!(fill_of(&rt, "on-page"), control_fill());
+}
+
+#[derive(Default)]
+struct KeyProbe {
+    hits: usize,
+}
+
+fn key_view(_: &KeyProbe, cx: &mut Cx<KeyProbe>) -> El {
+    cx.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
+    col()
+        .w_full()
+        .h_full()
+        .fill(BG)
+        .padding(24.0)
+        .gap(12.0)
+        .child(Btn::primary("k-save", "Save").on_press(|s: &mut KeyProbe| s.hits += 1))
+        .child(
+            row()
+                .gap(8.0)
+                .child(Btn::primary("k-ref", "Save").build())
+                .child(crate::components::primary_button("k-alias", "Save", None))
+                .child(
+                    IconBtn::quiet("k-icon-ref", "Refresh", icon_refresh(16.0, FG))
+                        .size_px(28.0)
+                        .build(),
+                )
+                .child(crate::components::quiet_icon_button(
+                    "k-icon-alias",
+                    "Refresh",
+                    28.0,
+                    icon_refresh(16.0, FG),
+                    false,
+                )),
+        )
+}
+
+#[test]
+fn focused_buttons_press_on_space_and_the_aliases_are_the_kit_button() {
+    let mut rt = runtime(KeyProbe::default(), key_view, (600.0, 200.0));
+    rt.key(KeyEvent {
+        key: Key::Tab,
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    rt.key(KeyEvent {
+        key: Key::Text(" ".into()),
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    assert_eq!(rt.state.hits, 1, "Space presses the focused button");
+    for (alias, kit) in [("k-alias", "k-ref"), ("k-icon-alias", "k-icon-ref")] {
+        let (a, k) = (rect(&rt, alias), rect(&rt, kit));
+        assert_eq!((a[2], a[3]), (k[2], k[3]), "{alias} matches {kit}");
+        assert_eq!(fill_of(&rt, alias), fill_of(&rt, kit), "{alias} fill");
+    }
+}
+
+#[derive(Default)]
+struct ClearProbe {
+    query: TextEdit,
+    cleared: usize,
+    retries: usize,
+}
+
+fn clear_view(s: &ClearProbe, _: &mut Cx<ClearProbe>) -> El {
+    col()
+        .w_full()
+        .h_full()
+        .fill(BG)
+        .padding(24.0)
+        .gap(12.0)
+        .child(
+            search_field("cq", &s.query, "Search music")
+                .placeholder("Search")
+                .clear_key("cq-custom-clear")
+                .width(260.0)
+                .on_edit_with_clear(
+                    |st: &mut ClearProbe| &mut st.query,
+                    |st: &mut ClearProbe| {
+                        st.query.text.clear();
+                        st.query.sync_invariants();
+                        st.cleared += 1;
+                    },
+                ),
+        )
+        .child(crate::layout::status_dot(crate::layout::Tone::Good, 10.0, None).key("dot"))
+        .child(empty_state(
+            "Couldn't load captures",
+            Some("Exo couldn't read the captures folder."),
+            None,
+            EmptyTone::Error,
+            vec![
+                Btn::quiet("es-retry", "Try again").on_press(|st: &mut ClearProbe| st.retries += 1),
+            ],
+        ))
+}
+
+#[test]
+fn search_takes_a_custom_clear_and_empty_states_keep_their_action() {
+    let mut rt = runtime(
+        ClearProbe {
+            query: TextEdit::new("Daft Punk"),
+            ..ClearProbe::default()
+        },
+        clear_view,
+        (600.0, 500.0),
+    );
+    let clear = rect(&rt, "cq-custom-clear");
+    assert!(clear[2] >= 24.0 && clear[3] >= 24.0, "{clear:?}");
+    rt.pointer_down(clear[0] + clear[2] * 0.5, clear[1] + clear[3] * 0.5);
+    rt.pointer_up(clear[0] + clear[2] * 0.5, clear[1] + clear[3] * 0.5);
+    settle(&mut rt);
+    assert!(rt.state.query.text.is_empty());
+    assert_eq!(rt.state.cleared, 1);
+    let dot = rect(&rt, "dot");
+    assert_eq!((dot[2], dot[3]), (10.0, 10.0));
+    let (x, y) = rt.find("es-retry").expect("retry");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert_eq!(rt.state.retries, 1);
+}
+
+fn hover_rows_view(_: &(), _: &mut Cx<()>) -> El {
+    col().w_full().h_full().fill(BG).padding(40.0).child(
+        el().w(500.0).child(list_section(
+            Some("Library"),
+            None,
+            ["Show hidden games", "Group by store", "Compact covers"]
+                .iter()
+                .enumerate()
+                .map(|(i, label)| {
+                    ListRow::new(*label)
+                        .key(format!("hr-{i}"))
+                        .interactive(true)
+                        .build()
+                })
+                .collect(),
+        )),
+    )
+}
+
+#[test]
+fn row_hover_highlight_keeps_its_place_and_an_even_inset() {
+    let mut rt = runtime((), hover_rows_view, (700.0, 400.0));
+    let mut t = 1.0;
+    for i in 0..3 {
+        let key = format!("hr-{i}-surface");
+        let outer = rect(&rt, &format!("hr-{i}"));
+        let before = rect(&rt, &key);
+        rt.pointer_move(before[0] + before[2] * 0.25, before[1] + before[3] * 0.5);
+        settle_at(&mut rt, &mut t);
+        let after = rect(&rt, &key);
+        assert!(
+            (0..4).all(|c| (after[c] - before[c]).abs() < 0.25),
+            "hovering {key} moved its highlight: {before:?} -> {after:?}"
+        );
+        assert!(
+            (outer[0] - after[0] - LIST_ROW_PAD_X).abs() < 0.5,
+            "{outer:?} {after:?}"
+        );
+        assert!(
+            ((after[0] + after[2]) - (outer[0] + outer[2]) - LIST_ROW_PAD_X).abs() < 0.5,
+            "{outer:?} {after:?}"
+        );
+    }
 }

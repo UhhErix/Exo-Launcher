@@ -2,6 +2,7 @@ pub mod art;
 pub mod button;
 pub mod components;
 pub mod controls;
+pub mod focus;
 pub mod gallery;
 pub mod icons;
 #[cfg(test)]
@@ -22,6 +23,7 @@ pub use art::*;
 pub use button::*;
 pub use components::*;
 pub use controls::*;
+pub use focus::*;
 pub use icons::*;
 pub use layout::*;
 pub use logos::*;

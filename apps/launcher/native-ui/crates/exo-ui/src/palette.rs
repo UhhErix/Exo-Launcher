@@ -3,11 +3,11 @@ use crate::shell::room_icon;
 use crate::state::{AppState, PaletteItem, PaletteTarget, Room};
 use exo_kit::{
     ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, IconBtn, MOTION_IN, MOTION_OUT,
-    Material, PAGE_X, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT,
-    fg_secondary, focus_ring_color, hairline, hover_fill, icon_chat, icon_close, icon_download,
-    icon_gamepad, icon_key, icon_minimize, icon_music, icon_pause, icon_play, icon_refresh,
-    icon_search, icon_server, icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles,
-    material, pressed_fill, scale_enter, scaled, scrim_fill, type_body, type_control, type_detail,
+    Material, PAGE_X, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT, fg_secondary,
+    focus_ring_color, hairline, hover_fill, icon_chat, icon_close, icon_download, icon_gamepad,
+    icon_key, icon_minimize, icon_music, icon_pause, icon_play, icon_refresh, icon_search,
+    icon_server, icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles, material,
+    pressed_fill, scale_enter, scaled, scrim_fill, type_body, type_control, type_detail,
 };
 use exo_rpc::{DiscordChannels, DiscordHome};
 use rune::{
@@ -627,6 +627,7 @@ pub fn handle_palette_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
 }
 
 pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let items = s.palette_results();
     let clamped = if items.is_empty() {
         0
@@ -756,9 +757,7 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
             .label("Search")
             .w(pal_w)
             .max_h(max_palette_h)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default),
         Material::Raised,

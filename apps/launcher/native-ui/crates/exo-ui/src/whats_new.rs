@@ -2,17 +2,16 @@ use crate::events::{EventRegistry, HostEventKind};
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
 use crate::state::{AppState, NoticeTone, Room};
 use exo_kit::{
-    Btn, ExoScrollBar, FG, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X, RADIUS_PILL,
-    RADIUS_RAISED, TOP_BAR_H, activity_bar, bad, fg_secondary, icon_app_window, icon_bell,
-    icon_bell_off, icon_camera, icon_chat, icon_cpu, icon_download, icon_film, icon_folder,
-    icon_folder_plus, icon_gamepad, icon_gift, icon_grid, icon_hard_drive, icon_hash,
-    icon_headphones, icon_home, icon_info, icon_key, icon_library, icon_link, icon_lock,
-    icon_maximize, icon_megaphone, icon_mic, icon_monitor, icon_mouse, icon_music, icon_notes,
-    icon_pause, icon_refresh, icon_scissors, icon_screen_share, icon_search, icon_send,
-    icon_server, icon_settings, icon_shield, icon_sliders, icon_smile, icon_sparkles, icon_star,
-    icon_store, icon_trash, icon_users, icon_volume, icon_volume_low, icon_wrench, icon_zap,
-    material, modal_card_transition, scaled, scrim_fill, selected_fill, type_body, type_detail,
-    type_section, type_title,
+    Btn, ExoScrollBar, FG, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X, RADIUS_PILL, TOP_BAR_H,
+    activity_bar, bad, fg_secondary, icon_app_window, icon_bell, icon_bell_off, icon_camera,
+    icon_chat, icon_cpu, icon_download, icon_film, icon_folder, icon_folder_plus, icon_gamepad,
+    icon_gift, icon_grid, icon_hard_drive, icon_hash, icon_headphones, icon_home, icon_info,
+    icon_key, icon_library, icon_link, icon_lock, icon_maximize, icon_megaphone, icon_mic,
+    icon_monitor, icon_mouse, icon_music, icon_notes, icon_pause, icon_refresh, icon_scissors,
+    icon_screen_share, icon_search, icon_send, icon_server, icon_settings, icon_shield,
+    icon_sliders, icon_smile, icon_sparkles, icon_star, icon_store, icon_trash, icon_users,
+    icon_volume, icon_volume_low, icon_wrench, icon_zap, material, modal_card_transition, scaled,
+    scrim_fill, selected_fill, type_body, type_detail, type_section, type_title,
 };
 use exo_rpc::{HostEvent, UpdateProgress};
 use rune::{
@@ -1370,9 +1369,7 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
             .max_h(sheet_max_h)
             .role("dialog")
             .label("Changelog")
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default),
         Material::Raised,
@@ -1488,9 +1485,7 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
             .max_h(h_room)
             .role("alertdialog")
             .label("Update available")
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default)
             .motion(MOTION_IN)

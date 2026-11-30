@@ -2926,6 +2926,7 @@ pub fn settings_layers(s: &AppState) -> Vec<El> {
 }
 
 fn settings_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let page = s.discord.settings_page;
     let ext = &s.discord.settings_ext;
     let q = ext.search.text.trim().to_string();
@@ -3064,6 +3065,7 @@ fn settings_modal(s: &AppState) -> El {
 }
 
 pub fn custom_status_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let cur_clear = s.discord.settings_ext.custom_status_clear_ms;
     let clear_pills = row()
         .role("radiogroup")

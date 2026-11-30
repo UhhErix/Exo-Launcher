@@ -1,10 +1,11 @@
+use crate::focus::focus_rings_at;
 use crate::tokens::{
     ART_RING_GAP, ART_RING_WIDTH, CONTROL_GAP, COVER_LIFT, COVER_LIFT_SCALE, COVER_RATIO, FG,
-    FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_GAP,
-    art_ring, fg_on_art, focus_ring_color, placeholder_fill, type_body, type_detail, type_display,
-    type_row_title,
+    FOCUS_RING_OFFSET, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_GAP, TRANSPARENT,
+    art_ring, cover_veil, fg_on_art, fg_on_art_faint, placeholder_fill, shadow_contact,
+    shadow_cover_lifted, type_body, type_detail, type_display, type_row_title,
 };
-use rune::{Color, Cursor, El, Pixels, Shadow, SurfaceFit, col, el, row, text};
+use rune::{Cursor, El, Pixels, Shadow, SurfaceFit, Tx, col, el, row, text};
 
 pub fn art_selection(node: El, selected: bool) -> El {
     if selected {
@@ -93,6 +94,18 @@ impl CoverTile {
     }
 
     pub fn build(self) -> El {
+        self.assemble(|surface| surface)
+    }
+
+    pub fn on_press<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> El {
+        self.assemble(|surface| surface.on_press(f))
+    }
+
+    pub fn on_press_tx<S: 'static>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+        self.assemble(|surface| surface.on_press_tx(f))
+    }
+
+    fn assemble(self, wire: impl FnOnce(El) -> El) -> El {
         let h = self.width * self.ratio;
         let (scale, dy, origin) = match (self.selected, self.lift) {
             (false, _) => (1.0, 0.0, (0.5, 0.5)),
@@ -103,14 +116,14 @@ impl CoverTile {
             Shadow {
                 y: 18.0,
                 blur: 40.0,
-                color: Color::BLACK.alpha(0.55),
+                color: shadow_cover_lifted(),
                 ..Shadow::default()
             }
         } else {
             Shadow {
                 y: 10.0,
                 blur: 30.0,
-                color: Color::BLACK.alpha(0.35),
+                color: shadow_contact(),
                 ..Shadow::default()
             }
         };
@@ -128,7 +141,7 @@ impl CoverTile {
                 .children(self.meta.clone().map(|m| {
                     text(m)
                         .font(type_detail())
-                        .color(FG.alpha(0.70))
+                        .color(fg_on_art())
                         .mt(4.0)
                         .truncate()
                 }))
@@ -140,9 +153,9 @@ impl CoverTile {
                     .linear_gradient(
                         std::f32::consts::PI,
                         [
-                            (0.0, Color::BLACK.alpha(0.0)),
-                            (0.38, Color::BLACK.alpha(0.0)),
-                            (0.92, Color::BLACK.alpha(0.86)),
+                            (0.0, TRANSPARENT),
+                            (0.38, TRANSPARENT),
+                            (0.92, cover_veil()),
                         ],
                     )
                     .group_opacity(
@@ -156,29 +169,38 @@ impl CoverTile {
                     .child(caption),
             );
         }
-        let tile = el()
-            .key(self.key)
+        let ring_at = if self.selected {
+            ART_RING_GAP + ART_RING_WIDTH + FOCUS_RING_OFFSET
+        } else {
+            ART_RING_GAP
+        };
+        let surface = el()
+            .key(self.key.clone())
             .role("button")
-            .label(self.title)
-            .size(self.width, h)
+            .label(self.title.clone())
+            .w_full()
+            .h_full()
             .radius(RADIUS_COVER)
             .hit()
             .focusable(true)
             .checked(self.selected)
             .cursor(Cursor::Pointer)
+            .child(self.art.w_full().h_full());
+        let surface = focus_rings_at(wire(surface), RADIUS_COVER, ring_at);
+        let tile = el()
+            .key(format!("{}-tile", self.key))
+            .role("group")
+            .label(self.title)
+            .size(self.width, h)
+            .radius(RADIUS_COVER)
             .hover_group()
             .hover_motion(MOTION_IN, MOTION_OUT)
-            .focus_ring(
-                FOCUS_RING_WIDTH,
-                FOCUS_RING_OFFSET + 1.0,
-                focus_ring_color(),
-            )
             .box_shadow(shadow)
             .origin(origin.0, origin.1)
             .scale(scale)
             .offset(0.0, dy)
             .motion(MOTION_IN)
-            .child(self.art.w_full().h_full())
+            .child(surface)
             .children(veil_layer);
         art_selection(tile, self.selected)
     }
@@ -200,7 +222,7 @@ pub fn meta_line(parts: &[(&str, bool)]) -> El {
     let mut first = true;
     for (part, strong) in parts {
         if !first {
-            r = r.child(text("·").font(type_body()).color(FG.alpha(0.36)).mx(9.0));
+            r = r.child(text("·").font(type_body()).color(fg_on_art_faint()).mx(9.0));
         }
         first = false;
         r = r.child(

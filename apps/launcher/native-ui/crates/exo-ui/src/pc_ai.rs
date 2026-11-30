@@ -15,13 +15,13 @@ use crate::shaders_board::{
 };
 use crate::state::{AppState, HostStatus, title_hue};
 use exo_kit::{
-    ACTIVITY_PERIOD, BG, Btn, ExoScrollBar, FG, GAP, INSET_Y, MOTION_IN, MOTION_OUT, MOTION_PRESS,
-    PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, STAGGER_STEP,
-    TOP_BAR_H, Tone, art_ring, bad, control_fill, fg_secondary, fg_tertiary, good, hairline,
-    hover_fill, icon_check, icon_chevron_right, icon_cpu, icon_gamepad, icon_hard_drive, icon_link,
-    icon_monitor, icon_server, icon_zap, placeholder_fill, pressed_fill, primary_button,
-    progress_bar, scaled, scrim_fill, selected_fill, status_text, track_fill, type_body,
-    type_control, type_detail, type_page_title, type_section, type_title, warn,
+    ACTIVITY_PERIOD, BG, Btn, ExoScrollBar, FG, GAP, INSET_Y, MOTION_IN, MOTION_OUT, PAGE_X,
+    PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, STAGGER_STEP, TOP_BAR_H,
+    Tone, bad, control_fill, fg_secondary, fg_tertiary, good, hairline, hover_fill, icon_check,
+    icon_chevron_right, icon_cpu, icon_gamepad, icon_hard_drive, icon_link, icon_monitor,
+    icon_server, icon_zap, placeholder_fill, pressed_fill, primary_button, progress_bar, scaled,
+    scrim_fill, selected_fill, status_text, track_fill, type_body, type_control, type_detail,
+    type_page_title, type_section, type_title, warn,
 };
 use exo_rpc::{DriverEntry, RuntimeItem, RuntimesProgress, TunePart};
 use rune::{
@@ -202,7 +202,7 @@ fn swap() -> Transition {
 fn pop() -> Transition {
     Transition::scale(0.6)
         .allow_small_scale()
-        .springs(SpringPair::new(MOTION_IN, MOTION_PRESS))
+        .springs(SpringPair::new(MOTION_IN, MOTION_OUT))
 }
 
 fn activity_bar(key: String, fraction: Option<f32>) -> El {
@@ -1488,14 +1488,15 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
         poster = poster.child(pill);
     }
     if tile.interactive {
-        let ring = el()
-            .pin(Some(-4.0), Some(-4.0), Some(-4.0), Some(-4.0))
-            .radius(RADIUS_COVER + 4.0)
-            .continuous_corners()
-            .border(2.0, art_ring())
-            .group_opacity(0.0, 1.0)
-            .motion_intent(MotionIntent::CUT)
-            .inert();
+        let ring = exo_kit::art_selection(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(RADIUS_COVER)
+                .continuous_corners(),
+            true,
+        )
+        .group_opacity(0.0, 1.0)
+        .motion_intent(MotionIntent::CUT)
+        .inert();
         poster = poster.child(ring);
     }
     let sub_node = if tile.live_active {

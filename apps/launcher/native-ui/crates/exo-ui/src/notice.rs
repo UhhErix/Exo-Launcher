@@ -1053,11 +1053,9 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
         col()
             .key(format!("notice-{id}"))
             .w(TOAST_WIDTH)
-            .radius(RADIUS_COVER)
             .continuous_corners()
-            .clip_rounded(RADIUS_COVER)
             .hit(),
-        Material::Smoke,
+        Material::Smoke.shaped(exo_kit::Shape::Radius(RADIUS_COVER)),
         crate::shell::top_bar_backdrop(s),
     )
     .role(if item.tone == NoticeTone::Bad {

@@ -2,9 +2,9 @@ use crate::events::EventRegistry;
 use crate::state::{AppState, NoticeTone};
 use exo_kit::{
     Btn, CONTROL_H, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, IconBtn, MOTION_IN,
-    Material, PAGE_X, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, TOP_BAR_H, bad, chip_row,
-    control_fill, divider, fg_secondary, focus_ring_color, good, icon_close, material,
-    modal_card_transition, scaled, scrim_fill, store_logo, type_detail, type_mono, type_title,
+    Material, PAGE_X, RADIUS_PILL, RADIUS_SMALL, TOP_BAR_H, bad, chip_row, control_fill, divider,
+    fg_secondary, focus_ring_color, good, icon_close, material, modal_card_transition, scaled,
+    scrim_fill, store_logo, type_detail, type_mono, type_title,
 };
 use exo_rpc::{ActionResult, KeyPreview, METHOD_KEYS_ACTIVATE, METHOD_KEYS_PREVIEW};
 use rune::{Cursor, El, Key, Transition, Tx, col, edit_access, el, row, text, text_input};
@@ -211,6 +211,7 @@ fn key_modal_width(s: &AppState) -> f32 {
 }
 
 pub fn layers(s: &AppState) -> Vec<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let trimmed = s.key_input.text.trim();
     let trimmed_nonempty = !trimmed.is_empty();
     let preview_note = if !trimmed_nonempty {
@@ -382,9 +383,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
             .w(key_modal_width(s))
             .role("dialog")
             .label("Activate key")
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default),
         Material::Raised,

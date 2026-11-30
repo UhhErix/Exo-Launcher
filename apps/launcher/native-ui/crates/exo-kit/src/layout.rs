@@ -2,7 +2,7 @@ use crate::button::{Btn, BtnKind, IconBtn};
 use crate::components::{modal_card_transition, modal_scrim_transition};
 use crate::controls::value_field;
 use crate::icons::icon_close;
-use crate::material::{Ground, Material, material};
+use crate::material::{Ground, Material, Shape, material};
 use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
     BG, COLUMN_GAP, CONTROL_GAP, DIALOG_MAX_W, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
@@ -299,6 +299,10 @@ impl ListRow {
                 .hover_motion(MOTION_IN, MOTION_OUT)
                 .focus_fill(selected_fill())
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .child(crate::focus::focus_contrast(
+                    RADIUS_FIELD,
+                    FOCUS_RING_OFFSET,
+                ))
                 .motion(MOTION_OUT);
         }
         surface
@@ -935,6 +939,7 @@ pub struct ModalHost<S: 'static> {
     max_w: f32,
     max_h: Option<f32>,
     material: Material,
+    ground: Ground,
     radius: Option<f32>,
     click_outside: bool,
     extra_live: Vec<String>,
@@ -961,6 +966,7 @@ impl<S: 'static> ModalHost<S> {
             max_w: scaled(520.0),
             max_h: None,
             material: Material::Raised,
+            ground: Ground::Void,
             radius: None,
             click_outside: true,
             extra_live: Vec::new(),
@@ -997,6 +1003,11 @@ impl<S: 'static> ModalHost<S> {
 
     pub fn material(mut self, material: Material) -> Self {
         self.material = material;
+        self
+    }
+
+    pub fn ground(mut self, ground: Ground) -> Self {
+        self.ground = ground;
         self
     }
 
@@ -1138,7 +1149,11 @@ impl<S: 'static> ModalHost<S> {
         if let Some(rf) = self.return_focus {
             card = card.focus_return(rf);
         }
-        card = material(card, self.material, Ground::Void).radius(radius);
+        card = material(
+            card,
+            self.material.shaped(Shape::Radius(radius)),
+            self.ground,
+        );
         if let Some(h) = header {
             card = card.child(h);
         }
@@ -1189,6 +1204,7 @@ pub struct ConfirmDialog<S: 'static> {
     cancel: String,
     action: String,
     destructive: bool,
+    ground: Ground,
     on_cancel: ModalCloseCb<S>,
     on_confirm: ModalCloseCb<S>,
 }
@@ -1208,6 +1224,7 @@ impl<S: 'static> ConfirmDialog<S> {
             cancel: "Cancel".into(),
             action: action.into(),
             destructive: false,
+            ground: Ground::Void,
             on_cancel: Rc::new(on_cancel),
             on_confirm: Rc::new(on_confirm),
         }
@@ -1225,6 +1242,11 @@ impl<S: 'static> ConfirmDialog<S> {
 
     pub fn destructive(mut self, on: bool) -> Self {
         self.destructive = on;
+        self
+    }
+
+    pub fn ground(mut self, ground: Ground) -> Self {
+        self.ground = ground;
         self
     }
 
@@ -1287,7 +1309,7 @@ impl<S: 'static> ConfirmDialog<S> {
                 .hit()
                 .cursor(Cursor::Default),
             Material::Dialog,
-            Ground::Void,
+            self.ground,
         )
         .child(content)
         .child(
@@ -1485,7 +1507,7 @@ pub fn popover_surface(key: impl Into<String>, title: Option<&str>, rows: Vec<El
         col()
             .key(key)
             .role("dialog")
-            .pt(12.0)
+            .pt(if title.is_some() { 12.0 } else { 8.0 })
             .px(14.0)
             .pb(8.0)
             .hit()

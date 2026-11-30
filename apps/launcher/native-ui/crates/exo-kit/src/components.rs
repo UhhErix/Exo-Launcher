@@ -4,8 +4,8 @@ use crate::material::{Ground, Material, material};
 use crate::tokens::{
     ACTIVITY_PERIOD, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT, PRESS_SCALE,
     PRIMARY_FG, PROGRESS_H, PROGRESS_RADIUS, RADIUS_PILL, TOP_BAR_CAPSULE_H, TOP_BAR_H, TOP_BAR_X,
-    TRANSPARENT, bad, focus_ring_color, hover_fill, pressed_fill, primary_hover_fill,
-    primary_press_fill, track_fill, type_control,
+    TRANSPARENT, bad, focus_ring_color, hover_fill, motion_reduced, pressed_fill,
+    primary_hover_fill, primary_press_fill, track_fill, type_control,
 };
 use rune::{
     Align, CaptionGlyph, CaptionStyle, Color, Cursor, Effect, El, LoopSpec, Side, SpringPair,
@@ -73,6 +73,9 @@ pub fn popover_transition_for(side: Side, align: Align) -> Transition {
 }
 
 pub fn scale_enter(scale: f32, anchor: Vec2) -> Transition {
+    if motion_reduced() {
+        return Transition::none();
+    }
     Transition {
         insertion: Effect {
             scale,
@@ -84,6 +87,9 @@ pub fn scale_enter(scale: f32, anchor: Vec2) -> Transition {
 }
 
 pub fn popover_transition_from(anchor: Vec2) -> Transition {
+    if motion_reduced() {
+        return Transition::none();
+    }
     let slide = Vec2::new((0.5 - anchor.x) * 4.0, (0.5 - anchor.y) * 6.0);
     let mut enter = scale_enter(0.97, anchor);
     enter.insertion.offset = slide;
@@ -98,6 +104,9 @@ pub fn modal_scrim_transition() -> Transition {
 }
 
 pub fn modal_card_transition() -> Transition {
+    if motion_reduced() {
+        return Transition::none();
+    }
     let mut enter = scale_enter(0.98, Vec2::new(0.5, 0.5));
     enter.insertion.offset = Vec2::new(0.0, 6.0);
     let exit = Transition::scale(0.98).combined(Transition::offset(0.0, 4.0));
@@ -127,6 +136,7 @@ pub fn top_tab(key: impl Into<String>, label: impl Into<String>, active: bool) -
         .focus_selected(active)
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .child(crate::focus::focus_contrast(RADIUS_PILL, FOCUS_RING_OFFSET))
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
@@ -153,10 +163,6 @@ pub fn top_tab(key: impl Into<String>, label: impl Into<String>, active: bool) -
                 .font(type_control())
                 .color(if active { PRIMARY_FG } else { FG }),
         )
-}
-
-pub fn nav_tab(key: &'static str, label: &'static str, active: bool, icon: El) -> El {
-    top_tab(key, label, active).gap(6.0).child(icon)
 }
 
 pub fn floating_panel(key: impl Into<String>, width: f32) -> El {
@@ -240,6 +246,7 @@ pub fn progress_bar(width: f32, fraction: f32) -> El {
         .radius(PROGRESS_RADIUS)
         .clip_rounded(PROGRESS_RADIUS)
         .role("progressbar")
+        .label("Progress")
         .range_value(f64::from(frac), 0.0, 1.0)
         .fill(track_fill())
         .child(
@@ -258,6 +265,7 @@ pub fn progress_bar_fill(fraction: f32) -> El {
         .radius(PROGRESS_RADIUS)
         .clip_rounded(PROGRESS_RADIUS)
         .role("progressbar")
+        .label("Progress")
         .range_value(f64::from(frac), 0.0, 1.0)
         .fill(track_fill())
         .child(
@@ -275,6 +283,7 @@ pub fn progress_bar_indeterminate() -> El {
         .radius(PROGRESS_RADIUS)
         .clip_rounded(PROGRESS_RADIUS)
         .role("progressbar")
+        .label("Progress")
         .fill(track_fill())
         .child(
             el().w_frac(0.3)

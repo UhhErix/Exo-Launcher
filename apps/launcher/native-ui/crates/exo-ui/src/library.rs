@@ -11,12 +11,12 @@ use exo_kit::{
     BG, Btn, CONTROL_H, Chip, EmptyTone, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
     MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER,
     RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, SelectTrigger, control_fill, empty_state,
-    fg_secondary, focus_ring_color, good, header_glass_tint, hover_fill, icon_check,
-    icon_chevron_left, icon_chevron_right, icon_close, icon_download, icon_filter, icon_grid,
-    icon_more_horiz, icon_play, icon_plus, icon_search, material, popover_transition_for,
-    pressed_fill, primary_hover_fill, primary_press_fill, quiet_icon_button, search_field,
-    select_trigger, smoke_tint, spinner, type_body, type_control, type_detail, type_page_title,
-    type_section, type_title, warn,
+    fg_secondary, focus_ring_color, good, hover_fill, icon_check, icon_chevron_left,
+    icon_chevron_right, icon_close, icon_download, icon_filter, icon_grid, icon_more_horiz,
+    icon_play, icon_plus, icon_search, material, on_art_fill, popover_transition_for, pressed_fill,
+    primary_hover_fill, primary_press_fill, quiet_icon_button, search_field, select_trigger,
+    smoke_still, spinner, type_body, type_control, type_detail, type_page_title, type_section,
+    type_title, warn,
 };
 use exo_rpc::{Game, InstallProgress};
 use rune::{
@@ -310,11 +310,7 @@ fn hover_veil(ring: bool) -> El {
         .fill(hover_fill())
         .group_opacity(0.0, 1.0)
         .inert();
-    if ring {
-        veil.outline(1.0, 2.0, FG.alpha(0.18))
-    } else {
-        veil
-    }
+    exo_kit::art_selection(veil, ring)
 }
 
 fn tile_plate(game: &Game) -> El {
@@ -343,7 +339,7 @@ fn tile_plate(game: &Game) -> El {
         .py(8.0)
         .gap(2.0)
         .radius(RADIUS_SMALL)
-        .fill(header_glass_tint())
+        .fill(on_art_fill())
         .inert()
         .child(
             text(game.title.clone())
@@ -474,7 +470,7 @@ fn deck_poster_card(game: &Game, active: bool, load_cover: bool, s: &AppState, s
     if active {
         card = exo_kit::art_selection(card, true);
     } else if game.is_running {
-        card = card.outline(1.5, 2.0, good().alpha(0.82));
+        card = card.child(running_dot());
     }
     card = card.focus_ring(exo_kit::ART_RING_WIDTH, exo_kit::ART_RING_GAP, FG);
 
@@ -534,9 +530,7 @@ pub fn library_filter_overlay(s: &AppState) -> Vec<El> {
             .role("dialog")
             .label("Filter games")
             .w(420.0)
-            .radius(RADIUS_COVER)
             .continuous_corners()
-            .clip_rounded(RADIUS_COVER)
             .hit()
             .cursor(Cursor::Default)
             .transition(popover_transition_for(Side::Bottom, Align::End))
@@ -664,7 +658,7 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
             .drag_preview(move |_: &AppState| {
                 el().size(card_w * 0.72, card_h * 0.72)
                     .radius(RADIUS_COVER)
-                    .fill(smoke_tint())
+                    .fill(smoke_still())
                     .center()
                     .px(8.0)
                     .child(text(preview_title.clone()).font(type_detail()).color(FG))
@@ -682,14 +676,13 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
             .size(24.0, 24.0)
             .radius(RADIUS_PILL)
             .center()
-            .border(1.0, FG)
-            .fill(if picked { FG } else { control_fill() });
+            .fill(if picked { FG } else { on_art_fill() });
         if picked {
             badge = badge.child(icon_check(14.0, PRIMARY_FG));
         }
         tile = tile.child(badge);
     } else if game.is_running {
-        tile = tile.outline(1.0, 2.0, good());
+        tile = tile.child(running_dot());
     }
     tile = tile.focus_ring(exo_kit::ART_RING_WIDTH, exo_kit::ART_RING_GAP, FG);
     tile
@@ -819,9 +812,17 @@ fn attach_portable_file_drop(node: El, s: &AppState) -> El {
             }
         });
     if s.lib.library_file_hover {
-        out = out.outline(2.0, -8.0, FG.alpha(0.75));
+        out = out.fill(exo_kit::selected_fill());
     }
     out
+}
+
+fn running_dot() -> El {
+    el().pin(None, Some(8.0), Some(8.0), None)
+        .size(8.0, 8.0)
+        .radius(RADIUS_PILL)
+        .fill(good())
+        .inert()
 }
 
 fn view_home_deck(s: &AppState, scale: f32) -> El {
@@ -1072,7 +1073,6 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                 .pr(4.0)
                 .gap(8.0)
                 .center_y()
-                .radius(RADIUS_PILL)
                 .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .child(icon_search(14.0, FG.alpha(0.82)))
                 .child(
@@ -2892,9 +2892,8 @@ mod tests {
             BG, Btn, Chip, ContextMenuSpec, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
             ListRow, MenuAnchor, MenuEntry, MenuItem, PRIMARY_FG, RADIUS_RAISED, SelectMenuSpec,
             SelectOption, SelectTrigger, chip_row, context_menu_layers, focus_ring_color,
-            icon_check, icon_close, icon_play, icon_refresh, icon_settings, icon_sliders,
-            list_section, nav_tab, page_frame, section, select_menu_layers, select_trigger,
-            switch_pill_keyed,
+            icon_check, icon_close, icon_play, icon_refresh, list_section, page_frame, section,
+            select_menu_layers, select_trigger, switch_pill_keyed, top_tab,
         };
         use exo_rpc::{
             CaptureItem, LibraryFolder, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard,
@@ -3101,18 +3100,8 @@ mod tests {
                         IconBtn::primary("kh-icon-pri", "Play", icon_play(14.0, PRIMARY_FG))
                             .build(),
                     )
-                    .child(nav_tab(
-                        "kh-tab-on",
-                        "Library",
-                        true,
-                        icon_settings(14.0, PRIMARY_FG),
-                    ))
-                    .child(nav_tab(
-                        "kh-tab-off",
-                        "Store",
-                        false,
-                        icon_sliders(14.0, FG),
-                    ))
+                    .child(top_tab("kh-tab-on", "Library", true))
+                    .child(top_tab("kh-tab-off", "Store", false))
                     .child(Btn::quiet("kh-menu-trigger", "Open menu").compact().build())
                     .child(select_trigger(
                         SelectTrigger::new("kh-select-trigger", "Sort", "Recent")

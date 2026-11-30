@@ -9,12 +9,12 @@ use crate::discord_threads::{
 use crate::state::{AppState, HostStatus, RemoteImageStatus};
 use exo_kit::{
     BG, Btn, Chip, DISABLED_ALPHA, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground,
-    IconBtn, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL,
-    RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT, bad, chip_row, fg_secondary,
-    focus_ring_color, good, hairline, hex, hover_fill, icon_close, icon_hash, icon_plus,
-    icon_search, icon_star, icon_star_filled, icon_trash, material, modal_host, on_art_fill,
-    placeholder_fill, pressed_fill, scaled, selected_fill, switch_pill_keyed, type_body,
-    type_control, type_detail, type_label, type_section,
+    IconBtn, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, RADIUS_PILL, RADIUS_RAISED,
+    RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT, bad, chip_row, fg_secondary, focus_ring_color,
+    good, hairline, hex, hover_fill, icon_close, icon_hash, icon_plus, icon_search, icon_star,
+    icon_star_filled, icon_trash, material, modal_host, on_art_fill, placeholder_fill,
+    pressed_fill, scaled, selected_fill, switch_pill_keyed, type_body, type_control, type_detail,
+    type_label, type_section,
 };
 use exo_rpc::{DiscordGif, DiscordMessage, DiscordReaction};
 use rune::{
@@ -1086,13 +1086,11 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
             .h(picker_h)
             .padding(12.0)
             .gap(10.0)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default)
             .transition(picker_pop_transition()),
-        Material::Smoke,
+        Material::Smoke.shaped(exo_kit::Shape::Radius(RADIUS_RAISED)),
         Ground::Void,
     )
     .raise()
@@ -2778,7 +2776,6 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
             .w_full()
             .padding(6.0)
             .gap(2.0)
-            .radius(RADIUS_COVER)
             .transition(picker_pop_transition())
             .on_key(|s: &mut AppState, ev, tx| {
                 if ev.key == Key::Escape {
@@ -2845,7 +2842,6 @@ pub fn slash_command_list_popover(s: &AppState, channel_id: &str) -> Option<El> 
             .w_full()
             .padding(6.0)
             .gap(2.0)
-            .radius(RADIUS_COVER)
             .transition(picker_pop_transition())
             .on_key(|s: &mut AppState, ev, tx| {
                 if ev.key == Key::Escape {
@@ -3061,6 +3057,7 @@ pub fn slash_command_form(s: &AppState) -> Option<El> {
 }
 
 pub fn app_modal_overlay(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let active = s.discord.chat.apps.active_modal.as_ref()?;
     let mut fields_col = col().w_full().gap(10.0);
     let mut first_input = true;
@@ -3209,6 +3206,7 @@ pub fn app_modal_overlay(s: &AppState) -> Option<El> {
 }
 
 pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.reactors_dialog.as_ref()?;
     let msg: Option<&DiscordMessage> = s
         .discord

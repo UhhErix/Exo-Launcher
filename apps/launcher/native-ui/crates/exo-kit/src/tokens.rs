@@ -24,6 +24,15 @@ pub const FONT_FAMILIES: (&str, &str) = ("Katagami Sans", "Katagami Mono");
 thread_local! {
     static TEXT_SCALE: Cell<f32> = const { Cell::new(1.0) };
     static ICON_STROKE: Cell<f32> = const { Cell::new(ICON_STROKE_AT_16) };
+    static MOTION_REDUCED: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn set_motion_reduced(on: bool) {
+    MOTION_REDUCED.with(|cell| cell.set(on));
+}
+
+pub fn motion_reduced() -> bool {
+    MOTION_REDUCED.with(Cell::get)
 }
 
 pub fn set_text_scale(scale: f32) {
@@ -152,8 +161,24 @@ pub fn segment_selected() -> Color {
     hex(0x3a3a3a, 1.0)
 }
 
+pub const ON_ART_BACKDROP: f32 = 0.36;
+pub const ON_ART_VEIL: f32 = 0.08;
+pub const SMOKE_BACKDROP: f32 = 0.18;
+pub const HEADER_BACKDROP: f32 = 0.38;
+
+pub fn on_art_veil() -> Color {
+    FG.alpha(ON_ART_VEIL)
+}
+
 pub fn on_art_fill() -> Color {
-    srgb(76, 76, 76, 0.4016)
+    let a = 1.0 - ON_ART_BACKDROP * (1.0 - ON_ART_VEIL);
+    let ink = srgb_decode(ON_ART_VEIL / a);
+    Color {
+        r: ink,
+        g: ink,
+        b: ink,
+        a,
+    }
 }
 
 pub fn on_art_hover() -> Color {
@@ -161,7 +186,7 @@ pub fn on_art_hover() -> Color {
 }
 
 pub fn on_art_pressed() -> Color {
-    FG.alpha(0.12)
+    FG.alpha(0.09)
 }
 
 pub fn bar_fill() -> Color {
@@ -176,11 +201,7 @@ pub fn smoke_tint() -> Color {
 }
 
 pub fn smoke_still() -> Color {
-    hex(0x171717, 0.97)
-}
-
-pub fn tooltip_fill() -> Color {
-    hex(0x1e1e1e, 0.96)
+    hex(0x151515, 0.97)
 }
 
 pub fn header_still() -> Color {
@@ -259,6 +280,22 @@ pub fn shadow_contact() -> Color {
     Color::BLACK.alpha(0.35)
 }
 
+pub fn shadow_cover_lifted() -> Color {
+    Color::BLACK.alpha(0.55)
+}
+
+pub fn cover_veil() -> Color {
+    Color::BLACK.alpha(0.86)
+}
+
+pub fn shadow_raised() -> Color {
+    Color::BLACK.alpha(0.70)
+}
+
+pub fn raised_highlight() -> Color {
+    FG.alpha(0.06)
+}
+
 pub fn top_highlight() -> Color {
     FG.alpha(0.08)
 }
@@ -307,8 +344,16 @@ pub fn unread_divider() -> Color {
     bad().alpha(0.35)
 }
 
+pub fn danger_hover_fill() -> Color {
+    bad().alpha(0.10)
+}
+
 pub fn focus_ring_color() -> Color {
     FG
+}
+
+pub fn focus_ring_contrast() -> Color {
+    BG
 }
 
 pub fn art_ring() -> Color {
@@ -332,7 +377,7 @@ pub fn md_code_keyword() -> Color {
 }
 
 pub fn md_code_comment() -> Color {
-    hex(0x7a7a7a, 1.0)
+    hex(0x808080, 1.0)
 }
 
 pub fn md_mention_bg() -> Color {
@@ -460,7 +505,6 @@ pub const DISABLED_ALPHA: f32 = 0.4;
 pub const MOTION_IN: Spring = Spring::new(0.16, 0.0);
 pub const MOTION_OUT: Spring = Spring::new(0.10, 0.0);
 pub const MOTION_PAIR: SpringPair = SpringPair::new(MOTION_IN, MOTION_OUT);
-pub const MOTION_PRESS: Spring = Spring::new(0.075, 0.0);
 pub const MOTION_FLIGHT: Spring = Spring::new(0.30, 0.0);
 pub const MOTION_ART_FADE: Spring = Spring::new(0.45, 0.0);
 pub const MOTION_INTRO: Spring = Spring::new(0.25, 0.0);
@@ -683,6 +727,36 @@ mod tests {
         assert_eq!(enc(smoke_tint()), [30, 30, 30]);
         assert_eq!(bar_fill().a, 0.075);
         assert_eq!(PRIMARY_FG, Color::BLACK);
+        assert_eq!(BG.a, 1.0);
+        assert!(hover_fill().a < selected_fill().a);
+        assert!(control_hover().a < control_pressed().a);
+        assert!(on_art_hover().a < on_art_pressed().a);
+    }
+
+    #[test]
+    fn srgb_lut_matches_srgb_decode_bit_for_bit() {
+        for v in 0u8..=255 {
+            let c = srgb(v, v, v, 0.5);
+            let want = srgb_decode(f32::from(v) / 255.0);
+            assert_eq!(c.r.to_bits(), want.to_bits(), "channel at {v}");
+            assert_eq!(c.g.to_bits(), want.to_bits());
+            assert_eq!(c.b.to_bits(), want.to_bits());
+            assert_eq!(c.a.to_bits(), 0.5_f32.to_bits());
+        }
+    }
+
+    #[test]
+    fn pill_padding_credits_the_round_ends() {
+        for (h, pad) in [
+            (CONTROL_H, 14.0),
+            (CONTROL_H_COMPACT, 12.0),
+            (CONTROL_H_HERO, 18.0),
+        ] {
+            let got = pill_pad_x(h, pad);
+            assert!(got > pad, "{h}: {got}");
+            assert!(got < pad + h * 0.5 * (1.0 - std::f32::consts::PI / 4.0) + 1e-4);
+        }
+        assert!(pill_pad_x(44.0, 14.0) > pill_pad_x(28.0, 14.0));
     }
 
     #[test]
@@ -695,8 +769,8 @@ mod tests {
         assert_eq!(over(FG, control_hover().a, 0x22), 0x2a);
         let art = on_art_fill();
         let white_part = art.a * srgb_encode(art.r);
-        assert!((white_part - 0.12).abs() < 0.002);
-        assert!((art.a - (0.12 + 0.88 * 0.32)).abs() < 0.001);
+        assert!((white_part - ON_ART_VEIL).abs() < 1e-4);
+        assert!((art.a - (1.0 - ON_ART_BACKDROP * (1.0 - ON_ART_VEIL))).abs() < 1e-6);
     }
 
     #[test]
@@ -737,7 +811,6 @@ mod tests {
         for spring in [
             MOTION_IN,
             MOTION_OUT,
-            MOTION_PRESS,
             MOTION_FLIGHT,
             MOTION_ART_FADE,
             MOTION_INTRO,

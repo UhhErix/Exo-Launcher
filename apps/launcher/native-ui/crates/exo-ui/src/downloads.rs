@@ -3,10 +3,10 @@ use crate::state::AppState;
 use exo_kit::{
     Btn, CONTROL_GAP, DISABLED_ALPHA, EmptyTone, ExoScrollBar, FG, Ground, IconBtn, MOTION_IN,
     MOTION_OUT, Material, PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_X, PRIMARY_FG,
-    RADIUS_RAISED, TOP_BAR_H, bad, divider, empty_state, fg_secondary, icon_chevron_down,
-    icon_chevron_up, icon_close, icon_pause, icon_play, material, modal_card_transition,
-    progress_bar_fill, rows_of, scaled, scrim_fill, section_head, spinner, switch_pill_keyed,
-    type_body, type_detail, type_section, type_title,
+    TOP_BAR_H, bad, divider, empty_state, fg_secondary, icon_chevron_down, icon_chevron_up,
+    icon_close, icon_pause, icon_play, material, modal_card_transition, progress_bar_fill, rows_of,
+    scaled, scrim_fill, section_head, spinner, switch_pill_keyed, type_body, type_detail,
+    type_section, type_title,
 };
 use exo_rpc::{ActionResult, HostEvent, InstallProgress};
 use rune::{Cursor, El, ScrollFade, ScrollSpec, Transition, col, row, text};
@@ -454,6 +454,7 @@ fn sheet_bounds(s: &AppState) -> (f32, f32) {
 }
 
 pub fn layers(s: &AppState) -> Vec<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let list = s.downloads.list.as_ref();
     let lines = list.map(|l| l.lines.as_slice()).unwrap_or(&[]);
     let busy_all = s.downloads.busy_key.as_deref() == Some("all");
@@ -679,9 +680,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
             .role("dialog")
             .label("Downloads")
             .max_h(card_h)
-            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default),
         Material::Raised,
