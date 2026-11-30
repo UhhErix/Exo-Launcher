@@ -135,7 +135,9 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
             var noV6 = inUse.Where(a => !a.Nic.Ipv6).Select(a => a.Nic.Name).ToList();
             var summary = adaptersOn && inUse.Count > 0 ? CloudflareDns.ActiveSummary(inUse) : null;
             var detail = on && summary is not null
-                ? $"Using {summary}. Exo tested reachability and latency, then turned on encrypted DNS."
+                ? hasDnsUndo
+                    ? $"Using {summary}. Exo tested reachability and latency, then turned on encrypted DNS."
+                    : $"Using {summary}. Encrypted DNS is already on."
                 : !adaptersOn && (stray.Count > 0 || parallelDisabled)
                     ? "Tests DNS providers for reachability and latency, turns on encrypted DNS, and repairs broken DNS client registry entries."
                     : stray.Count > 0 || parallelDisabled

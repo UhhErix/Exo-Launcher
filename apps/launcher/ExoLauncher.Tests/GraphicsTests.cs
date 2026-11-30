@@ -138,6 +138,7 @@ public sealed class GraphicsTests
     [InlineData(0x00A879CFu, 0x08416747u, "Vertical sync", "Off")]
     [InlineData(0x1057EB71u, 0u, "Power management mode", "Adaptive")]
     [InlineData(0x1057EB71u, 1u, "Power management mode", "Prefer maximum performance")]
+    [InlineData(0x1057EB71u, 5u, "Power management mode", "Optimal power")]
     [InlineData(GraphicsCatalog.FgPreset, 0x00FFFFFEu, "DLSS Frame Generation preset", "Recommended")]
     [InlineData(GraphicsCatalog.MfgCount, 3u, "Frame Generation multiplier", "4x")]
     [InlineData(GraphicsCatalog.SmoothMotion, 1u, "Smooth Motion", "On")]

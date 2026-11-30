@@ -139,7 +139,7 @@ Not present on this PC; **public, not checked**:
 | Disable Ansel | `NvCameraEnable.exe off` from the driver store (`Display.Driver\NvCamera\`) | Ansel hooks off | Low | Bloat |
 | Disable GPU activity/RAS plug-in | `HKLM\SYSTEM\CurrentControlSet\Services\NVDisplay.ContainerLocalSystem\LocalSystem\_DisplayDriverRAS` `DisableLoad`=1 (seen as NVIDIA's own phase `createDisableLoadRegForDCHRASPlugin` in `DisplayDriver.nvi`, under `DisableGPUActivation`) | Container skips the RAS plug-in | Low | Privacy/bloat |
 | HD Audio sleep timer off | NVCleanstall "Disable NVIDIA HD Audio device sleep timer" | Fixes audio drop-outs on some VR headsets/AVRs | Low | Bug workaround |
-| Power: prefer maximum performance | Exo's GPU profile already sets driver power mode through DRS (`GpuProfile.cs`) | | | Performance |
+| Power: prefer maximum performance | Exo's GPU profile sets the global driver power mode to Adaptive through DRS (`GpuProfile.cs`); Prefer maximum performance is written per game only | | | Performance |
 
 **Recommendation:** Exo's "tweaked" default should be removal of bloat components only, plus settings that are supported and reversible. Leave MSI and driver telemetry alone (the driver already sets them), offer HDCP off and MPO off only as named, reversible toggles with their trade-off stated, and never ship TDR off, the FTS switches or the class-key "latency" set (unmeasured, undocumented, risky).
 

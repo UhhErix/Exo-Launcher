@@ -130,6 +130,26 @@ public sealed class NetworkBestTests : IDisposable
     }
 
     [Fact]
+    public void Read_SaysExoTurnedOnEncryptedDnsOnlyWhenExoDid()
+    {
+        var (best, system) = Make();
+        system.List.Add(Ethernet());
+        system.TakeDns();
+        var outside = best.Read().Items.Single(i => i.Key == DnsKey);
+        Assert.True(outside.On);
+        Assert.False(outside.CanUndo);
+        Assert.EndsWith("Encrypted DNS is already on.", outside.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("Exo tested", outside.Detail, StringComparison.Ordinal);
+
+        system.List[0] = Ethernet();
+        system.OnRun = _ => system.TakeDns();
+        Assert.Null(best.Apply());
+        var byExo = best.Read().Items.Single(i => i.Key == DnsKey);
+        Assert.True(byExo.CanUndo);
+        Assert.EndsWith("Exo tested reachability and latency, then turned on encrypted DNS.", byExo.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Apply_RecordsFirst_RunsOneScriptWithACheckAfterEachItem_AndSaysNothingWhenAllWent()
     {
         var (best, system) = Make();

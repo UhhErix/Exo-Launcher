@@ -488,7 +488,7 @@ internal sealed partial class SystemTuning
                 GpuPstateKey,
                 "Force max GPU clocks (no P-state drops)",
                 "Dynamic GPU P-state downclocking is disabled for steady desktop clock speeds.",
-                "Locks desktop GPU clocks high at idle (+25-60 W power and heat). Exo already sets Prefer Maximum Performance per game. Takes a restart.",
+                "Locks desktop GPU clocks high at idle (+25-60 W power and heat). Exo can already set Prefer Maximum Performance for a single game. Takes a restart.",
                 optIn: true,
                 forceShow: !laptop && BuildGpuPstateSpecs().Count > 0);
 
