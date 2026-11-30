@@ -580,19 +580,26 @@ internal sealed partial class SystemTuning(SystemTuning.ISystem system, string p
         finally { _gate.Release(); }
     }
 
-    internal async Task<string?> ApplyAutoAsync()
+    internal Task<string?> ApplyAutoAsync() => ApplyAutoAsync(null);
+
+    internal async Task<string?> ApplyAutoAsync(IReadOnlyCollection<string>? requested)
     {
         if (!_gate.Wait(0)) return Busy;
         try
         {
+            var installedRefusal = IntegrityBlocked();
             var keys = StateOf(Settled()).Items
                 .Where(i => i.Blocked is null
+                    && !i.Off
                     && Keys.Contains(i.Key)
                     && i.Key is not (VrrKey or MouseAccelKey or IntegrityKey)
-                    && (!i.OptIn || i.Key is ServicesKey or MemCompressionKey))
+                    && (!i.OptIn || i.Key is ServicesKey or MemCompressionKey)
+                    && !TuningPolicy.IsRefused(i.Key)
+                    && TuningPolicy.Refusal(i.Key, installedRefusal) is null
+                    && (requested is null || requested.Contains(i.Key)))
                 .Select(i => i.Key)
                 .ToList();
-            return Logged(await ApplyNowAsync(keys, includePlaybookExtras: true).ConfigureAwait(false));
+            return Logged(await ApplyNowAsync(keys, includePlaybookExtras: true, keepOff: true).ConfigureAwait(false));
         }
         finally { _gate.Release(); }
     }
@@ -611,10 +618,11 @@ internal sealed partial class SystemTuning(SystemTuning.ISystem system, string p
         return said;
     }
 
-    private async Task<string?> ApplyNowAsync(IReadOnlyCollection<string>? only, bool includePlaybookExtras = false)
+    private async Task<string?> ApplyNowAsync(IReadOnlyCollection<string>? only, bool includePlaybookExtras = false, bool keepOff = false)
     {
         if (only is not null && only.Any(k => !Keys.Contains(k))) return "Exo doesn't know that setting.";
         var saved = Settled();
+        if (keepOff && only is not null) only = [.. only.Where(k => !saved.Off.Contains(k))];
         // What a declined prompt puts back: the player's choices as they were, an Off this press took out included.
         var prior = saved;
         if (only is not null && saved.Off.Any(only.Contains))
@@ -1177,7 +1185,7 @@ internal sealed partial class SystemTuning(SystemTuning.ISystem system, string p
             }
         }
         else if (OptIn.Contains(key)) return "Exo didn't change this, so there's nothing to put back.";
-        if ((Defaults.Contains(key) || key == ServicesKey) && !saved.Off.Contains(key)) saved = saved with { Off = [.. saved.Off, key] };
+        if ((Defaults.Contains(key) || key is ServicesKey or MemCompressionKey) && !saved.Off.Contains(key)) saved = saved with { Off = [.. saved.Off, key] };
         return Save(saved) ? null : "Exo couldn't save your choice.";
     }
 

@@ -13,12 +13,16 @@ already done elsewhere in Exo is not done twice (see the last table).
 
 1. The items still to set are read (`Read`). Use best settings (`ApplyAsync`) takes only the Best settings items the player
    keeps on; an opt-in item is set only by its own switch. Auto tune's System stage (`system.tuning` action `playbook`,
-   `ApplyAutoAsync`) differs in three ways. It takes every shown, unblocked item that is not on, except `integrity`, `vrr` and
+   `ApplyAutoAsync`) differs in two ways. It takes every shown, unblocked item that is not on, except `integrity`, `vrr` and
    `mouseAccel`, and it takes the opt-in items `services` and `memCompression` without their own switch: `services` on any
    RAM size whenever a service in `Trimmed` is Automatic, `memCompression` only on 32 GB or more (below that its row is not
-   shown). `mpoOff`, `gpuPstate` and `cpuMitigations` are never taken. It passes the keys as a named list, so an item the
-   player turned off is taken out of Off and set again, which Use best settings never does. And the step adds
-   `ipconfig /flushdns` and a standby-list purge.
+   shown). `mpoOff`, `gpuPstate` and `cpuMitigations` are never taken. Like Use best settings, it never applies an item
+   the player turned off (the item is in Off, `memCompression` included once the player has turned it off) and never takes
+   a key out of Off: only a switch turned on does that. Each key also goes through `TuningPolicy`: a refused item or a
+   V-gated one (an installed anti-cheat that needs it) is dropped from the list before anything runs. And the step adds
+   `ipconfig /flushdns` and a standby-list purge. The native Exo AI stage reports one line for the whole step ("Windows,
+   interrupts, network, game priority & overlays tuned"); it does not name the items, so `services` and `memCompression`
+   are shown only on their own rows in Best settings afterwards.
 2. Each item's current value is recorded, and the record saved, before anything changes.
 3. One elevated step (`ReplacedApps.RemoveAsAdminAsync`: one Windows prompt however many lines): a System Restore point
    first (`RestorePoint.Step`, "Exo Launcher: before system settings", `MODIFY_SETTINGS`; a point Exo made in the last day
