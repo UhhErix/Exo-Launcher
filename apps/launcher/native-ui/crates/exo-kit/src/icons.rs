@@ -108,6 +108,125 @@ mod tests {
         h
     }
 
+    struct Knockout {
+        glyph: &'static str,
+        holes: [&'static [[f32; 2]]; 2],
+        outside: [[f32; 2]; 2],
+    }
+
+    const KNOCKOUTS: &[Knockout] = &[
+        Knockout {
+            glyph: "lock-fill",
+            holes: [&[[8.0, 10.5]], &[[10.0, 13.0]]],
+            outside: [[1.5, 10.5], [2.5, 13.0]],
+        },
+        Knockout {
+            glyph: "keyboard-fill",
+            holes: [
+                &[[4.9, 6.25], [8.0, 6.25], [11.1, 6.25], [8.0, 9.75]],
+                &[[6.5, 8.5], [10.0, 8.5], [13.5, 8.5], [10.0, 12.0]],
+            ],
+            outside: [[0.6, 8.0], [1.4, 10.0]],
+        },
+        Knockout {
+            glyph: "info-fill",
+            holes: [&[[8.0, 5.0], [8.0, 9.5]], &[[10.0, 6.5], [10.0, 12.0]]],
+            outside: [[8.0, 0.6], [10.0, 0.9]],
+        },
+        Knockout {
+            glyph: "zoom-in-fill",
+            holes: [
+                &[[7.0, 7.0], [7.0, 5.5], [5.5, 7.0]],
+                &[[9.0, 9.0], [9.0, 7.5], [7.5, 9.0]],
+            ],
+            outside: [[7.0, 0.8], [9.0, 1.7]],
+        },
+        Knockout {
+            glyph: "eye-fill",
+            holes: [&[[8.0, 8.0]], &[[10.0, 10.0]]],
+            outside: [[8.0, 2.6], [10.0, 4.0]],
+        },
+        Knockout {
+            glyph: "settings-fill",
+            holes: [&[[8.0, 8.0]], &[[10.0, 10.0]]],
+            outside: [[8.0, 0.6], [10.0, 1.2]],
+        },
+        Knockout {
+            glyph: "home-fill",
+            holes: [&[[8.0, 12.5]], &[[10.0, 15.0]]],
+            outside: [[1.1, 10.0], [2.5, 12.0]],
+        },
+        Knockout {
+            glyph: "globe-fill",
+            holes: [&[[8.0, 8.0], [5.0, 8.0]], &[[10.0, 10.0], [5.0, 10.0]]],
+            outside: [[8.0, 0.6], [10.0, 1.0]],
+        },
+    ];
+
+    fn glyph(name: &str, index: usize) -> &'static Icon {
+        let (_, small, large) = generated::GLYPHS
+            .iter()
+            .find(|(n, _, _)| *n == name)
+            .unwrap_or_else(|| panic!("no icon {name}"));
+        [*small, *large][index]
+    }
+
+    fn bounds(icon: &Icon, px: u32) -> [usize; 4] {
+        let cov = rune::text::icon_coverage(icon, px);
+        let side = px as usize;
+        let lit: Vec<(usize, usize)> = (0..side * side)
+            .filter(|&i| cov[i] > 0)
+            .map(|i| (i % side, i / side))
+            .collect();
+        [
+            lit.iter().map(|p| p.0).min().unwrap(),
+            lit.iter().map(|p| p.1).min().unwrap(),
+            lit.iter().map(|p| p.0).max().unwrap(),
+            lit.iter().map(|p| p.1).max().unwrap(),
+        ]
+    }
+
+    #[test]
+    fn knockouts_are_real_holes_and_nothing_paints_outside() {
+        const ZOOM: u32 = 8;
+        for knockout in KNOCKOUTS {
+            for (index, view) in [(0, 16u32), (1, 20u32)] {
+                let side = view * ZOOM;
+                let cov = rune::text::icon_coverage(glyph(knockout.glyph, index), side);
+                let at = |[x, y]: [f32; 2]| {
+                    cov[(y * ZOOM as f32) as usize * side as usize + (x * ZOOM as f32) as usize]
+                };
+                for &hole in knockout.holes[index] {
+                    assert_eq!(at(hole), 0, "{} {view}: hole {hole:?}", knockout.glyph);
+                }
+                let outside = knockout.outside[index];
+                assert_eq!(
+                    at(outside),
+                    0,
+                    "{} {view}: paint outside at {outside:?}",
+                    knockout.glyph
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn filled_twins_keep_their_outline_bounds() {
+        for (name, _, _) in generated::GLYPHS {
+            let Some(outline) = name.strip_suffix("-fill") else {
+                continue;
+            };
+            for (index, px) in [(0, 16u32), (1, 20u32)] {
+                let filled = bounds(glyph(name, index), px);
+                let stroked = bounds(glyph(outline, index), px);
+                assert!(
+                    filled.iter().zip(stroked).all(|(a, b)| a.abs_diff(b) <= 1),
+                    "{name} {px}: filled {filled:?} outline {stroked:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn native_sizes_and_filled_glyphs_are_not_reweighted() {
         for (name, small, large) in generated::GLYPHS {
