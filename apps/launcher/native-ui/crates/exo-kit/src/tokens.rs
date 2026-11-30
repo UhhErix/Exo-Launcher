@@ -352,10 +352,6 @@ pub fn status_offline() -> Color {
     hex(0x5a5a5a, 1.0)
 }
 
-pub fn unread_divider() -> Color {
-    bad().alpha(0.35)
-}
-
 pub fn danger_hover_fill() -> Color {
     bad().alpha(0.10)
 }

@@ -1,9 +1,9 @@
+use crate::discord::DcFocus;
 use crate::state::AppState;
 use exo_kit::{
-    FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT, RADIUS_SMALL, ROW_PRESS_SCALE,
-    fg_secondary, fg_tertiary, focus_ring_color, hover_fill, md_code_bg, md_mention_bg,
-    md_mention_fg, md_quote_bar, md_spoiler_hidden_bg, placeholder_fill, pressed_fill, type_body,
-    type_detail, type_label, type_section, type_title,
+    FG, MOTION_IN, MOTION_OUT, RADIUS_SMALL, ROW_PRESS_SCALE, fg_secondary, fg_tertiary,
+    hover_fill, md_code_bg, md_mention_bg, md_mention_fg, md_quote_bar, md_spoiler_hidden_bg,
+    placeholder_fill, pressed_fill, type_body, type_detail, type_label, type_section, type_title,
 };
 pub(crate) use exo_kit::{md_code_block_bg, md_code_fg, md_link_fg as link_fg};
 use exo_rpc::DiscordUser;
@@ -44,12 +44,48 @@ pub(crate) fn lift_accent_color(c: Color) -> Color {
         return Color { a: 1.0, ..c };
     }
     let t = ((min_luma - luma) / (1.0 - luma).max(0.001)).clamp(0.0, 1.0);
+    lift_to_contrast(toward_white(c, t))
+}
+
+fn toward_white(c: Color, t: f32) -> Color {
     Color {
         r: c.r + (1.0 - c.r) * t,
         g: c.g + (1.0 - c.g) * t,
         b: c.b + (1.0 - c.b) * t,
         a: 1.0,
     }
+}
+
+fn relative_luminance(c: Color) -> f32 {
+    let lin = |v: f32| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+}
+
+pub(crate) fn contrast_on_mention_pill(c: Color) -> f32 {
+    let pill = md_mention_bg();
+    let ground = Color {
+        r: exo_kit::BG.r + (pill.r - exo_kit::BG.r) * pill.a,
+        g: exo_kit::BG.g + (pill.g - exo_kit::BG.g) * pill.a,
+        b: exo_kit::BG.b + (pill.b - exo_kit::BG.b) * pill.a,
+        a: 1.0,
+    };
+    (relative_luminance(c) + 0.05) / (relative_luminance(ground) + 0.05)
+}
+
+fn lift_to_contrast(c: Color) -> Color {
+    let mut t = 0.0;
+    let mut out = c;
+    while contrast_on_mention_pill(out) < 4.6 && t < 1.0 {
+        t = (t + 0.02_f32).min(1.0);
+        out = toward_white(c, t);
+    }
+    out
 }
 
 fn format_discord_timestamp(
@@ -376,8 +412,11 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
                                 out.plain.push_str(label);
                                 out.plain.push(' ');
                                 let end = out.plain.len();
+                                let role_color = (cx.role_lookup)(&format!("@{uid}"))
+                                    .and_then(|r| r.color)
+                                    .map(lift_accent_color);
                                 let mut sp = Span::new(start, end).bg(md_mention_bg(), 2.0);
-                                sp.color = Some(md_mention_fg());
+                                sp.color = Some(role_color.unwrap_or_else(md_mention_fg));
                                 sp.weight = Some(560.0);
                                 out.spans.push(sp);
                                 i = i + 2 + close_rel;
@@ -389,7 +428,7 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
                                 let start = out.plain.len();
                                 let resolved = (cx.role_lookup)(rid);
                                 let (bg, fg) = match resolved.and_then(|r| r.color) {
-                                    Some(c) => (c.alpha(0.14), lift_accent_color(c)),
+                                    Some(c) => (md_mention_bg(), lift_accent_color(c)),
                                     None => (md_mention_bg(), md_mention_fg()),
                                 };
                                 if let Some(r) = resolved.filter(|r| !r.name.is_empty()) {
@@ -802,7 +841,7 @@ fn render_inline_text<'a>(
             .press_scale(ROW_PRESS_SCALE)
             .hover_motion(MOTION_IN, MOTION_OUT)
             .motion(MOTION_OUT)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_SMALL)
             .hit()
             .press_on_down()
             .on_press(move |s: &mut AppState| {
@@ -1285,6 +1324,34 @@ mod tests {
     }
 
     #[test]
+    fn every_role_colour_reads_at_4_5_to_1_and_user_mentions_wear_it() {
+        for raw in [
+            0x000000, 0x1a2b5c, 0x5865f2, 0xed4245, 0x206694, 0x992d22, 0x7f8c8d,
+        ] {
+            let c = lift_accent_color(hex(raw, 1.0));
+            assert!(
+                contrast_on_mention_pill(c) >= 4.5,
+                "{raw:06x} lifted to {c:?} reads at {}",
+                contrast_on_mention_pill(c)
+            );
+        }
+        let role_color = hex(0x992d22, 1.0);
+        let no_ch = |_: &str| None;
+        let lookup = |id: &str| {
+            (id == "@42").then_some(ResolvedRole {
+                name: "",
+                color: Some(role_color),
+            })
+        };
+        let parsed = parse_inline_with_lookup("hi <@42> and <@43>", &[], &no_ch, &lookup, false);
+        let colors: Vec<Option<Color>> = parsed.spans.iter().map(|sp| sp.color).collect();
+        assert_eq!(
+            colors,
+            vec![Some(lift_accent_color(role_color)), Some(md_mention_fg())]
+        );
+    }
+
+    #[test]
     fn role_mentions_resolve_name_and_lifted_color() {
         let role_color = hex(0x1a2b5c, 1.0);
         let no_ch = |_: &str| None;
@@ -1312,7 +1379,8 @@ mod tests {
         let fg = squad_span.color.expect("role fg");
         let luma = 0.2126 * fg.r + 0.7152 * fg.g + 0.0722 * fg.b;
         assert!(luma >= 0.47, "lifted role mention luminance was {luma}");
-        assert_eq!(squad_span.bg, Some(role_color.alpha(0.14)));
+        assert_eq!(squad_span.bg, Some(md_mention_bg()));
+        assert!(contrast_on_mention_pill(fg) >= 4.5);
 
         let fallback_start = parsed.plain.find(" @role ").unwrap();
         let fallback_span = parsed

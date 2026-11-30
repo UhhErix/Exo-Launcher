@@ -1088,6 +1088,7 @@ fn gallery_glass_stays_inside_the_blur_budget_and_off_void_controls() {
         "g-popover",
         "g-select-list",
         "g-header-scrolled-glass",
+        "g-quick-bar",
     ];
     let near = |a: [f32; 4], b: [f32; 4]| (0..4).all(|i| (a[i] - b[i]).abs() <= 1.0);
     for ground in [GalleryGround::Void, GalleryGround::Art] {

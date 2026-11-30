@@ -1,3 +1,4 @@
+use crate::discord::DcFocus;
 use crate::discord::{avatar_box, avatar_box_animated};
 use crate::discord_admin::{ShopAnimSlot, shop_image_is_multiframe};
 use crate::discord_chat_state::{
@@ -11,22 +12,21 @@ use crate::discord_search;
 use crate::discord_threads;
 use crate::state::{AppState, ContextMenuTarget, RemoteImageStatus};
 use exo_kit::{
-    BG, Btn, DISABLED_ALPHA, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground,
-    IconBtn, MENU_PAD, MENU_ROW_GAP, MENU_ROW_H, MENU_ROW_PAD_X, MOTION_FLIGHT, MOTION_IN,
-    MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED,
-    RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, bad, fg_secondary, fg_tertiary, focus_ring_color,
-    good, hairline, hover_fill, icon_arrow_up, icon_bell_off, icon_check, icon_chevron_down,
-    icon_chevron_left, icon_chevron_right, icon_chevron_up, icon_close, icon_copy, icon_download,
-    icon_edit, icon_external, icon_hash, icon_more_horiz, icon_paperclip, icon_phone, icon_pin,
-    icon_plus, icon_reply, icon_search, icon_smile, icon_sparkles, material, placeholder_fill,
-    popover_transition_from, pressed_fill, primary_button, quiet_button, raised, scrim_fill,
-    selected_fill, text_scale, type_body, type_control, type_detail, type_label, type_page_title,
-    type_section,
+    BG, Btn, DISABLED_ALPHA, ExoScrollBar, FG, Ground, IconBtn, MENU_PAD, MENU_ROW_GAP, MENU_ROW_H,
+    MENU_ROW_PAD_X, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG,
+    RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, bad,
+    fg_secondary, fg_tertiary, good, hairline, hover_fill, icon_arrow_up, icon_bell_off,
+    icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_right, icon_chevron_up,
+    icon_close, icon_copy, icon_download, icon_edit, icon_external, icon_hash, icon_more_horiz,
+    icon_paperclip, icon_phone, icon_pin, icon_plus, icon_reply, icon_search, icon_smile,
+    icon_sparkles, material, placeholder_fill, popover_transition_from, pressed_fill,
+    primary_button, quiet_button, raised, scrim_fill, selected_fill, text_scale, type_body,
+    type_control, type_detail, type_label, type_page_title, type_section,
 };
 use exo_kit::{
     BtnKind, CONTROL_H, QUICK_ACTION_H, RADIUS_MENU_ROW, RADIUS_TAG, TAG_H, control_fill,
     control_pressed, hairline_strong, icon_chat, md_quote_bar, quick_action, quick_bar,
-    quick_bar_divider, track_fill, type_count, type_row_title, unread_divider, window_glyph_ink,
+    quick_bar_divider, track_fill, type_count, type_row_title, window_glyph_ink,
 };
 use exo_rpc::local_time::{LocalDate, to_local_date};
 use exo_rpc::{DiscordAppComponent, DiscordAttachment, DiscordEmbed, DiscordMessage};
@@ -213,6 +213,17 @@ fn reply_elbow() -> El {
     canvas(shape).size(18.0, 12.0)
 }
 
+fn reply_link(w: f32, h: f32) -> El {
+    let r = REPLY_LINK_R;
+    let mut pts = vec![[1.0, h]];
+    for i in 0..=8 {
+        let a = std::f32::consts::PI + std::f32::consts::FRAC_PI_2 * (i as f32 / 8.0);
+        pts.push([1.0 + r + r * a.cos(), 1.0 + r + r * a.sin()]);
+    }
+    pts.push([w, 1.0]);
+    canvas(Shape::new().view_box(w, h).stroke(pts, 2.0, md_quote_bar())).size(w, h)
+}
+
 fn menu_item_row(key: impl Into<String>, label: &'static str, icon: El) -> El {
     row()
         .key(key)
@@ -232,7 +243,7 @@ fn menu_item_row(key: impl Into<String>, label: &'static str, icon: El) -> El {
         .press_scale(ROW_PRESS_SCALE)
         .hover_motion(MOTION_IN, MOTION_OUT)
         .motion(MOTION_OUT)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(RADIUS_SMALL)
         .cursor(Cursor::Pointer)
         .hit()
         .press_on_down()
@@ -257,6 +268,14 @@ fn lookup_channel_name<'a>(s: &'a AppState, id: &str) -> Option<&'a str> {
 }
 
 fn lookup_role<'a>(s: &'a AppState, id: &str) -> Option<discord_md::ResolvedRole<'a>> {
+    if let Some(uid) = id.strip_prefix('@') {
+        let gid = s.discord.active_guild_id.as_deref()?;
+        return Some(discord_md::ResolvedRole {
+            name: "",
+            color: crate::discord::member_role_hex(s, gid, uid)
+                .and_then(discord_threads::parse_hex_color),
+        });
+    }
     let find_in = |chans: &'a exo_rpc::DiscordChannels| {
         chans.roles.get(id).map(|role| discord_md::ResolvedRole {
             name: role.name.as_str(),
@@ -401,7 +420,7 @@ fn tiny_action(key: String, label: &'static str, _danger: bool, icon: El) -> El 
         .press(pressed_fill())
         .hover_motion(MOTION_IN, MOTION_OUT)
         .motion(MOTION_OUT)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(RADIUS_SMALL)
         .center()
         .child(icon)
 }
@@ -557,7 +576,7 @@ fn render_inline_gif_tile(
         .continuous_corners()
         .clip_rounded(RADIUS_SMALL)
         .fill(placeholder_fill())
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(RADIUS_SMALL)
         .cursor(Cursor::Pointer)
         .hit()
         .on_press(move |s: &mut AppState| {
@@ -937,7 +956,7 @@ fn embed_card(
                 .role("button")
                 .label("Open image")
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_COVER)
                 .w(mw)
                 .h(mh)
                 .radius(RADIUS_COVER)
@@ -1042,7 +1061,7 @@ fn embed_card(
                 .radius(RADIUS_SMALL)
                 .hover(hover_fill())
                 .hover_motion(MOTION_IN, MOTION_OUT)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_SMALL)
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
@@ -1129,7 +1148,7 @@ fn embed_card(
             el().role("button")
                 .label("Open image")
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_SMALL)
                 .w(mw)
                 .h(mh)
                 .radius(RADIUS_SMALL)
@@ -1203,7 +1222,7 @@ fn embed_card(
                 el().role("button")
                     .label("Open image")
                     .focusable(true)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(RADIUS_SMALL)
                     .w(tw)
                     .h(th)
                     .radius(RADIUS_SMALL)
@@ -1321,7 +1340,7 @@ fn render_attachment(
                 .role("button")
                 .label_static("Show spoiler")
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_COVER)
                 .w(box_w)
                 .h(box_h)
                 .radius(RADIUS_COVER)
@@ -1373,7 +1392,7 @@ fn render_attachment(
                 .role("button")
                 .label(format!("Open image {}", att.filename))
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_COVER)
                 .w(box_w)
                 .h(box_h)
                 .radius(RADIUS_COVER)
@@ -1482,7 +1501,7 @@ fn render_attachment(
                     .press(pressed_fill())
                     .hover_motion(MOTION_IN, MOTION_OUT)
                     .motion(MOTION_OUT)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(RADIUS_SMALL)
                     .cursor(Cursor::Pointer)
                     .hit()
                     .press_on_down()
@@ -1570,7 +1589,7 @@ fn render_attachment(
                             .hover(hover_fill())
                             .press(pressed_fill())
                             .hover_motion(MOTION_IN, MOTION_OUT)
-                            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                            .dc_focus(0.0)
                             .cursor(Cursor::Pointer)
                             .hit()
                             .press_on_down()
@@ -1757,7 +1776,7 @@ fn render_component_node(
                 } else {
                     Cursor::Pointer
                 })
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_SMALL)
                 .hit();
             if busy {
                 btn = btn.child(text("Sending…").font(type_detail()).color(fg_c));
@@ -1844,7 +1863,7 @@ fn render_component_node(
                 } else {
                     Cursor::Pointer
                 })
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_SMALL)
                 .hit()
                 .child(text(placeholder).font(type_detail()).color(fg_secondary()))
                 .child(if is_open {
@@ -2288,7 +2307,7 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                     .hover(hover_fill())
                     .press(pressed_fill())
                     .hover_motion(MOTION_IN, MOTION_OUT)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(RADIUS_SMALL)
                     .cursor(Cursor::Pointer)
                     .hit()
                     .press_on_down()
@@ -3138,7 +3157,7 @@ fn message_row(
             .hover(hover_fill())
             .press(pressed_fill())
             .hover_motion(MOTION_IN, MOTION_OUT)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_TAG)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
@@ -3157,8 +3176,7 @@ fn message_row(
                         None,
                     )
                     .size(MSG_GAP + MSG_AVATAR * 0.5 - 7.0, REPLY_LINK_H)
-                    .corners([REPLY_LINK_R, 0.0, 0.0, 0.0])
-                    .border_sides([2.0, 0.0, 0.0, 2.0], md_quote_bar())
+                    .child(reply_link(MSG_GAP + MSG_AVATAR * 0.5 - 7.0, REPLY_LINK_H))
                     .inert()
                     .a11y_hidden(),
                 )
@@ -3238,7 +3256,7 @@ fn message_row(
                 .hover(hover_fill())
                 .press(pressed_fill())
                 .hover_motion(MOTION_IN, MOTION_OUT)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_MENU_ROW)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .hit()
@@ -3319,13 +3337,16 @@ fn message_row(
         let mid_m = mid_actions.clone();
         let more_key = format!("dc-msg-more-{}", msg.id);
         let more_key_c = more_key.clone();
-        actions = actions.child(qa(more_key, "More", icon_more_horiz(16.0, FG)).on_press(
-            move |s: &mut AppState| {
-                if let Some(target) = build_message_ctx_target(s, &cid_m, &mid_m) {
-                    s.open_context_menu_at_element(target, &more_key_c);
-                }
-            },
-        ));
+        let more_open = crate::discord::menu_open_on(s, &more_key);
+        actions = actions.child(
+            qa(more_key, "More", icon_more_horiz(16.0, FG))
+                .expanded(more_open)
+                .on_press(move |s: &mut AppState| {
+                    if let Some(target) = build_message_ctx_target(s, &cid_m, &mid_m) {
+                        s.open_context_menu_at_element(target, &more_key_c);
+                    }
+                }),
+        );
     }
     let keep_bar = show_emoji_bar
         || qa_hover
@@ -3338,22 +3359,15 @@ fn message_row(
     let mut actions = Some(actions);
     let _ = is_pinned;
 
-    let role_color = s
-        .discord
-        .active_guild_id
-        .as_deref()
-        .and_then(|gid| s.discord.chat.links.guild_colors.get(gid))
-        .and_then(|m| m.get(&msg.author.id))
-        .and_then(|hex_s| discord_threads::parse_hex_color(hex_s))
-        .map(discord_md::lift_accent_color);
+    let role_color = s.discord.active_guild_id.as_deref().and_then(|gid| {
+        crate::discord::role_ink(crate::discord::member_role_hex(s, gid, &msg.author.id))
+    });
     let role_dot = if role_style == "dot" {
         role_color
     } else {
         None
     };
-    let name_color = if is_mine {
-        fg_secondary()
-    } else if role_style == "username" {
+    let name_color = if role_style == "username" {
         role_color.unwrap_or(FG)
     } else {
         FG
@@ -3394,7 +3408,7 @@ fn message_row(
             .hover(hover_fill())
             .press(pressed_fill())
             .hover_motion(MOTION_IN, MOTION_OUT)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_SMALL)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
@@ -3675,7 +3689,7 @@ fn message_row(
                 .press_scale(ROW_PRESS_SCALE)
                 .hover_motion(MOTION_IN, MOTION_OUT)
                 .motion(MOTION_OUT)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_SMALL)
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
@@ -3717,7 +3731,7 @@ fn message_row(
                         .hover(hover_fill())
                         .press(pressed_fill())
                         .hover_motion(MOTION_IN, MOTION_OUT)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .dc_focus(RADIUS_SMALL)
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -3772,7 +3786,7 @@ fn message_row(
                         .press(pressed_fill())
                         .hover_motion(MOTION_IN, MOTION_OUT)
                         .motion(MOTION_OUT)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .dc_focus(RADIUS_PILL)
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -4150,7 +4164,7 @@ fn message_row(
                         .mt(avatar_drop)
                         .radius(RADIUS_PILL)
                         .opacity(if msg.pending { 0.55 } else { 1.0 })
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .dc_focus(RADIUS_PILL)
                         .cursor(Cursor::Pointer)
                         .hit()
                         .on_press(move |s: &mut AppState| {
@@ -4251,11 +4265,7 @@ fn day_divider(key: String, label: String, unread: bool) -> El {
         .child(
             el().grow(1.0)
                 .h(1.0)
-                .fill(if unread {
-                    unread_divider()
-                } else {
-                    hairline_strong()
-                })
+                .fill(if unread { bad() } else { hairline_strong() })
                 .a11y_hidden(),
         )
 }
@@ -4481,7 +4491,7 @@ pub fn timeline_and_composer(
                                 .press(pressed_fill())
                                 .hover_motion(MOTION_IN, MOTION_OUT)
                                 .motion(MOTION_OUT)
-                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                                .dc_focus(RADIUS_PILL)
                                 .center()
                                 .cursor(Cursor::Pointer)
                                 .hit()
@@ -4622,7 +4632,7 @@ pub fn timeline_and_composer(
                     .hover(hover_fill())
                     .press(pressed_fill())
                     .hover_motion(MOTION_IN, MOTION_OUT)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(RADIUS_PILL)
                     .on_press(|s: &mut AppState| {
                         s.open_expression_picker_for_composer(ExpressionTab::Gif);
                     })
@@ -4660,7 +4670,6 @@ pub fn timeline_and_composer(
                 icon_arrow_up(16.0, if ready { PRIMARY_FG } else { fg_tertiary() }),
             )
             .size_px(CONTROL_H)
-            .disabled(!ready)
             .on_press_tx(send_with_launch),
         );
         composer_wrap = composer_wrap.child(composer);
@@ -4707,7 +4716,7 @@ pub fn timeline_and_composer(
                         .hover(hover_fill())
                         .press(pressed_fill())
                         .hover_motion(MOTION_IN, MOTION_OUT)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .dc_focus(RADIUS_SMALL)
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -4809,7 +4818,7 @@ fn pending_upload_chip(u: &PendingAttachment) -> El {
                 .press(pressed_fill())
                 .hover_motion(MOTION_IN, MOTION_OUT)
                 .motion(MOTION_OUT)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_SMALL)
                 .center()
                 .cursor(Cursor::Pointer)
                 .hit()
@@ -5482,7 +5491,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                     .press_scale(ROW_PRESS_SCALE)
                     .hover_motion(MOTION_IN, MOTION_OUT)
                     .motion(MOTION_OUT)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(RADIUS_SMALL)
                     .cursor(Cursor::Pointer)
                     .hit()
                     .press_on_down()
@@ -5578,7 +5587,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                     .press_scale(PRESS_SCALE)
                     .hover_motion(MOTION_IN, MOTION_OUT)
                     .motion(MOTION_OUT)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(RADIUS_SMALL)
                     .cursor(Cursor::Pointer)
                     .center()
                     .hit()
@@ -5706,7 +5715,6 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
                 .pr(14.0)
                 .gap(9.0)
                 .center_y()
-                .radius(RADIUS_PILL)
                 .cursor(Cursor::Text)
                 .focusable(true)
                 .hit()
@@ -5714,7 +5722,7 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
                 .hover(exo_kit::control_hover())
                 .press(control_pressed())
                 .hover_motion(MOTION_IN, MOTION_OUT)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_PILL)
                 .on_press(|s: &mut AppState| s.toggle_discord_search_drawer()),
             Material::Control,
             Ground::Void,
@@ -8043,6 +8051,7 @@ mod tests {
                 renderer.set_fade_stops(rt.fade_stops());
                 renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
                 renderer.set_liquid_glass(rt.liquid_glass_frame());
+                renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
                 renderer.prepare(
                     &gpu.device,
                     &gpu.queue,

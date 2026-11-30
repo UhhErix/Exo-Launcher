@@ -1,3 +1,4 @@
+use crate::discord::DcFocus;
 use crate::discord::avatar_box;
 use crate::discord_chat;
 use crate::discord_state::DiscordSettingsPage;
@@ -7,16 +8,15 @@ use crate::discord_threads::{
 use crate::discord_voice_state::{GoLiveTab, VoicePanel};
 use crate::state::{AppState, ContextMenuTarget};
 use exo_kit::{
-    BG, Btn, BtnKind, Chip, DISABLED_ALPHA, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
-    Ground, INSET_X, INSET_Y, IconBtn, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG,
-    RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT, bad,
-    chip_row, control_fill, divider, fg_secondary, focus_ring_color, good, hairline, hover_fill,
-    icon_app_window, icon_chat, icon_chevron_left, icon_close, icon_hand, icon_headphones,
-    icon_headphones_off, icon_lock, icon_maximize, icon_mic, icon_mic_off, icon_monitor,
-    icon_music, icon_phone, icon_phone_off, icon_screen_share, icon_search, icon_settings,
-    icon_video, icon_volume, icon_volume_off, material, modal_card_transition, modal_host,
-    pressed_fill, switch_pill, type_body, type_control, type_detail, type_label, type_section,
-    type_title, warn,
+    BG, Btn, BtnKind, Chip, DISABLED_ALPHA, ExoScrollBar, FG, Ground, INSET_X, INSET_Y, IconBtn,
+    MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
+    RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT, bad, chip_row, control_fill,
+    divider, fg_secondary, good, hairline, hover_fill, icon_app_window, icon_chat,
+    icon_chevron_left, icon_close, icon_hand, icon_headphones, icon_headphones_off, icon_lock,
+    icon_maximize, icon_mic, icon_mic_off, icon_monitor, icon_music, icon_phone, icon_phone_off,
+    icon_screen_share, icon_search, icon_settings, icon_video, icon_volume, icon_volume_off,
+    material, modal_card_transition, modal_host, pressed_fill, switch_pill, type_body,
+    type_control, type_detail, type_label, type_section, type_title, warn,
 };
 use exo_kit::{CONTROL_GAP, RADIUS_TAG, fg_tertiary};
 use exo_rpc::{
@@ -339,7 +339,7 @@ fn participant_tile(
         .role("group")
         .label(m.name.clone())
         .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(RADIUS_RAISED)
         .size(w, h)
         .radius(RADIUS_RAISED)
         .clip_rounded(RADIUS_RAISED)
@@ -396,7 +396,7 @@ fn participant_tile(
                 .checked(is_watching)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_PILL)
                 .hit()
                 .press_on_down()
                 .press_scale(PRESS_SCALE)
@@ -936,7 +936,7 @@ fn golive_modal(s: &AppState) -> El {
                 .role("button")
                 .label(format!("Share {g_name}"))
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_COVER)
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
@@ -1010,7 +1010,7 @@ fn golive_modal(s: &AppState) -> El {
                 .label(format!("Share {}", src.title))
                 .cursor(Cursor::Pointer)
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_COVER)
                 .hit()
                 .press_on_down()
                 .press_scale(ROW_PRESS_SCALE)
@@ -1108,7 +1108,7 @@ fn soundboard_section(heading: &str, items: &[&DiscordSoundItem]) -> El {
                 .hover(hover_fill())
                 .press(pressed_fill())
                 .hover_motion(MOTION_IN, MOTION_OUT)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(0.0)
                 .on_press(move |s: &mut AppState| s.play_discord_sound(&s_clone));
         }
         grid = grid.child(
@@ -1209,7 +1209,7 @@ fn soundboard_popover(s: &AppState) -> El {
                                 .role("button")
                                 .label_static("Lower soundboard volume")
                                 .focusable(true)
-                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                                .dc_focus(RADIUS_PILL)
                                 .cursor(Cursor::Pointer)
                                 .hit()
                                 .press_on_down()
@@ -1244,7 +1244,7 @@ fn soundboard_popover(s: &AppState) -> El {
                                 .role("button")
                                 .label_static("Raise soundboard volume")
                                 .focusable(true)
-                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                                .dc_focus(RADIUS_PILL)
                                 .cursor(Cursor::Pointer)
                                 .hit()
                                 .press_on_down()
@@ -1583,7 +1583,7 @@ pub fn call_dock(s: &AppState) -> Option<El> {
                     "Connecting, voice connection details"
                 })
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_TAG)
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
@@ -1612,7 +1612,7 @@ pub fn call_dock(s: &AppState) -> Option<El> {
                 .role("button")
                 .label(format!("Open voice channel, {detail}"))
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_TAG)
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
@@ -1652,58 +1652,33 @@ pub fn call_dock(s: &AppState) -> Option<El> {
                 ),
         );
     if connected {
-        let tool =
-            |key: &'static str, label: &'static str, aria: &'static str, on: bool, icon: El| {
-                Btn::plain(key, label)
-                    .compact()
-                    .aria_label(aria)
-                    .icon(icon)
-                    .checked(on)
-                    .build()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .px(0.0)
-                    .fill(if on { control_fill() } else { TRANSPARENT })
-            };
+        let tool = |key: &'static str, label: &'static str, on: bool, icon: El| {
+            exo_kit::IconBtn::quiet(key, label, icon)
+                .checked(on)
+                .build()
+        };
         let sb_open = s.discord.voice_ui.panel == VoicePanel::Soundboard;
         dock = dock.child(
             row()
                 .key("dc-dock-tools")
                 .w_full()
-                .gap(4.0)
+                .gap(CONTROL_GAP)
                 .child(
-                    tool(
-                        "dc-dock-cam",
-                        "Camera",
-                        if cam {
-                            "Camera, turn off camera"
-                        } else {
-                            "Camera, turn on camera"
-                        },
-                        cam,
-                        icon_video(16.0, FG),
-                    )
-                    .on_press(|s: &mut AppState| s.toggle_discord_camera()),
+                    tool("dc-dock-cam", "Camera", cam, icon_video(16.0, FG))
+                        .on_press(|s: &mut AppState| s.toggle_discord_camera()),
                 )
                 .child(
                     tool(
                         "dc-dock-share",
-                        "Share",
-                        "Share, share screen",
+                        "Share screen",
                         is_golive,
                         icon_screen_share(16.0, FG),
                     )
                     .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::GoLive)),
                 )
                 .child(
-                    tool(
-                        "dc-dock-sb",
-                        "Sounds",
-                        "Sounds, open soundboard",
-                        sb_open,
-                        icon_music(16.0, FG),
-                    )
-                    .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Soundboard)),
+                    tool("dc-dock-sb", "Soundboard", sb_open, icon_music(16.0, FG))
+                        .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Soundboard)),
                 ),
         );
     }
@@ -1780,7 +1755,7 @@ pub fn voice_stage_view(
                 .role("button")
                 .label("Voice diagnostics")
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_PILL)
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
@@ -1812,7 +1787,7 @@ pub fn voice_stage_view(
             .checked(chat_open)
             .cursor(Cursor::Pointer)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_PILL)
             .hit()
             .press_on_down()
             .press_scale(PRESS_SCALE)
@@ -2370,7 +2345,7 @@ pub fn voice_stage_view(
             .label(if is_stage { "Join stage" } else { "Join voice" })
             .cursor(Cursor::Pointer)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_PILL)
             .hit()
             .press_on_down()
             .press_scale(PRESS_SCALE)
@@ -2685,7 +2660,7 @@ pub fn incoming_call_overlay(s: &AppState) -> Option<El> {
                         .role("button")
                         .label("Join call")
                         .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .dc_focus(RADIUS_PILL)
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -2710,7 +2685,7 @@ pub fn incoming_call_overlay(s: &AppState) -> Option<El> {
                         .role("button")
                         .label("Join with video")
                         .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .dc_focus(RADIUS_PILL)
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -2736,7 +2711,7 @@ pub fn incoming_call_overlay(s: &AppState) -> Option<El> {
                         .role("button")
                         .label("Decline")
                         .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .dc_focus(RADIUS_PILL)
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()

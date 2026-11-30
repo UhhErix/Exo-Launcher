@@ -1,8 +1,7 @@
 use crate::material::{Ground, Material, material};
 use crate::tokens::{
-    FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT, PRESS_SCALE, PRIMARY_FG,
-    RADIUS_MENU_ROW, RADIUS_PILL, RADIUS_TAG, TAG_H, focus_ring_color, hairline_strong, hover_fill,
-    pressed_fill, type_control, type_count, type_tag,
+    FG, MOTION_IN, MOTION_OUT, PRESS_SCALE, PRIMARY_FG, RADIUS_MENU_ROW, RADIUS_PILL, RADIUS_TAG,
+    TAG_H, hairline_strong, hover_fill, pressed_fill, type_control, type_count, type_tag,
 };
 use rune::{Color, Cursor, El, el, row, text};
 
@@ -125,9 +124,9 @@ pub fn quick_action(
         .hover(hover_fill())
         .press(pressed_fill())
         .hover_motion(MOTION_IN, MOTION_OUT)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .motion(MOTION_IN)
         .child(icon);
+    node = crate::focus::focus_rings(node, RADIUS_MENU_ROW);
     if expanded {
         node = node
             .fill(hover_fill())
