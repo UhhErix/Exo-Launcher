@@ -1663,8 +1663,8 @@ impl AppState {
             .route_offer_url(&store_name, &url)
         {
             Ok(d) => d,
-            Err(reason) => {
-                eprintln!("[exo-ui:store_open_offer] refused: {reason}");
+            Err(_) => {
+                eprintln!("[exo-ui:store_open_offer] refused: not an allowed https URL");
                 self.store_ext.offer_errors.insert(store_key, failed);
                 return;
             }
@@ -1718,8 +1718,8 @@ impl AppState {
         self.store_ext.gg_error = None;
         let valid_url = match self.store_ext.native_engine.validate_external_url(&url) {
             Ok(u) => u,
-            Err(reason) => {
-                eprintln!("[exo-ui:store_open_external_url] refused: {reason}");
+            Err(_) => {
+                eprintln!("[exo-ui:store_open_external_url] refused: not an allowed https URL");
                 let msg = "Unable to open that link. Try again.".to_string();
                 self.store_ext.gg_error = Some(msg.clone());
                 self.notice = Some(msg);
