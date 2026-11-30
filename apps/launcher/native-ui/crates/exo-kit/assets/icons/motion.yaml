@@ -1,8 +1,7 @@
 # Exo icon motion v1. Geometry is the 20-unit icon grid; stroke 2 at 20px, 1.75 at 16px.
 # Defaults: easing cubic-bezier(0.2, 0, 0, 1) (ease-out, no overshoot), enters 120-240ms, exits 100-140ms.
 # Every animation has a static end state = an icon in the set. Under reduced motion, use 'reduced'.
-# Morph pairs share the same command list and point count (checked when this file is generated).
-# Preview: ../icons-motion.html
+# Morph pairs share the same command list and point count.
 defaults:
   easing: [0.2, 0, 0, 1]
   enter_ms: 200
@@ -17,7 +16,7 @@ animations:
     easing: "default"
     repeat: "once per state change"
     reduced_motion: "swap to the end state instantly"
-    note: "two closed subpaths: the triangle collapses into the left bar, the right bar grows out of the tip; draw with round joins (corner rounding comes from the join)"
+    note: "two closed subpaths through the corners of play and pause: the triangle collapses into the left bar, the right bar grows out of the tip; the first and last frame are the static play and pause icons"
     parts:
       - { part: "glyph", attr: "d", from: "M6 3.5L16.5 10L6 16.5ZM16.5 10L16.5 10L16.5 10Z", to: "M7 4L7 10L7 16ZM13 4L13 10L13 16Z" }
   - id: mic
@@ -45,7 +44,7 @@ animations:
     note: "the static -off icon is the end state"
     parts:
       - { part: "slash M3 3L17 17", attr: "stroke-dashoffset (pathLength 1)", from: 1, to: 0 }
-      - { part: "knockout: same line, 6 wide, erases the base under it (mask/clear blend)", attr: "stroke-dashoffset", from: 1, to: 0 }
+      - { part: "knockout: same line, 5 wide, erases the base under it (mask/clear blend)", attr: "stroke-dashoffset", from: 1, to: 0 }
   - id: volume
     label: "Volume levels"
     icons: [volume-none, volume-low, volume-high]
@@ -183,9 +182,9 @@ animations:
     repeat: "loop while playing; when paused bars settle to the static icon in 200ms"
     reduced_motion: "static equalizer icon"
     parts:
-      - { part: "bar 1", attr: "top end y (d)", from: "M5 16L5 10", to: "M5 16L5 6", phase_ms: 0 }
-      - { part: "bar 2", attr: "top end y (d)", from: "M10 16L10 4", to: "M10 16L10 9", phase_ms: 150 }
-      - { part: "bar 3", attr: "top end y (d)", from: "M15 16L15 8", to: "M15 16L15 12", phase_ms: 300 }
+      - { part: "bar 1", attr: "top end y (d)", from: "M5 10L5 16", to: "M5 6L5 16", phase_ms: 0 }
+      - { part: "bar 2", attr: "top end y (d)", from: "M10 4L10 16", to: "M10 9L10 16", phase_ms: 150 }
+      - { part: "bar 3", attr: "top end y (d)", from: "M15 8L15 16", to: "M15 12L15 16", phase_ms: 300 }
   - id: bell
     label: "Bell (one swing on a new notification)"
     icons: [bell]
@@ -238,7 +237,7 @@ animations:
     repeat: "once per state change"
     reduced_motion: "swap icons"
     parts:
-      - { part: "shackle", attr: "d", from: "M13 9L13 6A3 3 0 0 0 7 6L7 9", to: "M13 9L13 6A3 3 0 0 0 7.046 5.479L7.046 5.479", note: "left leg retracts up into the arc end; arc radius and flags unchanged" }
+      - { part: "shackle", attr: "d", from: "M7 9L7 6A3 3 0 0 1 13 6L13 9", to: "M7.046 5.479L7.046 5.479A3 3 0 0 1 13 6L13 9", note: "left leg retracts up into the arc start; arc radius and flags unchanged" }
   - id: pin
     label: "Pin ↔ pinned"
     icons: [pin, pin-fill]
@@ -292,5 +291,5 @@ animations:
     repeat: "loop while charging, starting from the real level"
     reduced_motion: "battery icon for the real level"
     parts:
-      - { part: "level bar", attr: "d (x2)", from: "M6.5 10L6.5 10", to: "M6.5 10L11.5 10" }
+      - { part: "level bar", attr: "d (x2)", from: "M6.5 10L6.51 10", to: "M6.5 10L11.5 10" }
       - { part: "level bar", attr: "opacity at cycle end", from: 1, to: 0 }

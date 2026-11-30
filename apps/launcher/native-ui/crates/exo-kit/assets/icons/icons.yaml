@@ -1,6 +1,6 @@
 product: Exo, a native Windows gaming desktop suite (library, store, Discord, music, devices, Exo AI) in the "Stage" look
 personality: [confident, quiet, precise]
-sizes: [16, 20]               # authored on the 20 grid; 20px = 2px stroke, 16px = 1.75px stroke (non-scaling)
+sizes: [16, 20]               # two drawings: the 20 px masters (2px stroke) and their own 16 px drawings in 16/ (1.75px stroke, 2px margin, circular corners, 2 decimals)
 dir: .
 avoid: [letters or numbers inside icons (except GIF, which is the concept), brand logos, copying Phosphor/Lucide/SF Symbols drawings, 3D or perspective]
 
