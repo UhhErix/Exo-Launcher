@@ -185,6 +185,110 @@ fn icon_buttons_always_carry_their_name_as_a_tooltip() {
 }
 
 #[derive(Default)]
+struct ToggleProbe {
+    on: bool,
+}
+
+fn toggle_view(s: &ToggleProbe, cx: &mut Cx<ToggleProbe>) -> El {
+    cx.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
+    row()
+        .w_full()
+        .h_full()
+        .fill(BG)
+        .padding(24.0)
+        .gap(8.0)
+        .child(
+            IconBtn::quiet("tg-icon", "Camera", crate::icons::icon_video(16.0, FG))
+                .checked_icon(crate::icons::icon_video_filled(16.0, FG).key("tg-icon-twin"))
+                .checked(s.on)
+                .on_press(|st: &mut ToggleProbe| st.on = !st.on),
+        )
+        .child(
+            Btn::quiet("tg-btn", "Pinned")
+                .icon(crate::icons::icon_pin(16.0, FG))
+                .checked(s.on)
+                .build(),
+        )
+}
+
+#[test]
+fn a_checked_quiet_control_draws_selected_with_its_filled_twin() {
+    let mut rt = runtime(ToggleProbe::default(), toggle_view, (400.0, 120.0));
+    assert_eq!(
+        fill_of(&rt, "tg-icon"),
+        control_fill(),
+        "off is the quiet fill"
+    );
+    assert_eq!(fill_of(&rt, "tg-btn"), control_fill());
+    assert!(
+        rt.presented("tg-icon-twin").is_none(),
+        "off draws the outline icon"
+    );
+    let (x, y) = rt.find("tg-icon").expect("toggle");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    let mut t = 1.0;
+    settle_at(&mut rt, &mut t);
+    assert!(rt.state.on);
+    assert_eq!(fill_of(&rt, "tg-icon"), FG, "on is the white selected fill");
+    assert_eq!(fill_of(&rt, "tg-btn"), FG);
+    let twin = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("tg-icon-twin"))
+        .expect("on draws the filled twin");
+    assert_eq!(
+        twin.text_color,
+        Some(PRIMARY_FG),
+        "the glyph turns black on white"
+    );
+    let label = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.role == "text")
+        .find(|e| e.text.as_deref() == Some("Pinned"))
+        .expect("label");
+    assert_eq!(label.text_color, Some(PRIMARY_FG));
+    let a11y = rt.a11y_json();
+    assert!(
+        a11y.contains(r##""p":"#0/tg-icon","pr":"true""##),
+        "a checked toggle reports pressed: {a11y}"
+    );
+    rt.pointer_move(x, y);
+    settle_at(&mut rt, &mut t);
+    let hovered = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("tg-icon"))
+        .expect("toggle");
+    assert!(hovered.hover > 0.5, "an on control still answers hover");
+    rt.pointer_move(390.0, 110.0);
+    let focused_on = |rt: &Runtime<ToggleProbe>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("tg-icon"))
+            .expect("toggle")
+    };
+    for _ in 0..4 {
+        let now = focused_on(&rt);
+        if now.focused && now.focus_visible {
+            break;
+        }
+        rt.key(KeyEvent {
+            key: Key::Tab,
+            mods: Mods::default(),
+        });
+        settle_at(&mut rt, &mut t);
+    }
+    let focused = focused_on(&rt);
+    assert!(
+        focused.focused && focused.focus_visible,
+        "keyboard focus shows its ring"
+    );
+    assert_eq!(focused.fill, FG, "focus keeps the selected fill");
+}
+
+#[derive(Default)]
 struct ChipProbe {
     picked: usize,
 }

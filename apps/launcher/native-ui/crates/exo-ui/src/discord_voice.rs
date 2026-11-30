@@ -1652,8 +1652,9 @@ pub fn call_dock(s: &AppState) -> Option<El> {
                 ),
         );
     if connected {
-        let tool = |key: &'static str, label: &'static str, on: bool, icon: El| {
+        let tool = |key: &'static str, label: &'static str, on: bool, icon: El, twin: El| {
             exo_kit::IconBtn::quiet(key, label, icon)
+                .checked_icon(twin)
                 .checked(on)
                 .build()
         };
@@ -1664,8 +1665,14 @@ pub fn call_dock(s: &AppState) -> Option<El> {
                 .w_full()
                 .gap(CONTROL_GAP)
                 .child(
-                    tool("dc-dock-cam", "Camera", cam, icon_video(16.0, FG))
-                        .on_press(|s: &mut AppState| s.toggle_discord_camera()),
+                    tool(
+                        "dc-dock-cam",
+                        "Camera",
+                        cam,
+                        icon_video(16.0, FG),
+                        exo_kit::icon_video_filled(16.0, FG),
+                    )
+                    .on_press(|s: &mut AppState| s.toggle_discord_camera()),
                 )
                 .child(
                     tool(
@@ -1673,12 +1680,19 @@ pub fn call_dock(s: &AppState) -> Option<El> {
                         "Share screen",
                         is_golive,
                         icon_screen_share(16.0, FG),
+                        exo_kit::icon_screen_share_filled(16.0, FG),
                     )
                     .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::GoLive)),
                 )
                 .child(
-                    tool("dc-dock-sb", "Soundboard", sb_open, icon_music(16.0, FG))
-                        .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Soundboard)),
+                    tool(
+                        "dc-dock-sb",
+                        "Soundboard",
+                        sb_open,
+                        icon_music(16.0, FG),
+                        exo_kit::icon_music_filled(16.0, FG),
+                    )
+                    .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Soundboard)),
                 ),
         );
     }

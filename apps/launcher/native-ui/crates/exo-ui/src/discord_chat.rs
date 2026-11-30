@@ -5700,6 +5700,7 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
             search_label.to_string(),
             icon_search(16.0, FG),
         )
+        .checked_icon(exo_kit::icon_search_filled(16.0, FG))
         .checked(search_open)
         .on_press(|s: &mut AppState| s.toggle_discord_search_drawer())
     } else {

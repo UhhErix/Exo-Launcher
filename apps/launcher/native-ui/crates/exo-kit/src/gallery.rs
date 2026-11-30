@@ -305,6 +305,57 @@ fn controls_column(s: &Gallery) -> El {
             value_field_on("1600", Some("DPI"), ground),
         ))
         .child(badges_row())
+        .child(toggles_row(ground))
+}
+
+fn toggles_row(ground: Ground) -> El {
+    use crate::icons::{
+        icon_pin, icon_pin_filled, icon_screen_share, icon_screen_share_filled, icon_video,
+        icon_video_filled,
+    };
+    row()
+        .key("g-toggles")
+        .gap(CONTROL_GAP)
+        .center_y()
+        .child(
+            IconBtn::quiet("g-toggle-cam-off", "Camera", icon_video(16.0, FG))
+                .checked(false)
+                .ground(ground)
+                .build(),
+        )
+        .child(
+            IconBtn::quiet("g-toggle-cam-on", "Camera", icon_video(16.0, FG))
+                .checked_icon(icon_video_filled(16.0, FG))
+                .checked(true)
+                .ground(ground)
+                .build(),
+        )
+        .child(
+            IconBtn::quiet(
+                "g-toggle-share-on",
+                "Share screen",
+                icon_screen_share(16.0, FG),
+            )
+            .checked_icon(icon_screen_share_filled(16.0, FG))
+            .checked(true)
+            .ground(ground)
+            .build(),
+        )
+        .child(
+            Btn::quiet("g-toggle-pin-off", "Pinned")
+                .icon(icon_pin(16.0, FG))
+                .checked(false)
+                .ground(ground)
+                .build(),
+        )
+        .child(
+            Btn::quiet("g-toggle-pin-on", "Pinned")
+                .icon(icon_pin(16.0, FG))
+                .checked_icon(icon_pin_filled(16.0, FG))
+                .checked(true)
+                .ground(ground)
+                .build(),
+        )
 }
 
 fn badges_row() -> El {
