@@ -53,6 +53,28 @@ internal static partial class GameGraphicsFeatures
         return null;
     }
 
+    internal static IReadOnlyList<(uint Id, uint Value)> HiddenSettingsDriverWrites(EngineKind engine)
+    {
+        if (engine is not (EngineKind.Generic or EngineKind.Unreal3)) return [];
+        return
+        [
+            (GraphicsCatalog.AnisotropicFilteringMode, 1u),
+            (GpuProfile.TextureFilteringQuality, 0u),
+            (GraphicsCatalog.PreferredRefreshRate, 1u),
+            (GpuProfile.PowerManagement, 1u),
+            (GraphicsCatalog.ResizableBarMode, 2u),
+        ];
+    }
+
+    internal static string HiddenSettingsDriverRoute(EngineKind engine)
+    {
+        var writes = HiddenSettingsDriverWrites(engine);
+        if (writes.Count == 0) return "No NVIDIA driver settings for this engine";
+        return writes.Any(write => write.Id == GraphicsCatalog.ResizableBarMode)
+            ? "16x AF, max refresh and ReBAR (NVIDIA DRS)"
+            : "16x AF and max refresh (NVIDIA DRS)";
+    }
+
     private static string? ApplyTargetDriverOverrides(
         GameEntry game,
         DetectedHardwareAndFiles d,
@@ -85,14 +107,9 @@ internal static partial class GameGraphicsFeatures
             wanted[GraphicsCatalog.PreRenderedFrames] = 1u;
         }
 
-        if (targetFeatures.Contains(FeatureHiddenSettings) && d.Engine is EngineKind.Generic or EngineKind.Unreal3)
-        {
-            wanted[GraphicsCatalog.AnisotropicFilteringMode] = 1u;
-            wanted[GpuProfile.TextureFilteringQuality] = 0u;
-            wanted[GraphicsCatalog.PreferredRefreshRate] = 1u;
-            wanted[GpuProfile.PowerManagement] = 1u;
-            wanted[GraphicsCatalog.ResizableBarMode] = 2u;
-        }
+        if (targetFeatures.Contains(FeatureHiddenSettings))
+            foreach (var (id, value) in HiddenSettingsDriverWrites(d.Engine))
+                wanted[id] = value;
 
         if (wanted.Count == 0) return null;
 

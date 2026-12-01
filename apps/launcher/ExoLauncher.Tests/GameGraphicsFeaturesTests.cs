@@ -88,6 +88,61 @@ public sealed class GameGraphicsFeaturesTests : IDisposable
     }
 
     [Fact]
+    public void HiddenSettingsDriverRowNamesReBARWhereTheDriverWritesIt()
+    {
+        Assert.Equal("16x AF, max refresh and ReBAR (NVIDIA DRS)", GameGraphicsFeatures.HiddenSettingsDriverRoute(GameGraphicsFeatures.EngineKind.Generic));
+        Assert.Equal("16x AF, max refresh and ReBAR (NVIDIA DRS)", GameGraphicsFeatures.HiddenSettingsDriverRoute(GameGraphicsFeatures.EngineKind.Unreal3));
+    }
+
+    [Fact]
+    public void HiddenSettingsDriverRowNamesNoDriverSettingsWhereTheDriverWritesNothing()
+    {
+        foreach (var engine in new[]
+        {
+            GameGraphicsFeatures.EngineKind.Unreal4, GameGraphicsFeatures.EngineKind.Unreal5, GameGraphicsFeatures.EngineKind.WutheringWaves,
+            GameGraphicsFeatures.EngineKind.Northlight, GameGraphicsFeatures.EngineKind.RedEngine, GameGraphicsFeatures.EngineKind.FromSoftware,
+            GameGraphicsFeatures.EngineKind.IdTech, GameGraphicsFeatures.EngineKind.ReEngine, GameGraphicsFeatures.EngineKind.Frostbite,
+            GameGraphicsFeatures.EngineKind.FixedFunctionDx89,
+        })
+            Assert.Equal("No NVIDIA driver settings for this engine", GameGraphicsFeatures.HiddenSettingsDriverRoute(engine));
+    }
+
+    [Fact]
+    public void HiddenSettingsDriverRouteAgreesWithTheDriverWritesForEveryEngineKind()
+    {
+        foreach (var engine in Enum.GetValues<GameGraphicsFeatures.EngineKind>())
+        {
+            var writes = GameGraphicsFeatures.HiddenSettingsDriverWrites(engine);
+            var route = GameGraphicsFeatures.HiddenSettingsDriverRoute(engine);
+            Assert.Equal(writes.Any(write => write.Id == GraphicsCatalog.ResizableBarMode), route.Contains("ReBAR", StringComparison.Ordinal));
+            Assert.Equal(writes.Count == 0, route.Contains("No NVIDIA driver settings", StringComparison.Ordinal));
+            Assert.DoesNotContain("&", route, StringComparison.Ordinal);
+            if (writes.Count > 0 && writes.All(write => write.Id != GraphicsCatalog.ResizableBarMode))
+                Assert.Equal("16x AF and max refresh (NVIDIA DRS)", route);
+        }
+    }
+
+    [Fact]
+    public void HiddenSettingsRowUsesTheDriverRouteForGenericAndIdTechGames()
+    {
+        var ctx = new GameGraphicsFeatures.RuntimeContext(Rtx3070, NoAntiCheat, null, false, Path.Combine(_root, "state-route"));
+
+        var generic = Path.Combine(_root, "generic-rebar");
+        Directory.CreateDirectory(generic);
+        File.WriteAllBytes(Path.Combine(generic, "Indie.exe"), [0x4D, 0x5A]);
+        var genericRow = GameGraphicsFeatures.Inspect(new GameEntry { Id = "steam:999101", Title = "Indie Raster", Store = StoreKind.Steam, Installed = true, Path = generic }, ctx)
+            .Features.Single(f => f.Id == GameGraphicsFeatures.FeatureHiddenSettings);
+        Assert.Equal("16x AF, max refresh and ReBAR (NVIDIA DRS)", genericRow.Route);
+
+        var idTech = Path.Combine(_root, "idtech");
+        Directory.CreateDirectory(Path.Combine(idTech, "base"));
+        File.WriteAllBytes(Path.Combine(idTech, "DOOMEternalx64vk.exe"), [0x4D, 0x5A]);
+        var idTechRow = GameGraphicsFeatures.Inspect(new GameEntry { Id = "steam:999102", Title = "Doom Eternal", Store = StoreKind.Steam, Installed = true, Path = idTech }, ctx)
+            .Features.Single(f => f.Id == GameGraphicsFeatures.FeatureHiddenSettings);
+        Assert.Equal("No NVIDIA driver settings for this engine", idTechRow.Route);
+    }
+
+    [Fact]
     public void Unreal5ApplyAndRevertLeavesEngineIniAndGameUserSettingsByteIdentical()
     {
         var install = Path.Combine(_root, "ue5-install");
