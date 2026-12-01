@@ -23,7 +23,7 @@
         "detail": "A security option that could touch a game with anti-cheat stays off, and Exo says why."
       },
       {
-        "icon": "Mouse",
+        "icon": "Controller",
         "title": "Mouse profiles follow the game",
         "detail": "A linked mouse profile switches on when that game starts and back when it closes, even if Devices is closed."
       },
