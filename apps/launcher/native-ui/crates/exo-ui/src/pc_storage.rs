@@ -575,7 +575,7 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
     let mut frame = page_frame("Storage")
         .key("storage-room")
         .leading(
-            row().child(back_pill("storage-back", "Exo AI", |s: &mut AppState| {
+            row().child(back_pill("storage-back", "PC", |s: &mut AppState| {
                 s.pc.exo_ai_storage_open = false;
                 s.pc.armed_confirm = None;
             })),
@@ -740,7 +740,7 @@ mod tests {
             .iter()
             .find(|e| e.key.as_deref() == Some("storage-back"))
             .expect("pill");
-        assert_eq!(pill.label.as_deref(), Some("Exo AI"));
+        assert_eq!(pill.label.as_deref(), Some("PC"));
 
         rt.pointer_down(back[0] + back[2] * 0.5, back[1] + back[3] * 0.5);
         rt.pointer_up(back[0] + back[2] * 0.5, back[1] + back[3] * 0.5);

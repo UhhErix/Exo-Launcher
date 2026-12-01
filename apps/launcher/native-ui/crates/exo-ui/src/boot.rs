@@ -1,5 +1,5 @@
 use crate::events::{EventRegistry, HostEventKind};
-use crate::state::{AppState, HostStatus, NoticeTone};
+use crate::state::{AppState, HostStatus, NoticeTone, Room};
 use exo_kit::{
     BG, Btn, FG, MOTION_FLIGHT, MOTION_IN, MOTION_INTRO, RADIUS_PILL, RADIUS_RAISED, bad,
     exo_app_icon, fg_secondary, floating_panel, good, icon_alert, icon_check, icon_cpu,
@@ -718,6 +718,8 @@ pub fn render_room_guarded(s: &AppState, label: &str, build: impl FnOnce() -> El
 pub fn error_boundary_card(label: &str, message: &str) -> El {
     let body = if label == "Exo" {
         "Exo hit an error. Try again, or open the logs to see what happened.".to_string()
+    } else if label == Room::ExoAi.label() {
+        "The PC room hit an error. The rest of Exo is still running.".to_string()
     } else {
         format!("{label} hit an error. The rest of Exo is still running.")
     };
@@ -873,9 +875,9 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
             "The driver didn’t install"
         };
         let retry_hint = if install.kind == DriverInstallKind::Chipset {
-            "Windows kept the driver you had. Try the update again from Exo AI › Updates."
+            "Windows kept the driver you had. Try the update again from PC › Updates."
         } else {
-            "Windows kept the driver you had. Try the update again from Exo AI › Graphics."
+            "Windows kept the driver you had. Try the update again from PC › Graphics."
         };
         body = body.child(text(title).font(type_title()).color(FG));
         if !named.is_empty() {
@@ -959,7 +961,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
         }
         DriverInstallPhase::Failed => {
             let err_copy = install.message.clone().unwrap_or_else(|| {
-                "Driver install failed. Copy the logs, then try again from Exo AI › Updates.".into()
+                "Driver install failed. Copy the logs, then try again from PC › Updates.".into()
             });
             foot = foot
                 .child(
@@ -1046,6 +1048,21 @@ mod tests {
         let _el = render_room_guarded(&s, "Library", || {
             panic!("boom");
         });
+    }
+
+    #[test]
+    fn error_boundary_calls_the_pc_room_by_name() {
+        let mut rt = rune::Runtime::new(
+            AppState::default(),
+            |_: &AppState, _: &mut rune::Cx<AppState>| {
+                error_boundary_card(Room::ExoAi.label(), "boom")
+            },
+            (1280.0, 720.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.elements().iter().any(|e| e.text.as_deref()
+            == Some("The PC room hit an error. The rest of Exo is still running.")));
     }
 
     #[test]

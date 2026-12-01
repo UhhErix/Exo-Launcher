@@ -128,7 +128,7 @@ None are done in this PR: the launcher drives the Rust engine today, so launcher
 - **Rust engine:** see the first section. Its data folder and the never-ending `compiling` block driver updates today.
 - **`exo.library`'s `antiCheatClass`** is read by the Rust engine, not by the C# one. Keep sending it. Add it to `CONTRACT.md`'s `exo.library` fields, or say there that only the Rust engine reads it.
 
-## New features the engine makes possible on the Exo AI shader board
+## New features the engine makes possible on the PC room's shader board
 
 `CONTRACT.md` already has `cache.inventory`, `cache.delete`, `game.caches` and `game.clearCache`. Neither board uses them: both call only `cache.freeOldDriver` (`pc_ai.rs:3379-3390`, `ShadersBoard.tsx:335`), and none of them is in `ShadersAddon.PageMethods`. Each item below needs the C# engine; the Rust one has none of these methods.
 

@@ -140,7 +140,7 @@ const TOUR_STEPS: [TourStepSpec; 9] = [
     },
     TourStepSpec {
         id: "exoai",
-        title: "Exo AI and Apps",
+        title: "PC and Apps",
         body: "Run Auto tune, update GPU and chipset drivers, inspect shaders and storage, or switch to Apps to clean leftovers and Windows startup clutter.",
         hint: None,
         shortcut: Some("Ctrl+6"),
@@ -1891,7 +1891,7 @@ fn pc_defaults(s: &AppState) -> El {
                         .color(FG),
                 )
                 .child(
-                    text("Live readings from this PC. Every change is reversible in Exo AI.")
+                    text("Live readings from this PC. Every change is reversible in the PC room.")
                         .font(type_body())
                         .color(fg_secondary())
                         .wrap(),
@@ -2709,6 +2709,19 @@ mod tests {
         rt.frame(0.6);
         tap_key(&mut rt, "setup-picks-apply", 0.7);
         assert_eq!(rt.state.setup.stage, 3, "busy apply button must not fire");
+    }
+
+    #[test]
+    fn tour_calls_the_room_pc() {
+        let step = TOUR_STEPS
+            .iter()
+            .find(|step| step.room == Room::ExoAi)
+            .expect("PC step");
+        assert_eq!(step.title, "PC and Apps");
+        for step in TOUR_STEPS {
+            assert!(!step.title.contains("Exo AI"), "{}", step.title);
+            assert!(!step.body.contains("Exo AI"), "{}", step.body);
+        }
     }
 
     #[test]
