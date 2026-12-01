@@ -22,7 +22,7 @@ One quiet app. Other clients become invisible dependencies, not apps you open. B
 
 ## Operating Context
 
-Windows 11 x64. Shipped copy at `%LOCALAPPDATA%\ExoLauncher\app\ExoLauncher.exe`. A WinUI 3 / .NET 11 host spawns the native Rust UI (`exo-ui.exe`) over named pipes. WebView2 remains for browser-hosted pages such as music web players, Exo Mouse and store sign-in. Rooms: Library, Store, Discord (Exo's own client), Music, Exo AI (this PC), Devices (mouse, audio, controller), Apps. Settings is the gear. No Profile or Optimize room.
+Windows 11 x64. Shipped copy at `%LOCALAPPDATA%\ExoLauncher\app\ExoLauncher.exe`. A WinUI 3 / .NET 11 host spawns the native Rust UI (`exo-ui.exe`) over named pipes. WebView2 remains for browser-hosted pages such as music web players, Exo Mouse and store sign-in. Rooms: Library, Store, Discord (Exo's own client), Music, Devices (mouse, audio, controller), PC (this PC), Apps. Settings is the gear. No Profile or Optimize room.
 
 ## Capabilities and Constraints
 
