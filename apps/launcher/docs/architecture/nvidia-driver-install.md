@@ -167,7 +167,7 @@ setup.exe -s -noreboot -noeula -nofinish -nosplash [-clean]
 ## Afterwards
 
 1. Reboot only when the setup log says one is required; ask, never force.
-2. Re-apply Exo's GPU profile: `GpuProfileService` already flags a driver change (`State.DriverUpdated` compares the backup's driver with `NvidiaProfiles.DriverVersion()`), and a new driver (or `-clean`) can reset DRS. After install, call `GpuProfileService.Apply(gsync)` with the stored variant, then re-read state.
+2. Re-apply Exo's GPU profile: `GpuProfileService` already flags a driver change (`State.DriverUpdated` compares the backup's driver with `NvidiaProfiles.DriverVersion()`), and a new driver (or `-clean`) can reset DRS. After install, call `GpuProfileService.Apply` with the stored choices, then re-read state.
 3. Re-apply Exo's display settings from System > Display (`NvidiaScaling`, output color, RTX Video), which live in the driver's persistence and may be reset by `-clean`.
 4. Exo Shaders: the engine already treats a new driver as a reason to compile again (its CHANGELOG: "compiles everything again after a driver update"). The driver installer deletes `%TEMP%\NVIDIA Corporation\NV_Cache` (seen phase `removeDXCacheWhileInstall`) and, on clean installs, NGX model caches. Tell the Shaders page the driver changed so its rebuild prompt shows.
 5. Delete the extraction; keep the verified installer (see rollback).
