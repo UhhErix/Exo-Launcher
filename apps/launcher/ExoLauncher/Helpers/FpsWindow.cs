@@ -64,6 +64,12 @@ internal sealed class FpsWindow(long frequency)
         return lost;
     }
 
+    internal void SkipDrained()
+    {
+        _drained = Volatile.Read(ref _written);
+        _lastDrained = long.MinValue;
+    }
+
     /// <summary>On the reading thread only: it holds the smoothing.</summary>
     internal FpsReading Read(long now, bool withLow = false)
     {
@@ -190,6 +196,11 @@ internal sealed class PresentSlots(long frequency)
         }
         Volatile.Write(ref _slots, chosen
             .Select(pid => Array.Find(old, slot => slot.Pid == pid) ?? new Slot(pid, frequency)).ToArray());
+    }
+
+    internal void SkipDrained()
+    {
+        foreach (var slot in Volatile.Read(ref _slots)) slot.Window.SkipDrained();
     }
 
     /// <summary>The same processes with nothing seen yet: after a pause, the frames from before it say nothing about now.</summary>

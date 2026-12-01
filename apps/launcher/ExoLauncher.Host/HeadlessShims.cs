@@ -26,7 +26,7 @@ namespace ExoLauncher
     internal sealed class FpsOverlay : IDisposable
     {
         internal readonly record struct Line(int Fps, string? Items);
-        internal readonly record struct Look(Line? Line, uint NextMs);
+        internal readonly record struct Look(Line? Line, uint NextMs, IntPtr Screen = default);
 
         internal FpsOverlay(Func<Look> read, Func<string> position) { }
 

@@ -429,6 +429,137 @@ public sealed class FpsCounterTests
     [InlineData(false, true, 0u)]
     public void AwayFromTheGameItWaitsForTheFrontToChange(bool front, bool exclusive, uint ms) => Assert.Equal(ms, FpsCounter.LookAfter(front, exclusive));
 
+    private const int GameDisplay = 11, SecondDisplay = 22, PrimaryDisplay = 33;
+
+    [Theory]
+    [InlineData(GameDisplay, SecondDisplay, PrimaryDisplay, GameDisplay)]
+    [InlineData(GameDisplay, 0, PrimaryDisplay, GameDisplay)]
+    [InlineData(0, SecondDisplay, PrimaryDisplay, SecondDisplay)]
+    [InlineData(0, 0, PrimaryDisplay, PrimaryDisplay)]
+    public void TheScreenIsTheGameWindowsThenItsLastThenThePrimary(int window, int last, int primary, int screen) =>
+        Assert.Equal((nint)screen, GameScreen.Choose(window, last, primary));
+
+    [Fact]
+    public void AGameWithNoWindowStaysOnTheLastScreenItWasOnWhileThatScreenIsThere()
+    {
+        var last = new Dictionary<string, nint>();
+        Assert.Equal((nint)PrimaryDisplay, GameScreen.Track(last, "a", 0, _ => true, PrimaryDisplay));
+        Assert.Equal((nint)SecondDisplay, GameScreen.Track(last, "a", SecondDisplay, _ => true, PrimaryDisplay));
+        Assert.Equal((nint)SecondDisplay, GameScreen.Track(last, "a", 0, _ => true, PrimaryDisplay));
+        Assert.Equal((nint)PrimaryDisplay, GameScreen.Track(last, "b", 0, _ => true, PrimaryDisplay));
+        Assert.Equal((nint)PrimaryDisplay, GameScreen.Track(last, "a", 0, _ => false, PrimaryDisplay));
+        Assert.Equal((nint)GameDisplay, GameScreen.Track(last, "a", GameDisplay, _ => true, PrimaryDisplay));
+    }
+
+    private static GameScreen.Window Frame(nint handle, int pid, int width = 1920, int height = 1080, bool visible = true, bool minimized = false, bool tool = false) =>
+        new(handle, pid, new(0, 0, width, height), visible, minimized, tool);
+
+    [Fact]
+    public void AnotherAppInFrontNeverBecomesTheGamesWindow()
+    {
+        GameScreen.Window[] windows = [Frame(1, 99, 3840, 2160), Frame(2, 10), Frame(3, 11, 800, 600)];
+        Assert.Equal((nint)2, GameScreen.Pick(windows, [10, 11], front: 1)!.Value.Handle);
+        Assert.Equal((nint)3, GameScreen.Pick(windows, [10, 11], front: 3)!.Value.Handle);
+        Assert.Null(GameScreen.Pick(windows, [12], front: 1));
+        Assert.Null(GameScreen.Pick(windows, [], front: 1));
+    }
+
+    [Fact]
+    public void AWindowThatShowsNothingIsNotTheGames()
+    {
+        GameScreen.Window[] windows =
+        [
+            Frame(1, 10, visible: false), Frame(2, 10, minimized: true), Frame(3, 10, tool: true),
+            Frame(4, 10, 1, 1), Frame(5, 10, 0, 0),
+        ];
+        Assert.Null(GameScreen.Pick(windows, [10], front: 2));
+    }
+
+    [Theory]
+    [InlineData(true, false, true, 500u)]
+    [InlineData(false, false, true, 1000u)]
+    [InlineData(false, true, true, 750u)]
+    [InlineData(false, false, false, 0u)]
+    [InlineData(false, true, false, 750u)]
+    public void ARunningGameKeepsBeingLookedAtWhileAnotherAppIsInFront(bool front, bool noFront, bool runs, uint ms) =>
+        Assert.Equal(ms, FpsCounter.LookAfter(front, exclusiveFullScreen: false, noFront, runs));
+
+    [Fact]
+    public void TheCounterGoesOnlyWhenTheGameHasExited()
+    {
+        Assert.True(FpsCounter.GameRuns(windowUp: true, new HashSet<int> { 10 }, () => []));
+        Assert.True(FpsCounter.GameRuns(windowUp: false, new HashSet<int> { 10, 11 }, () => [11, 99]));
+        Assert.False(FpsCounter.GameRuns(windowUp: false, new HashSet<int> { 10 }, () => [99]));
+        Assert.False(FpsCounter.GameRuns(windowUp: false, new HashSet<int>(), () => [99]));
+    }
+
+    [Fact]
+    public void AGameThatPresentsNothingReadsZeroWithNoStaleNumber()
+    {
+        var slots = Slots(10);
+        var last = Feed(slots, 10, PresentKind.Api, 100, seconds: 5);
+        var live = FpsCounter.Shown(slots.Read(last, 10, withLow: true), countedBefore: false)!.Value;
+        Assert.Equal((100, (int?)100), (live.Fps, live.Low));
+        var paused = FpsCounter.Shown(slots.Read(last + Seconds(30), 10, withLow: true), countedBefore: true)!.Value;
+        Assert.Equal((0, (int?)null), (paused.Fps, paused.Low));
+        Assert.Null(FpsItems.Text([FpsItems.Low, FpsItems.FrameTime], paused.Fps, paused.Low, default, Noon));
+    }
+
+    [Fact]
+    public void ARecorderComingBackWhileTheCounterStayedOnReadsNoGapAcrossThePause()
+    {
+        long now = Seconds(100);
+        var trace = PresentTrace.ForTest(() => { }, () => { }, _ => { }, () => now);
+        trace.Watch([10]);
+        trace.Run(PresentTrace.ForOverlay, true);
+        trace.Run(PresentTrace.ForRecorder, true);
+        trace.RecordForTest(10, PresentKind.Api, now);
+        trace.DrainFrames(10, []);
+        trace.Run(PresentTrace.ForRecorder, false);
+        now += Seconds(60);
+        trace.Run(PresentTrace.ForRecorder, true);
+        var gaps = new List<double>();
+        trace.DrainFrames(10, gaps);
+        trace.RecordForTest(10, PresentKind.Api, now);
+        trace.RecordForTest(10, PresentKind.Api, now + Seconds(0.01));
+        trace.DrainFrames(10, gaps);
+        Assert.Equal(10, Assert.Single(gaps), 3);
+    }
+
+    [Fact]
+    public void ZeroShowsOnlyOnceAFrameHasBeenCounted()
+    {
+        var nothing = new FpsReading(0, null, false);
+        Assert.Null(FpsCounter.Shown(nothing, countedBefore: false));
+        Assert.Equal(0, FpsCounter.Shown(nothing, countedBefore: true)!.Value.Fps);
+    }
+
+    [Fact]
+    public void TheFollowedGameStaysFollowedWhileAnotherAppIsInFront()
+    {
+        (string, IReadOnlyList<int>)[] games = [("a", [10]), ("b", [20])];
+        Assert.Equal(1, FpsCounter.FollowedIndex(games, front: 20, last: "a"));
+        Assert.Equal(1, FpsCounter.FollowedIndex(games, front: 99, last: "b"));
+        Assert.Equal(0, FpsCounter.FollowedIndex(games, front: 99, last: "gone"));
+    }
+
+    [Theory]
+    [InlineData(false, false, true, false, true)]
+    [InlineData(false, true, true, true, false)]
+    [InlineData(false, true, false, false, false)]
+    [InlineData(false, true, false, true, true)]
+    [InlineData(true, false, false, true, false)]
+    public void AFullScreenAppIsTakenForTheGameOnlyWhenNoneIsTrackedAndNeverOnAnotherScreen(bool windowUp, bool seen, bool alive, bool sameScreen, bool may) =>
+        Assert.Equal(may, FpsCounter.MayGuessFront(windowUp, seen, () => alive, () => sameScreen));
+
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(false, true, false, false)]
+    public void AProcessFoundInFrontIsKeptAfterTheFrontMovesOn(bool running, bool byFiles, bool pollHasWindow, bool kept) =>
+        Assert.Equal(kept, FpsCounter.KeepsPromoted(running, byFiles, pollHasWindow));
+
     // ---------------------------------------------------------------- the game's tree
 
     [Fact]

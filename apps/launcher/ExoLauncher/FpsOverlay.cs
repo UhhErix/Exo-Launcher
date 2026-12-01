@@ -28,7 +28,7 @@ internal sealed unsafe class FpsOverlay : IDisposable
     internal readonly record struct Line(int Fps, string? Items);
 
     /// <summary>What to show, and when to look again: 0 is when the front changes or something says so.</summary>
-    internal readonly record struct Look(Line? Line, uint NextMs);
+    internal readonly record struct Look(Line? Line, uint NextMs, IntPtr Screen = default);
 
     /// <summary>Pure spec of the Liquid Glass material so tests can verify blur, saturation, tint and Fresnel stops.</summary>
     internal readonly record struct GlassSpec(
@@ -79,6 +79,7 @@ internal sealed unsafe class FpsOverlay : IDisposable
     private double _drawnScale;
     private string _drawnPosition = "";
     private IntPtr _drawnMonitor;
+    private (int Left, int Top, int Right) _drawnBounds;
     private int _width;
     private uint _timerMs;
 
@@ -488,7 +489,7 @@ internal sealed unsafe class FpsOverlay : IDisposable
                 if (_timerMs == 0) KillTimer(_hwnd, 1);
                 else SetTimer(_hwnd, 1, _timerMs, IntPtr.Zero);
             }
-            if (look.Line is { } line) Show(line);
+            if (look.Line is { } line) Show(line, look.Screen);
             else Hide();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -512,18 +513,19 @@ internal sealed unsafe class FpsOverlay : IDisposable
         SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate | SwpShowWindow);
     }
 
-    private void Show(Line line)
+    private void Show(Line line, IntPtr screen)
     {
         var foreground = GetForegroundWindow();
-        var monitor = MonitorFromWindow(foreground, 2 /* MONITOR_DEFAULTTONEAREST */);
+        var monitor = screen != IntPtr.Zero ? screen : GameScreen.Primary();
         var position = _position();
-        if (_shown && _drawn == line && position == _drawnPosition && monitor == _drawnMonitor)
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfoW(monitor, ref info)) { Hide(); return; }
+        var bounds = (info.Monitor.Left, info.Monitor.Top, info.Monitor.Right);
+        if (_shown && _drawn == line && position == _drawnPosition && monitor == _drawnMonitor && bounds == _drawnBounds)
         {
             EnsureTopmost(foreground);
             return;
         }
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfoW(monitor, ref info)) { Hide(); return; }
         var scale = GetDpiForMonitor(monitor, 0 /* MDT_EFFECTIVE_DPI */, out var dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1;
         var margin = MarginAt(scale);
         var maxWidth = info.Monitor.Right - info.Monitor.Left - margin * 2;
@@ -541,7 +543,7 @@ internal sealed unsafe class FpsOverlay : IDisposable
                 _width = width;
                 var (x, y) = Place(position, info.Monitor.Left, info.Monitor.Top, info.Monitor.Right, width, margin);
                 SetWindowPos(_hwnd, new IntPtr(-1), x, y, width, height, SwpNoActivate | SwpShowWindow);
-                (_drawn, _drawnScale, _drawnPosition, _drawnMonitor) = (line, scale, position, monitor);
+                (_drawn, _drawnScale, _drawnPosition, _drawnMonitor, _drawnBounds) = (line, scale, position, monitor, bounds);
                 _shown = true;
                 return;
             }
@@ -557,7 +559,7 @@ internal sealed unsafe class FpsOverlay : IDisposable
         var blend = new BlendFunction { Op = 0, SourceConstantAlpha = 255, AlphaFormat = 1 /* AC_SRC_ALPHA */ };
         if (!UpdateLayeredWindow(_hwnd, IntPtr.Zero, ref at, ref size, capsule.Dc, ref source, 0, ref blend, 2 /* ULW_ALPHA */))
             throw new InvalidOperationException($"UpdateLayeredWindow failed ({Marshal.GetLastPInvokeError()}).");
-        (_drawn, _drawnScale, _drawnPosition, _drawnMonitor) = (line, scale, position, monitor);
+        (_drawn, _drawnScale, _drawnPosition, _drawnMonitor, _drawnBounds) = (line, scale, position, monitor, bounds);
         if (!_shown || NeedsTopmostReassert(_hwnd, foreground))
             SetWindowPos(_hwnd, new IntPtr(-1), 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate | SwpShowWindow);
         _shown = true;
@@ -1125,7 +1127,6 @@ internal sealed unsafe class FpsOverlay : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtrW(IntPtr hwnd, int index);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SystemParametersInfoW(uint action, uint param, ref HighContrast highContrast, uint winIni);
-    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfoW(IntPtr monitor, ref MonitorInfo info);
     [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int kind, out uint x, out uint y);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandleW(string? name);

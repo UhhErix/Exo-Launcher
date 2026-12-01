@@ -58,11 +58,11 @@ internal static class FpsItems
 
 /// <summary>
 /// Settings' FPS counter: while it is on and a game runs, <see cref="PresentTrace"/> counts the game's frames and
-/// <see cref="FpsOverlay"/> shows them over it. With no game, or with it off, neither exists. While the game isn't in
-/// front nothing is sent, read or drawn: the overlay waits for Windows to say the front changed. The game is whichever
-/// the run-state poll verified (<see cref="Follow"/>, every 5 s: the game's process tree, so a launcher handing off is
-/// followed), and a game Exo only started to compile its shaders isn't one. Items beyond the FPS are read once a second
-/// and only while switched on with the game in front (<see cref="Sampler"/>).
+/// <see cref="FpsOverlay"/> shows them on the game's screen (<see cref="GameScreen"/>). With no game, or with it off, neither
+/// exists. It stays while another app is in front, looking once a second; a game that presents nothing reads 0. The game is
+/// whichever the run-state poll verified (<see cref="Follow"/>: the game's process tree, so a launcher handing off is
+/// followed), and a game Exo only started to compile its shaders isn't one. Items are read once a second while switched on
+/// (<see cref="Sampler"/>).
 ///
 /// A trace needs administrator rights or its own permission. Where Exo already has them (UAC off, Exo run as administrator,
 /// Performance Log Users) nothing is asked. Otherwise turning it on gives this user the rights on this one session and its
@@ -118,13 +118,50 @@ internal static class FpsCounter
     private static long _lastRescanAt;
     private static int _rescanning;
     private static int _lastForegroundPid;
+    private const uint BackgroundLookMs = 1000;
+    private static volatile string _followedId = "";
+    private static volatile bool _windowSeen, _counted;
+    private static volatile Promoted? _promoted;
+    private static int _gamePid;
+    private static (int Pid, string? Path) _frontPath;
 
-    /// <summary>When to look again: twice a second over the game; slowly under exclusive full screen; light backoff on transient null foreground while a game runs; away from the game, wait until foreground changes.</summary>
+    private sealed record Promoted(int Pid, bool ByFiles);
+
+    /// <summary>When to look again: twice a second over the game; slowly under exclusive full screen; light backoff on transient null foreground while a game runs; with no game running, wait until foreground changes.</summary>
     internal static uint LookAfter(bool frontIsGame, bool exclusiveFullScreen) => !frontIsGame ? 0u : exclusiveFullScreen ? 2000u : 500u;
 
     /// <summary>Keeps a light 750 ms poll when foreground transiently reports null while a game runs instead of killing the timer.</summary>
     internal static uint LookAfter(bool frontIsGame, bool exclusiveFullScreen, bool transientNullForeground) =>
         !frontIsGame && transientNullForeground ? 750u : LookAfter(frontIsGame, exclusiveFullScreen);
+
+    internal static uint LookAfter(bool frontIsGame, bool exclusiveFullScreen, bool transientNullForeground, bool gameRuns) =>
+        gameRuns && !frontIsGame && !transientNullForeground ? BackgroundLookMs : LookAfter(frontIsGame, exclusiveFullScreen, transientNullForeground);
+
+    internal static bool GameRuns(bool windowUp, IReadOnlySet<int> tree, Func<IEnumerable<int>> running) =>
+        windowUp || tree.Count > 0 && running().Any(tree.Contains);
+
+    internal static FpsReading? Shown(FpsReading reading, bool countedBefore) =>
+        reading.Seen ? reading with { Low = reading.Fps > 0 ? reading.Low : null }
+        : countedBefore ? new FpsReading(0, null, false)
+        : null;
+
+    internal static int FollowedIndex(IReadOnlyList<(string Id, IReadOnlyList<int> Tree)> games, int front, string last)
+    {
+        var index = -1;
+        for (var i = 0; i < games.Count; i++)
+        {
+            if (games[i].Tree.Contains(front)) return i;
+            if (games[i].Id == last) index = i;
+        }
+        return Math.Max(index, 0);
+    }
+
+    internal static bool MayGuessFront(bool windowUp, bool windowSeen, Func<bool> gameAlive, Func<bool> frontOnGameScreen) =>
+        !windowUp && (!windowSeen || !gameAlive() && frontOnGameScreen());
+
+    internal static bool KeepsPromoted(bool running, bool byFiles, bool pollHasWindow) => running && (byFiles || !pollHasWindow);
+
+    private static HashSet<int> RunningPids() => [.. BackgroundTrim.ProcessTable().Select(row => row.Pid)];
 
     /// <summary>Never suppress the overlay on QUNS_RUNNING_D3D_FULL_SCREEN (3): modern flip-model / borderless games still report it while topmost Composition overlays display cleanly.</summary>
     internal static bool SuppressesForNotificationState(int notificationState) => false;
@@ -225,13 +262,18 @@ internal static class FpsCounter
             IReadOnlyList<int> tree = [];
             if (games.Length > 0)
             {
-                var trees = games.Select(game => (game, tree: launcher.GameProcesses(game))).ToArray();
-                (followed, tree) = Array.Find(trees, entry => entry.tree.Contains(front));
-                if (followed is null) (followed, tree) = trees[0];
+                var trees = games.Select(game => (game.Id, Tree: launcher.GameProcesses(game))).ToArray();
+                var index = FollowedIndex(trees, front, _followedId);
+                (followed, tree) = (games[index], trees[index].Tree);
+                if (followed.Id != _followedId)
+                {
+                    ForgetGame();
+                    _followedId = followed.Id;
+                }
             }
-            else if (front > 0)
+            else if (_tree.Count > 0)
             {
-                tree = [front];
+                tree = [.. _tree.Intersect(RunningPids())];
             }
             var suppressBuiltIn = followed is not null && ShouldSuppressOverlay(true, followed, settings.FpsCounterItems);
             var wanted = Wants(settings.FpsCounter, suppressBuiltIn, followed is not null && SessionRecorderHost.Records(followed));
@@ -271,6 +313,9 @@ internal static class FpsCounter
                 // Preserve any foreground game PID promoted between polls if still alive in followed games.
                 if (!merged.Contains(existing) && existing == _lastForegroundPid) merged.Add(existing);
             }
+            if (_promoted is { } promoted && !merged.Contains(promoted.Pid) && _tree.Contains(promoted.Pid)
+                && KeepsPromoted(RunningPids().Contains(promoted.Pid), promoted.ByFiles, GameScreen.Find(tree, IntPtr.Zero) is not null))
+                merged.Add(promoted.Pid);
             int[] watched = [.. merged];
             _trace.Watch(watched);
             var changed = !_tree.SetEquals(watched);
@@ -414,29 +459,31 @@ internal static class FpsCounter
         var front = (int)rawFrontPid;
         var frontChanged = front != Interlocked.Exchange(ref _lastForegroundPid, front);
         var frontIsGame = tree.Contains(front);
+        var window = GameScreen.Find(tree, frontHwnd);
+        HashSet<int>? table = null;
+        HashSet<int> Running() => table ??= RunningPids();
         if (!frontIsGame && front > 0)
         {
-            var exePath = Adapters.ProcessHelper.TryGetExecutablePath(front);
-            frontIsGame = ForegroundMatchesGame(
-                front,
-                tree,
-                exePath,
-                games,
-                GameRunningSignal.Running,
-                IsWindowFullScreen(frontHwnd),
-                Environment.ProcessId);
+            if (_frontPath.Pid != front) _frontPath = (front, Adapters.ProcessHelper.TryGetExecutablePath(front));
+            bool Matches(bool signal) => ForegroundMatchesGame(front, tree, _frontPath.Path, games, signal, signal && IsWindowFullScreen(frontHwnd), Environment.ProcessId);
+            var byFiles = Matches(false);
+            frontIsGame = byFiles || Matches(GameRunningSignal.Running && MayGuessFront(window is not null, _windowSeen,
+                () => GameRuns(false, tree, Running), () => MonitorFromWindow(frontHwnd, 2) == GameScreen.Of(_followedId, null)));
             if (frontIsGame)
             {
                 HashSet<int> expanded = [.. tree, front];
-                _tree = expanded;
+                _tree = tree = expanded;
+                _promoted = new(front, byFiles);
                 trace.Watch([.. expanded]);
+                window = GameScreen.Find(tree, frontHwnd);
             }
-            if (frontChanged || !frontIsGame) ScheduleRescan();
+            if (frontChanged) ScheduleRescan();
         }
         // Never suppress on QUNS_RUNNING_D3D_FULL_SCREEN (3): modern flip-model / borderless fullscreen allows topmost Composition overlays.
         var transientNullFront = front == 0 && (tree.Count > 0 || games.Length > 0 || GameRunningSignal.Running);
-        var next = LookAfter(frontIsGame, exclusiveFullScreen: false, transientNullForeground: transientNullFront);
-        if (!frontIsGame)
+        var runs = GameRuns(window is not null, tree, Running);
+        var next = LookAfter(frontIsGame, exclusiveFullScreen: false, transientNullFront, runs || tree.Count == 0 && GameRunningSignal.Running);
+        if (!runs)
         {
             _lastReading = null;
             trace.Run(PresentTrace.ForOverlay, false);
@@ -444,13 +491,21 @@ internal static class FpsCounter
             _sampler = null;
             return new(null, next);
         }
+        if (window is { } found)
+        {
+            _windowSeen = true;
+            _gamePid = found.Pid;
+        }
+        else if (frontIsGame) _gamePid = front;
+        var screen = GameScreen.Of(_followedId, window);
         trace.Run(PresentTrace.ForOverlay, true);
-        var reading = trace.Read(front, items.Contains(FpsItems.Low));
-        if (!reading.Seen) return new(null, next);
+        var read = trace.Read(_gamePid, items.Contains(FpsItems.Low));
+        if (Shown(read, _counted) is not { } reading) return new(null, next, screen);
+        _counted = true;
         _lastReading = new LiveReading(reading.Fps, reading.Low, Environment.TickCount64);
-        if (items.Count == 0) return new(new(reading.Fps, null), next);
+        if (items.Count == 0) return new(new(reading.Fps, null), next, screen);
         var sample = (_sampler ??= new Sampler()).Next(items);
-        return new(new(reading.Fps, FpsItems.Text(items, reading.Fps, reading.Low, sample, DateTime.Now)), next);
+        return new(new(reading.Fps, FpsItems.Text(items, reading.Fps, reading.Low, sample, DateTime.Now)), next, screen);
     }
 
     /// <summary>Re-scans followed games' process trees off the overlay thread when foreground shifts to an unrecognized PID.</summary>
@@ -497,6 +552,8 @@ internal static class FpsCounter
     {
         // The session recorder reads the last frames and saves before the trace goes.
         SessionRecorderHost.Shared.End(_trace);
+        ForgetGame();
+        _followedId = "";
         if (_trace is not { } trace)
         {
             _followedGames = [];
@@ -515,6 +572,14 @@ internal static class FpsCounter
         _refused = false;
         _refusedError = 0;
         _retryAttempt = 0;
+    }
+
+    private static void ForgetGame()
+    {
+        _windowSeen = false;
+        _counted = false;
+        _promoted = null;
+        _gamePid = 0;
     }
 
     private static void CloseOverlayIfIdle()
