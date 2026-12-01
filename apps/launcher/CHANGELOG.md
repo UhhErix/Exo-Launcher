@@ -8,6 +8,7 @@
 - **More mice show up.** Devices lists mice from the vendors the bundled drivers already support. _Checked in code only._
 - **Competitive games keep V-Sync unless they are on the no-limit list.** Forza Horizon 5, Destiny 2, Rust, Dead by Daylight, Roblox, NBA 2K, and a game whose anti-cheat cannot be named stay capped. A V-Sync setting or frame limit you set on the old profile stays. An Intel per-game limit turns off only while it still matches the limit Exo saved. _Checked in code only._
 - **The counter stays on the game's screen.** The frame counter follows the screen the game is using, and achievement banners show the whole message. _Checked in code only._
+- **Alt+Tab stays clear.** Achievement pop-ups and Exo's other web pages no longer leave entries in Alt+Tab. _Checked in code only._
 - **A switch that is on fills grey.** Camera and screen share are the only switches that turn white. _Checked in code only._
 - **First-party labels say and.** Setup, boot, Discord settings and emoji categories use and. All games More and Add a game are icon buttons, and icons are drawn at 12, 16 or 20. _Checked in code only._
 

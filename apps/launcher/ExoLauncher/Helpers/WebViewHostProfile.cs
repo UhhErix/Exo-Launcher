@@ -44,7 +44,7 @@ internal static class WebViewHostProfile
     /// switches must equal it (WebViewHostProfileTests), or WebView2 refuses anything else joining the folder.</summary>
     internal const string SharedArguments = "--disable-features=msWebOOUI,msPdfOOUI,SpareRendererForSitePerProcess,"
         + "AIPromptAPI,AISummarizationAPI,AIWriterAPI,AIRewriterAPI,AIProofreadingAPI,AIEmbeddingsAPI,"
-        + "LanguageDetectionAPI,TranslationAPI,msEdgeLanguageDetectionAPI,msEdgeTranslationAPI --process-per-site";
+        + "LanguageDetectionAPI,TranslationAPI,msEdgeLanguageDetectionAPI,msEdgeTranslationAPI,msWindowTabManagerPublic --process-per-site";
 
     /// <summary>Whether arguments Exo would start WebView2 with can join the shared folder: the spec's two forms only,
     /// plain, or one test port (4 or 5 digits) that every app in the group gets, then the spec's string exactly.</summary>
@@ -95,7 +95,7 @@ internal static class WebViewHostProfile
         if (!ContainsSwitch(extra, "disable-features"))
             extra = Append(extra, "--disable-features=msWebOOUI,msPdfOOUI,SpareRendererForSitePerProcess,"
                 + "AIPromptAPI,AISummarizationAPI,AIWriterAPI,AIRewriterAPI,AIProofreadingAPI,AIEmbeddingsAPI,"
-                + "LanguageDetectionAPI,TranslationAPI,msEdgeLanguageDetectionAPI,msEdgeTranslationAPI");
+                + "LanguageDetectionAPI,TranslationAPI,msEdgeLanguageDetectionAPI,msEdgeTranslationAPI,msWindowTabManagerPublic");
         if (!ContainsSwitch(extra, "process-per-site"))
             extra = Append(extra, "--process-per-site");
 

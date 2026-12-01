@@ -38,6 +38,11 @@
         "detail": "The frame counter stays on the screen the game is using, and achievement banners show the whole message."
       },
       {
+        "icon": "Record",
+        "title": "Alt+Tab stays clear",
+        "detail": "Achievement pop-ups and Exo's other web pages no longer show up in Alt+Tab."
+      },
+      {
         "icon": "Calibrate",
         "title": "A switch that is on fills grey",
         "detail": "A switch that is on fills grey. Camera and screen share are the only ones that turn white."
