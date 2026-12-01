@@ -1,5 +1,5 @@
 use crate::art::{AmbientHero, CoverTile, Lift, art_image, meta_line, shelf};
-use crate::button::{Btn, Chip, IconBtn, ToolPill, chip_row, discount_tag, was_price};
+use crate::button::{Btn, Chip, IconBtn, ToolPill, back_pill, chip_row, discount_tag, was_price};
 use crate::chart::trace_chart;
 use crate::components::{bar_capsule, top_tab};
 use crate::controls::{
@@ -12,8 +12,9 @@ use crate::icons::{
 };
 use crate::layout::{
     ConfirmDialog, EmptyTone, ListRow, LiveMetric, Metric, PageHeader, PendingBar, Toast, Tone,
-    empty_state, list_section, metric_row, panel, panel_row_ground, popover_row, popover_surface,
-    section_head, section_head_status, section_status, status_text, toast_action,
+    empty_state, list_section, metric_row, metric_row_hug, open_list, open_row, panel,
+    panel_row_ground, popover_row, popover_surface, section_head, section_head_status,
+    section_status, status_text, toast_action,
 };
 use crate::material::{Ambient, Ground, HeroHeight, help_look};
 use crate::menu::{
@@ -22,9 +23,9 @@ use crate::menu::{
 use crate::slider::Slider;
 use crate::tokens::window_glyph_ink;
 use crate::tokens::{
-    BG, CONTROL_GAP, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PAGE_X, PRIMARY_FG, TOOLTIP_H,
-    TOP_BAR_H, TOP_BAR_X, bad, fg_secondary, fg_tertiary, focus_ring_color, good, type_control,
-    type_menu, type_section,
+    BG, CONTROL_GAP, DEVICE_CHEVRON, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, OPEN_ROW_BLEED,
+    PAGE_X, PRIMARY_FG, TOOLTIP_H, TOP_BAR_H, TOP_BAR_X, bad, fg_secondary, fg_tertiary,
+    focus_ring_color, good, type_control, type_menu, type_section,
 };
 use rune::{Cx, El, Pixels, ScrollSpec, TextEdit, Vec2, col, el, row, text, text_input};
 
@@ -304,6 +305,33 @@ fn controls_column(s: &Gallery) -> El {
                 .build(),
             value_field_on("1600", Some("DPI"), ground),
         ))
+        .child(
+            row()
+                .gap(CONTROL_GAP)
+                .center_y()
+                .child(back_pill("g-back", "Devices", |_: &mut Gallery| {}))
+                .child(
+                    Segmented::new(
+                        "g-seg-off",
+                        "Lift-off distance",
+                        "1",
+                        |_: &mut Gallery, _, _| {},
+                    )
+                    .option("1", "1 mm")
+                    .option("2", "2 mm")
+                    .disabled(true)
+                    .build(),
+                ),
+        )
+        .child(
+            el().w_full().child(
+                ListRow::new("Back side button")
+                    .key("g-row-inline")
+                    .compact()
+                    .changed_inline(Some("Changed"))
+                    .build(),
+            ),
+        )
 }
 
 fn page_column(s: &Gallery) -> El {
@@ -571,6 +599,41 @@ fn open_rows_column(s: &Gallery) -> El {
                     .disabled(true)
                     .bar(),
                 ),
+        )
+        .child(metric_row_hug(vec![
+            Metric::new("Rate", "8,000").unit("Hz").compact().build(),
+            Metric::new("Travel", "0.15").unit("mm").compact().build(),
+        ]))
+        .child(
+            el().w_full().px(OPEN_ROW_BLEED).child(open_list(
+                [
+                    ("g-open-row", "Starlight X", None),
+                    ("g-open-warn", "Wooting 60HE v2", Some("Show me how")),
+                ]
+                .into_iter()
+                .map(|(key, name, pill)| {
+                    let content = row()
+                        .w_full()
+                        .py(CONTROL_GAP)
+                        .gap(CONTROL_GAP)
+                        .center_y()
+                        .child(text(name).font(type_control()).color(FG).grow(1.0))
+                        .children(pill.map(|pill| {
+                            Btn::quiet(format!("{key}-act"), pill)
+                                .compact()
+                                .ground(Ground::Glass)
+                                .build()
+                        }))
+                        .child(
+                            icon_chevron_right(DEVICE_CHEVRON, fg_tertiary())
+                                .group_color(FG)
+                                .a11y_hidden(),
+                        );
+                    let row = open_row(key, name, content, |_: &mut Gallery| {});
+                    (key.to_string(), row)
+                })
+                .collect(),
+            )),
         )
 }
 

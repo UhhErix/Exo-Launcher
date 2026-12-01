@@ -1764,7 +1764,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use exo_rpc::HostEvent;
     use rune::{Env, Runtime};
@@ -1995,7 +1995,7 @@ mod tests {
         None
     }
 
-    fn outlined_shapes<S: 'static>(rt: &Runtime<S>, scene: &str, out: &mut Vec<String>) {
+    pub(crate) fn outlined_shapes<S: 'static>(rt: &Runtime<S>, scene: &str, out: &mut Vec<String>) {
         use rune::render::KIND_RECT;
         let elements = rt.elements();
         let focus_shown = elements.iter().any(|e| e.focus_visible);
@@ -2026,7 +2026,7 @@ mod tests {
         }
     }
 
-    fn settle_frames(rt: &mut Runtime<AppState>, t: &mut f64) {
+    pub(crate) fn settle_frames(rt: &mut Runtime<AppState>, t: &mut f64) {
         for _ in 0..3 {
             *t += 1.0 / 60.0;
             rt.frame(*t);

@@ -2,6 +2,7 @@ use crate::shaders_board::{
     SHADER_PROGRESS_BAR_H, ShaderAddonNotice, ShaderBoardCore, ShaderBoardView, ShaderLiveDisplay,
     ShaderProgressUpdate, ShaderRebuildNotice, ShaderSnapshot, ShaderUpdateResult,
 };
+use exo_kit::LiveMetric;
 use exo_rpc::{
     Afmf3State, AppFind, AppsListReply, AudioEndpoint, AudioReadReply, AudioVoiceInfo,
     AutoTuneState, AutopilotLive, AutopilotMemoryIntegrity, AutopilotReport, AutopilotState,
@@ -18,6 +19,7 @@ use exo_rpc::{
     UpdateProgress, WebClientOptions, WindowsApp,
 };
 use rune::{Live, LiveText, TextEdit};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 pub struct ShaderLiveBindings {
@@ -667,6 +669,8 @@ pub struct SettingsAndPcState {
     pub device_card_order: Vec<String>,
     pub device_images: HashMap<String, String>,
     pub eq_headphone: Option<EqHeadphone>,
+    pub device_figures: RefCell<HashMap<(String, usize), LiveMetric>>,
+    pub advice_for: Option<String>,
     pub selected_device_id: Option<String>,
     pub mouse_panel_open: bool,
     pub mouse_panel_loading: bool,
@@ -1297,19 +1301,19 @@ impl SettingsAndPcState {
                     PeripheralCard {
                         id: "dev:mouse".into(),
                         kind: "mouse".into(),
-                        name: "Logitech G PRO X SUPERLIGHT 2".into(),
+                        name: "Logitech G Pro X Superlight 2".into(),
                         brand: Some("Logitech".into()),
                         role: Some("Gaming mouse".into()),
                         connection: Some("wireless".into()),
-                        battery: Some(0.82),
-                        polling_hz: Some(4000),
+                        battery: Some(0.91),
+                        polling_hz: Some(2000),
                         lab: false,
                         ..Default::default()
                     },
                     PeripheralCard {
                         id: "dev:out".into(),
                         kind: "audio".into(),
-                        name: "Sennheiser HD 660S2 (DAC)".into(),
+                        name: "Headphones (High Definition Audio Device)".into(),
                         brand: Some("Sennheiser".into()),
                         role: Some("output".into()),
                         connection: Some("jack".into()),
@@ -1323,7 +1327,7 @@ impl SettingsAndPcState {
                         kind: "audio".into(),
                         name: "Shure MV7 USB Microphone".into(),
                         brand: Some("Shure".into()),
-                        role: Some("mic".into()),
+                        role: Some("input".into()),
                         connection: Some("usb".into()),
                         battery: None,
                         polling_hz: None,
@@ -1432,7 +1436,11 @@ impl SettingsAndPcState {
             devices_error: None,
             device_card_order: Vec::new(),
             device_images: HashMap::new(),
-            eq_headphone: None,
+            device_figures: RefCell::default(),
+            eq_headphone: crate::devices_audio::AudioEqUiState::demo()
+                .eq
+                .and_then(|eq| eq.headphone),
+            advice_for: None,
             selected_device_id: None,
             mouse_panel_open: false,
             mouse_panel_loading: false,
@@ -1646,7 +1654,9 @@ impl SettingsAndPcState {
             devices_error: None,
             device_card_order: Vec::new(),
             device_images: HashMap::new(),
+            device_figures: RefCell::default(),
             eq_headphone: None,
+            advice_for: None,
             selected_device_id: None,
             mouse_panel_open: false,
             mouse_panel_loading: false,

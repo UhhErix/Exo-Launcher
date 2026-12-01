@@ -6,6 +6,7 @@ mod clients_gate;
 mod devices_audio;
 mod devices_controller;
 mod devices_mouse;
+mod devices_stage;
 mod discord;
 mod discord_admin;
 mod discord_chat;
@@ -1593,25 +1594,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                 &serde_json::json!({ "action": "state" }),
                 Duration::from_secs(6),
             ) {
-                if let Some(ref hp) = eq.headphone {
-                    let look = if hp.form == "over-ear" {
-                        "headphones"
-                    } else {
-                        "iem"
-                    };
-                    if let Ok(reply) = client.call_blocking::<_, exo_rpc::DevicesImageReply>(
-                        exo_rpc::METHOD_DEVICES_IMAGE,
-                        &serde_json::json!({
-                            "kind": "audio",
-                            "model": look,
-                            "name": hp.name,
-                        }),
-                        Duration::from_secs(8),
-                    ) && let Some(url) = reply.url
-                    {
-                        state.pc.device_images.insert("audio:worn".into(), url);
-                    }
-                }
                 state.apply_eq_state(eq);
             }
             let mut devices_list = None;
@@ -4439,10 +4421,7 @@ mod tests {
             .as_ref()
             .and_then(|k| k.actuation_mm)
             .unwrap_or(0.4);
-        let (ux, uy) = rt.find("kb-act-up").expect("Wooting actuation +");
-        rt.pointer_down(ux, uy);
-        rt.pointer_up(ux, uy);
-        rt.frame(7.0 / 60.0);
+        step_slider(&mut rt, "kb-act-slider", rune::Key::Right, 7.0 / 60.0);
         let act_after = rt
             .state
             .pc
@@ -4451,6 +4430,16 @@ mod tests {
             .and_then(|k| k.actuation_mm)
             .unwrap_or(0.0);
         assert!((act_after - (act_before + 0.1)).abs() < 0.01);
+    }
+
+    fn step_slider(rt: &mut Runtime<AppState>, key: &'static str, step: rune::Key, at: f64) {
+        rt.update(move |_, tx| tx.focus(key, true));
+        rt.frame(at);
+        rt.key(rune::KeyEvent {
+            key: step,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(at);
     }
 
     #[test]
@@ -4492,10 +4481,7 @@ mod tests {
         );
         assert!(rt.find("kb-key-inspect").is_some());
 
-        let (rtx, rty) = rt.find("kb-rt-up").expect("RT +0.05 button");
-        rt.pointer_down(rtx, rty);
-        rt.pointer_up(rtx, rty);
-        rt.frame(2.0 / 60.0);
+        step_slider(&mut rt, "kb-rt-slider", rune::Key::Right, 2.0 / 60.0);
         assert!(
             (rt.state
                 .pc
@@ -4508,10 +4494,7 @@ mod tests {
                 < 0.005
         );
 
-        let (rgbx, rgby) = rt.find("kb-rgb-down").expect("RGB -5% button");
-        rt.pointer_down(rgbx, rgby);
-        rt.pointer_up(rgbx, rgby);
-        rt.frame(3.0 / 60.0);
+        step_slider(&mut rt, "kb-rgb-slider", rune::Key::Left, 3.0 / 60.0);
         assert_eq!(
             rt.state.pc.keyboard.as_ref().and_then(|k| k.rgb_brightness),
             Some(65)
@@ -7377,7 +7360,8 @@ mod motion_audit {
         });
         rt.frame(5.0 / 60.0);
         assert!(rt.find("devices-error-banner").is_some());
-        assert!(rt.find("devices-retry").is_some());
+        assert!(rt.find("devices-banner-retry").is_some());
+        assert!(rt.find("devices-retry").is_none());
 
         rt.update(|s, _| s.pc.devices = None);
         rt.frame(6.0 / 60.0);

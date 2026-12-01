@@ -1660,13 +1660,6 @@ impl AppState {
                 }
             }
         }
-        if self.room == Room::Devices {
-            for url in self.pc.device_images.values() {
-                if let Some(img) = self.device_image(url, scale) {
-                    images.push(img);
-                }
-            }
-        }
         if self.room == Room::Apps {
             for app_id in self.pc.app_icons.keys().take(48) {
                 if let Some(img) = self.app_icon_image(app_id) {
@@ -1813,6 +1806,7 @@ impl AppState {
         if self.settings_open {
             self.hide_settings();
         }
+        self.pc.advice_for = None;
         let prev_room = self.room;
         let prev_cache_room = Self::cache_room_for(self.room);
         let next_cache_room = Self::cache_room_for(room);

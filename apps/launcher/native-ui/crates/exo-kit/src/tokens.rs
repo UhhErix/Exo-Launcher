@@ -503,9 +503,12 @@ pub const METRIC_HIT_Y: f32 = 8.0;
 pub const METRIC_UNIT_GAP: f32 = 3.0;
 pub const METRIC_UNIT_W: f32 = 64.0;
 pub const METRIC_DETAIL_GAP: f32 = 8.0;
+pub const METRIC_LIST_DETAIL_GAP: f32 = 4.0;
+pub const METRIC_LIST_UNIT_GAP: f32 = 4.0;
 
 pub const CHANGED_DOT: f32 = 6.0;
 pub const CHANGED_DOT_GAP: f32 = 7.0;
+pub const CHANGED_INLINE_GAP: f32 = 12.0;
 
 pub const STATUS_DOT: f32 = 8.0;
 pub const STATUS_DOT_GAP: f32 = 10.0;
@@ -536,6 +539,73 @@ pub const TOAST_H: f32 = 46.0;
 pub const PENDING_BAR_H: f32 = 52.0;
 pub const PALETTE_QUERY_H: f32 = 50.0;
 pub const DIALOG_MAX_W: f32 = 400.0;
+
+pub const NAV_PILL_H: f32 = 32.0;
+pub const NAV_PILL_PAD_START: f32 = 10.0;
+pub const NAV_PILL_PAD_END: f32 = 15.0;
+pub const NAV_PILL_GAP: f32 = 6.0;
+pub const STATUS_ROW_H: f32 = 16.0;
+pub const STATUS_WORDS_GAP: f32 = 8.0;
+
+pub const OPEN_ROW_BLEED: f32 = 16.0;
+pub const DEVICE_ROW_PAD_Y: f32 = 22.0;
+pub const DEVICE_IDENTITY_SHARE: f32 = 1.5;
+pub const DEVICE_IDENTITY_MIN_W: f32 = 300.0;
+pub const DEVICE_TRAILING_W: f32 = 170.0;
+pub const DEVICE_TRAILING_GAP: f32 = 14.0;
+pub const DEVICE_CHEVRON: f32 = 16.0;
+pub const DEVICE_ADVICE_W: f32 = 300.0;
+pub const DEVICE_ADVICE_GAP: f32 = 8.0;
+pub const DEVICE_WIDE_W: f32 = 1120.0;
+pub const DEVICE_MEDIUM_W: f32 = 920.0;
+pub const DEVICE_CATEGORY_LH: f32 = 16.0;
+pub const DEVICE_NAME_LH: f32 = 26.0;
+pub const DEVICE_NAME_GAP: f32 = 4.0;
+pub const DEVICE_STATUS_GAP: f32 = 8.0;
+pub const DEVICE_FIGURE_LH: f32 = 38.0;
+pub const DEVICE_FIGURE_DROP: f32 = 16.0;
+pub const DEVICE_LIST_TOP: f32 = 11.0;
+pub const DEVICE_HEADER_BOTTOM: f32 = PAGE_TOP + 51.0 + DEVICE_LIST_TOP;
+pub const DEVICE_EMPTY_MIN_H: f32 = 300.0;
+pub const DEVICE_SKELETON_ROWS: usize = 3;
+pub const SKELETON_CATEGORY: (f32, f32) = (56.0, 11.0);
+pub const SKELETON_NAME: (f32, f32) = (190.0, 18.0);
+pub const SKELETON_STATUS: (f32, f32) = (124.0, 12.0);
+pub const SKELETON_FIGURE: (f32, f32) = (76.0, 28.0);
+pub const SKELETON_LABEL: (f32, f32) = (52.0, 11.0);
+
+pub const DETAIL_TOP: f32 = 76.0;
+pub const DETAIL_BAND_TOP: f32 = 22.0;
+pub const DETAIL_BAND_GAP: f32 = 40.0;
+pub const DETAIL_BAND_STACK_GAP: f32 = 18.0;
+pub const DETAIL_BAND_PAD: f32 = 22.0;
+pub const DETAIL_NAME_MIN_W: f32 = 320.0;
+pub const DETAIL_TITLE_LINES: usize = 2;
+pub const DETAIL_BOTTOM: f32 = 40.0;
+pub const DETAIL_PENDING_CLEARANCE: f32 = 56.0;
+pub const DETAIL_SECTIONS_TOP: f32 = 28.0;
+pub const DETAIL_SECTION_GAP: f32 = 40.0;
+pub const DETAIL_COLUMN_GAP: f32 = 56.0;
+pub const DETAIL_TWO_COLUMN_W: f32 = 1120.0;
+pub const DETAIL_ROW_STACK_W: f32 = 560.0;
+pub const DETAIL_HEAD_WEIGHT: f32 = 89.0;
+pub const DETAIL_ROW_WEIGHT: f32 = 58.0;
+pub const DETAIL_KEYMAP_WEIGHT: f32 = 220.0;
+pub const DETAIL_SCOPE_WEIGHT: f32 = 90.0;
+pub const NOTE_PAD_Y: f32 = 14.0;
+pub const KEYCAP_H: f32 = 28.0;
+pub const KEYCAP_GAP: f32 = 4.0;
+pub const SELECT_MENU_W: f32 = 240.0;
+pub const SPINNER_ROW: f32 = 16.0;
+pub const KEY_LED_W: f32 = 5.0;
+pub const KEY_LED_H: f32 = 4.0;
+pub const KEY_NOTE_MIN_H: f32 = 38.0;
+pub const DIALOG_CALIBRATE_W: f32 = 480.0;
+pub const DIALOG_EDITOR_W: f32 = 500.0;
+pub const DETAIL_SLIDER_MIN_W: f32 = 190.0;
+pub const DETAIL_SLIDER_MAX_W: f32 = 360.0;
+pub const DETAIL_SLIDER_SHARE: f32 = 0.36;
+pub const SCOPE_SIZE: f32 = 112.0;
 
 pub const COVER_RATIO: f32 = 1.5;
 pub const COVER_LIFT: f32 = 12.0;
@@ -612,6 +682,16 @@ pub fn type_metric_compact() -> TextStyle {
     s.lh(s.size)
 }
 
+pub fn type_metric_list() -> TextStyle {
+    sans(34.0, 600.0)
+        .letter_spacing(-0.035)
+        .lh(scaled(DEVICE_FIGURE_LH))
+}
+
+pub fn type_metric_list_unit() -> TextStyle {
+    sans(14.0, 500.0)
+}
+
 pub fn type_panel_title() -> TextStyle {
     sans(16.0, 650.0).letter_spacing(-0.01)
 }
@@ -661,8 +741,9 @@ pub fn type_tag() -> TextStyle {
     sans(12.5, 650.0)
 }
 
-pub fn type_count() -> TextStyle {
-    sans(12.0, 700.0)
+pub fn type_device_name() -> TextStyle {
+    let s = sans(40.0, 650.0).letter_spacing(-0.03);
+    s.lh(s.size * 1.1)
 }
 
 pub fn type_tooltip() -> TextStyle {
@@ -853,6 +934,9 @@ mod tests {
             (type_row_title(), 14.0, 600.0),
             (type_body(), 14.0, 400.0),
             (type_detail(), 12.5, 400.0),
+            (type_metric_list(), 34.0, 600.0),
+            (type_metric_list_unit(), 14.0, 500.0),
+            (type_device_name(), 40.0, 650.0),
             (type_control(), 13.0, 600.0),
             (type_metric_compact(), 34.0, 600.0),
             (type_panel_title(), 16.0, 650.0),
@@ -863,13 +947,7 @@ mod tests {
         }
         assert!((type_display().tracking - 54.0 * -0.035).abs() < 1e-4);
         assert!((type_metric().tracking - 40.0 * -0.035).abs() < 1e-4);
-        for style in [
-            type_label(),
-            type_tag(),
-            type_count(),
-            type_tooltip(),
-            type_mono(),
-        ] {
+        for style in [type_label(), type_tag(), type_tooltip(), type_mono()] {
             assert!(style.size >= 12.0);
         }
     }

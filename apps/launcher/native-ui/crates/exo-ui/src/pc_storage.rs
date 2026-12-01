@@ -3,8 +3,8 @@ use crate::pc_state::{compress_words, format_bytes};
 use crate::state::AppState;
 use exo_kit::{
     Btn, CONTROL_GAP, FG, ListRow, MOTION_IN, Metric, PROGRESS_H, PROGRESS_RADIUS, ROW_GAP,
-    ROW_PAD_Y_OPEN, SECTION_GAP, Switch, Tone, bad, columns, divider, fg_secondary, fg_tertiary,
-    icon_chevron_left, icon_refresh, page_frame, progress_bar, row_note, section_head, status_text,
+    ROW_PAD_Y_OPEN, SECTION_GAP, Switch, Tone, back_pill, bad, columns, divider, fg_secondary,
+    fg_tertiary, icon_refresh, page_frame, progress_bar, row_note, section_head, status_text,
     track_fill, type_detail, type_row_title, warn,
 };
 use exo_rpc::{CompressListGame, DriveInfo, DrivesReply};
@@ -575,12 +575,10 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
     let mut frame = page_frame("Storage")
         .key("storage-room")
         .leading(
-            Btn::plain("storage-back", "Exo AI")
-                .icon(icon_chevron_left(14.0, FG))
-                .on_press(|s: &mut AppState| {
-                    s.pc.exo_ai_storage_open = false;
-                    s.pc.armed_confirm = None;
-                }),
+            row().child(back_pill("storage-back", "Exo AI", |s: &mut AppState| {
+                s.pc.exo_ai_storage_open = false;
+                s.pc.armed_confirm = None;
+            })),
         )
         .action(
             Btn::quiet(
@@ -712,6 +710,42 @@ mod tests {
             narrow_panel[0] + narrow_panel[2] <= 1280.0,
             "drives panel must stay inside 1280px viewport: {narrow_panel:?}"
         );
+    }
+
+    #[test]
+    fn storage_back_is_the_kit_back_pill_centred_on_the_title() {
+        let mut rt = Runtime::new(
+            storage_state(),
+            shell::view,
+            (1280.0, 800.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let (back, _) = rt.presented("storage-back").expect("back pill");
+        let elements = rt.elements();
+        let title = elements
+            .iter()
+            .find(|e| e.text.as_deref() == Some("Storage"))
+            .expect("title")
+            .rect;
+        assert_eq!(back[3], exo_kit::NAV_PILL_H);
+        assert!(back[0] + back[2] < title[0], "{back:?} {title:?}");
+        assert!(
+            (back[1] + back[3] * 0.5 - title[1] - title[3] * 0.5).abs() < 1.0,
+            "{back:?} {title:?}"
+        );
+        let pill = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("storage-back"))
+            .expect("pill");
+        assert_eq!(pill.label.as_deref(), Some("Exo AI"));
+
+        rt.pointer_down(back[0] + back[2] * 0.5, back[1] + back[3] * 0.5);
+        rt.pointer_up(back[0] + back[2] * 0.5, back[1] + back[3] * 0.5);
+        rt.frame(2.0 / 60.0);
+        assert!(!rt.state.pc.exo_ai_storage_open);
     }
 
     #[test]

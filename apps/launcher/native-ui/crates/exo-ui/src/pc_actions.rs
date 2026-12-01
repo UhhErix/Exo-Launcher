@@ -696,9 +696,8 @@ impl AppState {
                                 {
                                     h4_img.update(move |s, _| {
                                         if let Some(out_id) = s.pc.audio_output_id.clone() {
-                                            s.pc.device_images.insert(out_id, url.clone());
+                                            s.pc.device_images.insert(out_id, url);
                                         }
-                                        s.pc.device_images.insert("audio:worn".into(), url);
                                     });
                                 }
                             },

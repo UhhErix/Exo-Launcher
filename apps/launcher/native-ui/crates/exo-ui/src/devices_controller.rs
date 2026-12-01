@@ -1,14 +1,19 @@
 use crate::devices_audio::{
-    DevicePageHeader, device_hero_media, device_page_shell, device_panel, device_row,
-    device_switch_press, format_local_date, format_local_datetime, port_words,
+    format_local_date, format_local_datetime, format_thousands, port_words,
 };
-use crate::state::{AppState, HostStatus, Room};
+use crate::devices_stage::{
+    DetailPage, Section, detail_page, detail_section, device_row, device_switch_press,
+    port_advice_row, row_below, segmented, slider_width, value_words,
+};
+use crate::state::{AppState, HostStatus, InputMode, Room};
 use exo_kit::{
-    Btn, CONTROL_GAP, Chip, FG, INSET_X, INSET_Y, IconBtn, Material, PRIMARY_FG, RADIUS_SMALL,
-    ROW_PAD_Y, Tone, bad, chip_row, controls, divider, fg_secondary, good, hairline,
-    icon_chevron_down, icon_chevron_up, icon_close, icon_gamepad, list_section, modal_host,
-    modal_host_tx, placeholder_fill, progress_bar, progress_bar_fill, scaled, search_field,
-    selected_fill, status_text, text_field, type_body, type_detail, type_title,
+    Btn, COLUMN_GAP, CONTROL_GAP, DETAIL_SCOPE_WEIGHT, DIALOG_CALIBRATE_W, DIALOG_EDITOR_W, FG,
+    FIELD_MIN_W, Ground, INSET_GAP, INSET_X, INSET_Y, IconBtn, ListRow, Material, Metric,
+    RADIUS_PILL, ROW_GAP, SCOPE_SIZE, SELECT_MENU_W, SPINNER_ROW, SelectMenuSpec, SelectOption,
+    SelectTrigger, Tone, bad, controls, dialog_footer, divider, fg_secondary, hairline_strong,
+    icon_close, modal_host, modal_host_tx, progress_bar, progress_bar_fill, raised, scaled,
+    search_field, select_menu_layers, select_trigger, slider_with_value, spinner, text_field_on,
+    type_body, type_detail, type_dialog_title, type_row_title,
 };
 use exo_rpc::{
     ButtonCheck, ControllerCalibrateReply, ControllerGameProfile, ControllerGameProfilesReply,
@@ -21,10 +26,10 @@ use exo_rpc::{
     METHOD_CONTROLLER_WATCH, METHOD_STEAM_INPUT_STATE, PadOverrides, PadSettings, PeripheralCard,
     SteamInputStateReply, StickEdge, StickRest, TriggerSweep,
 };
-use rune::{El, Key, Shape, TextEdit, canvas, col, edit_access, el, row, text, text_input};
+use rune::{Align, El, Shape, TextEdit, canvas, col, edit_access, el, row, text, text_input};
 use serde_json::json;
 use std::collections::HashSet;
-
+use std::rc::Rc;
 const CALIBRATE_BINS: usize = 36;
 const SONY_UPDATE_URL: &str = "https://www.playstation.com/support/hardware/ps5-controller-update/";
 
@@ -407,7 +412,9 @@ impl AppState {
         let prev = self.pc.controller_ui.watching_id.clone();
         if prev.as_deref() != Some(id.as_str()) {
             self.stop_controller_watch();
-            self.pc.controller_ui.live = None;
+            if self.status != HostStatus::Standalone {
+                self.pc.controller_ui.live = None;
+            }
             self.pc.controller_ui.trigger_most_l2 = 0;
             self.pc.controller_ui.trigger_most_r2 = 0;
             self.pc.controller_ui.trigger_swept = None;
@@ -1250,6 +1257,10 @@ impl AppState {
     }
 }
 
+fn named_after(key: &'static str, words: &'static str, context: &str) -> Btn {
+    Btn::quiet(key, words).aria_label(format!("{words}, {context}"))
+}
+
 fn circle_pts(cx: f32, cy: f32, r: f32, steps: usize) -> Vec<[f32; 2]> {
     (0..=steps)
         .map(|i| {
@@ -1270,20 +1281,26 @@ fn stick_visualizer(x: Option<u8>, y: Option<u8>, label: &'static str) -> El {
     };
     let shape = Shape::new()
         .view_box(100.0, 100.0)
-        .stroke(circle_pts(50.0, 50.0, 42.0, 40), 1.5, hairline())
-        .stroke(vec![[8.0, 50.0], [92.0, 50.0]], 1.0, hairline())
-        .stroke(vec![[50.0, 8.0], [50.0, 92.0]], 1.0, hairline())
-        .fill(circle_pts(cx, cy, 5.5, 16), FG);
+        .stroke(vec![[8.0, 50.0], [92.0, 50.0]], 0.9, hairline_strong())
+        .stroke(vec![[50.0, 8.0], [50.0, 92.0]], 0.9, hairline_strong())
+        .fill(circle_pts(cx, cy, 5.5, 24), FG);
+    let scope = el()
+        .key(format!("ctl-scope-{label}"))
+        .size(SCOPE_SIZE, SCOPE_SIZE)
+        .radius(RADIUS_PILL)
+        .fill(raised())
+        .child(canvas(shape).label(label).size(SCOPE_SIZE, SCOPE_SIZE));
 
-    col()
-        .items_center()
-        .gap(8.0)
-        .child(canvas(shape).label(label).size(112.0, 112.0))
-        .child(
-            text(format!("X {}% · Y {}%", axis_percent(x), axis_percent(y)))
-                .font(type_detail())
-                .color(fg_secondary()),
-        )
+    row().gap(ROW_GAP).center_y().child(scope).child(
+        col()
+            .gap(CONTROL_GAP)
+            .child(text(label).font(type_row_title()).color(FG))
+            .child(
+                text(format!("X {}% · Y {}%", axis_percent(x), axis_percent(y)))
+                    .font(type_detail())
+                    .color(fg_secondary()),
+            ),
+    )
 }
 
 fn sticks_panel(
@@ -1293,7 +1310,7 @@ fn sticks_panel(
     sony: bool,
     usb: bool,
     edge: bool,
-) -> El {
+) -> Section {
     let ui = &s.pc.controller_ui;
     let live = ui.live.as_ref();
     let tested = read.and_then(|r| r.tested.as_ref());
@@ -1336,29 +1353,31 @@ fn sticks_panel(
     let id_test = card.id.clone();
     let stick_busy = ui.stick_step != StickTestStep::Idle;
     let mut rows = vec![
-        row()
-            .w_full()
-            .px(INSET_X)
-            .py(ROW_PAD_Y)
-            .gap(32.0)
-            .justify_center()
-            .center_y()
-            .child(stick_visualizer(
-                live.map(|l| l.lx),
-                live.map(|l| l.ly),
-                "Left stick",
-            ))
-            .child(stick_visualizer(
-                live.map(|l| l.rx),
-                live.map(|l| l.ry),
-                "Right stick",
-            )),
+        row_below(
+            row()
+                .w_full()
+                .gap(COLUMN_GAP)
+                .center_y()
+                .flex_wrap()
+                .child(stick_visualizer(
+                    live.map(|l| l.lx),
+                    live.map(|l| l.ly),
+                    "Left stick",
+                ))
+                .child(stick_visualizer(
+                    live.map(|l| l.rx),
+                    live.map(|l| l.ry),
+                    "Right stick",
+                )),
+        )
+        .key("ctl-scopes"),
+        divider(),
         device_row(
             "Stick test",
             test_detail,
             ui.stick_error.clone(),
             Some(
-                Btn::quiet(
+                named_after(
                     "ctl-stick-test",
                     if stick_busy {
                         "Testing…"
@@ -1367,6 +1386,7 @@ fn sticks_panel(
                     } else {
                         "Test"
                     },
+                    "sticks",
                 )
                 .busy(stick_busy)
                 .on_press(move |s: &mut AppState| s.controller_run_stick_test(&id_test)),
@@ -1376,17 +1396,13 @@ fn sticks_panel(
 
     if rest_left.is_some() || rest_right.is_some() || edge_attempted {
         for (lbl, r, e) in [
-            ("Left stick", rest_left, edge_left),
-            ("Right stick", rest_right, edge_right),
+            ("Left stick result", rest_left, edge_left),
+            ("Right stick result", rest_right, edge_right),
         ] {
             let (desc, verdict) = stick_verdict(r, e, edge_attempted);
             let badge = verdict.map(|ok| {
-                status_text(
-                    if ok {
-                        "Good".into()
-                    } else {
-                        "Needs calibration".into()
-                    },
+                value_words(
+                    if ok { "Good" } else { "Needs calibration" },
                     if ok { Tone::Good } else { Tone::Warn },
                 )
             });
@@ -1418,6 +1434,7 @@ fn sticks_panel(
             let id_undo = card.id.clone();
             action_btns.push(
                 Btn::quiet("ctl-cal-undo", "Undo")
+                    .aria_label("Undo calibration")
                     .disabled(ui.calibration_busy)
                     .on_press(move |s: &mut AppState| {
                         s.controller_calibrate_step_inline(&id_undo, "undo");
@@ -1475,14 +1492,15 @@ fn sticks_panel(
         }
     }
 
-    device_panel("Sticks", rows)
+    detail_section("Sticks", None, rows)
 }
 
-fn triggers_panel(s: &AppState, card: &PeripheralCard, edge: bool) -> El {
+fn triggers_panel(s: &AppState, card: &PeripheralCard, edge: bool) -> Section {
     let ui = &s.pc.controller_ui;
     let l2 = ui.live.as_ref().map(|l| l.l2).unwrap_or(0);
     let r2 = ui.live.as_ref().map(|l| l.r2).unwrap_or(0);
     let swept = ui.trigger_swept.as_ref();
+    let bar_w = slider_width(s);
 
     let make_row = |label: &'static str, val: u8, most: u8, sw: Option<&TriggerSweep>| {
         let detail = if swept.is_some() {
@@ -1506,17 +1524,13 @@ fn triggers_panel(s: &AppState, card: &PeripheralCard, edge: bool) -> El {
             label,
             Some(detail),
             None,
-            Some(
-                row()
-                    .gap(10.0)
-                    .center_y()
-                    .child(
-                        text(format!("{}%", trigger_share(val)))
-                            .font(type_detail())
-                            .color(fg_secondary()),
-                    )
-                    .child(progress_bar(100.0, val as f32 / 255.0)),
-            ),
+            Some(slider_with_value(
+                progress_bar(bar_w, val as f32 / 255.0).label(format!("{label} travel")),
+                el().w(FIELD_MIN_W).child(value_words(
+                    format!("{}%", trigger_share(val)),
+                    Tone::Neutral,
+                )),
+            )),
         )
     };
 
@@ -1540,7 +1554,7 @@ fn triggers_panel(s: &AppState, card: &PeripheralCard, edge: bool) -> El {
                 .then(|| "Pull both triggers slowly all the way, a few times".to_string()),
             ui.trigger_error.clone(),
             Some(
-                Btn::quiet(
+                named_after(
                     "ctl-trigger-test",
                     if ui.trigger_testing {
                         "Testing…"
@@ -1549,6 +1563,7 @@ fn triggers_panel(s: &AppState, card: &PeripheralCard, edge: bool) -> El {
                     } else {
                         "Test"
                     },
+                    "triggers",
                 )
                 .busy(ui.trigger_testing)
                 .on_press(move |s: &mut AppState| s.controller_test_triggers(&id_trig)),
@@ -1564,17 +1579,17 @@ fn triggers_panel(s: &AppState, card: &PeripheralCard, edge: bool) -> El {
             "Stop sliders",
             None,
             None,
-            Some(status_text(
+            Some(value_words(
                 format!("L2 {} · R2 {} of 3", sl + 1, sr + 1),
                 Tone::Neutral,
             )),
         ));
     }
 
-    device_panel("Triggers", rows)
+    detail_section("Triggers", None, rows)
 }
 
-fn buttons_panel(s: &AppState, card: &PeripheralCard) -> El {
+fn buttons_panel(s: &AppState, card: &PeripheralCard) -> Section {
     let ui = &s.pc.controller_ui;
     let id_btn = card.id.clone();
     let mut rows = vec![device_row(
@@ -1583,7 +1598,7 @@ fn buttons_panel(s: &AppState, card: &PeripheralCard) -> El {
             .then(|| "Press every button a few times, firmly".to_string()),
         ui.button_error.clone(),
         Some(
-            Btn::quiet(
+            named_after(
                 "ctl-btn-test",
                 if ui.button_testing {
                     "Testing…"
@@ -1592,6 +1607,7 @@ fn buttons_panel(s: &AppState, card: &PeripheralCard) -> El {
                 } else {
                     "Test"
                 },
+                "buttons",
             )
             .busy(ui.button_testing)
             .on_press(move |s: &mut AppState| s.controller_test_buttons(&id_btn)),
@@ -1632,9 +1648,9 @@ fn buttons_panel(s: &AppState, card: &PeripheralCard) -> El {
                     check.report_ms
                 )),
                 None,
-                Some(status_text(
+                Some(value_words(
                     if bouncing.is_empty() {
-                        "Clean".into()
+                        "Clean".to_string()
                     } else {
                         format!("{} {b_word}", bouncing.len())
                     },
@@ -1665,35 +1681,18 @@ fn buttons_panel(s: &AppState, card: &PeripheralCard) -> El {
         }
     }
 
-    device_panel("Buttons", rows)
+    detail_section("Buttons", None, rows)
 }
 
-fn pad_grid_box(label: String, highlighted: bool, active_slot: bool) -> El {
-    let mut cell = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .radius(RADIUS_SMALL)
-        .clip_rounded(RADIUS_SMALL)
-        .py(8.0)
-        .px(12.0)
-        .items_center();
-    if highlighted {
-        cell = cell
-            .fill(FG)
-            .child(text(label).font(type_body()).color(PRIMARY_FG));
-    } else if active_slot {
-        cell = cell
-            .fill(selected_fill())
-            .child(text(label).font(type_body()).color(FG));
+fn held_state(held: bool) -> El {
+    if held {
+        value_words("Pressed", Tone::Good)
     } else {
-        cell = cell
-            .fill(placeholder_fill())
-            .child(text(label).font(type_body()).color(fg_secondary()));
+        value_words("Not pressed", Tone::Neutral)
     }
-    cell
 }
 
-fn edge_panels(s: &AppState, read: Option<&ControllerReadReply>) -> Vec<El> {
+fn edge_panels(s: &AppState, read: Option<&ControllerReadReply>) -> Vec<Section> {
     let extras =
         s.pc.controller_ui
             .live
@@ -1701,23 +1700,22 @@ fn edge_panels(s: &AppState, read: Option<&ControllerReadReply>) -> Vec<El> {
             .map(|l| l.extras)
             .unwrap_or(0);
     let active_profile = s.pc.controller_ui.live.as_ref().and_then(|l| l.profile);
-    let mut keys_grid = col().w_full().px(INSET_X).py(ROW_PAD_Y).gap(8.0);
-    for pair in PAD_KEYS.chunks(2) {
-        let mut r = row().w_full().gap(8.0);
-        for (bit, lbl) in pair {
-            let held = (extras & *bit) != 0;
-            r = r.child(pad_grid_box((*lbl).into(), held, false));
-        }
-        keys_grid = keys_grid.child(r);
-    }
+    let key_rows = PAD_KEYS
+        .iter()
+        .map(|&(bit, label)| {
+            ListRow::new(label)
+                .key(format!("ctl-key-{bit}"))
+                .compact()
+                .control(held_state(extras & bit != 0))
+                .build()
+        })
+        .collect();
 
-    let mut out = vec![device_panel("Back and Fn buttons", vec![keys_grid])];
+    let mut out = vec![detail_section("Back and Fn buttons", None, key_rows)];
     if let Some(slots) = read.and_then(|r| r.slots.as_ref()) {
-        let mut slots_grid = col().w_full().px(INSET_X).py(ROW_PAD_Y).gap(8.0);
-        for pair in slots.chunks(2) {
-            let mut r = row().w_full().gap(8.0);
-            for slot in pair {
-                let on = active_profile == Some(slot.number);
+        let slot_rows = slots
+            .iter()
+            .map(|slot| {
                 let label = if slot.empty {
                     format!("Slot {} empty", slot.number)
                 } else {
@@ -1725,28 +1723,42 @@ fn edge_panels(s: &AppState, read: Option<&ControllerReadReply>) -> Vec<El> {
                         .clone()
                         .unwrap_or_else(|| format!("Slot {}", slot.number))
                 };
-                r = r.child(pad_grid_box(label, false, on));
-            }
-            if pair.len() == 1 {
-                r = r.child(el().grow(1.0).min_w(0.0));
-            }
-            slots_grid = slots_grid.child(r);
-        }
-        out.push(device_panel("Profiles on the controller", vec![slots_grid]));
+                let on = active_profile == Some(slot.number);
+                ListRow::new(label)
+                    .key(format!("ctl-slot-{}", slot.number))
+                    .compact()
+                    .highlight(on)
+                    .control(value_words(
+                        if on {
+                            "Active".to_string()
+                        } else {
+                            format!("Slot {}", slot.number)
+                        },
+                        if on { Tone::Good } else { Tone::Neutral },
+                    ))
+                    .build()
+            })
+            .collect();
+        out.push(detail_section(
+            "Profiles on the controller",
+            None,
+            slot_rows,
+        ));
     }
     out
 }
 
-fn polling_panel(s: &AppState, card: &PeripheralCard) -> El {
+fn polling_panel(s: &AppState, card: &PeripheralCard) -> Section {
     let ui = &s.pc.controller_ui;
     let id_m = card.id.clone();
     let mut ctl_items = Vec::new();
     if let Some(ref p) = ui.polling {
         let prefix = if p.changes { "At least " } else { "" };
-        ctl_items.push(status_text(format!("{prefix}{:.0} Hz", p.rate), Tone::Good));
+        let rate = format_thousands(p.rate.round() as usize);
+        ctl_items.push(value_words(format!("{prefix}{rate} Hz"), Tone::Good));
     }
     ctl_items.push(
-        Btn::quiet(
+        named_after(
             "ctl-measure",
             if ui.polling_busy {
                 "Measuring…"
@@ -1755,14 +1767,14 @@ fn polling_panel(s: &AppState, card: &PeripheralCard) -> El {
             } else {
                 "Measure"
             },
+            "controller polling",
         )
-        .aria_label("Measure controller polling")
         .busy(ui.polling_busy)
         .on_press(move |s: &mut AppState| s.controller_measure(&id_m)),
     );
 
     let mut rows = vec![device_row(
-        "Polling rate",
+        "Polling",
         ui.polling
             .as_ref()
             .filter(|p| p.changes)
@@ -1777,7 +1789,7 @@ fn polling_panel(s: &AppState, card: &PeripheralCard) -> El {
                 "Slowest 1%",
                 None,
                 None,
-                Some(status_text(format!("{:.1} ms", p.p99), Tone::Neutral)),
+                Some(value_words(format!("{:.1} ms", p.p99), Tone::Neutral)),
             ));
         }
         if let Some(rep) = p.repeats {
@@ -1785,7 +1797,7 @@ fn polling_panel(s: &AppState, card: &PeripheralCard) -> El {
                 "Repeats",
                 None,
                 None,
-                Some(status_text(
+                Some(value_words(
                     format!("{rep:.0}%"),
                     if rep < 5.0 { Tone::Good } else { Tone::Warn },
                 )),
@@ -1793,7 +1805,7 @@ fn polling_panel(s: &AppState, card: &PeripheralCard) -> El {
         }
     }
 
-    device_panel("Polling", rows)
+    detail_section("Polling", None, rows)
 }
 
 struct PadChoiceSpec<'a> {
@@ -1802,7 +1814,6 @@ struct PadChoiceSpec<'a> {
     label: &'static str,
     current_val: &'a str,
     choices: &'a [(&'static str, &'static str)],
-    error: Option<String>,
 }
 
 fn pad_settings_error_for(ui: &ControllerLabState, row_key: &str) -> Option<String> {
@@ -1814,95 +1825,125 @@ fn pad_settings_error_for(ui: &ControllerLabState, row_key: &str) -> Option<Stri
     }
 }
 
-fn pad_settings_choice_rows(
-    s: &AppState,
-    spec: PadChoiceSpec<'_>,
-    on_pick: impl Fn(&mut PadSettings, &str) + Clone + 'static,
-) -> Vec<El> {
-    let row_key = spec.row_key;
-    let busy = s.pc.controller_ui.pad_settings_busy;
-    let is_open = s.pc.controller_ui.open_choice.as_deref() == Some(row_key);
-    let trigger_key = format!("ctl-ch-{row_key}");
-    let focus_opt_key = spec
-        .choices
+fn owned_choices(choices: &[(&str, &str)]) -> Vec<(String, String)> {
+    choices
         .iter()
-        .find(|(v, _)| *v == spec.current_val)
-        .or_else(|| spec.choices.first())
-        .map(|(v, _)| format!("ctl-opt-{row_key}-{v}"));
-
-    let mut trigger = Btn::quiet(
-        trigger_key.clone(),
-        choice_label(spec.choices, spec.current_val),
-    )
-    .icon(if is_open {
-        icon_chevron_up(12.0, fg_secondary())
-    } else {
-        icon_chevron_down(12.0, fg_secondary())
-    })
-    .disabled(busy)
-    .expanded(is_open)
-    .on_press_tx(move |s: &mut AppState, tx| {
-        if is_open {
-            s.pc.controller_ui.open_choice = None;
-        } else {
-            s.pc.controller_ui.open_choice = Some(row_key.into());
-            if let Some(ref fk) = focus_opt_key {
-                tx.focus(fk.clone(), true);
-            }
-        }
-    });
-    if is_open {
-        trigger = trigger.on_key(|s: &mut AppState, ev, _| {
-            if ev.key == Key::Escape {
-                s.pc.controller_ui.open_choice = None;
-                return true;
-            }
-            false
-        });
-    }
-
-    let mut out = vec![device_row(spec.label, None, spec.error, Some(trigger))];
-    if is_open {
-        let mut chips = Vec::with_capacity(spec.choices.len());
-        for (val, lbl) in spec.choices {
-            let selected = *val == spec.current_val;
-            let cid = spec.card_id.to_string();
-            let v = *val;
-            let f = on_pick.clone();
-            let tk = trigger_key.clone();
-            chips.push(
-                Chip::new(format!("ctl-opt-{row_key}-{val}"), *lbl, selected)
-                    .role("option")
-                    .disabled(busy)
-                    .on_press_tx(move |s: &mut AppState, tx| {
-                        let mut next = s.pc.controller_ui.pad_settings.clone();
-                        f(&mut next, v);
-                        s.controller_set_pad_settings_for_row(&cid, row_key, next);
-                        tx.focus(&tk, true);
-                    }),
-            );
-        }
-        let tk_esc = trigger_key;
-        out.push(
-            col()
-                .w_full()
-                .px(INSET_X)
-                .py(ROW_PAD_Y)
-                .on_key(move |s: &mut AppState, ev, tx| {
-                    if ev.key == Key::Escape {
-                        s.pc.controller_ui.open_choice = None;
-                        tx.focus(&tk_esc, true);
-                        return true;
-                    }
-                    false
-                })
-                .child(chip_row(chips).flex_wrap()),
-        );
-    }
-    out
+        .map(|(value, label)| ((*value).to_string(), (*label).to_string()))
+        .collect()
 }
 
-fn lights_and_sound_panel(s: &AppState, card: &PeripheralCard, sony: bool, usb: bool) -> El {
+fn pad_strength_row(
+    s: &AppState,
+    spec: PadChoiceSpec<'_>,
+    on_pick: impl Fn(&mut PadSettings, &str) + 'static,
+) -> El {
+    let row_key = spec.row_key;
+    let card_id = spec.card_id.to_string();
+    device_row(
+        spec.label,
+        None,
+        pad_settings_error_for(&s.pc.controller_ui, row_key),
+        Some(segmented(
+            &format!("ctl-ch-{row_key}"),
+            spec.label,
+            spec.current_val,
+            owned_choices(spec.choices),
+            s.pc.controller_ui.pad_settings_busy,
+            move |s, value| {
+                let mut next = s.pc.controller_ui.pad_settings.clone();
+                on_pick(&mut next, value);
+                s.controller_set_pad_settings_for_row(&card_id, row_key, next);
+            },
+        )),
+    )
+}
+
+struct ChoiceMenu {
+    trigger_key: String,
+    id: String,
+    selected: String,
+    choices: Vec<(String, String)>,
+    gamepad_focus: bool,
+}
+
+fn choice_menu(
+    menu: ChoiceMenu,
+    on_select: impl Fn(&mut AppState, &str) + 'static,
+    on_dismiss: impl Fn(&mut AppState) + 'static,
+) -> Vec<El> {
+    select_menu_layers(SelectMenuSpec {
+        id: menu.id,
+        trigger_key: menu.trigger_key,
+        selected: menu.selected,
+        options: menu
+            .choices
+            .into_iter()
+            .map(|(value, label)| SelectOption::new(value, label))
+            .collect(),
+        width: SELECT_MENU_W,
+        align: Align::End,
+        gamepad_focus: menu.gamepad_focus,
+        on_select: Rc::new(move |s: &mut AppState, value: &str, _| on_select(s, value)),
+        on_dismiss: Rc::new(move |s: &mut AppState, _| on_dismiss(s)),
+    })
+}
+
+fn pad_select_row(
+    s: &AppState,
+    spec: PadChoiceSpec<'_>,
+    on_pick: impl Fn(&mut PadSettings, &str) + 'static,
+    layers: &mut Vec<El>,
+) -> El {
+    let row_key = spec.row_key;
+    let busy = s.pc.controller_ui.pad_settings_busy;
+    let open = s.pc.controller_ui.open_choice.as_deref() == Some(row_key);
+    let trigger_key = format!("ctl-ch-{row_key}");
+    let trigger = select_trigger(
+        SelectTrigger::new(
+            trigger_key.clone(),
+            spec.label,
+            choice_label(spec.choices, spec.current_val),
+        )
+        .open(open)
+        .disabled(busy)
+        .gamepad_focus(s.input_mode == InputMode::Gamepad),
+        move |s: &mut AppState, _| {
+            s.pc.controller_ui.open_choice = (!open).then(|| row_key.to_string());
+        },
+    );
+    if open && !busy {
+        let card_id = spec.card_id.to_string();
+        layers.extend(choice_menu(
+            ChoiceMenu {
+                trigger_key,
+                id: format!("ctl-opt-{row_key}"),
+                selected: spec.current_val.to_string(),
+                choices: owned_choices(spec.choices),
+                gamepad_focus: s.input_mode == InputMode::Gamepad,
+            },
+            move |s, value| {
+                let mut next = s.pc.controller_ui.pad_settings.clone();
+                on_pick(&mut next, value);
+                s.controller_set_pad_settings_for_row(&card_id, row_key, next);
+            },
+            |s| s.pc.controller_ui.open_choice = None,
+        ));
+    }
+    device_row(
+        spec.label,
+        None,
+        pad_settings_error_for(&s.pc.controller_ui, row_key),
+        Some(trigger),
+    )
+}
+
+fn lights_and_sound_panel(
+    s: &AppState,
+    card: &PeripheralCard,
+    sony: bool,
+    usb: bool,
+    layers: &mut Vec<El>,
+) -> Section {
     let ui = &s.pc.controller_ui;
     let cur = &ui.pad_settings;
     let busy = ui.pad_settings_busy;
@@ -1919,7 +1960,7 @@ fn lights_and_sound_panel(s: &AppState, card: &PeripheralCard, sony: bool, usb: 
         } else {
             let light_val = cur.light.as_deref().unwrap_or("games");
             let light_choices = pad_light_choices();
-            rows.extend(pad_settings_choice_rows(
+            rows.push(pad_select_row(
                 s,
                 PadChoiceSpec {
                     card_id: &card.id,
@@ -1927,9 +1968,9 @@ fn lights_and_sound_panel(s: &AppState, card: &PeripheralCard, sony: bool, usb: 
                     label: "Light bar",
                     current_val: light_val,
                     choices: &light_choices,
-                    error: pad_settings_error_for(ui, "light"),
                 },
                 |st, v| st.light = if v == "games" { None } else { Some(v.into()) },
+                layers,
             ));
 
             let id_pl = card.id.clone();
@@ -1989,7 +2030,7 @@ fn lights_and_sound_panel(s: &AppState, card: &PeripheralCard, sony: bool, usb: 
                 )),
             ));
 
-            rows.extend(pad_settings_choice_rows(
+            rows.push(pad_strength_row(
                 s,
                 PadChoiceSpec {
                     card_id: &card.id,
@@ -1997,12 +2038,11 @@ fn lights_and_sound_panel(s: &AppState, card: &PeripheralCard, sony: bool, usb: 
                     label: "Vibration",
                     current_val: &cur.vibration,
                     choices: STRENGTH_CHOICES,
-                    error: pad_settings_error_for(ui, "vibration"),
                 },
                 |st, v| st.vibration = v.into(),
             ));
 
-            rows.extend(pad_settings_choice_rows(
+            rows.push(pad_strength_row(
                 s,
                 PadChoiceSpec {
                     card_id: &card.id,
@@ -2010,7 +2050,6 @@ fn lights_and_sound_panel(s: &AppState, card: &PeripheralCard, sony: bool, usb: 
                     label: "Trigger effects",
                     current_val: &cur.trigger_effects,
                     choices: TRIGGER_STRENGTH_CHOICES,
-                    error: pad_settings_error_for(ui, "trigger-effects"),
                 },
                 |st, v| st.trigger_effects = v.into(),
             ));
@@ -2031,20 +2070,20 @@ fn lights_and_sound_panel(s: &AppState, card: &PeripheralCard, sony: bool, usb: 
         )),
     ));
 
-    device_panel("Lights and sound", rows)
+    detail_section("Lights and sound", None, rows)
 }
 
-fn game_profiles_panel(s: &AppState) -> El {
+fn game_profiles_panel(s: &AppState) -> Section {
     let ui = &s.pc.controller_ui;
     let Some(profiles) = ui.game_profiles.as_ref() else {
-        return device_panel(
+        return detail_section(
             "Game profiles",
-            vec![device_row(
-                "Game profiles",
-                Some("Reading game profiles…".into()),
-                None,
-                None,
-            )],
+            None,
+            vec![
+                ListRow::new("Reading game profiles…")
+                    .control(spinner("ctl-gp-reading", SPINNER_ROW, FG))
+                    .build(),
+            ],
         );
     };
 
@@ -2093,17 +2132,19 @@ fn game_profiles_panel(s: &AppState) -> El {
         ui.game_profiles_error.clone(),
         Some(
             Btn::quiet("ctl-gp-new", "New")
+                .aria_label("New game profile")
                 .on_press(|s: &mut AppState| s.open_profile_editor(None)),
         ),
     ));
 
-    device_panel("Game profiles", rows)
+    detail_section("Game profiles", None, rows)
 }
 
-fn memory_panel(read: &ControllerReadReply, usb: bool) -> El {
+fn memory_panel(read: &ControllerReadReply, usb: bool) -> Section {
     if !read.remembered.unwrap_or(false) {
-        return device_panel(
+        return detail_section(
             "What Exo remembers",
+            None,
             vec![device_row(
                 if usb {
                     "Reading which controller this is…"
@@ -2132,20 +2173,20 @@ fn memory_panel(read: &ControllerReadReply, usb: bool) -> El {
             "Light, sound and vibration",
             None,
             None,
-            Some(status_text(
+            Some(value_words(
                 if has_saved {
-                    "Saved".into()
+                    "Saved"
                 } else {
-                    "The controller’s own".into()
+                    "The controller’s own"
                 },
                 if has_saved { Tone::Good } else { Tone::Neutral },
             )),
         ),
         device_row(
-            "Calibration",
+            "Calibration saved",
             None,
             None,
-            Some(status_text(cal_text.into(), cal_tone)),
+            Some(value_words(cal_text, cal_tone)),
         ),
     ];
     if let Some(put_back) = cal.and_then(|c| c.put_back.as_ref()) {
@@ -2153,19 +2194,19 @@ fn memory_panel(read: &ControllerReadReply, usb: bool) -> El {
             "Last put back",
             None,
             None,
-            Some(status_text(format_local_datetime(put_back), Tone::Neutral)),
+            Some(value_words(format_local_datetime(put_back), Tone::Neutral)),
         ));
     }
-    device_panel("What Exo remembers", rows)
+    detail_section("What Exo remembers", None, rows)
 }
 
-fn port_panel(port: &exo_rpc::PeripheralPort) -> El {
+fn port_panel(port: &exo_rpc::PeripheralPort) -> Section {
     let good_port = port.r#where.as_deref() == Some("cpu") && port.hubs == 0;
     let mut rows = vec![device_row(
         "Port",
         None,
         None,
-        Some(status_text(
+        Some(value_words(
             port_words(port),
             if good_port { Tone::Good } else { Tone::Neutral },
         )),
@@ -2175,12 +2216,8 @@ fn port_panel(port: &exo_rpc::PeripheralPort) -> El {
             "Interrupts",
             None,
             None,
-            Some(status_text(
-                if intr == "msi" {
-                    "MSI".into()
-                } else {
-                    "Shared line".into()
-                },
+            Some(value_words(
+                if intr == "msi" { "MSI" } else { "Shared line" },
                 if intr == "msi" {
                     Tone::Good
                 } else {
@@ -2191,20 +2228,15 @@ fn port_panel(port: &exo_rpc::PeripheralPort) -> El {
     }
     if port.better.as_deref() == Some("free") {
         rows.push(device_row(
-            "Use a free port on the processor’s own USB",
+            "Move it to a processor USB port",
             None,
             None,
             None,
         ));
     } else if port.better.as_deref() == Some("hub") {
-        rows.push(device_row(
-            "Plug it straight into the PC, not into a hub",
-            None,
-            None,
-            None,
-        ));
+        rows.push(device_row("Plug it straight into the PC", None, None, None));
     }
-    device_panel("USB port", rows)
+    detail_section("USB port", None, rows)
 }
 
 fn steam_input_translated_detail(translated: i32) -> Option<String> {
@@ -2217,7 +2249,7 @@ fn steam_input_translated_detail(translated: i32) -> Option<String> {
     }
 }
 
-fn layers_panel(s: &AppState, layers: &exo_rpc::ControllerLayers) -> El {
+fn layers_panel(s: &AppState, layers: &exo_rpc::ControllerLayers) -> Section {
     let mut rows = Vec::new();
     if let Some(ref si) = s.pc.controller_ui.steam_input
         && si.steam
@@ -2227,7 +2259,7 @@ fn layers_panel(s: &AppState, layers: &exo_rpc::ControllerLayers) -> El {
             "Games read it themselves",
             steam_input_translated_detail(si.translated),
             None,
-            Some(status_text(format!("{} {g_word}", si.native), Tone::Good)),
+            Some(value_words(format!("{} {g_word}", si.native), Tone::Good)),
         ));
     }
     for tool in &layers.tools {
@@ -2235,11 +2267,11 @@ fn layers_panel(s: &AppState, layers: &exo_rpc::ControllerLayers) -> El {
             tool.name.clone(),
             None,
             None,
-            Some(status_text(
+            Some(value_words(
                 if tool.running {
-                    "Running".into()
+                    "Running"
                 } else {
-                    "Not running".into()
+                    "Not running"
                 },
                 if tool.running { Tone::Warn } else { Tone::Good },
             )),
@@ -2250,11 +2282,11 @@ fn layers_panel(s: &AppState, layers: &exo_rpc::ControllerLayers) -> El {
             "Polling driver",
             None,
             None,
-            Some(status_text(
+            Some(value_words(
                 if layers.memory_integrity == Some(true) {
-                    "Blocked by Memory Integrity".into()
+                    "Blocked by Memory Integrity"
                 } else {
-                    "Installed".into()
+                    "Installed"
                 },
                 Tone::Neutral,
             )),
@@ -2263,7 +2295,7 @@ fn layers_panel(s: &AppState, layers: &exo_rpc::ControllerLayers) -> El {
     if rows.is_empty() && layers.steam_play_station.is_none() {
         rows.push(device_row("Nothing in the way", None, None, None));
     }
-    device_panel("Between it and your games", rows)
+    detail_section("In your games", None, rows)
 }
 
 fn calibrate_dialog_overlay(s: &AppState, card: &PeripheralCard, edge: bool) -> Option<El> {
@@ -2281,7 +2313,14 @@ fn calibrate_dialog_overlay(s: &AppState, card: &PeripheralCard, edge: bool) -> 
         CalibrationPhase::Done => "Calibrated",
     };
 
-    let mut content = col().w_full().gap(12.0);
+    let words = |copy: &'static str| {
+        text(copy)
+            .font(type_body())
+            .color(fg_secondary())
+            .w_full()
+            .wrap()
+    };
+    let mut content = col().w_full().gap(INSET_GAP);
     match dlg.phase {
         CalibrationPhase::Intro => {
             let copy = if edge {
@@ -2289,54 +2328,36 @@ fn calibrate_dialog_overlay(s: &AppState, card: &PeripheralCard, edge: bool) -> 
             } else {
                 "First the centers, with the sticks left alone: your DualSense takes its own, then Exo measures them and corrects what’s left. Then its range, while you roll both sticks around their edge. It lasts until you unplug it, unless you keep it."
             };
-            content = content.child(
-                text(copy)
-                    .font(type_body())
-                    .color(fg_secondary())
-                    .w_full()
-                    .wrap(),
-            );
+            content = content.child(words(copy));
         }
         CalibrationPhase::Before | CalibrationPhase::Center | CalibrationPhase::After => {
-            content = content.child(
-                text("Put the controller down and don’t touch the sticks.")
-                    .font(type_body())
-                    .color(fg_secondary())
-                    .w_full()
-                    .wrap(),
-            );
+            content = content.child(words("Put the controller down and don’t touch the sticks."));
         }
         CalibrationPhase::Range | CalibrationPhase::Ending => {
             let lp = sweep_percent(&dlg.swept_left);
             let rp = sweep_percent(&dlg.swept_right);
+            let side = |label: &str, pct: i32| {
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(CONTROL_GAP)
+                    .child(
+                        text(format!("{label} · {pct}%"))
+                            .font(type_detail())
+                            .color(FG),
+                    )
+                    .child(progress_bar_fill(pct as f32 / 100.0))
+            };
             content = content
-                .child(
-                    text("Slowly, all the way around, both directions, a few times. Then press Done.")
-                        .font(type_body())
-                        .color(fg_secondary())
-                        .w_full()
-                        .wrap(),
-                )
+                .child(words(
+                    "Slowly, all the way around, both directions, a few times. Then press Done.",
+                ))
                 .child(
                     row()
                         .w_full()
-                        .gap(16.0)
-                        .child(
-                            col()
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .gap(6.0)
-                                .child(text(format!("Left stick · {lp}%")).font(type_detail()).color(FG))
-                                .child(progress_bar_fill(lp as f32 / 100.0)),
-                        )
-                        .child(
-                            col()
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .gap(6.0)
-                                .child(text(format!("Right stick · {rp}%")).font(type_detail()).color(FG))
-                                .child(progress_bar_fill(rp as f32 / 100.0)),
-                        ),
+                        .gap(INSET_X)
+                        .child(side("Left stick", lp))
+                        .child(side("Right stick", rp)),
                 );
         }
         CalibrationPhase::Done => {
@@ -2354,20 +2375,19 @@ fn calibrate_dialog_overlay(s: &AppState, card: &PeripheralCard, edge: bool) -> 
                         lbl,
                         None,
                         None,
-                        Some(
-                            text(format!(
+                        Some(value_words(
+                            format!(
                                 "{} → {}",
                                 stick_offset_summary(dlg.before.get(idx)),
                                 stick_offset_summary(Some(stick))
-                            ))
-                            .font(type_body())
-                            .color(good()),
-                        ),
+                            ),
+                            Tone::Good,
+                        )),
                     )
                 })
                 .collect();
             if !done_rows.is_empty() {
-                content = content.child(list_section(None, None, done_rows));
+                content = content.child(col().w_full().children(done_rows));
             }
         }
     }
@@ -2384,37 +2404,36 @@ fn calibrate_dialog_overlay(s: &AppState, card: &PeripheralCard, edge: bool) -> 
 
     let id_act = card.id.clone();
     let actions = match dlg.phase {
-        CalibrationPhase::Intro => controls(vec![
+        CalibrationPhase::Intro => vec![
             Btn::quiet("cal-cancel", "Cancel")
+                .ground(Ground::Raised)
                 .on_press(|s: &mut AppState| s.close_calibrate_dialog()),
             Btn::primary("cal-start", "Start calibration")
                 .on_press(move |s: &mut AppState| s.start_calibration_flow(&id_act)),
-        ]),
-        CalibrationPhase::Range => controls(vec![
+        ],
+        CalibrationPhase::Range => vec![
             Btn::quiet("cal-cancel", "Cancel")
+                .ground(Ground::Raised)
                 .on_press(|s: &mut AppState| s.close_calibrate_dialog()),
             Btn::primary("cal-finish", "Finish")
                 .on_press(move |s: &mut AppState| s.finish_calibration_flow(&id_act)),
-        ]),
-        CalibrationPhase::Done => controls(vec![
+        ],
+        CalibrationPhase::Done => vec![
             Btn::primary("cal-close", "Close calibration")
                 .on_press(|s: &mut AppState| s.close_calibrate_dialog()),
-        ]),
-        _ => controls(vec![
-            Btn::quiet("cal-working", "Calibrating…").busy(true).build(),
-        ]),
+        ],
+        _ => vec![
+            Btn::quiet("cal-working", "Calibrating…")
+                .ground(Ground::Raised)
+                .busy(true)
+                .build(),
+        ],
     };
 
     let can_dismiss = matches!(
         dlg.phase,
         CalibrationPhase::Intro | CalibrationPhase::Range | CalibrationPhase::Done
     );
-    let footer = row()
-        .w_full()
-        .px(INSET_X)
-        .py(INSET_Y)
-        .justify_end()
-        .child(actions);
 
     let mut host = modal_host("ctl-calibrate-modal", move |s: &mut AppState| {
         if can_dismiss {
@@ -2422,127 +2441,96 @@ fn calibrate_dialog_overlay(s: &AppState, card: &PeripheralCard, edge: bool) -> 
         }
     })
     .material(Material::Raised)
-    .width(scaled(480.0))
+    .width(scaled(DIALOG_CALIBRATE_W))
     .click_outside(can_dismiss)
     .return_focus("ctl-cal-open")
     .child(content)
-    .footer(footer);
+    .footer(dialog_footer(actions));
 
     host = if can_dismiss {
         host.title(title)
     } else {
         host.label(title).header(
-            col()
+            row()
                 .w_full()
-                .child(
-                    row()
-                        .w_full()
-                        .px(INSET_X)
-                        .py(INSET_Y)
-                        .center_y()
-                        .child(text(title).font(type_title()).color(FG)),
-                )
-                .child(divider()),
+                .px(INSET_X)
+                .pt(INSET_Y)
+                .center_y()
+                .child(text(title).font(type_dialog_title()).color(FG)),
         )
     };
 
     Some(host.build())
 }
 
-fn profile_choice_rows(
-    ed: &ProfileEditorState,
+struct ProfileChoice {
     row_key: &'static str,
     label: &'static str,
-    current_val: &str,
-    choices: &[(&'static str, &'static str)],
-    on_pick: impl Fn(&mut PadOverrides, &str) + Clone + 'static,
-) -> Vec<El> {
-    let is_open = ed.open_choice.as_deref() == Some(row_key);
-    let trigger_key = format!("gp-ch-{row_key}");
-    let focus_opt_key = choices
-        .iter()
-        .find(|(v, _)| *v == current_val)
-        .or_else(|| choices.first())
-        .map(|(v, _)| format!("gp-opt-{row_key}-{v}"));
+    current: String,
+    choices: Vec<(String, String)>,
+}
 
-    let mut trigger = Btn::quiet(trigger_key.clone(), choice_label(choices, current_val))
-        .icon(if is_open {
-            icon_chevron_up(12.0, fg_secondary())
-        } else {
-            icon_chevron_down(12.0, fg_secondary())
-        })
-        .disabled(ed.busy)
-        .expanded(is_open)
-        .on_press_tx(move |s: &mut AppState, tx| {
+fn profile_choice_row(
+    ed: &ProfileEditorState,
+    pad: bool,
+    choice: ProfileChoice,
+    on_pick: impl Fn(&mut PadOverrides, &str) + 'static,
+    layers: &mut Vec<El>,
+) -> El {
+    let ProfileChoice {
+        row_key,
+        label,
+        current,
+        choices,
+    } = choice;
+    let open = ed.open_choice.as_deref() == Some(row_key);
+    let trigger_key = format!("gp-ch-{row_key}");
+    let shown = choices
+        .iter()
+        .find(|(v, _)| *v == current)
+        .map_or_else(|| current.clone(), |(_, l)| l.clone());
+    let trigger = select_trigger(
+        SelectTrigger::new(trigger_key.clone(), label, shown)
+            .open(open)
+            .disabled(ed.busy)
+            .gamepad_focus(pad)
+            .ground(Ground::Raised),
+        move |s: &mut AppState, _| {
             if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
-                if is_open {
-                    e.open_choice = None;
-                } else {
-                    e.open_choice = Some(row_key.into());
-                    if let Some(ref fk) = focus_opt_key {
-                        tx.focus(fk.clone(), true);
-                    }
-                }
+                e.open_choice = (!open).then(|| row_key.to_string());
             }
-        });
-    if is_open {
-        trigger = trigger.on_key(|s: &mut AppState, ev, _| {
-            if ev.key == Key::Escape {
+        },
+    );
+    if open && !ed.busy {
+        layers.extend(choice_menu(
+            ChoiceMenu {
+                trigger_key,
+                id: format!("gp-opt-{row_key}"),
+                selected: current,
+                choices,
+                gamepad_focus: pad,
+            },
+            move |s, value| {
+                if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
+                    on_pick(&mut e.draft.settings, value);
+                }
+            },
+            |s| {
                 if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
                     e.open_choice = None;
                 }
-                return true;
-            }
-            false
-        });
+            },
+        ));
     }
-
-    let mut out = vec![device_row(label, None, None, Some(trigger))];
-    if is_open {
-        let mut chips = Vec::with_capacity(choices.len());
-        for (val, lbl) in choices {
-            let selected = *val == current_val;
-            let v = *val;
-            let f = on_pick.clone();
-            let tk = trigger_key.clone();
-            chips.push(
-                Chip::new(format!("gp-opt-{row_key}-{val}"), *lbl, selected)
-                    .role("option")
-                    .disabled(ed.busy)
-                    .on_press_tx(move |s: &mut AppState, tx| {
-                        if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
-                            f(&mut e.draft.settings, v);
-                            e.open_choice = None;
-                        }
-                        tx.focus(&tk, true);
-                    }),
-            );
-        }
-        let tk_esc = trigger_key;
-        out.push(
-            col()
-                .w_full()
-                .px(INSET_X)
-                .py(ROW_PAD_Y)
-                .on_key(move |s: &mut AppState, ev, tx| {
-                    if ev.key == Key::Escape {
-                        if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
-                            e.open_choice = None;
-                        }
-                        tx.focus(&tk_esc, true);
-                        return true;
-                    }
-                    false
-                })
-                .child(chip_row(chips).flex_wrap()),
-        );
-    }
-    out
+    device_row(label, None, None, Some(trigger))
 }
 
-fn profile_editor_overlay(s: &AppState) -> Option<El> {
+fn profile_editor_overlay(s: &AppState) -> Vec<El> {
+    let pad = s.input_mode == InputMode::Gamepad;
     let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
-    let ed = s.pc.controller_ui.profile_editor.as_ref()?;
+    let Some(ed) = s.pc.controller_ui.profile_editor.as_ref() else {
+        return Vec::new();
+    };
     let profiles = s.pc.controller_ui.game_profiles.as_deref().unwrap_or(&[]);
 
     if ed.game_picker_open {
@@ -2598,6 +2586,7 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
         );
         let search = search_field("gp-game-search", &ed.game_query, "Find a game")
             .placeholder("Find a game")
+            .ground(Ground::Raised)
             .on_edit(
                 |s: &mut AppState| match s.pc.controller_ui.profile_editor.as_mut() {
                     Some(ed) => &mut ed.game_query,
@@ -2611,13 +2600,13 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
                     .w_full()
                     .px(INSET_X)
                     .pt(INSET_Y)
-                    .pb(12.0)
-                    .gap(12.0)
+                    .pb(INSET_GAP)
+                    .gap(INSET_GAP)
                     .center_y()
                     .justify_between()
                     .child(
                         text(picker_title.clone())
-                            .font(type_title())
+                            .font(type_dialog_title())
                             .color(FG)
                             .grow(1.0)
                             .min_w(0.0)
@@ -2627,8 +2616,9 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
                         IconBtn::plain(
                             "gp-game-picker-modal-close",
                             "Close game picker",
-                            icon_close(14.0, fg_secondary()),
+                            icon_close(16.0, fg_secondary()),
                         )
+                        .ground(Ground::Raised)
                         .compact()
                         .on_press(|s: &mut AppState| {
                             if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
@@ -2641,29 +2631,28 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
             .child(divider());
 
         let body_el = if game_rows.is_empty() {
-            list_section(
+            col().w_full().child(device_row(
+                "No matching games",
+                Some("Try a different search or install a game first.".into()),
                 None,
                 None,
-                vec![device_row(
-                    "No matching games",
-                    Some("Try a different search or install a game first.".into()),
-                    None,
-                    None,
-                )],
-            )
+            ))
         } else {
-            list_section(None, None, game_rows).key("gp-game-pick-scroll")
+            col()
+                .key("gp-game-pick-scroll")
+                .w_full()
+                .children(game_rows)
         };
 
-        let footer = row().w_full().px(INSET_X).py(INSET_Y).justify_end().child(
-            Btn::primary("gp-picker-done", "Done").on_press(|s: &mut AppState| {
+        let footer = dialog_footer(vec![Btn::primary("gp-picker-done", "Done").on_press(
+            |s: &mut AppState| {
                 if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
                     e.game_picker_open = false;
                 }
-            }),
-        );
+            },
+        )]);
 
-        return Some(
+        return vec![
             modal_host("gp-game-picker-modal", |s: &mut AppState| {
                 if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
                     e.game_picker_open = false;
@@ -2671,13 +2660,13 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
             })
             .label(picker_title)
             .material(Material::Raised)
-            .width(scaled(500.0))
+            .width(scaled(DIALOG_EDITOR_W))
             .return_focus("gp-choose-games")
             .header(header)
             .child(body_el)
             .footer(footer)
             .build(),
-        );
+        ];
     }
 
     let ov = &ed.draft.settings;
@@ -2692,12 +2681,14 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
         }
     };
     let profile_lights = profile_light_choices();
+    let mut menus = Vec::new();
     let mut rows = vec![device_row(
         "Games",
         Some(format!("{} linked", ed.draft.games.len())),
         None,
         Some(
             Btn::quiet("gp-choose-games", "Choose")
+                .ground(Ground::Raised)
                 .aria_label("Choose games for profile")
                 .disabled(ed.busy)
                 .on_press(|s: &mut AppState| {
@@ -2707,67 +2698,86 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
                 }),
         ),
     )];
-    rows.extend(profile_choice_rows(
+    rows.push(profile_choice_row(
         ed,
-        "light",
-        "Light bar",
-        ov.light.as_deref().unwrap_or("same"),
-        &profile_lights,
+        pad,
+        ProfileChoice {
+            row_key: "light",
+            label: "Light bar",
+            current: ov.light.clone().unwrap_or_else(|| "same".into()),
+            choices: owned_choices(&profile_lights),
+        },
         |o, v| o.light = (v != "same").then(|| v.into()),
+        &mut menus,
     ));
-    rows.extend(profile_choice_rows(
+    rows.push(profile_choice_row(
         ed,
-        "playerLight",
-        "Player light",
-        onoff_str(ov.player_light, false),
-        PROFILE_ONOFF_CHOICES,
+        pad,
+        ProfileChoice {
+            row_key: "playerLight",
+            label: "Player light",
+            current: onoff_str(ov.player_light, false).into(),
+            choices: owned_choices(PROFILE_ONOFF_CHOICES),
+        },
         |o, v| o.player_light = (v != "same").then(|| v == "on"),
+        &mut menus,
     ));
-    rows.extend(profile_choice_rows(
+    rows.push(profile_choice_row(
         ed,
-        "micOff",
-        "Microphone",
-        onoff_str(ov.mic_off, true),
-        PROFILE_ONOFF_CHOICES,
+        pad,
+        ProfileChoice {
+            row_key: "micOff",
+            label: "Microphone",
+            current: onoff_str(ov.mic_off, true).into(),
+            choices: owned_choices(PROFILE_ONOFF_CHOICES),
+        },
         |o, v| o.mic_off = (v != "same").then(|| v != "on"),
+        &mut menus,
     ));
-    rows.extend(profile_choice_rows(
+    rows.push(profile_choice_row(
         ed,
-        "speakerOff",
-        "Speaker",
-        onoff_str(ov.speaker_off, true),
-        PROFILE_ONOFF_CHOICES,
+        pad,
+        ProfileChoice {
+            row_key: "speakerOff",
+            label: "Speaker",
+            current: onoff_str(ov.speaker_off, true).into(),
+            choices: owned_choices(PROFILE_ONOFF_CHOICES),
+        },
         |o, v| o.speaker_off = (v != "same").then(|| v != "on"),
+        &mut menus,
     ));
-    rows.extend(profile_choice_rows(
+    rows.push(profile_choice_row(
         ed,
-        "vibration",
-        "Vibration",
-        ov.vibration.as_deref().unwrap_or("same"),
-        PROFILE_STRENGTH_CHOICES,
+        pad,
+        ProfileChoice {
+            row_key: "vibration",
+            label: "Vibration",
+            current: ov.vibration.clone().unwrap_or_else(|| "same".into()),
+            choices: owned_choices(PROFILE_STRENGTH_CHOICES),
+        },
         |o, v| o.vibration = (v != "same").then(|| v.into()),
+        &mut menus,
     ));
-    rows.extend(profile_choice_rows(
+    rows.push(profile_choice_row(
         ed,
-        "triggerEffects",
-        "Trigger effects",
-        ov.trigger_effects.as_deref().unwrap_or("same"),
-        PROFILE_TRIGGER_CHOICES,
+        pad,
+        ProfileChoice {
+            row_key: "triggerEffects",
+            label: "Trigger effects",
+            current: ov.trigger_effects.clone().unwrap_or_else(|| "same".into()),
+            choices: owned_choices(PROFILE_TRIGGER_CHOICES),
+        },
         |o, v| o.trigger_effects = (v != "same").then(|| v.into()),
+        &mut menus,
     ));
 
     let name_empty = ed.name_edit.text.trim().is_empty();
-    let mut foot_btns = vec![
-        Btn::quiet("gp-cancel", "Cancel")
-            .disabled(ed.busy)
-            .on_press(|s: &mut AppState| {
-                s.pc.controller_ui.profile_editor = None;
-            }),
-    ];
+    let mut foot_btns = Vec::new();
     if !ed.is_new {
         let del_id = ed.draft.id.clone();
         foot_btns.push(
             Btn::destructive("gp-delete", "Delete")
+                .ground(Ground::Raised)
                 .disabled(ed.busy)
                 .on_press(move |s: &mut AppState| {
                     let next: Vec<_> =
@@ -2782,6 +2792,14 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
                 }),
         );
     }
+    foot_btns.push(
+        Btn::quiet("gp-cancel", "Cancel")
+            .ground(Ground::Raised)
+            .disabled(ed.busy)
+            .on_press(|s: &mut AppState| {
+                s.pc.controller_ui.profile_editor = None;
+            }),
+    );
     foot_btns.push(
         Btn::primary("gp-save", "Save")
             .disabled(name_empty)
@@ -2802,7 +2820,7 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
     } else {
         ed.draft.name.clone()
     };
-    let name_input = text_field(
+    let name_input = text_field_on(
         text_input(&ed.name_edit, type_body())
             .key("gp-name-input")
             .label("Profile name")
@@ -2822,6 +2840,7 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
                     e.draft.name = e.name_edit.text.chars().take(40).collect();
                 }
             }),
+        Ground::Raised,
     );
     let header = col()
         .w_full()
@@ -2830,13 +2849,13 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
                 .w_full()
                 .px(INSET_X)
                 .pt(INSET_Y)
-                .pb(12.0)
-                .gap(12.0)
+                .pb(INSET_GAP)
+                .gap(INSET_GAP)
                 .center_y()
                 .justify_between()
                 .child(
                     text(editor_title.clone())
-                        .font(type_title())
+                        .font(type_dialog_title())
                         .color(FG)
                         .grow(1.0)
                         .min_w(0.0)
@@ -2846,8 +2865,9 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
                     IconBtn::plain(
                         "gp-editor-modal-close",
                         "Close profile editor",
-                        icon_close(14.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
+                    .ground(Ground::Raised)
                     .compact()
                     .disabled(ed.busy)
                     .on_press(|s: &mut AppState| {
@@ -2858,14 +2878,6 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
         .child(col().w_full().px(INSET_X).pb(INSET_Y).child(name_input))
         .child(divider());
 
-    let footer = row()
-        .w_full()
-        .px(INSET_X)
-        .py(INSET_Y)
-        .justify_end()
-        .gap(CONTROL_GAP)
-        .children(foot_btns);
-
     let return_key = if ed.is_new {
         "ctl-gp-new".to_string()
     } else {
@@ -2875,8 +2887,8 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
 
     let mut body = col()
         .w_full()
-        .gap(12.0)
-        .child(list_section(None, None, rows));
+        .gap(INSET_GAP)
+        .child(col().w_full().children(rows));
     if let Some(ref err) = ed.error {
         body = body.child(
             text(err.clone())
@@ -2887,7 +2899,7 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
         );
     }
 
-    Some(
+    let mut out = vec![
         modal_host_tx("gp-editor-modal", move |s: &mut AppState, tx| {
             if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
                 if e.busy {
@@ -2906,23 +2918,19 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
         })
         .label(editor_title)
         .material(Material::Raised)
-        .width(scaled(500.0))
+        .width(scaled(DIALOG_EDITOR_W))
         .click_outside(!busy)
         .return_focus(return_key)
         .header(header)
         .child(body)
-        .footer(footer)
+        .footer(dialog_footer(foot_btns))
         .build(),
-    )
+    ];
+    out.extend(menus);
+    out
 }
 
-pub fn controller_page(
-    s: &AppState,
-    card: &PeripheralCard,
-    display_name: String,
-    status: String,
-    scale: f32,
-) -> El {
+pub fn controller_page(s: &AppState, card: &PeripheralCard, display_name: String) -> El {
     let ui = &s.pc.controller_ui;
     let read = ui
         .read
@@ -2934,67 +2942,59 @@ pub fn controller_page(
     let usb = pad_settable(card.connection.as_deref());
     let firmware = read.and_then(|r| r.firmware.as_ref());
 
-    let media = device_hero_media(
-        s.pc.device_images
-            .get(&card.id)
-            .and_then(|u| s.device_image(u, scale)),
-        icon_gamepad(64.0, fg_secondary()),
-        Some(format!("device-media-{}", card.id)),
-    );
-
-    let charge = card
-        .battery
-        .map(|b| (b * 100.0).round() as i32)
-        .or_else(|| ui.live.as_ref().and_then(|l| l.battery));
-    let charging = ui.live.as_ref().is_some_and(|l| l.charging);
-
-    let mut stats = Vec::new();
-    if let Some(pct) = charge {
-        let label = if charging && pct < 100 {
-            format!("{pct}% charging")
-        } else {
-            format!("{pct}%")
-        };
-        stats.push(("Battery", label));
+    let reading = crate::pc_devices::controller_reading(s, card);
+    let mut metrics = Vec::new();
+    if let Some(pct) = reading.battery {
+        let metric = Metric::new("Battery", pct.to_string()).unit("%");
+        metrics.push(match reading.charging {
+            Some(true) if pct < 100 => metric.detail("Charging"),
+            Some(true) => metric.detail("Charged"),
+            Some(false) => metric.detail("On battery"),
+            None => metric,
+        });
     }
-    if let Some(ref p) = ui.polling {
-        let prefix = if p.changes { "At least " } else { "" };
-        stats.push(("Polling", format!("{prefix}{:.0} Hz", p.rate)));
+    if let Some(hz) = reading.polling {
+        let metric = Metric::new("Polling", format_thousands(hz)).unit("Hz");
+        metrics.push(match reading.measured {
+            Some(true) => metric.detail("Measured"),
+            Some(false) => metric.detail("At least"),
+            None => metric,
+        });
     }
-    if let Some(ref color) = card.color {
-        stats.push(("Color", color.clone()));
-    }
+    let mut meta = vec![crate::pc_devices::connection_line(card)];
+    meta.extend(card.color.clone());
     if let Some(fw) = firmware {
-        stats.push(("Firmware", fw.version.clone()));
+        meta.push(format!("Firmware {}", fw.version));
     }
 
-    let mut panels = vec![
-        sticks_panel(s, card, read, sony, usb, edge),
-        triggers_panel(s, card, edge),
-        buttons_panel(s, card),
-    ];
+    let mut menus = Vec::new();
+    let mut sections = Vec::new();
+    sections.push(sticks_panel(s, card, read, sony, usb, edge).weigh(DETAIL_SCOPE_WEIGHT));
+    sections.push(triggers_panel(s, card, edge));
+    sections.push(buttons_panel(s, card));
     if edge {
-        panels.extend(edge_panels(s, read));
+        sections.extend(edge_panels(s, read));
     }
-    panels.push(polling_panel(s, card));
+    sections.push(polling_panel(s, card));
     if sony {
-        panels.push(game_profiles_panel(s));
+        sections.push(game_profiles_panel(s));
     }
     if let Some(r) = read {
-        panels.push(lights_and_sound_panel(s, card, sony, usb));
+        sections.push(lights_and_sound_panel(s, card, sony, usb, &mut menus));
         if sony {
-            panels.push(memory_panel(r, usb));
+            sections.push(memory_panel(r, usb));
         }
     }
     if let Some(ref port) = card.port {
-        panels.push(port_panel(port));
+        sections.push(port_panel(port));
     }
     if let Some(fw) = firmware
         && fw.current == Some(false)
     {
         let latest = fw.latest.as_deref().unwrap_or("");
-        panels.push(device_panel(
+        sections.push(detail_section(
             "Firmware",
+            None,
             vec![device_row(
                 format!("Firmware {latest} is out"),
                 None,
@@ -3007,39 +3007,33 @@ pub fn controller_page(
         ));
     }
     if let Some(layers) = read.and_then(|r| r.layers.as_ref()) {
-        panels.push(layers_panel(s, layers));
+        sections.push(layers_panel(s, layers));
     }
 
-    let page = device_page_shell(
-        DevicePageHeader {
+    let mut layers = Vec::new();
+    layers.extend(calibrate_dialog_overlay(s, card, edge));
+    layers.extend(profile_editor_overlay(s));
+    layers.extend(menus);
+
+    detail_page(
+        s,
+        DetailPage {
             key: "room-devices-controller",
+            category: "Controller",
             name: display_name,
-            status,
-            media,
-            stats,
-            credit: None,
+            tone: crate::pc_devices::device_tone(card),
+            meta: meta.join(" · "),
+            metrics,
+            advice: port_advice_row("dev-port-advice", card.port.as_ref())
+                .into_iter()
+                .collect(),
+            sections,
+            footnote: None,
+            pending: None,
+            layers,
         },
-        panels,
         |s| s.close_controller_page(),
-    );
-
-    let mut overlay = Vec::new();
-    if let Some(cal_ov) = calibrate_dialog_overlay(s, card, edge) {
-        overlay.push(cal_ov);
-    }
-    if let Some(gp_ov) = profile_editor_overlay(s) {
-        overlay.push(gp_ov);
-    }
-
-    if overlay.is_empty() {
-        page
-    } else {
-        el().w_full()
-            .h_full()
-            .min_h(0.0)
-            .child(page)
-            .children(overlay)
-    }
+    )
 }
 
 #[cfg(test)]
@@ -3260,10 +3254,19 @@ mod tests {
         rt.frame(2.0 / 60.0);
         assert_eq!(rt.state.pc.controller_ui.sound_on, before_sound);
 
-        let (vx, vy) = rt.find("ctl-ch-vibration").expect("vibration trigger");
+        let before_vibration = rt.state.pc.controller_ui.pad_settings.vibration.clone();
+        let (vx, vy) = rt.find("ctl-ch-vibration-off").expect("vibration choice");
         rt.pointer_down(vx, vy);
         rt.pointer_up(vx, vy);
         rt.frame(3.0 / 60.0);
+        assert_eq!(
+            rt.state.pc.controller_ui.pad_settings.vibration,
+            before_vibration
+        );
+        let (lx, ly) = rt.find("ctl-ch-light").expect("light bar choice");
+        rt.pointer_down(lx, ly);
+        rt.pointer_up(lx, ly);
+        rt.frame(4.0 / 60.0);
         assert!(rt.state.pc.controller_ui.open_choice.is_none());
     }
 }

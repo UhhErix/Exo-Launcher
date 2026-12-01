@@ -6,7 +6,7 @@ use rune::El;
 
 pub fn view(s: &AppState, scale: f32) -> El {
     match s.room {
-        Room::Devices => pc_devices::devices_room(s, scale),
+        Room::Devices => pc_devices::devices_room(s),
         Room::Apps => pc_apps::apps_room(s),
         _ => pc_ai::exo_ai_room(s, scale),
     }

@@ -5,21 +5,23 @@ use crate::icons::icon_close;
 use crate::material::{Ground, Material, Shape, material};
 use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
-    BG, CHANGED_DOT, CHANGED_DOT_GAP, COLUMN_GAP, CONTROL_GAP, CONTROL_H, DIALOG_MAX_W, FG,
-    FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, LABEL_VALUE_GAP, LIST_ROW_PAD_X, METRIC_DETAIL_GAP,
-    METRIC_HIT_X, METRIC_HIT_Y, METRIC_PAD_X, METRIC_PAD_X_DENSE, METRIC_UNIT_GAP, METRIC_UNIT_W,
-    MOTION_IN, MOTION_OUT, OPEN_LINE_HEIGHT, PAGE_BOTTOM, PAGE_SCROLL_FADE_BOTTOM,
+    BG, CHANGED_DOT, CHANGED_DOT_GAP, CHANGED_INLINE_GAP, COLUMN_GAP, CONTROL_GAP, CONTROL_H,
+    DEVICE_CATEGORY_LH, DIALOG_MAX_W, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, LABEL_VALUE_GAP,
+    LIST_ROW_PAD_X, METRIC_DETAIL_GAP, METRIC_HIT_X, METRIC_HIT_Y, METRIC_LIST_DETAIL_GAP,
+    METRIC_LIST_UNIT_GAP, METRIC_PAD_X, METRIC_PAD_X_DENSE, METRIC_UNIT_GAP, METRIC_UNIT_W,
+    MOTION_IN, MOTION_OUT, OPEN_LINE_HEIGHT, OPEN_ROW_BLEED, PAGE_BOTTOM, PAGE_SCROLL_FADE_BOTTOM,
     PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X, PANEL_PAD_BOTTOM, PANEL_PAD_TOP, PANEL_PAD_X,
     PENDING_BAR_H, RADIUS_FIELD, RADIUS_PILL, ROW_GAP, ROW_MIN_H, ROW_MIN_H_OPEN, ROW_PAD_Y_OPEN,
     ROW_PRESS_SCALE, SECTION_HEAD_PAD, SECTION_HEAD_TO_ROWS, SECTION_STATUS_GAP, TOAST_H,
     TOP_BAR_H, bad, fg_secondary, fg_tertiary, focus_ring_color, good, hairline, hairline_strong,
     hover_fill, pressed_fill, scaled, scrim_fill, selected_fill, type_body, type_control,
-    type_dialog_title, type_label, type_metric, type_metric_unit, type_page_title,
-    type_page_title_compact, type_panel_title, type_row_title, type_section, type_title, warn,
+    type_dialog_title, type_label, type_metric, type_metric_list, type_metric_list_unit,
+    type_metric_unit, type_page_title, type_page_title_compact, type_panel_title, type_row_title,
+    type_section, type_title, warn,
 };
 use rune::{
-    Align, Color, Cursor, El, Live, LiveText, ScrollFade, ScrollPos, ScrollSpec, TextStyle, Tx,
-    col, el, row, text,
+    Align, Color, Cursor, El, Key, Live, LiveText, ScrollFade, ScrollPos, ScrollSpec, TextStyle,
+    Tx, col, el, row, text,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -186,6 +188,7 @@ pub struct ListRow {
     changed: Option<String>,
     warning: Option<String>,
     below: Option<El>,
+    changed_inline: bool,
     highlight: bool,
     interactive: bool,
     compact: bool,
@@ -207,6 +210,7 @@ impl ListRow {
             changed: None,
             warning: None,
             below: None,
+            changed_inline: false,
             highlight: false,
             interactive: false,
             compact: false,
@@ -253,6 +257,11 @@ impl ListRow {
         self
     }
 
+    pub fn changed_inline(mut self, from: Option<impl Into<String>>) -> Self {
+        self.changed_inline = true;
+        self.changed(from)
+    }
+
     pub fn highlight(mut self, on: bool) -> Self {
         self.highlight = on;
         self
@@ -295,41 +304,65 @@ impl ListRow {
             ),
         };
         let gap = if self.open { 4.0 } else { 3.0 };
-        let mut left = col().grow(1.0).min_w(0.0).gap(gap).child(
-            text(self.label.clone())
-                .key(label_key)
-                .font(line(type_row_title()))
-                .color(FG)
+        let title = text(self.label.clone())
+            .key(label_key)
+            .font(line(type_row_title()))
+            .color(FG);
+        let changed_mark = |from: &String, key: String| {
+            row()
+                .min_w(0.0)
+                .gap(CHANGED_DOT_GAP)
+                .center_y()
+                .child(
+                    el().size(CHANGED_DOT, CHANGED_DOT)
+                        .radius(RADIUS_PILL)
+                        .fill(FG),
+                )
+                .child(
+                    text(from.clone())
+                        .key(key)
+                        .font(crate::tokens::type_detail())
+                        .color(FG)
+                        .min_w(0.0)
+                        .wrap(),
+                )
+        };
+        let detail_line = |words: &String, key: String| {
+            text(words.clone())
+                .key(key)
+                .font(line(crate::tokens::type_detail()))
+                .color(fg_tertiary())
                 .w_full()
-                .wrap(),
-        );
-        if let Some(ref from) = self.changed {
-            left = left.child(
-                row()
-                    .gap(CHANGED_DOT_GAP)
-                    .center_y()
+                .wrap()
+        };
+        let mut left = col().grow(1.0).min_w(0.0).gap(gap);
+        match self.changed {
+            Some(ref from) if self.changed_inline => {
+                let mark_key = match self.key {
+                    Some(ref k) => format!("{k}-changed"),
+                    None => format!("set-changed-{}", self.label),
+                };
+                left = left
                     .child(
-                        el().size(CHANGED_DOT, CHANGED_DOT)
-                            .radius(RADIUS_PILL)
-                            .fill(FG),
+                        row()
+                            .w_full()
+                            .gap(CHANGED_INLINE_GAP)
+                            .center_y()
+                            .child(title.min_w(0.0).wrap())
+                            .child(changed_mark(from, mark_key)),
                     )
-                    .child(
-                        text(from.clone())
-                            .key(sub_key.clone())
-                            .font(crate::tokens::type_detail())
-                            .color(FG)
-                            .wrap(),
-                    ),
-            );
-        } else if let Some(ref sub) = self.detail {
-            left = left.child(
-                text(sub.clone())
-                    .key(sub_key)
-                    .font(line(crate::tokens::type_detail()))
-                    .color(fg_tertiary())
-                    .w_full()
-                    .wrap(),
-            );
+                    .children(self.detail.as_ref().map(|d| detail_line(d, sub_key)));
+            }
+            Some(ref from) => {
+                left = left
+                    .child(title.w_full().wrap())
+                    .child(changed_mark(from, sub_key));
+            }
+            None => {
+                left = left
+                    .child(title.w_full().wrap())
+                    .children(self.detail.as_ref().map(|d| detail_line(d, sub_key)));
+            }
         }
         if let Some(ref words) = self.warning {
             let key = match self.key {
@@ -941,6 +974,7 @@ pub struct LiveMetric {
     pub unit: LiveText,
     pub detail: LiveText,
     unit_at: Live<[f32; 2]>,
+    compact: bool,
 }
 
 impl LiveMetric {
@@ -950,6 +984,14 @@ impl LiveMetric {
             unit: LiveText::new(""),
             detail: LiveText::new(""),
             unit_at: Live::new([0.0, 0.0]),
+            compact: false,
+        }
+    }
+
+    pub fn compact(placeholder: &str) -> Self {
+        Self {
+            compact: true,
+            ..Self::new(placeholder)
         }
     }
 
@@ -966,10 +1008,43 @@ impl LiveMetric {
 
     fn place_unit(&self) {
         let value = self.value.get();
+        let figure = figure_style(self.compact);
         self.unit_at.set([
-            rune::text::advance(&value, type_metric()) + METRIC_UNIT_GAP,
+            rune::text::advance(&value, figure) + unit_gap(self.compact),
             0.0,
         ]);
+    }
+}
+
+fn figure_style(compact: bool) -> TextStyle {
+    if compact {
+        type_metric_list()
+    } else {
+        type_metric()
+    }
+}
+
+fn unit_style(compact: bool) -> TextStyle {
+    if compact {
+        type_metric_list_unit()
+    } else {
+        type_metric_unit()
+    }
+}
+
+fn unit_gap(compact: bool) -> f32 {
+    if compact {
+        METRIC_LIST_UNIT_GAP
+    } else {
+        METRIC_UNIT_GAP
+    }
+}
+
+fn caption_style(compact: bool) -> TextStyle {
+    if compact {
+        crate::tokens::type_detail().lh(crate::tokens::scaled(DEVICE_CATEGORY_LH))
+    } else {
+        open_line(crate::tokens::type_detail())
     }
 }
 
@@ -998,6 +1073,7 @@ pub struct Metric {
     value_color: Color,
     notes: Vec<El>,
     pressable: Option<(String, bool)>,
+    compact: bool,
 }
 
 impl Metric {
@@ -1012,11 +1088,18 @@ impl Metric {
             value_color: FG,
             notes: Vec::new(),
             pressable: None,
+            compact: false,
         }
+    }
+
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
     }
 
     pub fn live(label: impl Into<String>, live: &LiveMetric) -> Self {
         let mut metric = Self::new(label, String::new());
+        metric.compact = live.compact;
         metric.live = Some(live.clone());
         metric
     }
@@ -1051,8 +1134,26 @@ impl Metric {
         self
     }
 
+    pub fn natural_width(&self) -> f32 {
+        let measured =
+            |words: &str, style: TextStyle| rune::text::measure(words, &[], style, None).0;
+        let figure = figure_style(self.compact);
+        let unit = self.unit.as_deref().map_or(0.0, |unit| {
+            unit_gap(self.compact) + measured(unit, unit_style(self.compact))
+        });
+        let detail = self
+            .detail
+            .as_deref()
+            .map_or(0.0, |detail| measured(detail, caption_style(self.compact)));
+        (measured(&self.value, figure) + unit)
+            .max(measured(&self.label, open_line(type_label())))
+            .max(detail)
+    }
+
     fn value_line(&self) -> El {
-        let drop = (baseline(type_metric()) - baseline(type_metric_unit())).max(0.0);
+        let figure = || figure_style(self.compact);
+        let unit = || unit_style(self.compact);
+        let drop = (baseline(figure()) - baseline(unit())).max(0.0);
         let keyed = |node: El, part: &str| match self.key {
             Some(ref k) => node.key(format!("{k}-{part}")),
             None => node,
@@ -1062,18 +1163,14 @@ impl Metric {
         } else {
             LABEL_VALUE_GAP
         };
-        let line = row()
-            .mt(top)
-            .w_full()
-            .h(type_metric().line_height)
-            .items_start();
+        let line = row().mt(top).w_full().h(figure().line_height).items_start();
         match self.live {
             Some(ref live) => {
                 live.place_unit();
                 line.child(keyed(
                     text("")
                         .live_text(&live.value)
-                        .font(type_metric())
+                        .font(figure())
                         .color(self.value_color)
                         .w_full()
                         .truncate_fade(),
@@ -1082,7 +1179,7 @@ impl Metric {
                 .child(keyed(
                     text("")
                         .live_text(&live.unit)
-                        .font(type_metric_unit())
+                        .font(unit())
                         .color(fg_secondary())
                         .absolute(0.0, drop)
                         .w(scaled(METRIC_UNIT_W))
@@ -1090,49 +1187,45 @@ impl Metric {
                     "unit",
                 ))
             }
-            None => line
-                .gap(METRIC_UNIT_GAP)
-                .child(keyed(
-                    text(self.value.clone())
-                        .font(type_metric())
-                        .color(self.value_color),
-                    "value",
-                ))
-                .children(self.unit.clone().map(|u| {
-                    keyed(
-                        text(u)
-                            .font(type_metric_unit())
-                            .color(fg_secondary())
-                            .mt(drop),
-                        "unit",
-                    )
-                })),
+            None => {
+                line.gap(unit_gap(self.compact))
+                    .child(keyed(
+                        text(self.value.clone())
+                            .font(figure())
+                            .color(self.value_color),
+                        "value",
+                    ))
+                    .children(self.unit.clone().map(|u| {
+                        keyed(text(u).font(unit()).color(fg_secondary()).mt(drop), "unit")
+                    }))
+            }
         }
     }
 
     pub fn build(mut self) -> El {
         let value_line = self.value_line();
+        let caption = caption_style(self.compact);
         let detail = match (self.live.as_ref(), self.detail.take()) {
             (Some(live), _) => Some(
                 text("")
                     .live_text(&live.detail)
-                    .font(open_line(crate::tokens::type_detail()))
+                    .font(caption)
                     .color(fg_tertiary())
                     .w_full()
                     .truncate_fade(),
             ),
-            (None, Some(d)) => Some(
-                text(d)
-                    .font(open_line(crate::tokens::type_detail()))
-                    .color(fg_tertiary())
-                    .truncate(),
-            ),
+            (None, Some(d)) => Some(text(d).font(caption).color(fg_tertiary()).truncate()),
             (None, None) => None,
         };
         let detail = detail.map(|d| match self.key {
             Some(ref k) => d.key(format!("{k}-detail")),
             None => d,
         });
+        let detail_gap = if self.compact {
+            METRIC_LIST_DETAIL_GAP
+        } else {
+            METRIC_DETAIL_GAP
+        };
         let mut m = col().min_w(0.0);
         if let Some((label, selected)) = self.pressable {
             m = m
@@ -1167,7 +1260,7 @@ impl Metric {
                 .truncate()
         }))
         .child(value_line)
-        .children(detail.map(|d| d.mt(METRIC_DETAIL_GAP)))
+        .children(detail.map(|d| d.mt(detail_gap)))
         .children(self.notes)
     }
 }
@@ -1183,6 +1276,95 @@ pub fn metric_row(metrics: Vec<El>) -> El {
 
 pub fn metric_row_dense(metrics: Vec<El>) -> El {
     metric_cells(metrics, METRIC_PAD_X_DENSE)
+}
+
+pub fn metric_row_hug(metrics: Vec<El>) -> El {
+    let mut r = row().items_stretch();
+    let last = metrics.len().saturating_sub(1);
+    for (i, m) in metrics.into_iter().enumerate() {
+        if i > 0 {
+            r = r.child(el().w(1.0).fill(hairline_strong()).a11y_hidden());
+        }
+        r = r.child(
+            col()
+                .pl(if i == 0 { 0.0 } else { METRIC_PAD_X })
+                .pr(if i == last { 0.0 } else { METRIC_PAD_X })
+                .pt(3.0)
+                .pb(1.0)
+                .child(m),
+        );
+    }
+    r
+}
+
+pub fn metric_hug_width(metrics: &[Metric]) -> f32 {
+    let words: f32 = metrics.iter().map(Metric::natural_width).sum();
+    words + metrics.len().saturating_sub(1) as f32 * (1.0 + 2.0 * METRIC_PAD_X)
+}
+
+pub fn open_row<S: 'static>(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    content: El,
+    on_press: impl Fn(&mut S) + 'static,
+) -> El {
+    let key = key.into();
+    let on_press = Rc::new(on_press);
+    let on_return = Rc::clone(&on_press);
+    let surface = el()
+        .key(key.clone())
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .role("button")
+        .label(label.into())
+        .hit()
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .radius(RADIUS_FIELD)
+        .press(pressed_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
+        .on_press(move |s: &mut S| on_press(s))
+        .on_key(move |s: &mut S, event, _| {
+            let opens = event.key == Key::Enter;
+            if opens {
+                on_return(s);
+            }
+            opens
+        });
+    col()
+        .key(format!("{key}-row"))
+        .mx(-OPEN_ROW_BLEED)
+        .px(OPEN_ROW_BLEED)
+        .radius(RADIUS_FIELD)
+        .hit()
+        .hover_group_shared(key)
+        .hover(hover_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .child(crate::focus::focus_rings(surface, RADIUS_FIELD))
+        .child(content)
+}
+
+pub fn open_list(rows: Vec<(String, El)>) -> El {
+    let (keys, rows): (Vec<String>, Vec<El>) = rows.into_iter().unzip();
+    let mut list = col().w_full().child(row_rule(None, keys.first()));
+    for (at, row) in rows.into_iter().enumerate() {
+        list = list
+            .child(row)
+            .child(row_rule(keys.get(at), keys.get(at + 1)));
+    }
+    list
+}
+
+fn row_rule(above: Option<&String>, below: Option<&String>) -> El {
+    let mut rule = divider();
+    for key in [above, below].into_iter().flatten() {
+        rule = el()
+            .w_full()
+            .h(1.0)
+            .hover_group_shared(key.clone())
+            .child(rule.group_opacity(1.0, 0.0));
+    }
+    rule.a11y_hidden()
 }
 
 fn metric_cells(metrics: Vec<El>, pad: f32) -> El {
@@ -1676,6 +1858,7 @@ pub struct PendingBar<S: 'static> {
     label: String,
     on_discard: ModalCloseCb<S>,
     on_apply: ModalCloseCb<S>,
+    apply_label: String,
     busy: bool,
     disabled: bool,
 }
@@ -1692,9 +1875,15 @@ impl<S: 'static> PendingBar<S> {
             label: label.into(),
             on_discard: Rc::new(on_discard),
             on_apply: Rc::new(on_apply),
+            apply_label: "Apply".into(),
             busy: false,
             disabled: false,
         }
+    }
+
+    pub fn apply_label(mut self, label: impl Into<String>) -> Self {
+        self.apply_label = label.into();
+        self
     }
 
     pub fn busy(mut self, busy: bool) -> Self {
@@ -1755,7 +1944,7 @@ impl<S: 'static> PendingBar<S> {
                 .on_press_tx(move |s: &mut S, tx| discard(s, tx)),
         )
         .child(
-            Btn::primary(format!("{}-apply", self.key), "Apply")
+            Btn::primary(format!("{}-apply", self.key), self.apply_label)
                 .busy(self.busy)
                 .disabled(self.disabled)
                 .on_press_tx(move |s: &mut S, tx| apply(s, tx)),

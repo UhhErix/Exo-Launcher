@@ -315,7 +315,6 @@ impl<'a> SearchField<'a> {
                 icon_close(14.0, self.ground.muted_ink()),
             )
             .size_px(26.0)
-            .tooltip(false)
         })
     }
 
@@ -466,6 +465,7 @@ pub struct Segmented<S: 'static> {
     key: String,
     label: String,
     options: Vec<(String, String)>,
+    names: Vec<(String, String)>,
     selected: String,
     ground: Ground,
     disabled: bool,
@@ -483,6 +483,7 @@ impl<S: 'static> Segmented<S> {
             key: key.into(),
             label: label.into(),
             options: Vec::new(),
+            names: Vec::new(),
             selected: selected.into(),
             ground: Ground::current(),
             disabled: false,
@@ -505,9 +506,22 @@ impl<S: 'static> Segmented<S> {
         self
     }
 
+    pub fn option_named(
+        mut self,
+        value: impl Into<String>,
+        label: impl Into<String>,
+        name: impl Into<String>,
+    ) -> Self {
+        let value = value.into();
+        self.names.push((value.clone(), name.into()));
+        self.options.push((value, label.into()));
+        self
+    }
+
     pub fn build(self) -> El {
         let key = self.key;
         let disabled = self.disabled;
+        let names = self.names;
         let segments = self.options.into_iter().map(|(value, label)| {
             let on = value == self.selected;
             let pick = Rc::clone(&self.on_pick);
@@ -515,7 +529,12 @@ impl<S: 'static> Segmented<S> {
             let mut seg = row()
                 .key(format!("{key}-{value}"))
                 .role("radio")
-                .label(label.clone())
+                .label(
+                    names
+                        .iter()
+                        .find(|(v, _)| *v == value)
+                        .map_or_else(|| label.clone(), |(_, name)| name.clone()),
+                )
                 .checked(on)
                 .focus_selected(on)
                 .h(CONTROL_H - 2.0 * SEGMENT_PAD)
@@ -706,4 +725,198 @@ pub fn knob_shadow() -> Shadow {
 
 pub fn detail_text(words: impl Into<String>) -> El {
     text(words.into()).font(type_detail()).color(fg_tertiary())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::button::Btn;
+    use crate::button::back_pill;
+    use crate::layout::{
+        ListRow, LiveMetric, Metric, PendingBar, metric_hug_width, metric_row_hug, open_row,
+    };
+    use crate::tokens::{CHANGED_INLINE_GAP, METRIC_PAD_X, NAV_PILL_H};
+    use rune::{Cx, Env, Runtime, col};
+
+    #[derive(Default)]
+    struct Probe {
+        picked: String,
+        presses: u32,
+        off: bool,
+    }
+
+    fn view(s: &Probe, _: &mut Cx<Probe>) -> El {
+        col()
+            .w_full()
+            .padding(40.0)
+            .gap(16.0)
+            .child(
+                Segmented::new("seg", "Strength", "full", |s: &mut Probe, v, _| {
+                    s.picked = v.into();
+                })
+                .option("full", "Full")
+                .option_named("off", "Off", "Off, vibration")
+                .disabled(s.off)
+                .build(),
+            )
+            .child(back_pill("back", "Devices", |s: &mut Probe| {
+                s.presses += 10
+            }))
+            .child(
+                ListRow::new("Back side button")
+                    .key("inline")
+                    .detail(Some("Goes back a page"))
+                    .changed_inline(Some("Changed"))
+                    .build(),
+            )
+            .child(
+                PendingBar::new("pending", "1 change", |_: &mut Probe, _| {}, |_, _| {})
+                    .apply_label("Save to mouse")
+                    .bar(),
+            )
+    }
+
+    fn runtime(off: bool) -> Runtime<Probe> {
+        let probe = Probe {
+            off,
+            ..Probe::default()
+        };
+        let mut rt = Runtime::new(probe, view, (600.0, 500.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt
+    }
+
+    fn press(rt: &mut Runtime<Probe>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0);
+    }
+
+    #[test]
+    fn new_controls_press_name_themselves_and_stay_quiet_when_disabled() {
+        let mut rt = runtime(false);
+        press(&mut rt, "seg-off");
+        press(&mut rt, "back");
+        assert_eq!(rt.state.picked, "off");
+        assert_eq!(rt.state.presses, 10);
+        let names = rt.a11y_json();
+        for name in ["Off, vibration", "Save to mouse"] {
+            assert!(names.contains(name), "{name}");
+        }
+        assert_eq!(rt.presented("back").expect("back").0[3], NAV_PILL_H);
+
+        let mut rt = runtime(true);
+        press(&mut rt, "seg-off");
+        assert_eq!(rt.state.picked, "");
+        assert_eq!(rt.state.presses, 0);
+    }
+
+    #[test]
+    fn hugged_metrics_sit_side_by_side_at_their_own_width() {
+        fn figures(_: &(), _: &mut Cx<()>) -> El {
+            let cell = |key: &'static str, value: &'static str| {
+                Metric::new("Scan rate", value).unit("Hz").key(key).build()
+            };
+            el().child(
+                metric_row_hug(vec![
+                    cell("one", "4"),
+                    cell("two", "8,000"),
+                    cell("three", "8,000"),
+                ])
+                .key("figures"),
+            )
+        }
+        let mut rt = Runtime::new((), figures, (900.0, 300.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let rect = |key: &str| rt.presented(key).unwrap_or_else(|| panic!("{key}")).0;
+        let (one, two, three) = (rect("one"), rect("two"), rect("three"));
+        assert!(one[2] <= two[2] && two[0] >= one[0] + one[2] + 2.0 * METRIC_PAD_X);
+        assert!(three[0] >= two[0] + two[2] + 2.0 * METRIC_PAD_X);
+        let measured = metric_hug_width(&[
+            Metric::new("Scan rate", "4").unit("Hz"),
+            Metric::new("Scan rate", "8,000").unit("Hz"),
+            Metric::new("Scan rate", "8,000").unit("Hz"),
+        ]);
+        let row = rect("figures");
+        assert!((row[2] - measured).abs() < 4.0, "{row:?} {measured}");
+    }
+
+    #[test]
+    fn a_live_metric_changes_its_figure_without_a_new_view() {
+        fn figure(live: &LiveMetric, _: &mut Cx<LiveMetric>) -> El {
+            Metric::live("", live).key("figure").build()
+        }
+        let live = LiveMetric::compact("0");
+        let mut rt = Runtime::new(live.clone(), figure, (300.0, 120.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        live.set("8,000", "Hz", "Scan rate");
+        rt.frame(1.0 / 60.0);
+        let shown = |rt: &Runtime<LiveMetric>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .and_then(|e| e.text)
+        };
+        assert_eq!(shown(&rt, "figure-value").as_deref(), Some("8,000"));
+        assert_eq!(shown(&rt, "figure-detail").as_deref(), Some("Scan rate"));
+    }
+
+    #[test]
+    fn an_open_row_opens_from_anywhere_but_its_own_buttons() {
+        #[derive(Default)]
+        struct Row {
+            opened: u32,
+            acted: u32,
+        }
+        fn view(_: &Row, _: &mut Cx<Row>) -> El {
+            let content = row()
+                .py(20.0)
+                .justify_between()
+                .child(text("Starlight X").font(type_control()).key("name"))
+                .child(Btn::quiet("act", "Customize").on_press(|s: &mut Row| s.acted += 1));
+            el().padding(40.0).w_full().child(open_row(
+                "open",
+                "Mouse, Starlight X",
+                content,
+                |s: &mut Row| s.opened += 1,
+            ))
+        }
+        let mut rt = Runtime::new(Row::default(), view, (600.0, 200.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        for (key, opened, acted) in [("name", 1, 0), ("act", 1, 1), ("open", 2, 1)] {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1.0);
+            assert_eq!((rt.state.opened, rt.state.acted), (opened, acted), "{key}");
+        }
+        let hovered = |rt: &mut Runtime<Row>, key: &str| {
+            let (x, y) = rt.find(key).expect("target");
+            rt.pointer_move(x, y);
+            rt.frame(2.0);
+            rt.settle_all();
+            rt.frame(3.0);
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some("open-row"))
+                .expect("row")
+                .hover
+        };
+        assert!(hovered(&mut rt, "name") > 0.99);
+        assert!(hovered(&mut rt, "act") > 0.99);
+    }
+
+    #[test]
+    fn an_inline_change_sits_on_the_title_line_and_keeps_the_detail() {
+        let rt = runtime(false);
+        let title = rt.presented("inline-label").expect("title").0;
+        let mark = rt.presented("inline-changed").expect("mark").0;
+        assert!(mark[0] >= title[0] + title[2] + CHANGED_INLINE_GAP);
+        assert!((mark[1] + mark[3] * 0.5 - title[1] - title[3] * 0.5).abs() < 3.0);
+        let detail = rt.presented("inline-sub").expect("detail").0;
+        assert!(detail[1] >= title[1] + title[3]);
+    }
 }
