@@ -317,6 +317,7 @@ pub fn art_shade_fill() -> Color {
 pub fn media_chip_fill() -> Color {
     Color::BLACK.alpha(0.6)
 }
+
 pub fn switch_off_fill() -> Color {
     hex(0x2e2e2e, 1.0)
 }

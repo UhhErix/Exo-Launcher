@@ -4,13 +4,13 @@ use crate::tokens::{
     COVER_LIFT_SCALE, COVER_RATIO, FG, FOCUS_RING_OFFSET, HERO_SHADE_BLUR, HERO_SHADE_PAD,
     MOTION_ART_FADE, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_EDGE_FADE, SHELF_GAP,
     SHELF_MAX_COVER_H, SHELF_ROOM_BOTTOM, SHELF_ROOM_TOP, SHELF_ROOM_X, TRANSPARENT, art_ring,
-    cover_veil, fg_on_art, fg_on_art_faint, motion_reduced, placeholder_fill, shadow_contact,
-    shadow_cover_lifted, type_body, type_detail, type_display, type_row_title,
+    cover_veil, fg_on_art, motion_reduced, placeholder_fill, shadow_contact, shadow_cover_lifted,
+    type_body, type_detail, type_display, type_row_title,
 };
 use rune::color::srgb_encode;
 use rune::{Anim, Cursor, El, Pixels, Shadow, SurfaceFit, Tx, col, el, row, text};
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 pub fn art_selection(node: El, selected: bool) -> El {
@@ -381,16 +381,48 @@ impl ArtTone {
 }
 
 const TONE_CACHE: usize = 64;
-    MOTION_ART_FADE, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_EDGE_FADE, SHELF_GAP,
-    SHELF_MAX_COVER_H, SHELF_ROOM_BOTTOM, SHELF_ROOM_TOP, SHELF_ROOM_X, TRANSPARENT, art_ring,
-    cover_veil, fg_on_art, fg_on_art_faint, motion_reduced, placeholder_fill, shadow_contact,
-    shadow_cover_lifted, type_body, type_detail, type_display, type_row_title,
-};
-use rune::color::srgb_encode;
-use rune::{Anim, Cursor, El, Pixels, Shadow, SurfaceFit, Tx, col, el, row, text};
-use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
+const GRID_COLUMNS: usize = 64;
+const GRID_ROWS: usize = 36;
+
+#[derive(Clone, Debug)]
+pub struct ArtGrid {
+    columns: usize,
+    rows: usize,
+    aspect: (f32, f32),
+    cells: Rc<[[f32; 3]]>,
+}
+
+impl ArtGrid {
+    pub fn mean(
+        &self,
+        rect: [f32; 4],
+        anchor: (f32, f32),
+        point: (f32, f32),
+        reach: f32,
+    ) -> [f32; 3] {
+        let [x, y, w, h] = rect;
+        let scale = (w / self.aspect.0).max(h / self.aspect.1);
+        let drawn = (self.aspect.0 * scale, self.aspect.1 * scale);
+        let origin = (x + (w - drawn.0) * anchor.0, y + (h - drawn.1) * anchor.1);
+        let cell = |at: f32, from: f32, span: f32, count: usize| {
+            (((at - from) / span * count as f32).floor().max(0.0) as usize).min(count - 1)
+        };
+        let across = cell(point.0 - reach, origin.0, drawn.0, self.columns)
+            ..=cell(point.0 + reach, origin.0, drawn.0, self.columns);
+        let down = cell(point.1 - reach, origin.1, drawn.1, self.rows)
+            ..=cell(point.1 + reach, origin.1, drawn.1, self.rows);
+        let mut sum = [0.0_f32; 3];
+        let mut count = 0.0_f32;
+        for row in down {
+            for column in across.clone() {
+                let colour = self.cells[row * self.columns + column];
+                sum = std::array::from_fn(|i| sum[i] + colour[i]);
+                count += 1.0;
+            }
+        }
+        sum.map(|v| v / count.max(1.0))
+    }
+}
 const HAZE_SATURATION: f32 = 1.35;
 const FLOOR_FROM: f32 = 0.4;
 const LOCKUP_TO: f32 = 0.65;
