@@ -66,10 +66,10 @@ internal static partial class GameGraphicsFeatures
         ];
     }
 
-    internal static string HiddenSettingsDriverRoute(EngineKind engine)
+    internal static string? HiddenSettingsDriverRoute(EngineKind engine)
     {
         var writes = HiddenSettingsDriverWrites(engine);
-        if (writes.Count == 0) return "No NVIDIA driver settings for this engine";
+        if (writes.Count == 0) return null;
         return writes.Any(write => write.Id == GraphicsCatalog.ResizableBarMode)
             ? "16x AF, max refresh and ReBAR (NVIDIA DRS)"
             : "16x AF and max refresh (NVIDIA DRS)";
@@ -102,8 +102,8 @@ internal static partial class GameGraphicsFeatures
 
         if (targetFeatures.Contains(FeatureReflex))
         {
-            wanted[GraphicsCatalog.LowLatencyState] = 2u;
-            wanted[GraphicsCatalog.UltraLowLatency] = 1u;
+            wanted[GraphicsCatalog.LowLatencyState] = 1u;
+            wanted[GraphicsCatalog.UltraLowLatency] = 0u;
             wanted[GraphicsCatalog.PreRenderedFrames] = 1u;
         }
 

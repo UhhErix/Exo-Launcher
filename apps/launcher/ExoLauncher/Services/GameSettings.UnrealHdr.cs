@@ -43,7 +43,7 @@ internal static partial class GameSettings
             var program = GameHdr.MainProgram(game.Path!);
             return new("ue." + Path.GetFileName(project), game.Title, file, _ => [UnrealHdrGroup(nits)],
                 [.. programs.Select(Path.GetFileNameWithoutExtension).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)],
-                Format: bytes => ParseIni(bytes, section, UnrealHdrKeys), Program: _ => program);
+                Format: bytes => ParseIni(bytes, section, UnrealHdrKeys), Program: _ => program, Generic: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }

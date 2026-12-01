@@ -350,7 +350,6 @@ public sealed class PcMatrixTests
                 uint? model = series >= 40 ? 0x00FFFFFFu : series >= 20 ? 11u : (uint?)null;
                 if (writes.GetValueOrDefault(SrPreset) != model) yield return $"DLSS preset {writes.GetValueOrDefault(SrPreset)} on series {series}";
                 if (writes.ContainsKey(FgPreset) != series >= 20) yield return "frame generation preset on a card without DLSS, or missing on an RTX";
-                // G-SYNC off, so the driver sets no frame cap on any screen.
                 if (writes.GetValueOrDefault(GpuProfile.FrameRateLimit) is not null) yield return $"cap {writes.GetValueOrDefault(GpuProfile.FrameRateLimit)} on {r.Main.Hz} Hz";
                 if (writes.GetValueOrDefault(GpuProfile.ShaderCacheSize) != GpuProfile.CacheUnlimited) yield return "shader cache not unlimited with room";
                 break;

@@ -94,16 +94,47 @@ public sealed class GpuProfileTests
     }
 
     [Fact]
-    public void GsyncIsOffAndSyncAndCapAreLeftToGames()
+    public void GsyncIsOnForAVariableRefreshScreenAndSyncAndCapAreLeftToGames()
     {
-        var writes = Profile(30);
-        Assert.Equal(0u, writes[GpuProfile.GsyncFeature]);
-        Assert.Equal(0u, writes[GpuProfile.GsyncGlobalMode]);
-        Assert.Equal(0u, writes[GpuProfile.GsyncAppMode]);
-        Assert.Equal(0u, writes[GpuProfile.VrrControl]);
+        var writes = GpuProfile.Nvidia(new GpuProfile.Variant(30, Vrr: true), 500, Every, Nothing);
+        Assert.Equal(1u, writes[GpuProfile.GsyncFeature]);
+        Assert.Equal(1u, writes[GpuProfile.GsyncGlobalMode]);
+        Assert.Null(writes[GpuProfile.GsyncAppMode]);
+        Assert.Equal(1u, writes[GpuProfile.VrrControl]);
         Assert.Null(writes[GpuProfile.VSync]);
         Assert.Null(writes[GpuProfile.FrameRateLimit]);
         Assert.Null(writes[GpuProfile.FrameRateLimitSlider]);
+    }
+
+    [Fact]
+    public void WithoutAVariableRefreshScreenNoSyncOrCapSettingIsWrittenOrReset()
+    {
+        foreach (var series in new[] { 0, 10, 16, 20, 30, 40, 50 })
+        {
+            var plan = GpuProfile.NvidiaPlan(new GpuProfile.Variant(series, Vrr: false), 500, Every);
+            uint[] sync =
+            [
+                GpuProfile.GsyncFeature, GpuProfile.GsyncGlobalMode, GpuProfile.GsyncAppMode, GpuProfile.VrrControl, GpuProfile.GsyncAppState,
+                GpuProfile.GsyncAppRequest, GpuProfile.VSync, GpuProfile.FrameRateLimit, GpuProfile.FrameRateLimitSlider, 0x10835005, 0x10835006, 0x1083502F,
+            ];
+            Assert.All(sync, id => Assert.DoesNotContain(id, plan.Writes.Keys));
+            Assert.All(sync, id => Assert.DoesNotContain(id, plan.Skipped));
+            Assert.All(sync, id => Assert.True(GpuProfile.Decides(id)));
+        }
+    }
+
+    [Fact]
+    public void TheGlobalProfileNeverCapsOrForcesVSyncOnAnySeriesOrScreen()
+    {
+        foreach (var series in new[] { 0, 10, 16, 20, 30, 40, 50 })
+            foreach (var vrr in new[] { false, true })
+                foreach (var latency in new[] { GpuProfile.LowLatencyOff, GpuProfile.LowLatencyOn, GpuProfile.LowLatencyUltra })
+                {
+                    var writes = GpuProfile.Nvidia(new GpuProfile.Variant(series, vrr, latency), 500, Every, Nothing);
+                    foreach (var id in new uint[] { GpuProfile.VSync, GpuProfile.FrameRateLimit, GpuProfile.FrameRateLimitSlider, 0x10835005, 0x10835006, 0x1083502F })
+                        Assert.Null(writes.GetValueOrDefault(id));
+                    if (latency != GpuProfile.LowLatencyUltra) Assert.Equal(0u, writes[UltraLowLatency]);
+                }
     }
 
     [Fact]
@@ -170,13 +201,13 @@ public sealed class GpuProfileTests
     [Fact]
     public void StatusComparesEveryValue()
     {
-        var writes = Profile(30);
+        var writes = GpuProfile.Nvidia(new GpuProfile.Variant(30, Vrr: true), 500, Every, Nothing);
         var held = new Dictionary<uint, uint?>(writes);
         Assert.Equal("applied", GpuProfile.Status(writes, held, applied: true));
         Assert.Equal("applied", GpuProfile.Status(writes, held, applied: false));
 
-        // A driver update turned G-SYNC back on.
-        var moved = new Dictionary<uint, uint?>(held) { [GpuProfile.GsyncFeature] = 1u };
+        // A driver update turned G-SYNC back off.
+        var moved = new Dictionary<uint, uint?>(held) { [GpuProfile.GsyncFeature] = 0u };
         Assert.Equal("changed", GpuProfile.Status(writes, moved, applied: true));
         Assert.Equal("ready", GpuProfile.Status(writes, moved, applied: false));
 
@@ -226,13 +257,13 @@ public sealed class GpuProfileTests
     }
 
     [Fact]
-    public void GsyncAlwaysStaysOffAndSupportsLowLatencyChoicesAndDetails()
+    public void GsyncStaysOnAndSupportsLowLatencyChoicesAndDetails()
     {
         var vrrWrites = GpuProfile.Nvidia(new GpuProfile.Variant(30, Vrr: true, LowLatency: GpuProfile.LowLatencyUltra), 40, Every, Nothing);
-        Assert.Equal(0u, vrrWrites[GpuProfile.GsyncFeature]);
-        Assert.Equal(0u, vrrWrites[GpuProfile.GsyncGlobalMode]);
-        Assert.Equal(0u, vrrWrites[GpuProfile.GsyncAppMode]);
-        Assert.Equal(0u, vrrWrites[GpuProfile.VrrControl]);
+        Assert.Equal(1u, vrrWrites[GpuProfile.GsyncFeature]);
+        Assert.Equal(1u, vrrWrites[GpuProfile.GsyncGlobalMode]);
+        Assert.Null(vrrWrites[GpuProfile.GsyncAppMode]);
+        Assert.Equal(1u, vrrWrites[GpuProfile.VrrControl]);
         Assert.Equal(2u, vrrWrites[LowLatency]);
         Assert.Equal(1u, vrrWrites[UltraLowLatency]);
         Assert.Equal(1u, vrrWrites[PreRendered]);
@@ -250,7 +281,8 @@ public sealed class GpuProfileTests
         var details = GpuProfile.NvidiaDetails(new GpuProfile.Variant(30, Vrr: true, LowLatency: GpuProfile.LowLatencyOn), 40, vrrWrites, vrrWrites, [], rebar: true);
         Assert.Equal("On", details.Single(d => d.Key == "rebar").Value);
         Assert.Contains("Less than 50 GB free", details.Single(d => d.Key == "shaderCache").Note);
-        Assert.Equal("Off", details.Single(d => d.Key == "gsync").Value);
+        Assert.Equal("On", details.Single(d => d.Key == "gsync").Value);
+        Assert.Equal("Left as it is", GpuProfile.NvidiaDetails(new GpuProfile.Variant(30), 100, offWrites, offWrites, [], rebar: true).Single(d => d.Key == "gsync").Value);
         Assert.Equal("Adaptive", details.Single(d => d.Key == "power").Value);
         Assert.Equal("Quality", details.Single(d => d.Key == "textureFiltering").Value);
     }
@@ -272,9 +304,19 @@ public sealed class GpuProfileTests
     }
 
     [Fact]
-    public void Nvidia_profile_turns_vrr_off_whatever_the_variant()
+    public void Nvidia_profile_leaves_vrr_on_only_for_a_variable_refresh_screen()
     {
-        Assert.False(GpuProfile.VrrStaysOn(new GpuProfile.Variant(30, Vrr: true)));
-        Assert.False(GpuProfile.VrrStaysOn(new GpuProfile.Variant(30, Vrr: false)));
+        foreach (var series in new[] { 0, 10, 16, 20, 30, 40, 50 })
+        {
+            Assert.True(GpuProfile.VrrStaysOn(new GpuProfile.Variant(series, Vrr: true)));
+            Assert.False(GpuProfile.VrrStaysOn(new GpuProfile.Variant(series, Vrr: false)));
+        }
+    }
+
+    [Fact]
+    public void TheVariableRefreshListsForOtherCardsSayOn()
+    {
+        Assert.Equal("On", GpuProfile.Amd([]).Single(item => item.Key == "freeSync").Value);
+        Assert.Equal("On", GpuProfile.Intel().Single(item => item.Key == "vrr").Value);
     }
 }

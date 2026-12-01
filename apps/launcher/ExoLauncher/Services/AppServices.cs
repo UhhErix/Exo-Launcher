@@ -254,6 +254,7 @@ public sealed class AppServices
         });
         RadeonProfileService.Shared.Start(Launcher, () => GpuProfileService.MainScreen("amd"));
         IntelProfileService.Shared.Start(Launcher);
+        Launcher.GameLaunching += GpuProfileService.SyncAtLaunch;
         // Properties › Anti-cheat: a Steam game the player starts from Steam's entry without its anti-cheat.
         AntiCheatCheck.ChoseWithoutAntiCheat = game => Settings.SteamWithoutAntiCheat(game.Id);
         DlssSwapService.FrameGenConsentLookup = id => Settings.GraphicsModConsent(id);

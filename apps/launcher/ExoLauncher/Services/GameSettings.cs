@@ -57,7 +57,8 @@ internal static partial class GameSettings
         Func<IReadOnlyDictionary<string, string>>? Facts = null, IReadOnlyList<string>? Helpers = null,
         IReadOnlyDictionary<string, string>? Inputs = null, IReadOnlyList<string>? InputLines = null,
         Func<GameEntry, IReadOnlyDictionary<string, string>>? GameFacts = null, Func<IReadOnlyList<OpenFile>, DateTime?, bool, bool>? CloudChanged = null,
-        string? Install = null, Func<SettingsFile?, IReadOnlyList<string>>? Advice = null);
+        string? Install = null, Func<SettingsFile?, IReadOnlyList<string>>? Advice = null, IReadOnlyList<NvidiaValue>? Sync = null,
+        FrameGenKind FrameGen = FrameGenKind.None, bool Generic = false);
 
     /// <summary>One of a profile's files as read, with the key its kept lines go under ("" for the main file).</summary>
     internal sealed record OpenFile(string Path, string Key, SettingsFile File);
@@ -97,7 +98,22 @@ internal static partial class GameSettings
     internal static Profile? For(GameEntry game, Pc pc, bool smoothMotion = false) =>
         // Every writer is behind the one anti-cheat answer: a game's own settings file is allowed with anti-cheat found
         // (DIRECTION.md point 4), never for Riot or Vanguard, never when Exo could not read the game's install.
-        AntiCheatCheck.Allows(game, AntiCheatCheck.Cached(game), AntiCheatCheck.Change.GameSettingsFile) && ProfileFor(game, pc, smoothMotion) is { } profile ? Described(profile, game, pc) : null;
+        AntiCheatCheck.Allows(game, AntiCheatCheck.Cached(game), AntiCheatCheck.Change.GameSettingsFile) && ProfileFor(game, pc, smoothMotion) is { } profile
+            ? Synced(Described(profile, game, pc), game, pc, smoothMotion) : null;
+
+    internal static Func<GameEntry, FrameGenKind>? FrameGenLookup { get; set; }
+
+    internal static string? ProgramOf(GameEntry game) =>
+        !game.Installed || string.IsNullOrEmpty(game.Path) || game.Store == StoreKind.Riot ? null
+            : RecipeFor(game) is { } recipe ? Path.Combine(game.Path, recipe.Program) : ProfileFor(game, Unknown)?.Program?.Invoke(game);
+
+    private static Profile Synced(Profile profile, GameEntry game, Pc pc, bool smoothMotion)
+    {
+        if (pc.Vendor != "nvidia") return profile;
+        var added = smoothMotion ? FrameGenKind.Other : FrameGenLookup?.Invoke(game) ?? FrameGenKind.None;
+        var syncClass = SyncPolicy.Decide(SyncPolicy.FactsFor(game, AntiCheatCheck.Cached(game), !profile.Generic));
+        return profile with { Sync = SyncPolicy.NvidiaValues(syncClass, pc.Vrr, pc.TopRefresh, added == FrameGenKind.None ? profile.FrameGen : added) };
+    }
 
     /// <summary>The profile with what Keep needs to know about this game and this PC.</summary>
     private static Profile Described(Profile profile, GameEntry game, Pc pc) => WithInputs(profile, pc) with
