@@ -33,8 +33,8 @@ stable release, never as a preview or release candidate.
 
 Install the exact reviewed SDK, then change every `TargetFramework` (grep for the old `netN.0`) and every
 hard-coded output path (`git grep "net11.0-windows10.0.26100.0"`: `Run-ExoLauncher.ps1`, `tools/swap-dev.ps1`,
-`tools/stage-dev.ps1`, `tools/test-instance.ps1`, `tools/Build-Release.ps1`, `tools/e2e`, `tools/parity`,
-`tools/rpc-parity`, `tools/exo-agent-kit`, `shaders/build/test.ps1` and the Exo Shaders protocol tests). Leave
+`tools/stage-dev.ps1`, `tools/test-instance.ps1`, `tools/Build-Release.ps1`, `tools/Build-Exo.ps1`,
+`shaders/build/test.ps1` and the Exo Shaders protocol tests). Leave
 `global.json` alone and run the gate from `apps/launcher`:
 
 ```powershell

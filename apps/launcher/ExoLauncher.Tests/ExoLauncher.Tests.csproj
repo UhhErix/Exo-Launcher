@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Pure-logic tests for the host. The running app stays the real verification
-    (node tools\e2e\run.mjs); these pin parsing, ownership and policy code
+    Pure-logic tests for the host. The installed app stays the real verification
+    (AGENTS.md, Ship); these pin parsing, ownership and policy code
     whose failures are silent in the app.
   -->
   <PropertyGroup>
