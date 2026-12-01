@@ -1312,7 +1312,6 @@ public sealed partial class DlssSwapService
             return (false, OutsideGameMessage);
 
         var input = FrameGenInputFor(fresh, path);
-        var cap = mod == OptiScaler && card.Vendor == "nvidia" && FrameGenDriver?.GlobalCap() is > 0 and var fps ? fps : (uint?)null;
         var exe = new FileInfo(fresh.Exe!);
         var install = new FrameGenInstall(mod.Name, release.Tag, loader, input, exe.Name, [], Proven: false, Auto: auto,
             ExeSize: exe.Length, ExeWritten: exe.LastWriteTimeUtc);
@@ -1333,7 +1332,7 @@ public sealed partial class DlssSwapService
             var settings = Path.Combine(folder, mod.Settings);
             if (mod == DlssgSm86) TuneDlssIni(settings, Path.Combine(source, mod.Settings));
             else if (mod == MfgUnlocker) File.WriteAllText(settings, MfgSettingsText());
-            else File.WriteAllText(settings, FrameGenIniText(input, cap));
+            else File.WriteAllText(settings, FrameGenIniText(input));
             var written = new FrameGenFile(mod.Settings, new FileInfo(settings).Length, null, File.GetLastWriteTimeUtc(settings));
             var at = install.Files.FindIndex(file => file.Path.Equals(mod.Settings, StringComparison.OrdinalIgnoreCase));
             if (at >= 0) install.Files[at] = written;
@@ -1347,19 +1346,11 @@ public sealed partial class DlssSwapService
             return (false, FailMessage(ex));
         }
 
-        if (cap is { } moved)
-        {
-            if (FrameGenDriver!.SetGameCap(game, fresh.Exe!, 0, out var before, out var profile))
-            {
-                install = install with { Cap = new(moved, before, profile) };
-                SaveFrameGenManifest(folder, install);
-            }
-            else AppLog.Info($"Frame generation in {game.Title}: the driver kept its {moved} fps cap for the game; OptiScaler caps at it too.");
-        }
+        GameSettings.ReleaseSyncForFrameGen(folder, KindOf(mod.Name));
         RememberFrameGen(game.Id, folder);
         var risk = fresh.AntiCheat is { } ac ? $"; anti-cheat {ac}; user accepted the risk" : "";
         AppLog.Info($"Frame generation on: gameId={game.Id}; {mod.Name} {release.Tag} as {loader} beside {install.Exe}; input={input}; " +
-                    $"dlssg={fresh.DlssgMajor?.ToString(CultureInfo.InvariantCulture) ?? "-"}; streamline={fresh.Streamline?.ToString(CultureInfo.InvariantCulture) ?? "none"}; vulkan={fresh.Vulkan}; card={card.Vendor} {card.Series}; cap={(cap?.ToString(CultureInfo.InvariantCulture) ?? "none")}{risk}.");
+                    $"dlssg={fresh.DlssgMajor?.ToString(CultureInfo.InvariantCulture) ?? "-"}; streamline={fresh.Streamline?.ToString(CultureInfo.InvariantCulture) ?? "none"}; vulkan={fresh.Vulkan}; card={card.Vendor} {card.Series}{risk}.");
         if (FrameGenAntiCheat.IsOfficialOfflineModeActive(game) && !FrameGenMemoryFor(game.Id).OfflineNoteShown)
         {
             ChangeFrameGenMemory(game.Id, memory => memory with { OfflineNoteShown = true });
@@ -1410,7 +1401,7 @@ public sealed partial class DlssSwapService
                     return (true, "Off.");
                 }
                 var (kept, others) = RemoveFrameGen(layout.Folder!, install, mod);
-                if (install.Cap is { } cap && FrameGenDriver is { } driver && !driver.SetGameCap(game, layout.Exe!, cap.Before, out _, out _))
+                if (install.Cap is { } cap && !RestoreDriverCap(game, layout.Exe!, cap))
                     AppLog.Warn($"Frame generation off in {game.Title}: the driver didn't take back its frame cap for the game.");
                 if (ReadFrameGenManifest(layout.Folder!) is { Out: true })
                 {
@@ -1817,11 +1808,11 @@ public sealed partial class DlssSwapService
 
     // ------------------------------------------------------------------ OptiScaler's settings
 
-    /// <summary>OptiScaler's settings for the game: frame generation on from its input, its files in its folder, and the driver's frame cap if Exo moved one.</summary>
+    /// <summary>OptiScaler's settings for the game: frame generation on from its input, its files in its folder, and no frame cap of Exo's.</summary>
     internal static string MfgSettingsText() =>
         """{"multiplier":2,"dlssgPreset":0,"dlssSrPreset":0,"dlssRrPreset":0,"vsyncMode":0,"reflexFrameLimitFps":0,"followGame":true,"mode":"follow","dynamicTargetFrameRate":0,"xemfgStandalone":0}""";
 
-    internal static string FrameGenIniText(string input, uint? cap)
+    internal static string FrameGenIniText(string input)
     {
         var text = SetIniValue("", "FrameGen", "Enabled", "true");
         text = SetIniValue(text, "FrameGen", "FGInput", input);
@@ -1831,7 +1822,6 @@ public sealed partial class DlssSwapService
         text = SetIniValue(text, "Libraries", "OptiDllPath", OptiScaler.Folder!);
         text = SetIniValue(text, "Log", "LogToFile", "true");
         text = SetIniValue(text, "Log", "LogLevel", "2");
-        if (cap is > 0) text = SetIniValue(text, "Framerate", "FramerateLimit", cap.Value.ToString(CultureInfo.InvariantCulture));
         return text;
     }
 
@@ -1942,7 +1932,7 @@ public sealed partial class DlssSwapService
     /// <summary>
     /// On the launch's own thread, before the game starts, for a game Exo put frame generation in: taken out if the
     /// game now shows anti-cheat, a patch changed its program, or the card no longer needs it; a damaged install goes
-    /// to app.log; OptiScaler's frame cap follows the driver's.
+    /// to app.log; a driver cap an earlier Exo moved into OptiScaler goes back.
     /// </summary>
     internal void FrameGenAtLaunch(GameEntry game, string? gpu)
     {
@@ -1978,7 +1968,7 @@ public sealed partial class DlssSwapService
             });
         }
         AppLog.Info($"Frame generation in {game.Title}: {mod.Name} {install.Release}.");
-        if (mod == OptiScaler && FrameGenCardFor(gpu)?.Vendor == "nvidia") FollowDriverCap(game, folder, install);
+        RetireDriverCap(game, folder, install);
     }
 
     /// <summary>Why Exo's mod must come out of the game now (<see cref="FrameGenTakeOut"/>), from a fresh look at the game and the shallow anti-cheat checks, or null.</summary>
@@ -1998,32 +1988,63 @@ public sealed partial class DlssSwapService
         return FrameGenTakeOut(FrameGenCardFor(gpu), mod, antiCheat, folder, install, wanted, gone, accepted);
     }
 
-    /// <summary>The driver's global frame cap as it is now: moved into OptiScaler's ini and off in the game's profile, or back where it was.</summary>
-    private void FollowDriverCap(GameEntry game, string folder, FrameGenInstall install)
+    internal bool RetireDriverCaps(IEnumerable<GameEntry> games, Func<GameEntry, bool> busy)
     {
-        if (FrameGenDriver is not { } driver || driver.GlobalCap() is not { } global) return;
-        var exe = Path.Combine(folder, install.Exe);
-        var want = global > 0 ? global : (uint?)null;
-        if (want == install.Cap?.Fps)
+        var clean = true;
+        foreach (var game in games)
         {
-            if (want is not null && driver.GameCap(game, exe) is not 0) driver.SetGameCap(game, exe, 0, out _, out _);
-            return;
+            if (FrameGenFolderFor(game.Id) is not { } folder || ReadFrameGenManifest(folder) is not { Cap: not null }) continue;
+            if (busy(game))
+            {
+                clean = false;
+                continue;
+            }
+            using var mutation = AcquireMutationGate(game);
+            lock (mutation.Sync)
+                if (ReadFrameGenManifest(folder) is { } install) clean &= RetireDriverCap(game, folder, install);
         }
-        var ini = Path.Combine(folder, OptiScaler.Settings);
-        if (File.Exists(ini))
-            File.WriteAllText(ini, SetIniValue(File.ReadAllText(ini), "Framerate", "FramerateLimit", want?.ToString(CultureInfo.InvariantCulture) ?? "auto"));
-        var cap = install.Cap;
-        if (want is { } fps)
-            cap = cap is not null ? cap with { Fps = fps }
-                : driver.SetGameCap(game, exe, 0, out var before, out var profile) ? new FrameGenCap(fps, before, profile) : null;
-        else if (cap is not null)
-        {
-            driver.SetGameCap(game, exe, cap.Before, out _, out _);
-            cap = null;
-        }
-        SaveFrameGenManifest(folder, install with { Cap = cap });
-        AppLog.Info($"Frame generation in {game.Title}: the driver's frame cap is now {(want?.ToString(CultureInfo.InvariantCulture) ?? "off")}, and OptiScaler follows it.");
+        return clean;
     }
+
+    private bool RetireDriverCap(GameEntry game, string folder, FrameGenInstall install)
+    {
+        if (install.Cap is not { } cap) return true;
+        try
+        {
+            if (!RestoreDriverCap(game, Path.Combine(folder, install.Exe), cap))
+            {
+                AppLog.Info($"Frame generation in {game.Title}: the driver didn't take back its frame cap for the game; Exo tries again.");
+                return false;
+            }
+            var ini = Path.Combine(folder, OptiScaler.Settings);
+            if (File.Exists(ini))
+            {
+                var text = File.ReadAllText(ini);
+                if (Regex.IsMatch(text, $@"(?mi)^[ \t]*FramerateLimit[ \t]*=[ \t]*{cap.Fps}(\.0+)?[ \t]*\r?$"))
+                    File.WriteAllText(ini, SetIniValue(text, "Framerate", "FramerateLimit", "auto"));
+            }
+            SaveFrameGenManifest(folder, install with { Cap = null });
+            AppLog.Info($"Frame generation in {game.Title}: the {cap.Fps} fps cap Exo copied into OptiScaler is gone.");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn($"Frame generation in {game.Title}: the old frame cap stays for now: {ex.GetType().Name}");
+            return false;
+        }
+    }
+
+    private bool RestoreDriverCap(GameEntry game, string exe, FrameGenCap cap)
+    {
+        if (FrameGenDriver is not { } driver) return true;
+        if (!driver.TryGameCap(game, exe, out var held)) return false;
+        return held != 0 || driver.SetGameCap(game, exe, cap.Before, out _, out _);
+    }
+
+    internal FrameGenKind FrameGenKindOf(string gameId) =>
+        FrameGenFolderFor(gameId) is { } folder && ReadFrameGenManifest(folder) is { Out: false } install ? KindOf(install.Mod) : FrameGenKind.None;
+
+    private static FrameGenKind KindOf(string mod) => mod == OptiScaler.Name ? FrameGenKind.Fsr : FrameGenKind.Other;
 
     // ------------------------------------------------------------------ which games have it
 
@@ -2170,11 +2191,8 @@ public sealed partial class DlssSwapService
     /// <summary>The NVIDIA driver's frame caps (FRL V3, fps, 0 off).</summary>
     internal interface IFrameGenDriver
     {
-        /// <summary>The global profile's cap, 0 when off; null when there is no NVIDIA driver to ask.</summary>
-        uint? GlobalCap();
-
-        /// <summary>The game's own profile's cap, null when it has none of its own or the driver didn't answer.</summary>
-        uint? GameCap(GameEntry game, string exe);
+        /// <summary>The game's own profile's cap (null: none of its own); false when the driver didn't answer.</summary>
+        bool TryGameCap(GameEntry game, string exe, out uint? fps);
 
         /// <summary>Sets the game's own cap (null: none of its own), with what it held before; false when the driver refused.</summary>
         bool SetGameCap(GameEntry game, string exe, uint? fps, out uint? before, out string? profile);
@@ -2184,15 +2202,13 @@ public sealed partial class DlssSwapService
     {
         internal static readonly NvidiaFrameGenDriver Instance = new();
 
-        public uint? GlobalCap() =>
-            NvidiaProfiles.Available && NvidiaProfiles.Read([GpuProfile.FrameRateLimit]) is { Ok: true } state
-                ? state.Values.GetValueOrDefault(GpuProfile.FrameRateLimit) ?? 0
-                : null;
-
-        public uint? GameCap(GameEntry game, string exe) =>
-            NvidiaProfiles.Available && NvidiaProfiles.ForGame(Program(game, exe), [GpuProfile.FrameRateLimit]) is { Ok: true } state
-                ? state.After.GetValueOrDefault(GpuProfile.FrameRateLimit)
-                : null;
+        public bool TryGameCap(GameEntry game, string exe, out uint? fps)
+        {
+            fps = null;
+            if (!NvidiaProfiles.Available || NvidiaProfiles.ForGame(Program(game, exe), [GpuProfile.FrameRateLimit]) is not { Ok: true } state) return false;
+            fps = state.After.GetValueOrDefault(GpuProfile.FrameRateLimit);
+            return true;
+        }
 
         public bool SetGameCap(GameEntry game, string exe, uint? fps, out uint? before, out string? profile)
         {

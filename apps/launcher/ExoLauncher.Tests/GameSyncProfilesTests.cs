@@ -269,6 +269,27 @@ public sealed class GameSyncProfilesTests : IDisposable
         Assert.Empty(GameSettings.For(game, pc with { Vrr = false })!.Sync!);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FrameGenerationTakesTheForcedVSyncAndCapOutOfASyncedProfileAndUndoStillWorks(bool fsr)
+    {
+        var (game, exe) = Installed("local:solo", "Solo", StoreKind.Local, "Solo.exe");
+        _driver.Of(exe)[Cap] = 120;
+        var start = new Dictionary<uint, uint>(_driver.Of(exe));
+        var optimize = new GameSettings.Profile("solo", "Solo", "", _ => [], [], Program: _ => exe,
+            Sync: SyncPolicy.NvidiaValues(SyncClass.Synced, true, 164));
+        Assert.Null(GameSettings.SetNvidia(game, optimize, GameSettings.EmptyFile, on: true));
+        Assert.Equal(156u, _driver.Of(exe)[Cap]);
+
+        GameSettings.ReleaseSyncForFrameGen(Path.GetDirectoryName(exe)!, fsr ? FrameGenKind.Fsr : FrameGenKind.Other);
+
+        Assert.Equal(fsr ? VSyncOff : null, _driver.Of(exe).TryGetValue(VSync, out var vsync) ? vsync : (uint?)null);
+        Assert.Equal(fsr ? 0u : 120u, _driver.Of(exe)[Cap]);
+        Assert.Null(GameSettings.SetNvidia(game, optimize, GameSettings.EmptyFile, on: false));
+        Assert.Equal(start, _driver.Of(exe));
+    }
+
     [Fact]
     public void OptimizeUncapsAProfiledCompetitiveGame()
     {

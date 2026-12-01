@@ -97,6 +97,33 @@ internal static partial class GameSettings
         return owned;
     }
 
+    internal static void ReleaseSyncForFrameGen(string folder, FrameGenKind frameGen)
+    {
+        if (frameGen == FrameGenKind.None || !NvidiaProfiles.GameProfilesUsable) return;
+        lock (Gate)
+        {
+            foreach (var (path, backup) in NvidiaRecords())
+            {
+                if (!string.Equals(Path.GetDirectoryName(backup.Exe), Path.TrimEndingDirectorySeparator(folder), StringComparison.OrdinalIgnoreCase)
+                    || !backup.Set.Any(value => value.Id == GpuProfile.VSync && value.Value == SyncPolicy.VSyncOn)) continue;
+                var wanted = SyncPolicy.NvidiaValues(SyncClass.Synced, true, 0, frameGen).Where(value => value.Id is GpuProfile.VSync or GpuProfile.FrameRateLimit).ToList();
+                var released = backup.Set.Where(value => value.Id is GpuProfile.VSync or GpuProfile.FrameRateLimit).ToList();
+                var writes = released.ToDictionary(value => value.Id, value => wanted.FirstOrDefault(w => w.Id == value.Id) is { } kept ? kept.Value : backup.Before.GetValueOrDefault(value.Id));
+                var program = new NvidiaProfiles.GameProgram(backup.Exe, backup.Title, backup.FileInFolder ?? "", (_, _) => true);
+                var state = NvidiaProfiles.ForGameLive(program, [.. writes.Keys], writes);
+                if (!state.Ok)
+                {
+                    AppLog.Warn($"Frame generation in {backup.Title}: the driver kept the synced V-Sync and cap: {state.Message}");
+                    continue;
+                }
+                List<NvidiaValue> set = [.. backup.Set.Where(value => released.All(r => r.Id != value.Id)), .. wanted.Where(w => released.Any(r => r.Id == w.Id))];
+                try { AtomicFile.WriteAllText(path, JsonSerializer.Serialize(backup with { Set = set })); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn($"Game settings: {backup.Title}'s NVIDIA backup couldn't be saved: {ex.Message}"); }
+                AppLog.Info($"Frame generation in {backup.Title}: Exo's forced V-Sync and frame cap are out of its NVIDIA profile.");
+            }
+        }
+    }
+
     private static IReadOnlyList<(string Path, NvidiaBackup Backup)> NvidiaRecords()
     {
         try

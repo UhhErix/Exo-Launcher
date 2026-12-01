@@ -263,21 +263,21 @@ public sealed partial class FrameGenModTests
     });
 
     [Fact]
-    public Task WithoutAntiCheatTheDriversFrameCapGoesBackBetweenSessions() => WithoutAntiCheat(async () =>
+    public Task WithoutAntiCheatTheDriversFrameCapIsNeverMoved() => WithoutAntiCheat(async () =>
     {
         ProtectedGame();
         var driver = new FakeDriver(global: 138);
         var service = Service(driver, dlssgOffered: false);
         var ct = TestContext.Current.CancellationToken;
         Play(service);
-        Assert.Equal(0u, driver.Game);   // OptiScaler caps at 138 in its ini; the game's own profile cap is off
+        Assert.Null(driver.Game);
 
         Assert.Null(await service.TakeOutAfterSession(_game, ct));
-        Assert.Null(driver.Game);        // as before: the global 138 applies to a start from Steam
-
         Play(service);
         service.FrameGenAtLaunch(_game, Rtx3070);
-        Assert.Equal(0u, driver.Game);
+
+        Assert.Null(driver.Game);
+        Assert.Empty(driver.Sets);
     });
 
     [Fact]

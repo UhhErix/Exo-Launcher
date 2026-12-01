@@ -14,6 +14,7 @@ internal static class SyncMigration
         var games = library.PeekCachedLibrary().Where(game => game.Installed).ToList();
         Step("Wuthering Waves' 120 fps lines", () => GameGraphicsFeatures.RetireWutheringWavesCap(running: id => MainWindow.RunningLibraryGames().ContainsKey(id)));
         Step("old frame cap lines", () => RetireCapLines(games));
+        Step("OptiScaler frame caps", () => new DlssSwapService().RetireDriverCaps(games, game => MainWindow.RunningLibraryGames().ContainsKey(game.Id)));
         Step("Intel frame limits", () => IntelProfileService.Shared.RetireFrameLimits(
             id => games.FirstOrDefault(game => game.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } game ? GameSyncProfiles.Program(game) : null,
             IntelIgcl.WritePerAppFrameLimit));
