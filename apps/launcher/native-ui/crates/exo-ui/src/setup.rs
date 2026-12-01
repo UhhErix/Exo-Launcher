@@ -31,7 +31,7 @@ use exo_rpc::{
 pub const STAGES: usize = 6;
 pub const STAGE_TITLES: [&str; STAGES] = [
     "Welcome",
-    "Accounts & stores",
+    "Accounts and stores",
     "Devices",
     "PC defaults",
     "Live tour",
@@ -1089,7 +1089,7 @@ fn welcome(s: &AppState, scale: f32) -> El {
                 .w_full()
                 .gap(8.0)
                 .center_y()
-                .child(icon_shield(14.0, good()))
+                .child(icon_shield(16.0, good()))
                 .child(
                     text("Nothing downloads, installs, or changes on your PC or hardware until you confirm.")
                         .font(type_detail())
@@ -1469,7 +1469,7 @@ fn accounts(s: &AppState) -> El {
                     stick_bottom: false,
                 })
                 .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
-                .child(text("Accounts & stores").font(type_page_title()).color(FG))
+                .child(text("Accounts and stores").font(type_page_title()).color(FG))
                 .child(
                     text("Exo reads each store’s library from this PC. Sign-ins happen only when you press their button.")
                         .font(type_body())
@@ -1756,7 +1756,7 @@ fn pc_cards(s: &AppState) -> El {
         .unwrap_or_else(|| "Checking network".into());
     let net = spec_card(
         "setup-card-net",
-        "Network & Windows",
+        "Network and Windows",
         net_name,
         about
             .network_mbps
@@ -2101,7 +2101,7 @@ fn done(s: &AppState, scale: f32) -> El {
                 .w_full()
                 .gap(24.0)
                 .child(done_fact(
-                    "Stores & library",
+                    "Stores and library",
                     format!(
                         "{} · {}",
                         count_word(stores_count(s), "store", "stores"),
@@ -2356,14 +2356,14 @@ pub fn view(s: &AppState, scale: f32) -> El {
 
 fn tour_step_icon(icon: TourIcon) -> El {
     match icon {
-        TourIcon::New | TourIcon::ExoAi => icon_sparkles(18.0, FG),
-        TourIcon::Library => icon_library(18.0, FG),
-        TourIcon::Search => icon_search(18.0, FG),
-        TourIcon::Store => icon_store(18.0, FG),
-        TourIcon::Discord => icon_chat(18.0, FG),
-        TourIcon::Music => icon_music(18.0, FG),
-        TourIcon::Devices => icon_mouse(18.0, FG),
-        TourIcon::Settings => icon_settings(18.0, FG),
+        TourIcon::New | TourIcon::ExoAi => icon_sparkles(20.0, FG),
+        TourIcon::Library => icon_library(20.0, FG),
+        TourIcon::Search => icon_search(20.0, FG),
+        TourIcon::Store => icon_store(20.0, FG),
+        TourIcon::Discord => icon_chat(20.0, FG),
+        TourIcon::Music => icon_music(20.0, FG),
+        TourIcon::Devices => icon_mouse(20.0, FG),
+        TourIcon::Settings => icon_settings(20.0, FG),
     }
 }
 
@@ -2394,7 +2394,7 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
     let close_btn = IconBtn::plain(
         "exo-tour-close",
         "Skip tour",
-        icon_close(14.0, fg_secondary()),
+        icon_close(16.0, fg_secondary()),
     )
     .compact()
     .on_press(|s: &mut AppState| s.finish_tour());
@@ -2499,7 +2499,7 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
         actions = actions.child(
             Btn::quiet("exo-tour-back", "Go back")
                 .compact()
-                .icon(icon_chevron_left(14.0, FG))
+                .icon(icon_chevron_left(16.0, FG))
                 .on_press(|s: &mut AppState| s.tour_back()),
         );
     }

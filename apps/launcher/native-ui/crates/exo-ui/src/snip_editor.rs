@@ -1178,10 +1178,10 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
             let active = ed.tab == tab;
             let ic_color = if active { PRIMARY_FG } else { FG };
             let ic = match tab {
-                SnipTab::Crop => icon_scissors(14.0, ic_color),
-                SnipTab::Markup => icon_sparkles(14.0, ic_color),
-                SnipTab::Blur => icon_sliders(14.0, ic_color),
-                SnipTab::Text => icon_notes(14.0, ic_color),
+                SnipTab::Crop => icon_scissors(16.0, ic_color),
+                SnipTab::Markup => icon_sparkles(16.0, ic_color),
+                SnipTab::Blur => icon_sliders(16.0, ic_color),
+                SnipTab::Text => icon_notes(16.0, ic_color),
             };
             Chip::new(key, label, active)
                 .icon(ic)

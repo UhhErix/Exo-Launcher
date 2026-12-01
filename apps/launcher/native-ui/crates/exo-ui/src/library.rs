@@ -604,9 +604,9 @@ fn grid_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, scale: f32) ->
         if transfer.is_none() {
             let starting = s.is_game_held(&game.id) == Some(GameHold::Starting);
             let icon = if !game.installed || game.update_available {
-                icon_download(14.0, PRIMARY_FG)
+                icon_download(16.0, PRIMARY_FG)
             } else {
-                icon_play(14.0, PRIMARY_FG)
+                icon_play(16.0, PRIMARY_FG)
             };
             cover = cover.play(
                 Btn::primary(format!("tile-play-{}", game.id), primary_verb(game))
@@ -675,7 +675,7 @@ fn grid_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, scale: f32) ->
             .inert()
             .fill(if picked { FG } else { header_glass_tint() });
         if picked {
-            badge = badge.child(icon_check(14.0, PRIMARY_FG));
+            badge = badge.child(icon_check(16.0, PRIMARY_FG));
         }
         tile = tile.child(badge);
     }
@@ -1443,7 +1443,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::LibrarySort),
     );
 
-    let more = ToolPill::new("all-games-more-btn", "More", icon_more_horiz(16.0, FG))
+    let more = IconBtn::quiet("all-games-more-btn", "More", icon_more_horiz(16.0, FG))
         .expanded(s.library_more_open)
         .on_press(|s: &mut AppState| {
             let next = !s.library_more_open;
@@ -1451,7 +1451,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
             s.library_more_open = next;
         });
 
-    let add = ToolPill::new("all-games-add-btn", "Add a game", icon_plus(16.0, FG))
+    let add = IconBtn::quiet("all-games-add-btn", "Add a game", icon_plus(16.0, FG))
         .expanded(s.library_add_open)
         .on_press(|s: &mut AppState| s.toggle_library_add());
 
@@ -3454,7 +3454,7 @@ mod tests {
                             Chip::new("kh-chip-active", "Active chip", true).build(),
                             Chip::new("kh-chip-idle", "Idle chip", false).build(),
                             Chip::new("kh-chip-icon", "With icon", false)
-                                .icon(icon_check(13.0, FG))
+                                .icon(icon_check(12.0, FG))
                                 .build(),
                         ])),
                 ],
@@ -3478,10 +3478,10 @@ mod tests {
                     .child(Btn::quiet("kh-btn-sec", "Secondary action").build())
                     .child(Btn::destructive("kh-btn-dng", "Danger action").build())
                     .child(Btn::plain("kh-btn-quiet", "Quiet action").build())
-                    .child(IconBtn::quiet("kh-icon-sec", "Refresh", icon_refresh(14.0, FG)).build())
-                    .child(IconBtn::plain("kh-icon-quiet", "Close", icon_close(14.0, FG)).build())
+                    .child(IconBtn::quiet("kh-icon-sec", "Refresh", icon_refresh(16.0, FG)).build())
+                    .child(IconBtn::plain("kh-icon-quiet", "Close", icon_close(16.0, FG)).build())
                     .child(
-                        IconBtn::primary("kh-icon-pri", "Play", icon_play(14.0, PRIMARY_FG))
+                        IconBtn::primary("kh-icon-pri", "Play", icon_play(16.0, PRIMARY_FG))
                             .build(),
                     )
                     .child(top_tab("kh-tab-on", "Library", true))

@@ -2863,10 +2863,10 @@ pub fn discord_settings_page_badge(page: DiscordSettingsPage) -> &'static str {
     match page {
         DiscordSettingsPage::Account => "Discord · Account",
         DiscordSettingsPage::Profiles => "Discord · Profiles",
-        DiscordSettingsPage::Voice => "Discord · Voice & video",
+        DiscordSettingsPage::Voice => "Discord · Voice and video",
         DiscordSettingsPage::Chat => "Discord · Chat",
         DiscordSettingsPage::Notifications => "Discord · Notifications",
-        DiscordSettingsPage::Privacy => "Discord · Privacy & safety",
+        DiscordSettingsPage::Privacy => "Discord · Privacy and safety",
         DiscordSettingsPage::Keybinds => "Discord · Keybinds",
         DiscordSettingsPage::ConnectedApps => "Discord · Connected apps",
     }

@@ -169,7 +169,7 @@ pub fn artwork_tools(s: &AppState, game: &Game, disabled: bool) -> El {
         } else {
             "Replace cover"
         },
-        Some(icon_upload(14.0, FG)),
+        Some(icon_upload(16.0, FG)),
         disabled || busy,
         false,
         gamepad_focus,
@@ -184,7 +184,7 @@ pub fn artwork_tools(s: &AppState, game: &Game, disabled: bool) -> El {
             } else {
                 "Reset cover"
             },
-            Some(icon_rotate_ccw(14.0, FG)),
+            Some(icon_rotate_ccw(16.0, FG)),
             disabled || busy,
             false,
             gamepad_focus,
@@ -198,7 +198,7 @@ pub fn artwork_tools(s: &AppState, game: &Game, disabled: bool) -> El {
             } else {
                 "Refresh art"
             },
-            Some(icon_refresh(14.0, FG)),
+            Some(icon_refresh(16.0, FG)),
             disabled || busy,
             false,
             gamepad_focus,

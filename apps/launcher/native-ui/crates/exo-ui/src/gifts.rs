@@ -115,7 +115,7 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
             .continuous_corners()
             .center()
             .fill(BG)
-            .child(icon_gift(24.0, fg_secondary()))
+            .child(icon_gift(20.0, fg_secondary()))
     };
 
     let mut copy = col().grow(1.0).min_w(0.0).gap(2.0).child(

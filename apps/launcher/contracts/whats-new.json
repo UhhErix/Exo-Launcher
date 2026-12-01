@@ -1,5 +1,55 @@
 [
   {
+    "version": "4.2.0",
+    "items": [
+      {
+        "icon": "Appearance",
+        "title": "Exo is Stage",
+        "detail": "Library, Store, Discord, Music, Devices, PC and Settings share one quiet look, with Exo's own icons and type."
+      },
+      {
+        "icon": "Info",
+        "title": "The version reads 4.2",
+        "detail": "Settings, What's New, Setup and Installed apps show 4.2, not a beta label."
+      },
+      {
+        "icon": "Settings",
+        "title": "Auto tune leaves your choices",
+        "detail": "Auto tune does not turn back on a setting you turned off."
+      },
+      {
+        "icon": "AntiCheat",
+        "title": "Tuning stays out of protected games",
+        "detail": "A security option that could touch a game with anti-cheat stays off, and Exo says why."
+      },
+      {
+        "icon": "Mouse",
+        "title": "More mice show up",
+        "detail": "Devices lists mice from the vendors the bundled drivers already support."
+      },
+      {
+        "icon": "Monitor",
+        "title": "V-Sync stays on unless the game is listed",
+        "detail": "Forza Horizon 5 and other competitive games keep V-Sync on unless the title is on the no-limit list. A limit you set yourself stays."
+      },
+      {
+        "icon": "Record",
+        "title": "The counter stays on the game",
+        "detail": "The frame counter stays on the screen the game is using, and achievement banners show the whole message."
+      },
+      {
+        "icon": "Calibrate",
+        "title": "A switch that is on fills grey",
+        "detail": "A switch that is on fills grey. Camera and screen share are the only ones that turn white."
+      },
+      {
+        "icon": "Library",
+        "title": "Labels say and",
+        "detail": "Setup, boot and Discord labels say and. All games More and Add a game are icon buttons."
+      }
+    ]
+  },
+  {
     "version": "4.1.0",
     "items": [
       {

@@ -34,7 +34,7 @@ fn picker_pop_transition() -> Transition {
 
 pub const UNICODE_EMOJI_GROUPS: &[(&str, &[(&str, &str)])] = &[
     (
-        "Smileys & People",
+        "Smileys and people",
         &[
             ("grinning", "😀"),
             ("joy", "😂"),
@@ -67,7 +67,7 @@ pub const UNICODE_EMOJI_GROUPS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "Nature & Animals",
+        "Nature and animals",
         &[
             ("fire", "🔥"),
             ("sparkles", "✨"),
@@ -88,7 +88,7 @@ pub const UNICODE_EMOJI_GROUPS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "Food & Drink",
+        "Food and drink",
         &[
             ("pizza", "🍕"),
             ("hamburger", "🍔"),
@@ -105,7 +105,7 @@ pub const UNICODE_EMOJI_GROUPS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "Activities & Objects",
+        "Activities and objects",
         &[
             ("video_game", "🎮"),
             ("trophy", "🏆"),
@@ -3024,7 +3024,7 @@ pub fn slash_command_form(s: &AppState) -> Option<El> {
             Btn::quiet(format!("dc-cmd-add-{}", opt.name), opt.name.clone())
                 .aria_label(format!("Add {}", opt.name))
                 .compact()
-                .icon(icon_plus(10.0, FG))
+                .icon(icon_plus(12.0, FG))
                 .on_press(move |s: &mut AppState| {
                     if let Some(ref mut c) = s.discord.chat.apps.active_command {
                         c.used_options.push(name_c.clone());
@@ -3274,7 +3274,7 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .color(fg_secondary()),
             );
         if burst {
-            tab = tab.child(icon_star_filled(10.0, FG));
+            tab = tab.child(icon_star_filled(12.0, FG));
         }
         if active {
             tab = tab.autofocus();
