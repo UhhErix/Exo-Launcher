@@ -332,6 +332,93 @@ fn controls_column(s: &Gallery) -> El {
                     .build(),
             ),
         )
+        .child(badges_row())
+        .child(toggles_row(ground))
+}
+
+fn toggles_row(ground: Ground) -> El {
+    use crate::icons::{
+        icon_pin, icon_pin_filled, icon_screen_share, icon_screen_share_filled, icon_video,
+        icon_video_filled,
+    };
+    row()
+        .key("g-toggles")
+        .gap(CONTROL_GAP)
+        .center_y()
+        .child(
+            IconBtn::quiet("g-toggle-cam-off", "Camera", icon_video(16.0, FG))
+                .checked(false)
+                .ground(ground)
+                .build(),
+        )
+        .child(
+            IconBtn::quiet("g-toggle-cam-on", "Camera", icon_video(16.0, FG))
+                .checked_icon(icon_video_filled(16.0, FG))
+                .checked(true)
+                .selected_look()
+                .ground(ground)
+                .build(),
+        )
+        .child(
+            IconBtn::quiet(
+                "g-toggle-share-on",
+                "Share screen",
+                icon_screen_share(16.0, FG),
+            )
+            .checked_icon(icon_screen_share_filled(16.0, FG))
+            .checked(true)
+            .selected_look()
+            .ground(ground)
+            .build(),
+        )
+        .child(
+            Btn::quiet("g-toggle-pin-off", "Pinned")
+                .icon(icon_pin(16.0, FG))
+                .checked(false)
+                .ground(ground)
+                .build(),
+        )
+        .child(
+            Btn::quiet("g-toggle-pin-on", "Pinned")
+                .icon(icon_pin(16.0, FG))
+                .checked_icon(icon_pin_filled(16.0, FG))
+                .checked(true)
+                .selected_look()
+                .ground(ground)
+                .build(),
+        )
+}
+
+fn badges_row() -> El {
+    use crate::badge::{
+        count_pill_on, live_tag, quick_action, quick_bar, quick_bar_divider, unread_dot_on,
+    };
+    row()
+        .key("g-badges")
+        .gap(14.0)
+        .center_y()
+        .child(count_pill_on(3, BG))
+        .child(unread_dot_on(BG))
+        .child(live_tag())
+        .child(
+            quick_bar("g-quick-bar", "Message actions")
+                .child(quick_action(
+                    "g-qa-react",
+                    "Add reaction",
+                    crate::icons::icon_smile(16.0, FG),
+                ))
+                .child(quick_bar_divider())
+                .child(quick_action(
+                    "g-qa-reply",
+                    "Reply",
+                    crate::icons::icon_reply(16.0, FG),
+                ))
+                .child(quick_action(
+                    "g-qa-more",
+                    "More",
+                    crate::icons::icon_more_horiz(16.0, FG),
+                )),
+        )
 }
 
 fn page_column(s: &Gallery) -> El {

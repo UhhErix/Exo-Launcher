@@ -1,9 +1,9 @@
+use crate::discord::DcFocus;
 use crate::state::AppState;
 use exo_kit::{
-    FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT, RADIUS_SMALL, ROW_PRESS_SCALE,
-    fg_secondary, fg_tertiary, focus_ring_color, hover_fill, md_code_bg, md_mention_bg,
-    md_mention_fg, md_quote_bar, md_spoiler_hidden_bg, placeholder_fill, pressed_fill, type_body,
-    type_detail, type_label, type_section, type_title,
+    FG, MOTION_IN, MOTION_OUT, RADIUS_SMALL, ROW_PRESS_SCALE, fg_secondary, fg_tertiary,
+    hover_fill, md_code_bg, md_mention_bg, md_mention_fg, md_quote_bar, md_spoiler_hidden_bg,
+    placeholder_fill, pressed_fill, type_body, type_detail, type_label, type_section, type_title,
 };
 pub(crate) use exo_kit::{md_code_block_bg, md_code_fg, md_link_fg as link_fg};
 use exo_rpc::DiscordUser;
@@ -37,19 +37,88 @@ pub(crate) struct ResolvedRole<'a> {
     pub color: Option<Color>,
 }
 
-pub(crate) fn lift_accent_color(c: Color) -> Color {
-    let luma = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-    let min_luma = 0.48;
-    if luma >= min_luma {
-        return Color { a: 1.0, ..c };
+fn encode(v: f32) -> f32 {
+    if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
     }
-    let t = ((min_luma - luma) / (1.0 - luma).max(0.001)).clamp(0.0, 1.0);
+}
+
+fn decode(v: f32) -> f32 {
+    if v <= 0.040_45 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+pub(crate) fn over(top: Color, under: Color) -> Color {
+    let mix = |t: f32, u: f32| decode(encode(u) + (encode(t) - encode(u)) * top.a);
     Color {
+        r: mix(top.r, under.r),
+        g: mix(top.g, under.g),
+        b: mix(top.b, under.b),
+        a: 1.0,
+    }
+}
+
+pub(crate) fn luminance(c: Color) -> f32 {
+    0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+}
+
+pub(crate) fn contrast(a: Color, b: Color) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+pub(crate) fn name_grounds() -> [(&'static str, Color); 6] {
+    let void = exo_kit::BG;
+    let row = over(exo_kit::hover_fill(), void);
+    let smoke = over(exo_kit::smoke_still(), void);
+    [
+        ("Void", void),
+        ("filled row", row),
+        ("selected row", over(exo_kit::selected_fill(), void)),
+        ("Smoke", smoke),
+        ("mention pill", over(md_mention_bg(), void)),
+        ("mention pill on a filled row", over(md_mention_bg(), row)),
+    ]
+}
+
+const NAME_CONTRAST: f32 = 4.5;
+
+pub(crate) fn lift_accent_color(c: Color) -> Color {
+    let c = Color {
+        r: c.r.clamp(0.0, 1.0),
+        g: c.g.clamp(0.0, 1.0),
+        b: c.b.clamp(0.0, 1.0),
+        a: 1.0,
+    };
+    let brightest = name_grounds()
+        .into_iter()
+        .map(|(_, g)| g)
+        .max_by(|a, b| luminance(*a).total_cmp(&luminance(*b)))
+        .unwrap_or(exo_kit::BG);
+    let toward_white = |t: f32| Color {
         r: c.r + (1.0 - c.r) * t,
         g: c.g + (1.0 - c.g) * t,
         b: c.b + (1.0 - c.b) * t,
         a: 1.0,
+    };
+    if contrast(c, brightest) >= NAME_CONTRAST {
+        return c;
     }
+    let (mut lo, mut hi) = (0.0_f32, 1.0_f32);
+    for _ in 0..24 {
+        let mid = (lo + hi) * 0.5;
+        if contrast(toward_white(mid), brightest) >= NAME_CONTRAST {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    toward_white(hi)
 }
 
 fn format_discord_timestamp(
@@ -376,8 +445,11 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
                                 out.plain.push_str(label);
                                 out.plain.push(' ');
                                 let end = out.plain.len();
+                                let role_color = (cx.role_lookup)(&format!("@{uid}"))
+                                    .and_then(|r| r.color)
+                                    .map(lift_accent_color);
                                 let mut sp = Span::new(start, end).bg(md_mention_bg(), 2.0);
-                                sp.color = Some(md_mention_fg());
+                                sp.color = Some(role_color.unwrap_or_else(md_mention_fg));
                                 sp.weight = Some(560.0);
                                 out.spans.push(sp);
                                 i = i + 2 + close_rel;
@@ -389,7 +461,7 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
                                 let start = out.plain.len();
                                 let resolved = (cx.role_lookup)(rid);
                                 let (bg, fg) = match resolved.and_then(|r| r.color) {
-                                    Some(c) => (c.alpha(0.14), lift_accent_color(c)),
+                                    Some(c) => (md_mention_bg(), lift_accent_color(c)),
                                     None => (md_mention_bg(), md_mention_fg()),
                                 };
                                 if let Some(r) = resolved.filter(|r| !r.name.is_empty()) {
@@ -802,7 +874,7 @@ fn render_inline_text<'a>(
             .press_scale(ROW_PRESS_SCALE)
             .hover_motion(MOTION_IN, MOTION_OUT)
             .motion(MOTION_OUT)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_SMALL)
             .hit()
             .press_on_down()
             .on_press(move |s: &mut AppState| {
@@ -1285,6 +1357,54 @@ mod tests {
     }
 
     #[test]
+    fn every_role_colour_reads_at_4_5_to_1_and_user_mentions_wear_it() {
+        for raw in [
+            0x000000, 0x1a2b5c, 0x5865f2, 0xed4245, 0x206694, 0x992d22, 0x7f8c8d, 0x0000ff,
+            0x0c0c0c,
+        ] {
+            let c = lift_accent_color(hex(raw, 1.0));
+            for (ground, g) in name_grounds() {
+                assert!(
+                    contrast(c, g) >= 4.5,
+                    "{raw:06x} lifted to {c:?} reads at {} on {ground}",
+                    contrast(c, g)
+                );
+            }
+            assert_eq!(
+                crate::discord::role_ink(Some(&format!("#{raw:06x}"))),
+                Some(c),
+                "member names and chat authors use the same lift as mentions"
+            );
+        }
+        for readable in [0xf1c40f, 0x2ecc71, 0xffffff] {
+            assert_eq!(
+                lift_accent_color(hex(readable, 1.0)),
+                hex(readable, 1.0),
+                "{readable:06x} already reads, so it keeps its color"
+            );
+        }
+        let lifted = lift_accent_color(hex(0x5865f2, 1.0));
+        assert!(
+            contrast(lifted, name_grounds()[5].1) < 5.2,
+            "the lift stops near 4.5:1 rather than washing the color out: {lifted:?}"
+        );
+        let role_color = hex(0x992d22, 1.0);
+        let no_ch = |_: &str| None;
+        let lookup = |id: &str| {
+            (id == "@42").then_some(ResolvedRole {
+                name: "",
+                color: Some(role_color),
+            })
+        };
+        let parsed = parse_inline_with_lookup("hi <@42> and <@43>", &[], &no_ch, &lookup, false);
+        let colors: Vec<Option<Color>> = parsed.spans.iter().map(|sp| sp.color).collect();
+        assert_eq!(
+            colors,
+            vec![Some(lift_accent_color(role_color)), Some(md_mention_fg())]
+        );
+    }
+
+    #[test]
     fn role_mentions_resolve_name_and_lifted_color() {
         let role_color = hex(0x1a2b5c, 1.0);
         let no_ch = |_: &str| None;
@@ -1310,9 +1430,8 @@ mod tests {
             .find(|sp| sp.start as usize == squad_start)
             .expect("squad role span");
         let fg = squad_span.color.expect("role fg");
-        let luma = 0.2126 * fg.r + 0.7152 * fg.g + 0.0722 * fg.b;
-        assert!(luma >= 0.47, "lifted role mention luminance was {luma}");
-        assert_eq!(squad_span.bg, Some(role_color.alpha(0.14)));
+        assert_eq!(squad_span.bg, Some(md_mention_bg()));
+        assert!(contrast(fg, over(md_mention_bg(), exo_kit::BG)) >= 4.5);
 
         let fallback_start = parsed.plain.find(" @role ").unwrap();
         let fallback_span = parsed

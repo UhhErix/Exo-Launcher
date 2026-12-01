@@ -2053,25 +2053,7 @@ fn chat_page(s: &AppState) -> Vec<Group> {
     let streamer = ext.streamer_mode;
     let reduce_motion = ext.reduce_motion;
 
-    let layout_val = s
-        .settings
-        .discord_layout
-        .as_deref()
-        .unwrap_or("exo")
-        .to_string();
-
     vec![
-        group(
-            "Layout",
-            vec![choice(
-                "dc-set-layout",
-                "Server bar layout",
-                Some("Switch between Exo’s top server bar and classic Discord’s left server rail."),
-                layout_val,
-                vec![("exo".into(), "Exo"), ("classic".into(), "Classic Discord")],
-                |s, v: String| s.set_discord_layout(&v),
-            )],
-        ),
         group(
             "Messages",
             vec![
@@ -3011,7 +2993,7 @@ fn settings_modal(s: &AppState) -> El {
                 .py(SETTINGS_ROW_PAD_Y)
                 .gap(12.0)
                 .radius(RADIUS_COVER)
-                .fill(bad().alpha(0.14))
+                .fill(exo_kit::control_fill_raised())
                 .justify_between()
                 .center_y()
                 .child(
@@ -3128,7 +3110,7 @@ pub fn custom_status_modal(s: &AppState) -> El {
     );
     actions.push(
         Btn::primary("dc-cstatus-save", "Save")
-            .icon(icon_check(14.0, PRIMARY_FG))
+            .icon(icon_check(16.0, PRIMARY_FG))
             .on_press(|s: &mut AppState| s.save_discord_custom_status_ext(false)),
     );
 
@@ -3529,7 +3511,7 @@ mod tests {
     }
 
     #[test]
-    fn discord_layout_and_message_display_controls_are_distinct_and_dead_controls_removed() {
+    fn message_display_stays_and_dead_display_controls_are_gone() {
         let mut s = AppState::with_demo_games();
         s.room = Room::Discord;
         s.discord.settings_open = true;
@@ -3545,23 +3527,24 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        for removed in ["dc-set-font", "dc-set-zoom"] {
+        for removed in [
+            "dc-set-font",
+            "dc-set-zoom",
+            "dc-set-layout-0",
+            "dc-set-layout-1",
+        ] {
             assert!(
                 rt.find(removed).is_none(),
                 "dead display control {removed} must be removed"
             );
         }
         let a11y = rt.a11y_json();
-        assert!(a11y.contains("Server bar layout"));
+        assert!(
+            !a11y.contains("Server bar layout"),
+            "the server bar layout choice is gone: servers always sit in the left rail"
+        );
         assert!(a11y.contains("Message display"));
-        assert!(rt.find("dc-set-layout-1").is_some());
         assert!(rt.find("dc-set-density-1").is_some());
-
-        let (lx, ly) = rt.find("dc-set-layout-1").expect("classic layout chip");
-        rt.pointer_down(lx, ly);
-        rt.pointer_up(lx, ly);
-        rt.frame(2.0 / 60.0);
-        assert_eq!(rt.state.settings.discord_layout.as_deref(), Some("classic"));
         assert!(!rt.state.discord.chat_compact);
 
         let (scroll, _) = rt.presented("dc-set-scroll").expect("settings scroll");
@@ -3586,7 +3569,6 @@ mod tests {
         rt.pointer_up(dx, dy);
         rt.frame(3.0 / 60.0);
         assert!(rt.state.discord.chat_compact);
-        assert_eq!(rt.state.settings.discord_layout.as_deref(), Some("classic"));
 
         rt.update(|st, _| st.discord.settings_page = DiscordSettingsPage::Profiles);
         rt.frame(4.0 / 60.0);
@@ -3625,10 +3607,6 @@ mod tests {
             chat,
             (1920.0, 2600.0),
             vec![
-                (
-                    "dc-set-layout-1",
-                    Box::new(|s| format!("{:?}", s.settings.discord_layout)),
-                ),
                 (
                     "dc-set-inline-embed",
                     Box::new(|s| s.discord.settings_ext.user.inline_embed_media.to_string()),

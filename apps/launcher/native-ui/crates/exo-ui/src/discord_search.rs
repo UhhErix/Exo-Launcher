@@ -1,3 +1,4 @@
+use crate::discord::DcFocus;
 use crate::discord::avatar_box;
 use crate::discord_chat_state::{
     ChatDrawer, InboxTab, SearchChip, SearchFilterKey, SearchSort, discord_deeplink_target,
@@ -6,11 +7,10 @@ use crate::discord_md;
 use crate::discord_threads::{dc_drawer_transition, dc_scroll_fade, dc_window_bounds};
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, MOTION_IN, MOTION_OUT,
-    PRESS_SCALE, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, bad,
-    chip_row, fg_secondary, focus_ring_color, good, hover_fill, icon_bookmark, icon_check,
-    icon_close, icon_filter, icon_hash, icon_pin, icon_search, on_art_fill, placeholder_fill,
-    pressed_fill, type_detail, type_label, type_section,
+    BG, Btn, Chip, FG, IconBtn, MOTION_IN, MOTION_OUT, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL,
+    RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, bad, chip_row, fg_secondary, good, hover_fill,
+    icon_bookmark, icon_check, icon_close, icon_filter, icon_hash, icon_pin, icon_search,
+    placeholder_fill, pressed_fill, type_detail, type_label, type_section,
 };
 use exo_rpc::{DiscordMessage, DiscordPlaceRef};
 use rune::{Cursor, El, Key, ScrollSpec, col, edit_access, el, row, text, text_input};
@@ -199,7 +199,7 @@ pub fn pins_drawer(s: &AppState, scale: f32) -> El {
                 .justify_between()
                 .center_y()
                 .child(
-                    row().gap(6.0).center_y().child(icon_pin(13.0, FG)).child(
+                    row().gap(6.0).center_y().child(icon_pin(16.0, FG)).child(
                         text(format!("Pinned · {}", s.discord.chat.pins.len()))
                             .font(type_section())
                             .color(FG),
@@ -210,7 +210,7 @@ pub fn pins_drawer(s: &AppState, scale: f32) -> El {
                         "dc-drawer-close".into(),
                         "Close drawer",
                         false,
-                        icon_close(13.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
                     .on_press(|s: &mut AppState| s.discord.chat.drawer = ChatDrawer::None),
                 ),
@@ -239,7 +239,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                 row()
                     .gap(6.0)
                     .center_y()
-                    .child(icon_search(13.0, FG))
+                    .child(icon_search(16.0, FG))
                     .child(text("Search").font(type_section()).color(FG)),
             )
             .child(
@@ -253,7 +253,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                             icon_filter(
                                 13.0,
                                 if s.discord.chat.search.show_filters {
-                                    good()
+                                    FG
                                 } else {
                                     fg_secondary()
                                 },
@@ -269,7 +269,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                             "dc-drawer-close".into(),
                             "Close drawer",
                             false,
-                            icon_close(13.0, fg_secondary()),
+                            icon_close(16.0, fg_secondary()),
                         )
                         .on_press(|s: &mut AppState| s.discord.chat.drawer = ChatDrawer::None),
                     ),
@@ -279,20 +279,24 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
     header_bar = header_bar.child(
         row()
             .w_full()
-            .h(34.0)
-            .px(10.0)
-            .gap(6.0)
+            .h(exo_kit::CONTROL_H)
+            .px(14.0)
+            .gap(9.0)
             .center_y()
-            .radius(RADIUS_SMALL)
-            .fill(on_art_fill())
+            .radius(RADIUS_PILL)
+            .fill(exo_kit::control_fill())
+            .child(exo_kit::icon_search(16.0, exo_kit::fg_tertiary()))
             .child(
-                text_input(&s.discord.chat.search_input, type_detail())
+                text_input(&s.discord.chat.search_input, exo_kit::type_control())
                     .key("dc-chat-search-input")
                     .label("Search messages")
                     .grow(1.0)
                     .single_line()
                     .color(FG)
-                    .placeholder("Search or use has:, pinned:, before:…", fg_secondary())
+                    .placeholder(
+                        "Search or use has:, pinned:, before:…",
+                        exo_kit::fg_tertiary(),
+                    )
                     .on_edit(edit_access(|s: &mut AppState| {
                         &mut s.discord.chat.search_input
                     }))
@@ -330,7 +334,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                             .role("button")
                             .label_static("Remove filter")
                             .focusable(true)
-                            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                            .dc_focus(RADIUS_PILL)
                             .size(24.0, 24.0)
                             .radius(RADIUS_PILL)
                             .hover(hover_fill())
@@ -504,10 +508,13 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
             if offset > 0 {
                 let prev = offset.saturating_sub(25);
                 pager = pager.child(
-                    Btn::quiet("dc-search-prev", "Previous")
-                        .compact()
-                        .disabled(s.discord.chat.search_loading)
-                        .on_press(move |s: &mut AppState| s.set_search_offset(prev)),
+                    IconBtn::quiet(
+                        "dc-search-prev",
+                        "Previous page",
+                        exo_kit::icon_chevron_left(16.0, FG),
+                    )
+                    .disabled(s.discord.chat.search_loading)
+                    .on_press(move |s: &mut AppState| s.set_search_offset(prev)),
                 );
             } else {
                 pager = pager.child(el());
@@ -520,10 +527,13 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
             if offset + 25 < total {
                 let next = offset + 25;
                 pager = pager.child(
-                    Btn::quiet("dc-search-next", "Next")
-                        .compact()
-                        .disabled(s.discord.chat.search_loading)
-                        .on_press(move |s: &mut AppState| s.set_search_offset(next)),
+                    IconBtn::quiet(
+                        "dc-search-next",
+                        "Next page",
+                        exo_kit::icon_chevron_right(16.0, FG),
+                    )
+                    .disabled(s.discord.chat.search_loading)
+                    .on_press(move |s: &mut AppState| s.set_search_offset(next)),
                 );
             } else {
                 pager = pager.child(el());
@@ -623,7 +633,7 @@ pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
                         "dc-inbox-close".into(),
                         "Close inbox",
                         false,
-                        icon_close(13.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
                     .on_press(|s: &mut AppState| s.discord.inbox_open = false),
                 ),
@@ -715,7 +725,7 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
                     .role("button")
                     .label(item.body.clone().unwrap_or_else(|| "Notification".into()))
                     .focusable(true)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(RADIUS_COVER)
                     .hover(hover_fill())
                     .press(pressed_fill())
                     .hover_motion(MOTION_IN, MOTION_OUT)
@@ -790,7 +800,7 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                             format!("dc-un-gread-{gid}"),
                             "Mark server read",
                             false,
-                            icon_check(13.0, fg_secondary()),
+                            icon_check(16.0, fg_secondary()),
                         )
                         .on_press(move |s: &mut AppState| s.mark_unread_server_read(&gid_read)),
                     ),
@@ -817,11 +827,7 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                     .role("button")
                                     .label(ch.name.clone())
                                     .focusable(true)
-                                    .focus_ring(
-                                        FOCUS_RING_WIDTH,
-                                        FOCUS_RING_OFFSET,
-                                        focus_ring_color(),
-                                    )
+                                    .dc_focus(RADIUS_SMALL)
                                     .min_h(28.0)
                                     .px(6.0)
                                     .gap(5.0)
@@ -840,7 +846,7 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                         s.open_discord_guild(&gid_open);
                                         s.open_discord_channel(&cid_open);
                                     })
-                                    .child(icon_hash(13.0, fg_secondary()))
+                                    .child(icon_hash(16.0, fg_secondary()))
                                     .child(text(ch.name.clone()).font(type_detail()).color(FG)),
                             )
                             .child(
@@ -867,7 +873,7 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                 .role("button")
                                 .label(m.display_name().to_string())
                                 .focusable(true)
-                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                                .dc_focus(RADIUS_SMALL)
                                 .w_full()
                                 .min_h(28.0)
                                 .gap(6.0)
@@ -1098,8 +1104,12 @@ fn inbox_saved_list(s: &AppState, reminders: bool, scale: f32) -> El {
                     row()
                         .gap(5.0)
                         .center_y()
-                        .child(icon_bookmark(11.0, good()))
-                        .child(text(format!("Due {due}")).font(type_label()).color(good())),
+                        .child(icon_bookmark(11.0, FG))
+                        .child(
+                            text(format!("Due {due}"))
+                                .font(type_label())
+                                .color(fg_secondary()),
+                        ),
                 );
             }
             block = block.child(result_message_card(

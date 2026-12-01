@@ -355,11 +355,13 @@ pub(crate) fn hero_lockup_slot_size(window_width: f32) -> (f32, f32) {
 
 fn identity(s: &AppState, game: &Game, scale: f32) -> El {
     let (slot_w, slot_h) = hero_lockup_slot_size(s.chrome.top_bar_width);
-    let ready_logo = s.logo_image(game, scale).filter(|img| {
-        img.is_ready()
-            && img.error().is_none()
-            && img.size().is_some_and(|[pw, ph]| pw > 0 && ph > 0)
-    });
+    let ready_logo = s
+        .logo_image(game, scale, s.current_cache_room())
+        .filter(|img| {
+            img.is_ready()
+                && img.error().is_none()
+                && img.size().is_some_and(|[pw, ph]| pw > 0 && ph > 0)
+        });
     let slot = col()
         .key("gp-hero-lockup")
         .w(slot_w)
@@ -1770,7 +1772,9 @@ mod tests {
             1.0,
         );
         s.image_cache = Some(cache);
-        let resolved = s.logo_image(&s.games[0], 1.0).expect("resolved light logo");
+        let resolved = s
+            .logo_image(&s.games[0], 1.0, s.current_cache_room())
+            .expect("resolved light logo");
         assert_eq!(resolved.id(), expected_id);
     }
 

@@ -210,6 +210,7 @@ pub struct SearchField<'a> {
     clear_label: String,
     width: Option<f32>,
     ground: Ground,
+    autofocus: bool,
 }
 
 impl<'a> SearchField<'a> {
@@ -223,11 +224,17 @@ impl<'a> SearchField<'a> {
             clear_label: "Clear search".into(),
             width: None,
             ground: Ground::current(),
+            autofocus: false,
         }
     }
 
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    pub fn autofocus(mut self) -> Self {
+        self.autofocus = true;
         self
     }
 
@@ -284,7 +291,7 @@ impl<'a> SearchField<'a> {
             .placeholder
             .clone()
             .unwrap_or_else(|| self.label.clone());
-        text_input(
+        let input = text_input(
             self.edit,
             rune::TextStyle {
                 weight: 500.0,
@@ -297,7 +304,12 @@ impl<'a> SearchField<'a> {
         .min_w(0.0)
         .single_line()
         .color(FG)
-        .placeholder(placeholder, self.ground.muted_ink())
+        .placeholder(placeholder, self.ground.muted_ink());
+        if self.autofocus {
+            input.autofocus()
+        } else {
+            input
+        }
     }
 
     fn clear_key_name(&self) -> String {
@@ -594,6 +606,7 @@ pub struct Tabs<S: 'static> {
     key: String,
     label: String,
     items: Vec<(String, String, Option<String>)>,
+    attention: Vec<String>,
     selected: String,
     hairline: bool,
     on_pick: PickCb<S>,
@@ -610,6 +623,7 @@ impl<S: 'static> Tabs<S> {
             key: key.into(),
             label: label.into(),
             items: Vec::new(),
+            attention: Vec::new(),
             selected: selected.into(),
             hairline: true,
             on_pick: Rc::new(on_pick),
@@ -632,6 +646,23 @@ impl<S: 'static> Tabs<S> {
         self
     }
 
+    pub fn tab_attention(
+        mut self,
+        value: impl Into<String>,
+        label: impl Into<String>,
+        count: i64,
+    ) -> Self {
+        let value = value.into();
+        if count > 0 {
+            self.attention.push(value.clone());
+            self.items
+                .push((value, label.into(), Some(crate::badge::count_text(count))));
+        } else {
+            self.items.push((value, label.into(), None));
+        }
+        self
+    }
+
     pub fn hairline(mut self, on: bool) -> Self {
         self.hairline = on;
         self
@@ -639,9 +670,11 @@ impl<S: 'static> Tabs<S> {
 
     pub fn build(self) -> El {
         let key = self.key;
+        let attention = self.attention;
         let tabs = self.items.into_iter().map(|(value, label, count)| {
             let on = value == self.selected;
             let pick = Rc::clone(&self.on_pick);
+            let urgent = attention.contains(&value);
             let picked = value.clone();
             let tab = row()
                 .key(format!("{key}-{value}"))
@@ -665,12 +698,16 @@ impl<S: 'static> Tabs<S> {
                     fg_secondary()
                 }))
                 .children(count.map(|c| {
-                    text(c)
-                        .font(rune::TextStyle {
-                            weight: 500.0,
-                            ..type_row_title()
-                        })
-                        .color(fg_tertiary())
+                    if urgent {
+                        crate::badge::count_pill_words(c)
+                    } else {
+                        text(c)
+                            .font(rune::TextStyle {
+                                weight: 500.0,
+                                ..type_row_title()
+                            })
+                            .color(fg_tertiary())
+                    }
                 }))
                 .children(on.then(|| {
                     el().pin(Some(0.0), None, Some(0.0), Some(0.0))

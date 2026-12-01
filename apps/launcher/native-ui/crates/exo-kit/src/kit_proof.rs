@@ -185,6 +185,143 @@ fn icon_buttons_always_carry_their_name_as_a_tooltip() {
 }
 
 #[derive(Default)]
+struct ToggleProbe {
+    on: bool,
+}
+
+fn toggle_view(s: &ToggleProbe, cx: &mut Cx<ToggleProbe>) -> El {
+    cx.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
+    row()
+        .w_full()
+        .h_full()
+        .fill(BG)
+        .padding(24.0)
+        .gap(8.0)
+        .child(
+            IconBtn::quiet("tg-icon", "Camera", crate::icons::icon_video(16.0, FG))
+                .checked_icon(crate::icons::icon_video_filled(16.0, FG).key("tg-icon-twin"))
+                .selected_look()
+                .checked(s.on)
+                .on_press(|st: &mut ToggleProbe| st.on = !st.on),
+        )
+        .child(
+            IconBtn::plain(
+                "tg-state-only",
+                "Favorite",
+                crate::icons::icon_star(16.0, warn()),
+            )
+            .checked(s.on)
+            .build(),
+        )
+        .child(
+            Btn::quiet("tg-quiet-state-only", "Saved")
+                .icon(crate::icons::icon_check(16.0, good()).key("tg-saved-glyph"))
+                .checked(s.on)
+                .build(),
+        )
+        .child(
+            Btn::quiet("tg-btn", "Pinned")
+                .icon(crate::icons::icon_pin(16.0, FG))
+                .selected_look()
+                .checked(s.on)
+                .build(),
+        )
+}
+
+#[test]
+fn a_checked_quiet_control_draws_selected_with_its_filled_twin() {
+    let mut rt = runtime(ToggleProbe::default(), toggle_view, (400.0, 120.0));
+    assert_eq!(
+        fill_of(&rt, "tg-icon"),
+        control_fill(),
+        "off is the quiet fill"
+    );
+    assert_eq!(fill_of(&rt, "tg-btn"), control_fill());
+    assert!(
+        rt.presented("tg-icon-twin").is_none(),
+        "off draws the outline icon"
+    );
+    let (x, y) = rt.find("tg-icon").expect("toggle");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    let mut t = 1.0;
+    settle_at(&mut rt, &mut t);
+    assert!(rt.state.on);
+    assert_eq!(fill_of(&rt, "tg-icon"), FG, "on is the white selected fill");
+    assert_eq!(fill_of(&rt, "tg-btn"), FG);
+    assert_eq!(
+        fill_of(&rt, "tg-state-only"),
+        TRANSPARENT,
+        "checked without selected_look is state only"
+    );
+    assert_eq!(fill_of(&rt, "tg-quiet-state-only"), control_fill());
+    let saved = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("tg-saved-glyph"))
+        .expect("saved glyph");
+    assert_eq!(
+        saved.text_color,
+        Some(good()),
+        "a caller's icon color is kept"
+    );
+    let twin = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("tg-icon-twin"))
+        .expect("on draws the filled twin");
+    assert_eq!(
+        twin.text_color,
+        Some(PRIMARY_FG),
+        "the glyph turns black on white"
+    );
+    let label = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.role == "text")
+        .find(|e| e.text.as_deref() == Some("Pinned"))
+        .expect("label");
+    assert_eq!(label.text_color, Some(PRIMARY_FG));
+    let a11y = rt.a11y_json();
+    assert!(
+        a11y.contains(r##""p":"#0/tg-icon","pr":"true""##),
+        "a checked toggle reports pressed: {a11y}"
+    );
+    rt.pointer_move(x, y);
+    settle_at(&mut rt, &mut t);
+    let hovered = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("tg-icon"))
+        .expect("toggle");
+    assert!(hovered.hover > 0.5, "an on control still answers hover");
+    rt.pointer_move(390.0, 110.0);
+    let focused_on = |rt: &Runtime<ToggleProbe>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("tg-icon"))
+            .expect("toggle")
+    };
+    for _ in 0..4 {
+        let now = focused_on(&rt);
+        if now.focused && now.focus_visible {
+            break;
+        }
+        rt.key(KeyEvent {
+            key: Key::Tab,
+            mods: Mods::default(),
+        });
+        settle_at(&mut rt, &mut t);
+    }
+    let focused = focused_on(&rt);
+    assert!(
+        focused.focused && focused.focus_visible,
+        "keyboard focus shows its ring"
+    );
+    assert_eq!(focused.fill, FG, "focus keeps the selected fill");
+}
+
+#[derive(Default)]
 struct ChipProbe {
     picked: usize,
 }
@@ -414,6 +551,75 @@ fn switch_is_44_by_26_and_disabled_never_fires() {
     assert_eq!(format!("{:?}", node("Standard").toggled()), "Some(True)");
     assert!(!node("Standard").is_disabled());
     assert!(node("Locked").is_disabled());
+}
+
+fn room_menu_entries(n: usize) -> Vec<MenuEntry<usize>> {
+    let mut entries = vec![MenuEntry::item(
+        MenuItem::new("rm-sub", "More").submenu(
+            (0..n)
+                .map(|i| MenuEntry::item(MenuItem::new(format!("rs-{i}"), format!("Sub {i}"))))
+                .collect(),
+        ),
+    )];
+    for i in 0..n {
+        if i % 5 == 4 {
+            entries.push(MenuEntry::Separator);
+        }
+        entries.push(MenuEntry::item(MenuItem::new(
+            format!("rm-{i}"),
+            format!("Item {i}"),
+        )));
+    }
+    entries
+}
+
+fn room_menu_view(n: &usize, _: &mut Cx<usize>) -> El {
+    let _room = crate::menu::MenuRoomScope::enter(48.0, 652.0);
+    el().w_full()
+        .h_full()
+        .fill(BG)
+        .key("room-row")
+        .child(
+            el().key("room-anchor")
+                .absolute(600.0, 560.0)
+                .size(10.0, 10.0),
+        )
+        .children(context_menu_layers(ContextMenuSpec {
+            id: "room".into(),
+            anchor: MenuAnchor::Point(600.0, 560.0),
+            width: 220.0,
+            open_submenu: Some(0),
+            return_focus: None,
+            gamepad_focus: false,
+            entries: room_menu_entries(*n),
+            on_dismiss: Rc::new(|_: &mut usize, _| {}),
+            on_submenu: Rc::new(|_: &mut usize, _, _| {}),
+        }))
+}
+
+#[test]
+fn menu_height_is_exact_and_a_room_scope_keeps_menus_and_submenus_inside_it() {
+    for n in [4usize, 9, 30] {
+        let rt = runtime(n, room_menu_view, (1040.0, 660.0));
+        let (menu, _) = rt.presented("room-menu").expect("menu");
+        let entries = room_menu_entries(n);
+        let want = crate::menu::menu_height(&entries);
+        if want <= 652.0 - 48.0 {
+            assert!(
+                (menu[3] - want).abs() <= 0.5,
+                "{n} entries: estimated {want}, laid out {}",
+                menu[3]
+            );
+        }
+        for key in ["room-menu", "room-submenu"] {
+            let (r, _) = rt.presented(key).unwrap_or_else(|| panic!("{key}"));
+            assert!(
+                r[1] >= 48.0 - 0.5 && r[1] + r[3] <= 652.0 + 0.5,
+                "{n} entries: {key} at {r:?} leaves the room 48..652"
+            );
+            assert!(r[0] >= 7.5 && r[0] + r[2] <= 1040.0 - 7.5, "{key} at {r:?}");
+        }
+    }
 }
 
 #[derive(Default)]
@@ -1088,6 +1294,7 @@ fn gallery_glass_stays_inside_the_blur_budget_and_off_void_controls() {
         "g-popover",
         "g-select-list",
         "g-header-scrolled-glass",
+        "g-quick-bar",
     ];
     let near = |a: [f32; 4], b: [f32; 4]| (0..4).all(|i| (a[i] - b[i]).abs() <= 1.0);
     for ground in [GalleryGround::Void, GalleryGround::Art] {

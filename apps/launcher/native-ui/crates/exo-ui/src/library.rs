@@ -977,7 +977,7 @@ fn home_lockup(s: &AppState, game: &Game, scale: f32, vw: f32, vh: f32, ground: 
         .action(play)
         .action(details);
     if let Some(logo) = s
-        .logo_image(game, scale)
+        .logo_image(game, scale, s.current_cache_room())
         .filter(|img| img.is_ready() && img.error().is_none())
     {
         hero = hero.logo_pixels(

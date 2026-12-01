@@ -1,3 +1,4 @@
+use crate::discord::DcFocus;
 use crate::discord::avatar_box;
 use crate::discord_chat;
 use crate::discord_threads::{
@@ -7,14 +8,13 @@ use crate::discord_threads::{
 use crate::image_cache::CacheRoom;
 use crate::state::{AppState, ContextMenuTarget, HostStatus, Room};
 use exo_kit::{
-    BG, Btn, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, IconBtn, MOTION_IN, MOTION_OUT,
-    Material, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE,
-    SearchField, TRANSPARENT, Tone, avatar_fill, bad, chip_row, control_fill, discount_tag,
-    fg_secondary, focus_ring_color, good, hairline, hex, hover_fill, icon_check,
-    icon_chevron_right, icon_close, icon_eye, icon_pause, icon_play, icon_plus, icon_search,
-    icon_settings, icon_sparkles, modal_host, placeholder_fill, pressed_fill, selected_fill,
-    status_text, switch_pill_keyed, type_body, type_control, type_detail, type_label, type_section,
-    type_title,
+    BG, Btn, Chip, FG, GAP, IconBtn, MOTION_IN, MOTION_OUT, Material, PRIMARY_FG, RADIUS_COVER,
+    RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, SearchField, TRANSPARENT, Tone,
+    avatar_fill, bad, chip_row, control_fill, discount_tag, fg_secondary, good, hairline, hex,
+    hover_fill, icon_check, icon_chevron_right, icon_close, icon_eye, icon_pause, icon_play,
+    icon_plus, icon_search, icon_settings, icon_sparkles, modal_host, placeholder_fill,
+    pressed_fill, selected_fill, status_text, switch_pill_keyed, type_body, type_control,
+    type_detail, type_label, type_section, type_title,
 };
 use exo_rpc::discord_types::{DiscordDecoration, DiscordLook, DiscordNameplate};
 use exo_rpc::{
@@ -2887,23 +2887,22 @@ fn shop_grid_cols(s: &AppState) -> usize {
     } else {
         1280.0
     };
-    let sc = match s.settings.text_size.as_deref() {
+    let sc: f32 = match s.settings.text_size.as_deref() {
         Some("small") => 0.9,
         Some("large") => 1.14,
         _ => 1.0,
     };
-    let classic_rail = if s.settings.discord_layout.as_deref() == Some("classic") {
-        68.0 * sc + GAP
-    } else {
-        0.0
-    };
-    let dm_w = 400.0 * sc;
+    let chrome = crate::discord::RAIL_W
+        + crate::discord::LIST_W
+        + crate::discord::MAIN_GAP
+        + 1.0
+        + 2.0 * exo_kit::PAGE_X;
     let inbox_w = if s.discord.inbox_open {
         (360.0 * sc).min(win_w * 0.48).max(280.0) + GAP
     } else {
         0.0
     };
-    let avail = (win_w - classic_rail - dm_w - inbox_w - 72.0).max(240.0);
+    let avail = (win_w - chrome - inbox_w).max(240.0);
     ((avail + 12.0) / 268.0).floor().clamp(1.0, 4.0) as usize
 }
 
@@ -5412,7 +5411,7 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                         .center_y()
                         .radius(RADIUS_PILL)
                         .fill(BG)
-                        .child(icon_search(13.0, fg_secondary()))
+                        .child(icon_search(16.0, fg_secondary()))
                         .child(
                             text_input(&ad.forum_query, type_body())
                                 .key("dc-forum-search")
@@ -5428,7 +5427,7 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                 )
                 .children((ch.can_send != Some(false)).then(|| {
                     Btn::primary("dc-forum-new-btn", "New post")
-                        .icon(icon_plus(13.0, PRIMARY_FG))
+                        .icon(icon_plus(16.0, PRIMARY_FG))
                         .on_press(|s: &mut AppState| {
                             s.discord.admin.forum_new_post_open =
                                 !s.discord.admin.forum_new_post_open;
@@ -5507,7 +5506,7 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                 .role("button")
                 .label(th.name.clone())
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(RADIUS_COVER)
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
@@ -5681,7 +5680,7 @@ fn server_guide_body(
                         .role("button")
                         .label(act.title.clone())
                         .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .dc_focus(RADIUS_COVER)
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -5725,7 +5724,7 @@ fn server_guide_body(
                         .role("button")
                         .label(title.clone())
                         .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .dc_focus(RADIUS_COVER)
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -5882,7 +5881,7 @@ fn server_members_body(
                     .center_y()
                     .radius(RADIUS_PILL)
                     .fill(BG)
-                    .child(icon_search(13.0, fg_secondary()))
+                    .child(icon_search(16.0, fg_secondary()))
                     .child(
                         text_input(&ad.members_query, type_body())
                             .key("dc-srvmem-search")
@@ -5962,7 +5961,7 @@ fn server_members_body(
                     .role("button")
                     .label(name.clone())
                     .focusable(true)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .dc_focus(RADIUS_SMALL)
                     .w_full()
                     .py(8.0)
                     .px(12.0)
@@ -6223,7 +6222,7 @@ fn render_shop_product_card(
             .label(a11y_label)
             .focusable(true)
             .focus_selected(is_focused)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_COVER)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
@@ -6258,7 +6257,7 @@ fn render_shop_product_card(
         .label(a11y_label)
         .focusable(true)
         .focus_selected(is_focused)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(RADIUS_COVER)
         .cursor(Cursor::Pointer)
         .hit()
         .press_on_down()
@@ -6735,7 +6734,7 @@ fn guide_resource_modal(s: &AppState) -> Option<El> {
                     IconBtn::plain(
                         "dc-guide-res-close",
                         "Close resource",
-                        icon_close(14.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
                     .compact()
                     .on_press(|s: &mut AppState| s.discord.admin.guide_open_resource = None)
@@ -6833,7 +6832,7 @@ fn events_modal(s: &AppState) -> El {
                     .h(36.0)
                     .px(12.0)
                     .radius(RADIUS_SMALL)
-                    .fill(BG)
+                    .fill(exo_kit::control_fill_raised())
                     .color(FG)
                     .single_line()
                     .on_edit(edit_access(|s: &mut AppState| {
@@ -6881,7 +6880,7 @@ fn events_modal(s: &AppState) -> El {
         body = body.child(
             row().w_full().justify_end().child(
                 Btn::primary("dc-ev-new", "Create event")
-                    .icon(icon_plus(13.0, PRIMARY_FG))
+                    .icon(icon_plus(16.0, PRIMARY_FG))
                     .on_press(|s: &mut AppState| s.discord.admin.events_create_open = true),
             ),
         );
@@ -7585,7 +7584,7 @@ fn channel_settings_modal(s: &AppState) -> El {
             .checked(active)
             .focus_selected(active)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_SMALL)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
@@ -7615,7 +7614,7 @@ fn channel_settings_modal(s: &AppState) -> El {
             .checked(active)
             .focus_selected(active)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_SMALL)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
@@ -7661,7 +7660,7 @@ fn channel_settings_modal(s: &AppState) -> El {
                     .h(36.0)
                     .px(12.0)
                     .radius(RADIUS_SMALL)
-                    .fill(BG)
+                    .fill(exo_kit::control_fill_raised())
                     .color(FG)
                     .single_line()
                     .on_edit(edit_access(|s: &mut AppState| {
@@ -7686,7 +7685,7 @@ fn channel_settings_modal(s: &AppState) -> El {
                             .px(12.0)
                             .py(8.0)
                             .radius(RADIUS_SMALL)
-                            .fill(BG)
+                            .fill(exo_kit::control_fill_raised())
                             .color(FG)
                             .on_edit(edit_access(|s: &mut AppState| {
                                 s.discord.admin.ch_dirty = true;
@@ -8047,7 +8046,7 @@ fn server_settings_modal(s: &AppState) -> El {
             .checked(active)
             .focus_selected(active)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_SMALL)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
@@ -8103,7 +8102,7 @@ fn server_settings_modal(s: &AppState) -> El {
                         .h(36.0)
                         .px(12.0)
                         .radius(RADIUS_SMALL)
-                        .fill(BG)
+                        .fill(exo_kit::control_fill_raised())
                         .color(FG)
                         .single_line()
                         .on_edit(edit_access(|s: &mut AppState| {
@@ -8121,7 +8120,7 @@ fn server_settings_modal(s: &AppState) -> El {
                         .px(12.0)
                         .py(8.0)
                         .radius(RADIUS_SMALL)
-                        .fill(BG)
+                        .fill(exo_kit::control_fill_raised())
                         .color(FG)
                         .on_edit(edit_access(|s: &mut AppState| {
                             s.discord.admin.srv_dirty = true;
@@ -8242,7 +8241,7 @@ fn server_settings_modal(s: &AppState) -> El {
                             .h(34.0)
                             .px(10.0)
                             .radius(RADIUS_SMALL)
-                            .fill(BG)
+                            .fill(exo_kit::control_fill_raised())
                             .color(FG)
                             .single_line()
                             .on_edit(edit_access(|s: &mut AppState| {
@@ -8417,7 +8416,7 @@ fn server_settings_modal(s: &AppState) -> El {
                     IconBtn::plain(
                         "dc-srvset-x",
                         "Close server settings",
-                        icon_close(14.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
                     .compact()
                     .on_press(|s: &mut AppState| {
@@ -8507,9 +8506,9 @@ fn shop_product_modal(s: &AppState) -> El {
                 )
                 .compact()
                 .icon(if ad.shop_detail_playing {
-                    icon_pause(13.0, FG)
+                    icon_pause(16.0, FG)
                 } else {
-                    icon_play(13.0, FG)
+                    icon_play(16.0, FG)
                 })
                 .on_press(|st: &mut AppState| {
                     st.discord.admin.shop_detail_playing = !st.discord.admin.shop_detail_playing;
@@ -8616,13 +8615,13 @@ fn shop_product_modal(s: &AppState) -> El {
     if trying_this {
         footer_actions.push(
             Btn::quiet("dc-shop-try-on", "Stop preview")
-                .icon(icon_eye(14.0, FG))
+                .icon(icon_eye(16.0, FG))
                 .on_press(|st: &mut AppState| st.stop_shop_try_on()),
         );
     } else {
         footer_actions.push(
             Btn::quiet("dc-shop-try-on", "Try it on")
-                .icon(icon_sparkles(14.0, FG))
+                .icon(icon_sparkles(16.0, FG))
                 .on_press_tx(move |st: &mut AppState, tx| st.try_on_shop_product(&p_try, tx)),
         );
     }
@@ -8659,7 +8658,7 @@ fn shop_product_modal(s: &AppState) -> El {
                             },
                             format!("Use{suffix}"),
                         )
-                        .icon(icon_check(14.0, PRIMARY_FG))
+                        .icon(icon_check(16.0, PRIMARY_FG))
                         .on_press(move |st: &mut AppState| {
                             st.equip_shop_item(eq_kind, Some(sku_eq.clone()));
                         }),
@@ -8929,7 +8928,7 @@ fn report_modal(s: &AppState) -> El {
                         .role("button")
                         .label(lbl.clone())
                         .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .dc_focus(RADIUS_SMALL)
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -8947,7 +8946,7 @@ fn report_modal(s: &AppState) -> El {
                         .motion(MOTION_OUT)
                         .on_press(move |s: &mut AppState| s.report_advance(to, Some(lbl.clone())))
                         .child(text(label.clone()).font(type_body()).color(FG))
-                        .child(icon_chevron_right(14.0, fg_secondary())),
+                        .child(icon_chevron_right(16.0, fg_secondary())),
                 );
             }
             body = body.child(choices);
@@ -12124,7 +12123,6 @@ mod tests {
         std::fs::write(&disk_path, &png_bytes).expect("write avatar png");
 
         let mut s = AppState::with_demo_games();
-        s.settings.discord_layout = Some("classic".into());
         s.settings.reduce_motion = true;
         s.remote_cache_dir = Some(dir.clone());
         s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
@@ -12168,7 +12166,6 @@ mod tests {
             rt.frame(step as f64 / 60.0);
             rt.settle_all();
         }
-        assert_eq!(rt.state.settings.discord_layout.as_deref(), Some("classic"));
         assert!(
             rt.state
                 .discord_remote_image_sized(&avatar_url, 64.0, 1.0)

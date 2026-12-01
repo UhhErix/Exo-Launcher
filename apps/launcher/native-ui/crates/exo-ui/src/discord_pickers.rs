@@ -1,3 +1,4 @@
+use crate::discord::DcFocus;
 use crate::discord::avatar_box;
 use crate::discord_chat_state::{
     ExpressionTab, GifTab, SlashCommandEntry, active_mention_token, flatten_slash_commands,
@@ -8,11 +9,10 @@ use crate::discord_threads::{
 };
 use crate::state::{AppState, HostStatus, RemoteImageStatus};
 use exo_kit::{
-    BG, Btn, Chip, DISABLED_ALPHA, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground,
-    IconBtn, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, RADIUS_PILL, RADIUS_RAISED,
-    RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT, bad, chip_row, fg_secondary, focus_ring_color,
-    good, hairline, hex, hover_fill, icon_close, icon_hash, icon_plus, icon_search, icon_star,
-    icon_star_filled, icon_trash, material, modal_host, on_art_fill, placeholder_fill,
+    BG, Btn, Chip, DISABLED_ALPHA, ExoScrollBar, FG, Ground, IconBtn, MOTION_IN, MOTION_OUT,
+    Material, PRESS_SCALE, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT,
+    bad, chip_row, fg_secondary, good, hairline, hex, hover_fill, icon_close, icon_hash, icon_plus,
+    icon_star, icon_star_filled, icon_trash, material, modal_host, on_art_fill, placeholder_fill,
     pressed_fill, scaled, selected_fill, switch_pill_keyed, type_body, type_control, type_detail,
     type_label, type_section,
 };
@@ -917,7 +917,7 @@ pub fn discord_emoji_el(
                     .center()
                     .child(
                         text(letter.to_string())
-                            .font(TextStyle::new((size * 0.66).round().max(10.0), 700.0))
+                            .font(TextStyle::new((size * 0.66).round().max(12.0), 700.0))
                             .color(Color::WHITE),
                     ),
                 RegionalIndicatorKind::FlagPair(a, b) => {
@@ -929,7 +929,7 @@ pub fn discord_emoji_el(
                         .center()
                         .child(
                             text(format!("{a}{b}"))
-                                .font(TextStyle::new((size * 0.50).round().max(9.0), 700.0))
+                                .font(TextStyle::new((size * 0.50).round().max(12.0), 700.0))
                                 .color(Color::WHITE),
                         )
                 }
@@ -1081,7 +1081,12 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
             .key("dc-expr-picker")
             .role("dialog")
             .label(dialog_label)
-            .pin(None, None, Some(12.0), Some(64.0))
+            .pin(
+                None,
+                None,
+                Some(crate::discord_chat::CHAT_PAD_R),
+                Some(crate::discord_chat::PICKER_BOTTOM),
+            )
             .w(picker_w)
             .h(picker_h)
             .padding(12.0)
@@ -1098,34 +1103,42 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
     .modal_live(["top-bar", "dc-composer-emoji"]);
 
     if for_composer {
-        let mut tabs: Vec<El> = Vec::with_capacity(3);
+        let selected = match tab {
+            ExpressionTab::Gif => "gif",
+            ExpressionTab::Sticker => "sticker",
+            ExpressionTab::Emoji => "emoji",
+        };
+        let mut tabs = exo_kit::Tabs::new(
+            "dc-exp",
+            "Expressions",
+            selected,
+            |s: &mut AppState, value: &str, _| {
+                s.switch_expression_tab(match value {
+                    "gif" => ExpressionTab::Gif,
+                    "sticker" => ExpressionTab::Sticker,
+                    _ => ExpressionTab::Emoji,
+                })
+            },
+        )
+        .hairline(false);
         if show_gif {
-            tabs.push(
-                tab_pill("dc-exp-gif", "GIFs", tab == ExpressionTab::Gif)
-                    .on_press(|s: &mut AppState| s.switch_expression_tab(ExpressionTab::Gif)),
-            );
+            tabs = tabs.tab("gif", "GIFs");
         }
         if show_sticker {
-            tabs.push(
-                tab_pill("dc-exp-sticker", "Stickers", tab == ExpressionTab::Sticker)
-                    .on_press(|s: &mut AppState| s.switch_expression_tab(ExpressionTab::Sticker)),
-            );
+            tabs = tabs.tab("sticker", "Stickers");
         }
-        tabs.push(
-            tab_pill("dc-exp-emoji", "Emoji", tab == ExpressionTab::Emoji)
-                .on_press(|s: &mut AppState| s.switch_expression_tab(ExpressionTab::Emoji)),
-        );
+        tabs = tabs.tab("emoji", "Emoji");
         box_el = box_el.child(
             row()
                 .w_full()
                 .justify_between()
                 .center_y()
-                .child(chip_row(tabs))
+                .child(tabs.build())
                 .child(
                     IconBtn::plain(
                         "dc-exp-close",
                         "Close picker",
-                        icon_close(13.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
                     .compact()
                     .on_press(close_expression_picker),
@@ -1142,7 +1155,7 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
                     IconBtn::plain(
                         "dc-exp-close",
                         "Close picker",
-                        icon_close(13.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
                     .compact()
                     .on_press(close_expression_picker),
@@ -1157,37 +1170,25 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
     };
 
     box_el = box_el.child(
-        row()
-            .w_full()
-            .h(34.0)
-            .px(10.0)
-            .gap(8.0)
-            .center_y()
-            .radius(RADIUS_SMALL)
-            .fill(on_art_fill())
-            .child(icon_search(13.0, fg_secondary()))
-            .child(
-                text_input(&s.discord.chat.picker.query, type_detail())
-                    .key("dc-exp-search")
-                    .label(search_placeholder)
-                    .autofocus()
-                    .grow(1.0)
-                    .single_line()
-                    .color(FG)
-                    .placeholder(search_placeholder, fg_secondary())
-                    .on_edit(edit_access(move |s: &mut AppState| {
-                        if tab == ExpressionTab::Gif {
-                            s.schedule_gif_search();
-                        }
-                        &mut s.discord.chat.picker.query
-                    }))
-                    .on_submit(move |s: &mut AppState, _| {
-                        if tab == ExpressionTab::Gif {
-                            let q = s.discord.chat.picker.query.text.trim().to_string();
-                            s.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
-                        }
-                    }),
-            ),
+        exo_kit::search_field(
+            "dc-exp-search",
+            &s.discord.chat.picker.query,
+            search_placeholder,
+        )
+        .autofocus()
+        .ground(Ground::Raised)
+        .on_submit(move |s: &mut AppState| {
+            if tab == ExpressionTab::Gif {
+                let q = s.discord.chat.picker.query.text.trim().to_string();
+                s.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
+            }
+        })
+        .on_edit(move |s: &mut AppState| {
+            if tab == ExpressionTab::Gif {
+                s.schedule_gif_search();
+            }
+            &mut s.discord.chat.picker.query
+        }),
     );
 
     match tab {
@@ -1339,9 +1340,9 @@ fn emoji_footer_bar(s: &AppState, scale: f32) -> El {
                 "dc-exp-fav-toggle",
                 star_label,
                 if is_fav {
-                    icon_star_filled(14.0, good())
+                    icon_star_filled(16.0, FG)
                 } else {
-                    icon_star(14.0, FG)
+                    icon_star(16.0, FG)
                 },
             )
             .compact()
@@ -1591,7 +1592,7 @@ fn custom_emoji_tile(
             .hover_motion(MOTION_IN, MOTION_OUT)
             .press_on_down()
             .press_scale(PRESS_SCALE)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(8.0)
             .on_hover_change(move |s: &mut AppState, on, _| {
                 if on {
                     s.discord.chat.picker.hovered_name = Some(hover_k.clone());
@@ -1718,7 +1719,7 @@ fn unicode_emoji_tile(
         .role("button")
         .label(emoji_aria_label(name))
         .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(8.0)
         .size(34.0, 34.0)
         .radius(8.0)
         .hover(hover_fill())
@@ -1763,7 +1764,7 @@ fn unicode_emoji_tile(
             el().pin(None, Some(2.0), Some(2.0), None)
                 .size(5.0, 5.0)
                 .radius(2.5)
-                .fill(good()),
+                .fill(FG),
         );
     }
     tile
@@ -1808,7 +1809,7 @@ fn render_gif_card(s: &AppState, item: &GifRowItem, starred: bool, scale: f32) -
         .role("button")
         .label(item.title.clone())
         .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(RADIUS_SMALL)
         .w_full()
         .h(124.0)
         .radius(RADIUS_SMALL)
@@ -1921,7 +1922,7 @@ fn render_gif_card(s: &AppState, item: &GifRowItem, starred: bool, scale: f32) -
         })
         .checked(starred)
         .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(13.0)
         .size(26.0, 26.0)
         .radius(13.0)
         .fill(BG.alpha(0.86))
@@ -1938,9 +1939,9 @@ fn render_gif_card(s: &AppState, item: &GifRowItem, starred: bool, scale: f32) -
             s.toggle_gif_favorite(&url_star, &src_star, gw, gh);
         })
         .child(if starred {
-            icon_star_filled(13.0, good())
+            icon_star_filled(16.0, FG)
         } else {
-            icon_star(13.0, FG)
+            icon_star(16.0, FG)
         });
 
     el().grow(1.0)
@@ -2392,7 +2393,7 @@ fn render_sticker_tile(
             .hover_motion(MOTION_IN, MOTION_OUT)
             .press_on_down()
             .press_scale(PRESS_SCALE)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_SMALL)
             .on_hover_change(move |s: &mut AppState, on, _| {
                 if on {
                     s.discord.chat.picker.hovered_sticker_id = Some(hover_id.clone());
@@ -2430,7 +2431,7 @@ fn render_sticker_tile(
                 .label(star_label)
                 .checked(is_fav)
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .dc_focus(12.0)
                 .size(24.0, 24.0)
                 .radius(12.0)
                 .fill(BG.alpha(0.86))
@@ -2445,7 +2446,7 @@ fn render_sticker_tile(
                 .press_scale(PRESS_SCALE)
                 .on_press(move |s: &mut AppState| s.toggle_sticker_favorite(&star_id))
                 .child(if is_fav {
-                    icon_star_filled(12.0, good())
+                    icon_star_filled(12.0, FG)
                 } else {
                     icon_star(12.0, FG)
                 }),
@@ -2542,7 +2543,7 @@ fn ac_option_row(key: impl Into<String>, label: impl Into<String>, height: f32) 
         .role("option")
         .label(label)
         .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .dc_focus(RADIUS_SMALL)
         .w_full()
         .h(height)
         .px(10.0)
@@ -2693,7 +2694,7 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
                         .on_press(move |s: &mut AppState| {
                             s.apply_autocomplete_selection(&insert, Some(&raw));
                         })
-                        .child(icon_hash(13.0, fg_secondary()))
+                        .child(icon_hash(16.0, fg_secondary()))
                         .child(text(ch.name.clone()).font(type_detail()).color(FG))
                         .child(
                             text(ch.category.clone().unwrap_or_default())
@@ -2917,7 +2918,7 @@ pub fn slash_command_form(s: &AppState) -> Option<El> {
         el().px(8.0)
             .py(4.0)
             .radius(RADIUS_PILL)
-            .fill(good().alpha(0.18))
+            .fill(exo_kit::track_fill())
             .child(text(format!("/{full_name}")).font(type_detail()).color(FG)),
     );
 
@@ -3249,7 +3250,7 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             .checked(active)
             .focus_selected(active)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .dc_focus(RADIUS_SMALL)
             .w_full()
             .h(34.0)
             .px(10.0)
@@ -3273,7 +3274,7 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .color(fg_secondary()),
             );
         if burst {
-            tab = tab.child(icon_star_filled(10.0, good()));
+            tab = tab.child(icon_star_filled(10.0, FG));
         }
         if active {
             tab = tab.autofocus();
@@ -3347,7 +3348,7 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     IconBtn::destructive(
                         format!("dc-reactor-rm-{}", user.id),
                         "Remove reaction",
-                        icon_trash(13.0, bad()),
+                        icon_trash(16.0, bad()),
                     )
                     .compact()
                     .on_press(move |s: &mut AppState| s.remove_user_reaction(&uid)),
@@ -3485,6 +3486,27 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.find("dc-expr-picker").is_some());
         assert!(rt.find("dc-exp-search").is_some());
+        let elements = rt.elements();
+        let emoji_tab = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("dc-exp-emoji"))
+            .expect("emoji tab");
+        assert_eq!(emoji_tab.role, "tab");
+        assert_ne!(
+            emoji_tab.fill,
+            exo_kit::FG,
+            "the selected tab is text and an underline, never a white pill"
+        );
+        let search = elements
+            .iter()
+            .position(|e| e.key.as_deref() == Some("dc-exp-search"))
+            .expect("search");
+        let field = elements[search].parent.expect("search field");
+        assert!(
+            elements[field].radius >= elements[field].rect[3] * 0.5 - 0.5,
+            "the picker search is the kit pill field: {:?}",
+            elements[field]
+        );
 
         rt.pointer_down(20.0, 20.0);
         rt.pointer_up(20.0, 20.0);

@@ -352,10 +352,6 @@ pub fn status_offline() -> Color {
     hex(0x5a5a5a, 1.0)
 }
 
-pub fn unread_divider() -> Color {
-    bad().alpha(0.35)
-}
-
 pub fn danger_hover_fill() -> Color {
     bad().alpha(0.10)
 }
@@ -741,6 +737,10 @@ pub fn type_tag() -> TextStyle {
     sans(12.5, 650.0)
 }
 
+pub fn type_count() -> TextStyle {
+    sans(12.0, 700.0)
+}
+
 pub fn type_device_name() -> TextStyle {
     let s = sans(40.0, 650.0).letter_spacing(-0.03);
     s.lh(s.size * 1.1)
@@ -947,7 +947,13 @@ mod tests {
         }
         assert!((type_display().tracking - 54.0 * -0.035).abs() < 1e-4);
         assert!((type_metric().tracking - 40.0 * -0.035).abs() < 1e-4);
-        for style in [type_label(), type_tag(), type_tooltip(), type_mono()] {
+        for style in [
+            type_label(),
+            type_tag(),
+            type_count(),
+            type_tooltip(),
+            type_mono(),
+        ] {
             assert!(style.size >= 12.0);
         }
     }
