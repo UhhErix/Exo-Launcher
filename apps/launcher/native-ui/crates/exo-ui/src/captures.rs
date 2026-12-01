@@ -4423,7 +4423,6 @@ mod tests {
                         sticky: Some(true),
                         action: Some(NoticeActionSpec {
                             label: "Try again".into(),
-                            primary: false,
                             danger: false,
                             busy: false,
                             confirm: None,

@@ -189,7 +189,6 @@ impl AppState {
             .starts_with("steam:")
             .then(|| crate::notice::NoticeActionSpec {
                 label: "Open Steam downloads".into(),
-                primary: false,
                 danger: false,
                 busy: false,
                 confirm: None,

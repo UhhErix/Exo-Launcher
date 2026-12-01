@@ -652,7 +652,6 @@ pub fn register_events(reg: &mut EventRegistry) {
             sticky: Some(true),
             action: Some(NoticeActionSpec {
                 label: "Open".into(),
-                primary: false,
                 danger: false,
                 busy: false,
                 confirm: None,
@@ -906,7 +905,6 @@ impl AppState {
                 sticky: Some(true),
                 action: Some(NoticeActionSpec {
                     label: "Try again".into(),
-                    primary: false,
                     danger: false,
                     busy: false,
                     confirm: None,
@@ -933,7 +931,6 @@ impl AppState {
                 sticky: Some(true),
                 action: Some(NoticeActionSpec {
                     label: "Install update".into(),
-                    primary: false,
                     danger: false,
                     busy: false,
                     confirm: None,

@@ -4817,7 +4817,6 @@ impl AppState {
                 (Some(label), Some(NoticeAction::DownloadNewerUpscalers)) => {
                     Some(NoticeActionSpec {
                         label,
-                        primary: false,
                         danger: false,
                         busy: false,
                         confirm: None,
