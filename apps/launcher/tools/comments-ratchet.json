@@ -925,7 +925,7 @@
     "ExoLauncher/Services/GpuCapability.cs": 13,
     "ExoLauncher/Services/GpuControlPanel.cs": 16,
     "ExoLauncher/Services/GpuPreference.cs": 62,
-    "ExoLauncher/Services/GpuProfileService.cs": 55,
+    "ExoLauncher/Services/GpuProfileService.cs": 50,
     "ExoLauncher/Services/GraphicsService.cs": 20,
     "ExoLauncher/Services/HdrPlan.cs": 26,
     "ExoLauncher/Services/Hid/HidInterop.cs": 3,

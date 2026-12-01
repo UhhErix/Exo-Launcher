@@ -114,6 +114,7 @@ internal static partial class GameGraphicsFeatures
         public Dictionary<uint, uint> NvidiaSet { get; set; } = [];
         public string? NvidiaProgramExe { get; set; }
         public string? NvidiaTitle { get; set; }
+        public bool FrameCapRetired { get; set; }
     }
 
     internal sealed record FileBackupRecord(
@@ -1077,6 +1078,7 @@ internal static partial class GameGraphicsFeatures
 
         var nvidiaRestoreErr = RestoreNvidiaOverrides(record);
         if (nvidiaRestoreErr is not null) return nvidiaRestoreErr;
+        record.FrameCapRetired = true;
 
         if (targetFeatures.Count == 0)
             return null;

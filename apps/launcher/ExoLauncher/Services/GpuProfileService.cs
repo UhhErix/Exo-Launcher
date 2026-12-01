@@ -31,7 +31,17 @@ internal static class GpuProfileService
         internal bool Partly => Skipped is { Count: > 0 };
     }
 
-    private sealed record Backup(uint Driver, Dictionary<uint, uint?> Before);
+    private sealed record Backup(uint Driver, Dictionary<uint, uint?> Before, int Policy = 0);
+
+    internal const int SyncPolicyVersion = 1;
+
+    private static readonly uint[] GsyncIds = [GpuProfile.GsyncFeature, GpuProfile.GsyncGlobalMode, GpuProfile.GsyncAppMode, GpuProfile.VrrControl];
+
+    internal sealed record SyncDriver(
+        Func<GpuProfile.Variant> Variant,
+        Func<GpuProfile.Variant, IReadOnlyDictionary<uint, uint?>?> Plan,
+        Func<IReadOnlyList<uint>, IReadOnlyDictionary<uint, uint?>?> Read,
+        Func<IReadOnlyList<KeyValuePair<uint, uint?>>, IReadOnlyList<uint>, bool> Write);
 
     private static readonly Lock Gate = new();
     private static string BackupPath => Path.Combine(PathHelper.AppDataDir, "gpu-profile.json");
@@ -54,27 +64,70 @@ internal static class GpuProfileService
         lock (Gate) return ReadLocked();
     }
 
-    /// <summary>
-    /// As Exo starts, once: a PC still on the G-SYNC profile Exo used to write (its backup says "gsync":true, with its driver
-    /// V-Sync and frame cap in the global profile) gets the profile as it is now, which sets no cap and leaves V-Sync to
-    /// games. What it held before Exo stays in the backup for Undo. A backup without that mark isn't touched.
-    /// </summary>
-    internal static void RetireGsync()
+    internal static bool MigrateSync()
+    {
+        if (!File.Exists(BackupPath) || GraphicsService.Vendor() != "nvidia") return true;
+        if (!NvidiaProfiles.Available) return false;
+        return MigrateSync(new SyncDriver(
+            () => NvidiaVariant(MainScreen("nvidia")),
+            variant => Nvidia(variant) is { Ok: true } plan ? plan.Writes : null,
+            ids => NvidiaProfiles.Read(ids) is { Ok: true } state ? state.Values : null,
+            (writes, ids) => NvidiaProfiles.Write(writes, ids).Ok));
+    }
+
+    internal static bool MigrateSync(SyncDriver driver)
     {
         try
         {
             lock (Gate)
             {
-                if (!File.Exists(BackupPath) || GraphicsService.Vendor() != "nvidia") return;
-                var wasLegacyGsync = WasGsync(File.ReadAllText(BackupPath));
-                var liveGsyncOn = NvidiaProfiles.Available
-                    && NvidiaProfiles.Read([GpuProfile.GsyncFeature]) is { Ok: true } state
-                    && state.Values.GetValueOrDefault(GpuProfile.GsyncFeature) == 1u;
-                if (!wasLegacyGsync && !liveGsyncOn) return;
-                AppLog.Info($"GPU profile: G-SYNC turned off ({(wasLegacyGsync ? "legacy backup" : "live profile")}): {Apply().Status}.");
+                if (!File.Exists(BackupPath)) return true;
+                var legacy = WasGsync(File.ReadAllText(BackupPath));
+                if (LoadBackup() is not { } backup) return false;
+                if (backup.Policy >= SyncPolicyVersion && !legacy) return true;
+                var variant = driver.Variant();
+                if (!variant.Vrr && !legacy) return true;
+                if (driver.Plan(variant) is not { } plan) return false;
+                var exos = GsyncIds.Where(backup.Before.ContainsKey).ToList();
+                var caps = legacy ? new[] { GpuProfile.VSync, GpuProfile.FrameRateLimit, GpuProfile.FrameRateLimitSlider }.Where(backup.Before.ContainsKey).ToList() : [];
+                var asked = exos.Concat(caps).ToList();
+                var held = asked.Count == 0 ? new Dictionary<uint, uint?>() : driver.Read([.. asked.Union(GsyncIds.Where(plan.ContainsKey))]);
+                if (held is null) return false;
+                var untouched = variant.Vrr && exos.Count > 0 && exos.All(id => held.GetValueOrDefault(id) == 0u);
+                var writes = new Dictionary<uint, uint?>();
+                if (untouched)
+                    foreach (var id in GsyncIds.Where(plan.ContainsKey)) writes[id] = plan[id];
+                foreach (var id in caps.Where(id => id == GpuProfile.VSync ? held.GetValueOrDefault(id) == SyncPolicy.VSyncOn : held.GetValueOrDefault(id) is not null)) writes[id] = null;
+                if (writes.Count > 0)
+                {
+                    var ids = writes.Keys.Order().ToList();
+                    var now = driver.Read(ids);
+                    if (now is null) return false;
+                    var next = backup with { Before = GpuProfile.MergeBackup(backup.Before, now, ids) };
+                    if (!SaveBackup(next)) return false;
+                    if (!driver.Write([.. writes.OrderBy(write => write.Key)], ids))
+                    {
+                        SaveBackup(backup);
+                        return false;
+                    }
+                    backup = next;
+                }
+                if (caps.Count > 0) AppLog.Info("GPU profile: the V-Sync and frame cap of Exo's old G-SYNC profile are back to the driver's own.");
+                if (variant.Vrr && exos.Count > 0)
+                    AppLog.Info(untouched ? "GPU profile: G-SYNC is on again." : "GPU profile: G-SYNC is not as Exo left it, so it stays as you have it.");
+                return SaveBackup(backup with { Policy = variant.Vrr ? SyncPolicyVersion : backup.Policy });
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn("GPU profile, leaving G-SYNC: " + ex.GetType().Name); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn("GPU profile, G-SYNC back on: " + ex.GetType().Name);
+            return false;
+        }
+    }
+
+    internal static bool SyncMigrated
+    {
+        get { lock (Gate) return LoadBackup() is { Policy: >= SyncPolicyVersion }; }
     }
 
     /// <summary>Whether a backup comes from the G-SYNC profile.</summary>
@@ -114,7 +167,8 @@ internal static class GpuProfileService
             if (!ok) return ReadLocked() with { Ok = false, Message = message };
             var ids = writes.Keys.Order().ToList();
             var earlier = LoadBackup();
-            if (!SaveBackup(new Backup(NvidiaProfiles.DriverVersion() ?? 0, GpuProfile.MergeBackup(earlier?.Before, values, ids))))
+            var policy = variant.Vrr ? SyncPolicyVersion : earlier?.Policy ?? 0;
+            if (!SaveBackup(new Backup(NvidiaProfiles.DriverVersion() ?? 0, GpuProfile.MergeBackup(earlier?.Before, values, ids), policy)))
                 return ReadLocked() with { Ok = false, Message = "Exo could not save a backup, so it changed nothing." };
             var written = NvidiaProfiles.Write(writes.OrderBy(write => write.Key).ToList(), ids);
             if (!written.Ok)
@@ -216,15 +270,17 @@ internal static class GpuProfileService
 
     internal static bool VrrStaysOn() => GpuProfile.VrrStaysOn(NvidiaVariant(MainScreen("nvidia")));
 
-    internal static void SyncAtLaunch(Models.GameEntry game)
+    internal static void SyncAtLaunch(Models.GameEntry game) => SyncNewGames([game]);
+
+    internal static void SyncNewGames(IReadOnlyList<Models.GameEntry> games)
     {
         try
         {
             if (!HasBackup || GraphicsService.Vendor() != "nvidia") return;
             var screen = MainScreen("nvidia");
-            GameSyncProfiles.Apply([game], NvidiaVariant(screen).Vrr, GameSyncProfiles.TopRefresh(screen), onlyNew: true);
+            GameSyncProfiles.Apply(games, NvidiaVariant(screen).Vrr, GameSyncProfiles.TopRefresh(screen), onlyNew: true);
         }
-        catch (Exception ex) { AppLog.Warn($"Game sync at launch for {game.Title}: {ex.Message}"); }
+        catch (Exception ex) { AppLog.Warn("Game sync for new games: " + ex.Message); }
     }
 
     /// <summary>
@@ -329,7 +385,8 @@ internal static class GpuProfileService
                 if (!uint.TryParse(item.Name.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var id)) continue;
                 before[id] = item.Value.ValueKind == JsonValueKind.Null ? null : item.Value.GetUInt32();
             }
-            return new Backup(driver, before);
+            var policy = json.RootElement.TryGetProperty("policy", out var marked) && marked.ValueKind == JsonValueKind.Number ? marked.GetInt32() : 0;
+            return new Backup(driver, before, policy);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
@@ -345,6 +402,7 @@ internal static class GpuProfileService
             var body = new Dictionary<string, object?>
             {
                 ["driver"] = backup.Driver,
+                ["policy"] = backup.Policy,
                 ["before"] = backup.Before.OrderBy(item => item.Key).ToDictionary(item => $"0x{item.Key:X8}", item => item.Value),
             };
             AtomicFile.WriteAllText(BackupPath, JsonSerializer.Serialize(body));

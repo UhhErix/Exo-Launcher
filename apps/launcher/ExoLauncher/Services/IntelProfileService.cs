@@ -18,13 +18,14 @@ internal sealed class IntelProfileService(IGpuDriver driver, string folder, Func
     /// <summary>The profile for this PC. Null from Read, Apply and Undo means IGCL did not answer, and the page falls back to what to set in Intel Graphics Software.</summary>
     internal sealed record State(bool Ok, string? Message, string? Gpu, string Status, string LowLatency, bool CanUndo, bool DriverUpdated, string Summary);
 
-    private sealed record Backup(string? Driver, string LowLatency, Dictionary<string, int?> Before);
+    private sealed record Backup(string? Driver, string LowLatency, Dictionary<string, int?> Before, bool Sync = false);
 
     private sealed class Games
     {
         /// <summary>Each game's frame generation override (1 2x, 2 3x, 3 4x); a game Exo leaves to itself is not listed.</summary>
         public Dictionary<string, int> FrameGen { get; set; } = [];
-        public Dictionary<string, int> FrameLimit { get; set; } = [];
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, int>? FrameLimit { get; set; }
         /// <summary>What a launch switched, and the value it had before.</summary>
         public Dictionary<string, int> Restore { get; set; } = [];
     }
@@ -53,7 +54,11 @@ internal sealed class IntelProfileService(IGpuDriver driver, string folder, Func
                 GameEnded();
                 if (!isIntel()) return;
                 lock (_gate)
-                    if (driver.Read() is { } held) RetireCap(held);
+                    if (driver.Read() is { } held)
+                    {
+                        RetireCap(held);
+                        TurnAdaptiveSyncBackOn(held);
+                    }
                 if (Read() is { Status: "changed", DriverUpdated: true } state)
                     AppLog.Info($"Intel profile after a driver update: {Apply(state.LowLatency)?.Status ?? "no answer"}.");
             }
@@ -81,7 +86,7 @@ internal sealed class IntelProfileService(IGpuDriver driver, string folder, Func
             var games = LoadGames();
             var now = state.Values.ToDictionary(item => item.Key, item => (int?)(games.Restore.TryGetValue(item.Key, out var before) ? before : item.Value));
             var earlier = LoadBackup();
-            var backup = new Backup(state.Software, lowLatency, GpuProfile.MergeBackup(earlier?.Before, now, writes.Select(write => write.Key)));
+            var backup = new Backup(state.Software, lowLatency, GpuProfile.MergeBackup(earlier?.Before, now, writes.Select(write => write.Key)), Sync: true);
             if (!SaveBackup(backup)) return Describe(state, earlier, "Exo could not save a backup, so it changed nothing.");
             if (writes.Any(write => games.Restore.Remove(write.Key))) SaveGames(games);
             var failed = driver.Write(writes);
@@ -106,6 +111,46 @@ internal sealed class IntelProfileService(IGpuDriver driver, string folder, Func
         backup.Before.Remove(Keys.FrameLimit);
         SaveBackup(backup);
         AppLog.Info($"Intel frame limit back to what it held: {before?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}.");
+    }
+
+    internal void TurnAdaptiveSyncBackOn(GpuDriverState state)
+    {
+        lock (_gate)
+        {
+            if (LoadBackup() is not { Sync: false } backup) return;
+            List<KeyValuePair<string, int>> writes = backup.Before.ContainsKey(Keys.AdaptiveSync) && state.Values.TryGetValue(Keys.AdaptiveSync, out var now) && now == 0
+                ? [new(Keys.AdaptiveSync, 1)] : [];
+            if (writes.Count > 0 && driver.Write(writes) is { } failed)
+            {
+                AppLog.Warn($"Intel Adaptive Sync back on: {failed}");
+                return;
+            }
+            SaveBackup(backup with { Sync = true });
+            if (writes.Count > 0) AppLog.Info("Intel: Adaptive Sync is on again.");
+        }
+    }
+
+    internal bool RetireFrameLimits(Func<string, string?> program, Func<string, int, string?> write)
+    {
+        lock (_gate)
+        {
+            var games = LoadGames();
+            if (games.FrameLimit is not { } limits) return true;
+            foreach (var gameId in limits.Keys.ToList())
+            {
+                if (program(gameId) is not { } exe) continue;
+                var value = games.Restore.GetValueOrDefault(Keys.FrameLimit);
+                if (write(exe, value) is { } failed)
+                {
+                    AppLog.Warn($"Intel frame limit of {gameId} stays for now: {failed}");
+                    continue;
+                }
+                limits.Remove(gameId);
+                AppLog.Info($"Intel frame limit of {gameId} set back to {(value == 0 ? "off" : value.ToString(System.Globalization.CultureInfo.InvariantCulture) + " fps")}. Check it in Intel Graphics Software if you had one of your own.");
+            }
+            if (limits.Count == 0) games.FrameLimit = null;
+            return SaveGames(games) && games.FrameLimit is null;
+        }
     }
 
     /// <summary>Puts back every value the profile replaced and forgets the backup.</summary>
@@ -151,72 +196,6 @@ internal sealed class IntelProfileService(IGpuDriver driver, string folder, Func
             if (value == 0) games.FrameGen.Remove(gameId);
             else games.FrameGen[gameId] = value;
             return SaveGames(games);
-        }
-    }
-
-    internal (bool Supported, bool PerApp) FrameLimitSupport()
-    {
-        lock (_gate)
-        {
-            if (!isIntel()) return (false, false);
-            var cap = IntelIgcl.FrameLimitCapability();
-            if (cap.Supported) return (true, cap.PerApp);
-            return driver.Read() is { } state && state.Values.ContainsKey(Keys.FrameLimit)
-                ? (true, false)
-                : (false, false);
-        }
-    }
-
-    internal int? FrameLimitCap(string gameId)
-    {
-        lock (_gate)
-            return LoadGames().FrameLimit.TryGetValue(gameId, out var fps) && fps > 0 ? fps : null;
-    }
-
-    internal string? SetFrameLimitCap(string gameId, string? exeName, int? fps)
-    {
-        lock (_gate)
-        {
-            var games = LoadGames();
-            var value = fps is > 0 ? fps.Value : 0;
-            if (value == 0) games.FrameLimit.Remove(gameId);
-            else games.FrameLimit[gameId] = value;
-            if (!SaveGames(games)) return "Could not save Intel frame limit preference.";
-            if (isIntel() && !string.IsNullOrWhiteSpace(exeName) && IntelIgcl.FrameLimitCapability().PerApp)
-                return IntelIgcl.WritePerAppFrameLimit(exeName, value);
-            return null;
-        }
-    }
-
-    internal string? ApplyFrameLimitNow(string? exeName, int fps)
-    {
-        lock (_gate)
-        {
-            if (!isIntel()) return "Intel driver is not active on this PC.";
-            var value = Math.Max(0, fps);
-            if (!string.IsNullOrWhiteSpace(exeName) && IntelIgcl.FrameLimitCapability().PerApp)
-                return IntelIgcl.WritePerAppFrameLimit(exeName, value);
-            if (driver.Read() is not { } state) return "Intel's driver did not answer.";
-            if (!state.Values.TryGetValue(Keys.FrameLimit, out var now))
-                return "This Intel GPU or driver does not expose Frame Limit.";
-            var games = LoadGames();
-            if (value > 0)
-            {
-                games.Restore.TryAdd(Keys.FrameLimit, now);
-                if (!SaveGames(games)) return "Could not save Intel frame limit restore state.";
-                var failed = driver.Write([new(Keys.FrameLimit, value)]);
-                if (failed is null)
-                    _restoreTick ??= new Timer(_ => GameEnded(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
-                return failed;
-            }
-            var restoreVal = games.Restore.TryGetValue(Keys.FrameLimit, out var prior) ? prior : 0;
-            var err = driver.Write([new(Keys.FrameLimit, restoreVal)]);
-            if (err is null)
-            {
-                games.Restore.Remove(Keys.FrameLimit);
-                SaveGames(games);
-            }
-            return err;
         }
     }
 
@@ -302,7 +281,8 @@ internal sealed class IntelProfileService(IGpuDriver driver, string folder, Func
             var before = new Dictionary<string, int?>(StringComparer.Ordinal);
             foreach (var item in root.GetProperty("before").EnumerateObject())
                 before[item.Name] = item.Value.ValueKind == JsonValueKind.Number ? item.Value.GetInt32() : null;
-            return new Backup(version, lowLatency, before);
+            var sync = root.TryGetProperty("sync", out var marked) && marked.ValueKind == JsonValueKind.True;
+            return new Backup(version, lowLatency, before, sync);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
@@ -315,6 +295,7 @@ internal sealed class IntelProfileService(IGpuDriver driver, string folder, Func
     {
         ["driver"] = backup.Driver,
         ["lowLatency"] = backup.LowLatency,
+        ["sync"] = backup.Sync,
         ["before"] = backup.Before.OrderBy(item => item.Key, StringComparer.Ordinal).ToDictionary(),
     });
 
