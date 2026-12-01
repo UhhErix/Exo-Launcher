@@ -56,8 +56,10 @@ internal static class GameSyncProfiles
         foreach (var game in games.Where(game => game.Installed && !string.IsNullOrEmpty(game.Path)).ToList())
         {
             var answer = antiCheat(game);
-            var syncClass = SyncPolicy.Decide(SyncPolicy.FactsFor(game, answer, hasProfile: false));
+            var facts = SyncPolicy.FactsFor(game, answer, hasProfile: false);
+            var syncClass = SyncPolicy.Decide(facts);
             if (syncClass != SyncClass.Uncapped || !MayWrite(game, answer)) continue;
+            if (answer.Kind == AntiCheatCheck.Kind.Unknown && !UncappedGames.Lists(facts.GameId, facts.Title, facts.SteamTags)) continue;
             lock (Gate) Write(game, SyncPolicy.NvidiaValues(syncClass, vrr, refresh), onlyNew);
         }
     }

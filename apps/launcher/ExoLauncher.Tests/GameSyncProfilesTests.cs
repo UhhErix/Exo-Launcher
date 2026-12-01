@@ -102,6 +102,18 @@ public sealed class GameSyncProfilesTests : IDisposable
     }
 
     [Fact]
+    public void AGameWhoseAntiCheatExoCannotReadIsOnlyWrittenWhenItIsListed()
+    {
+        var (unread, unreadExe) = Installed("local:unread", "Indie Raster", StoreKind.Local, "Indie.exe");
+        var (cs2, cs2Exe) = CounterStrike();
+
+        GameSyncProfiles.Apply([unread, cs2], vrr: true, 164, antiCheat: _ => new(AntiCheatCheck.Kind.Unknown, [], "unreadable"));
+
+        Assert.Empty(_driver.Of(unreadExe));
+        Assert.Equal(UncappedValues, _driver.Of(cs2Exe));
+    }
+
+    [Fact]
     public void NothingIsWrittenWithoutAVariableRefreshScreen()
     {
         var (cs2, _) = CounterStrike();
