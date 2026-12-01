@@ -1,18 +1,21 @@
 use crate::image_cache::bucket_dim;
 use crate::native_media::{NativeMediaSession, NativeMediaSource, NativeMediaState};
 use crate::state::{AppState, HostStatus, InputMode};
+use crate::store::ShelfMetrics;
 use exo_kit::{
-    BG, Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, IconBtn, MOTION_FLIGHT, MOTION_IN,
-    MOTION_OUT, Material, PAGE_X, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, TOP_BAR_H,
-    TRANSPARENT, fg_secondary, focus_ring_color, hover_fill, icon_chevron_left, icon_chevron_right,
-    icon_close, icon_maximize, icon_pause, icon_play, icon_volume, icon_volume_off, material,
-    placeholder_fill, pressed_fill, spinner, track_fill, type_control, type_detail,
+    ART_RING_GAP, ART_RING_WIDTH, BG, Btn, CONTROL_H, FG, FOCUS_RING_OFFSET, Ground, IconBtn,
+    MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL,
+    SHELF_EDGE_FADE, SHELF_PAGE_FADE, SHOT_RATIO, STRIP_GAP, TOP_BAR_H, fg_secondary, focus_rings,
+    focus_rings_at, hover_fill, icon_chevron_left, icon_chevron_right, icon_close, icon_pause,
+    icon_play, icon_volume, icon_volume_off, material, media_chip, placeholder_fill, shot_min_w,
+    spinner, track_fill, track_room, type_control, type_detail,
 };
-use exo_rpc::{StoreArt, StoreGame, StoreMedia, remote_art};
+use exo_rpc::{StoreGame, StoreMedia, remote_art};
 use rune::{
-    Align, Cursor, El, Key, LiveRegion, SpringPair, SurfaceFit, Transition, col, el, row, text,
+    Align, Cursor, El, Key, LiveRegion, SpringPair, SurfaceFit, Transition, Tx, col, el, row, text,
 };
 use rune_media::{Player, PlayerState};
+use std::rc::Rc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShownMedia {
@@ -51,8 +54,7 @@ pub fn remote_image_status(s: &AppState, url: &str, max_dim: f32, scale: f32) ->
 }
 
 pub fn media_has_source(m: &StoreMedia) -> bool {
-    m.av1.as_deref().is_some_and(|u| !u.is_empty())
-        || m.hls.as_deref().is_some_and(|u| !u.is_empty())
+    preferred_trailer_url(m, false).is_some()
 }
 
 pub fn preferred_trailer_url(m: &StoreMedia, use_hls_fallback: bool) -> Option<(&str, bool)> {
@@ -82,21 +84,6 @@ pub fn thumb_of_screenshot(url: &str) -> String {
     } else {
         url.to_string()
     }
-}
-
-#[cfg(test)]
-pub fn default_shown_media(game: &StoreGame) -> Option<ShownMedia> {
-    default_shown_media_for(game, true)
-}
-
-pub fn default_shown_media_for(game: &StoreGame, allow_trailers: bool) -> Option<ShownMedia> {
-    if allow_trailers && let Some(idx) = game.media.iter().position(media_has_source) {
-        return Some(ShownMedia::Trailer(idx));
-    }
-    if !game.screenshots.is_empty() {
-        return Some(ShownMedia::Screenshot(0));
-    }
-    None
 }
 
 fn format_media_time(secs: f64) -> String {
@@ -215,15 +202,34 @@ impl AppState {
         self.store_ext.trailer_resume = None;
         self.store_ext.lightbox_index = None;
         self.store_ext.lightbox_return_key = None;
-        let allow_trailers = self.status != HostStatus::Standalone;
-        let shown = self
-            .store_game
-            .as_ref()
-            .and_then(|g| default_shown_media_for(g, allow_trailers));
-        self.store_ext.shown_media = shown.clone();
-        if let Some(ShownMedia::Trailer(idx)) = shown {
-            self.store_start_trailer(idx);
-        }
+        self.store_ext.shown_media = None;
+    }
+
+    pub fn store_close_trailer(&mut self) {
+        self.store_ext.trailer_resume = None;
+        self.store_stop_trailer();
+        self.store_ext.shown_media = None;
+    }
+
+    pub fn store_close_trailer_tx(&mut self, tx: &mut Tx) {
+        let opener = match self.store_ext.shown_media {
+            Some(ShownMedia::Trailer(index)) => Some(index),
+            _ => None,
+        };
+        self.store_close_trailer();
+        let (Some(index), Some(game)) = (opener, self.store_game.as_ref()) else {
+            return;
+        };
+        let position = game
+            .media
+            .iter()
+            .take(index)
+            .filter(|m| media_has_source(m))
+            .count();
+        let count = media_count(game);
+        self.store_reveal_media(position, count, strip_metrics(self), tx);
+        let show_ring = tx.by_keys() || self.input_mode != InputMode::Pointer;
+        tx.focus_when_shown(format!("sg-thumb-trailer-{index}"), show_ring);
     }
 
     pub fn store_restore_trailer_on_return(&mut self) {
@@ -270,6 +276,7 @@ impl AppState {
                 }
             }
             Some(ShownMedia::Screenshot(idx)) if idx < g.screenshots.len() => {}
+            None => {}
             _ => self.store_sync_trailer_for_game(),
         }
     }
@@ -597,27 +604,25 @@ impl AppState {
             .cloned()
         {
             let mut images = self.images.borrow_mut();
-            for max_dim in [1920.0, 1440.0, 320.0] {
+            for max_dim in [1920.0, 1440.0, 600.0, 320.0] {
                 let dim = bucket_dim(max_dim);
                 let key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(&url));
                 images.remove(&key);
             }
             let thumb = thumb_of_screenshot(&url);
             if thumb != url {
-                let dim = bucket_dim(320.0);
-                let key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(&thumb));
-                images.remove(&key);
+                for max_dim in [600.0, 320.0] {
+                    let dim = bucket_dim(max_dim);
+                    let key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(&thumb));
+                    images.remove(&key);
+                }
             }
         }
         self.store_ext.screenshot_retry_seq = self.store_ext.screenshot_retry_seq.wrapping_add(1);
     }
 
     pub fn store_open_lightbox(&mut self, index: usize) {
-        let return_key = self
-            .store_game
-            .as_ref()
-            .map(|g| format!("sg-banner-{}", g.app_id));
-        self.store_open_lightbox_from(index, return_key);
+        self.store_open_lightbox_from(index, Some(format!("sg-thumb-shot-{index}")));
     }
 
     pub fn store_open_lightbox_from(&mut self, index: usize, return_key: Option<String>) {
@@ -653,14 +658,6 @@ impl AppState {
     }
 }
 
-fn focus_ring_style(gamepad: bool) -> (f32, f32, rune::Color) {
-    if gamepad {
-        (2.0, 3.0, FG)
-    } else {
-        (FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-    }
-}
-
 fn trailer_control_strip(
     s: &AppState,
     playing: bool,
@@ -689,9 +686,9 @@ fn trailer_control_strip(
             "Play trailer"
         },
         if playing {
-            icon_pause(13.0, FG)
+            icon_pause(16.0, FG)
         } else {
-            icon_play(13.0, FG)
+            icon_play(16.0, FG)
         },
     )
     .compact()
@@ -706,9 +703,9 @@ fn trailer_control_strip(
             "Mute trailer"
         },
         if muted {
-            icon_volume_off(13.0, FG)
+            icon_volume_off(16.0, FG)
         } else {
-            icon_volume(13.0, FG)
+            icon_volume(16.0, FG)
         },
     )
     .compact()
@@ -753,7 +750,6 @@ fn trailer_control_strip(
             .range_value(cur_time, 0.0, dur)
             .range_step(5.0)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .cursor(Cursor::Pointer)
             .on_drag(move |s: &mut AppState, drag, _tx| {
@@ -772,6 +768,7 @@ fn trailer_control_strip(
             .on_step_limit(move |s: &mut AppState, max, _tx| {
                 s.store_seek_trailer(if max { dur } else { 0.0 });
             });
+        track = focus_rings(track, RADIUS_PILL);
     } else {
         track = track.role("progressbar").range_value(0.0, 0.0, 1.0);
     }
@@ -815,492 +812,489 @@ fn trailer_control_strip(
     )
 }
 
-pub const MEDIA_STRIP_RESERVE: f32 = 100.0;
+const STAGE_CHROME_H: f32 = TOP_BAR_H + 12.0 + 40.0;
 
-pub fn media_stage_max_height(window_height: f32, has_thumbs: bool) -> f32 {
+pub fn media_stage_max_height(window_height: f32) -> f32 {
     let win_h = if window_height > 0.0 {
         window_height
     } else {
         800.0
     };
-    let strip_h = if has_thumbs { MEDIA_STRIP_RESERVE } else { 0.0 };
-    let top_pad = TOP_BAR_H + 12.0;
-    let bottom_pad = 24.0;
-    (win_h - top_pad - strip_h - bottom_pad).clamp(220.0, 820.0)
+    (win_h - STAGE_CHROME_H).clamp(220.0, 820.0)
 }
 
-pub fn media_wait(window_height: f32) -> El {
-    let max_stage_h = media_stage_max_height(window_height, true);
+pub const TRAILER_STAGE_KEY: &str = "sg-trailer-stage";
+
+pub fn trailer_stage(s: &AppState, game: &StoreGame, scale: f32) -> Option<El> {
+    let Some(ShownMedia::Trailer(trailer_idx)) = s.store_ext.shown_media else {
+        return None;
+    };
+    let m = game.media.get(trailer_idx)?;
+    let max_stage_h = media_stage_max_height(s.chrome.window_height);
     let max_stage_w = (max_stage_h * 16.0 / 9.0).round();
-    let stage = el()
-        .key("sg-media-wait-stage")
-        .role("status")
-        .label("Loading media")
-        .w_full()
-        .max_w(max_stage_w)
-        .aspect_ratio(16.0 / 9.0)
-        .max_h(max_stage_h)
-        .radius(RADIUS_COVER)
-        .continuous_corners()
-        .fill(placeholder_fill());
-    let strip = row().w_full().gap(8.0).children((0..8).map(|i| {
-        el().key(format!("sg-thumb-wait-{i}"))
-            .grow(1.0)
-            .min_w(0.0)
-            .h(81.0)
-            .radius(RADIUS_SMALL)
-            .continuous_corners()
-            .fill(placeholder_fill())
-    }));
-    col().w_full().gap(12.0).child(stage).child(strip)
-}
-
-pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
-    let allow_trailers = s.status != HostStatus::Standalone;
-    let shown = s
-        .store_ext
-        .shown_media
-        .clone()
-        .or_else(|| default_shown_media_for(game, allow_trailers));
-    let flight_id = s
-        .cover_flight_id
-        .clone()
-        .unwrap_or_else(|| format!("store:hero:{}", game.app_id));
-    let gamepad = s.input_mode == InputMode::Gamepad;
-    let (ring_w, ring_off, ring_col) = focus_ring_style(gamepad);
-
-    let has_thumbs = game.media.iter().any(media_has_source) || !game.screenshots.is_empty();
-    let max_stage_h = media_stage_max_height(s.chrome.window_height, has_thumbs);
-    let max_stage_w = (max_stage_h * 16.0 / 9.0).round();
-
-    let mut stage = el()
-        .key(format!("sg-banner-{}", game.app_id))
-        .w_full()
-        .max_w(max_stage_w)
-        .aspect_ratio(16.0 / 9.0)
-        .max_h(max_stage_h)
-        .radius(RADIUS_COVER)
-        .continuous_corners();
-
     let mut art_surface = el()
         .key(format!("sg-banner-art-{}", game.app_id))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(RADIUS_COVER)
-        .continuous_corners()
-        .clip_rounded(RADIUS_COVER)
-        .matched(flight_id)
-        .motion(MOTION_FLIGHT);
-
+        .clip_rounded(RADIUS_COVER);
     let mut stage_overlays: Vec<El> = Vec::new();
+    let poster_img = s.remote_image_sized(&m.thumb, 1440.0, scale);
+    let player_ref = s.store_ext.trailer_player.as_ref();
+    let player_state = player_ref.map(Player::state);
+    let mf_ref = s.store_ext.trailer_mf.as_ref();
+    let mf_state = mf_ref.map(|mf| mf.state());
+    let failed = matches!(player_state, Some(PlayerState::Failed(_)))
+        || matches!(mf_state, Some(NativeMediaState::Failed));
 
-    match &shown {
-        Some(ShownMedia::Trailer(idx)) => {
-            let trailer_idx = *idx;
-            if let Some(m) = game.media.get(trailer_idx) {
-                let poster_img = s.remote_image_sized(&m.thumb, 1440.0, scale);
-                let player_ref = s.store_ext.trailer_player.as_ref();
-                let player_state = player_ref.map(Player::state);
-                let mf_ref = s.store_ext.trailer_mf.as_ref();
-                let mf_state = mf_ref.map(|mf| mf.state());
-                let failed = matches!(player_state, Some(PlayerState::Failed(_)))
-                    || matches!(mf_state, Some(NativeMediaState::Failed));
+    let trailer_scrim = || {
+        el().pin(Some(0.0), None, Some(0.0), Some(0.0))
+            .h(180.0)
+            .linear_gradient(
+                std::f32::consts::PI,
+                [(0.0, BG.alpha(0.0)), (1.0, BG.alpha(0.76))],
+            )
+    };
 
-                let trailer_scrim = || {
-                    el().pin(Some(0.0), None, Some(0.0), Some(0.0))
-                        .h(180.0)
-                        .linear_gradient(
-                            std::f32::consts::PI,
-                            [(0.0, BG.alpha(0.0)), (1.0, BG.alpha(0.76))],
-                        )
-                };
-
-                if s.status == HostStatus::Standalone {
-                    if let Some(ref img) = poster_img {
-                        art_surface = art_surface
-                            .pixels_fit(img.pixels(), SurfaceFit::Fill)
-                            .child(trailer_scrim());
-                    } else {
-                        art_surface = art_surface.fill(BG);
-                    }
-                    stage_overlays.push(
-                        el().key("sg-trailer-standalone")
-                            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                            .center()
-                            .child(material(
-                                el().px(14.0).py(8.0).child(
-                                    text("Trailers aren’t available in offline preview.")
-                                        .font(type_detail())
-                                        .color(FG),
-                                ),
-                                Material::Control,
-                                Ground::from_media(
-                                    poster_img.is_some() && !crate::shell::modal_scrim_active(s),
-                                ),
-                            )),
-                    );
-                } else if let Some(mf) = mf_ref
-                    && !failed
-                {
-                    let st = mf_state.unwrap_or(NativeMediaState::Loading);
-                    let cur_time = mf.time();
-                    let dur = mf.duration().unwrap_or(0.0);
-                    let frame_ready = s.store_ext.trailer_seen_frame || mf.frames_rendered() > 0;
-                    art_surface = art_surface.fill(BG).child(
-                        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                            .native_surface(mf.surface(), SurfaceFit::Fit),
-                    );
-                    if !frame_ready {
-                        let mut cover = el()
-                            .key("sg-trailer-cover")
-                            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                            .fill(BG);
-                        if let Some(ref img) = poster_img {
-                            cover = cover.pixels_fit(img.pixels(), SurfaceFit::Fill);
-                        }
-                        art_surface = art_surface.child(cover);
-                    }
-                    art_surface = art_surface.child(trailer_scrim());
-                    let playing = mf.is_playing();
-                    stage_overlays.push(trailer_control_strip(
-                        s,
-                        playing,
-                        s.store_ext.trailer_muted,
-                        cur_time,
-                        dur,
-                        st == NativeMediaState::Loading && !frame_ready,
-                    ));
-                } else if let Some(player) = player_ref
-                    && !failed
-                {
-                    let cur_time = player.time();
-                    let dur = player.duration().unwrap_or(0.0);
-                    let is_loading = matches!(player_state, Some(PlayerState::Loading));
-                    let show_cover = is_loading
-                        || (!s.store_ext.trailer_seen_frame
-                            && !matches!(player_state, Some(PlayerState::Ended)));
-                    art_surface = art_surface.fill(BG).child(
-                        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                            .video(player, SurfaceFit::Fit),
-                    );
-                    if show_cover {
-                        let mut cover = el()
-                            .key("sg-trailer-cover")
-                            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                            .fill(BG);
-                        if let Some(ref img) = poster_img {
-                            cover = cover.pixels_fit(img.pixels(), SurfaceFit::Fill);
-                        }
-                        art_surface = art_surface.child(cover);
-                    }
-                    art_surface = art_surface.child(trailer_scrim());
-                    let playing = player.is_playing();
-                    stage_overlays.push(trailer_control_strip(
-                        s,
-                        playing,
-                        s.store_ext.trailer_muted,
-                        cur_time,
-                        dur,
-                        is_loading && !s.store_ext.trailer_seen_frame,
-                    ));
-                } else if failed {
-                    if let Some(ref img) = poster_img {
-                        art_surface = art_surface
-                            .pixels_fit(img.pixels(), SurfaceFit::Fill)
-                            .child(
-                                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                                    .fill(BG.alpha(0.64)),
-                            );
-                    } else {
-                        art_surface = art_surface.fill(BG);
-                    }
-                    stage_overlays.push(
-                        col()
-                            .key("sg-trailer-error")
-                            .role("alert")
-                            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                            .center()
-                            .gap(10.0)
-                            .child(
-                                text("Trailer couldn’t load.")
-                                    .font(type_control())
-                                    .color(FG),
-                            )
-                            .child(
-                                Btn::quiet("sg-trailer-retry", "Try again")
-                                    .on_art(
-                                        poster_img.is_some()
-                                            && !crate::shell::modal_scrim_active(s),
-                                    )
-                                    .on_press(move |s: &mut AppState| {
-                                        s.store_retry_trailer(trailer_idx);
-                                    }),
-                            ),
-                    );
-                } else {
-                    if let Some(ref img) = poster_img {
-                        art_surface = art_surface
-                            .pixels_fit(img.pixels(), SurfaceFit::Fill)
-                            .child(trailer_scrim());
-                    } else {
-                        art_surface = art_surface.fill(BG);
-                    }
-                    let (resume_t, resume_d) = s
-                        .store_ext
-                        .trailer_resume
-                        .as_ref()
-                        .filter(|r| r.app_id == game.app_id && r.index == trailer_idx)
-                        .map(|r| (r.position, r.duration))
-                        .unwrap_or((0.0, 0.0));
-                    stage_overlays.push(trailer_control_strip(
-                        s,
-                        false,
-                        s.store_ext.trailer_muted,
-                        resume_t,
-                        resume_d,
-                        false,
-                    ));
-                }
-            } else {
-                art_surface = art_surface.fill(BG);
-            }
-        }
-        Some(ShownMedia::Screenshot(idx)) => {
-            let shot_idx = *idx;
-            if let Some(url) = game.screenshots.get(shot_idx) {
-                match remote_image_status(s, url, 1440.0, scale) {
-                    RemoteImageStatus::Ready(img) => {
-                        art_surface = art_surface.pixels_fit(img.pixels(), SurfaceFit::Fill);
-                        let mut expand_badge = material(
-                            el().pin(None, None, Some(12.0), Some(12.0))
-                                .size(32.0, 32.0)
-                                .center()
-                                .child(icon_maximize(14.0, FG)),
-                            Material::Control,
-                            Ground::from_media(!crate::shell::modal_scrim_active(s)),
-                        );
-                        if !gamepad {
-                            expand_badge = expand_badge.group_opacity(0.0, 1.0);
-                        }
-                        stage_overlays.push(expand_badge);
-                        let opener_key = format!("sg-banner-{}", game.app_id);
-                        stage = stage
-                            .role("button")
-                            .label("View screenshot full screen")
-                            .focusable(true)
-                            .focus_ring(ring_w, ring_off, ring_col)
-                            .hit()
-                            .cursor(Cursor::Pointer)
-                            .hover_group()
-                            .press_on_down()
-                            .press_scale(PRESS_SCALE)
-                            .hover_motion(MOTION_IN, MOTION_OUT)
-                            .on_press(move |s: &mut AppState| {
-                                s.store_open_lightbox_from(shot_idx, Some(opener_key.clone()));
-                            });
-                    }
-                    RemoteImageStatus::Failed => {
-                        art_surface = art_surface.fill(BG);
-                        stage_overlays.push(
-                            col()
-                                .key("sg-stage-shot-error")
-                                .role("alert")
-                                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                                .center()
-                                .gap(10.0)
-                                .child(
-                                    text("Screenshot couldn’t load.")
-                                        .font(type_control())
-                                        .color(FG),
-                                )
-                                .child(
-                                    Btn::quiet("sg-stage-shot-retry", "Try again")
-                                        .on_press(|s: &mut AppState| s.store_retry_screenshot()),
-                                ),
-                        );
-                    }
-                    RemoteImageStatus::Loading => {
-                        art_surface = art_surface.fill(BG);
-                        let opener_key = format!("sg-banner-{}", game.app_id);
-                        stage_overlays.push(
-                            el().key("sg-stage-shot-loading")
-                                .role("status")
-                                .label("Loading screenshot")
-                                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                                .center()
-                                .child(spinner("sg-stage-shot-spinner", 20.0, fg_secondary())),
-                        );
-                        stage = stage
-                            .role("button")
-                            .label("View screenshot full screen")
-                            .focusable(true)
-                            .focus_ring(ring_w, ring_off, ring_col)
-                            .hit()
-                            .cursor(Cursor::Pointer)
-                            .hover_group()
-                            .press_on_down()
-                            .press_scale(PRESS_SCALE)
-                            .hover_motion(MOTION_IN, MOTION_OUT)
-                            .on_press(move |s: &mut AppState| {
-                                s.store_open_lightbox_from(shot_idx, Some(opener_key.clone()));
-                            });
-                    }
-                }
-            } else {
-                art_surface = art_surface.fill(BG);
-            }
-        }
-        None => {
-            let fallback_url = game
-                .header
-                .as_deref()
-                .or_else(|| game.art.as_ref().and_then(StoreArt::best_hero))
-                .map(ToString::to_string)
-                .unwrap_or_else(|| StoreArt::steam_url(&game.app_id, "hero"));
-            if let Some(img) = s.remote_image_sized(&fallback_url, 1440.0, scale) {
-                art_surface = art_surface.pixels_fit(img.pixels(), SurfaceFit::Fill);
-            } else {
-                art_surface = art_surface.fill(BG);
-            }
-        }
-    }
-
-    stage = stage.child(art_surface).children(stage_overlays);
-
-    let mut thumbs: Vec<El> = Vec::new();
-    for (i, m) in game.media.iter().enumerate() {
-        if !media_has_source(m) {
-            continue;
-        }
-        let selected = matches!(shown, Some(ShownMedia::Trailer(cur)) if cur == i);
-        let thumb_img = s.remote_image_sized(&m.thumb, 320.0, scale);
-        let mut art = el()
-            .size(144.0, 81.0)
-            .radius(RADIUS_SMALL)
-            .continuous_corners()
-            .clip_rounded(RADIUS_SMALL);
-        if let Some(img) = thumb_img {
-            art = art.pixels_fit(img.pixels(), SurfaceFit::Fill);
+    if s.status == HostStatus::Standalone {
+        if let Some(ref img) = poster_img {
+            art_surface = art_surface
+                .pixels_fit(img.pixels(), SurfaceFit::Fill)
+                .child(trailer_scrim());
         } else {
-            art = art.fill(BG);
+            art_surface = art_surface.fill(BG);
         }
-        art = art.child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        stage_overlays.push(
+            el().key("sg-trailer-standalone")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .center()
+                .child(material(
+                    el().px(14.0).py(8.0).child(
+                        text("Trailers aren’t available in offline preview.")
+                            .font(type_detail())
+                            .color(FG),
+                    ),
+                    Material::Control,
+                    Ground::from_media(
+                        poster_img.is_some() && !crate::shell::modal_scrim_active(s),
+                    ),
+                )),
+        );
+    } else if let Some(mf) = mf_ref
+        && !failed
+    {
+        let st = mf_state.unwrap_or(NativeMediaState::Loading);
+        let cur_time = mf.time();
+        let dur = mf.duration().unwrap_or(0.0);
+        let frame_ready = s.store_ext.trailer_seen_frame || mf.frames_rendered() > 0;
+        art_surface = art_surface.fill(BG).child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .native_surface(mf.surface(), SurfaceFit::Fit),
+        );
+        if !frame_ready {
+            let mut cover = el()
+                .key("sg-trailer-cover")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(BG);
+            if let Some(ref img) = poster_img {
+                cover = cover.pixels_fit(img.pixels(), SurfaceFit::Fill);
+            }
+            art_surface = art_surface.child(cover);
+        }
+        art_surface = art_surface.child(trailer_scrim());
+        let playing = mf.is_playing();
+        stage_overlays.push(trailer_control_strip(
+            s,
+            playing,
+            s.store_ext.trailer_muted,
+            cur_time,
+            dur,
+            st == NativeMediaState::Loading && !frame_ready,
+        ));
+    } else if let Some(player) = player_ref
+        && !failed
+    {
+        let cur_time = player.time();
+        let dur = player.duration().unwrap_or(0.0);
+        let is_loading = matches!(player_state, Some(PlayerState::Loading));
+        let show_cover = is_loading
+            || (!s.store_ext.trailer_seen_frame
+                && !matches!(player_state, Some(PlayerState::Ended)));
+        art_surface = art_surface.fill(BG).child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .video(player, SurfaceFit::Fit),
+        );
+        if show_cover {
+            let mut cover = el()
+                .key("sg-trailer-cover")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(BG);
+            if let Some(ref img) = poster_img {
+                cover = cover.pixels_fit(img.pixels(), SurfaceFit::Fill);
+            }
+            art_surface = art_surface.child(cover);
+        }
+        art_surface = art_surface.child(trailer_scrim());
+        let playing = player.is_playing();
+        stage_overlays.push(trailer_control_strip(
+            s,
+            playing,
+            s.store_ext.trailer_muted,
+            cur_time,
+            dur,
+            is_loading && !s.store_ext.trailer_seen_frame,
+        ));
+    } else if failed {
+        if let Some(ref img) = poster_img {
+            art_surface = art_surface
+                .pixels_fit(img.pixels(), SurfaceFit::Fill)
                 .child(
-                    el().size(28.0, 28.0)
-                        .radius(RADIUS_PILL)
-                        .center()
-                        .fill(BG.alpha(0.58))
-                        .child(icon_play(14.0, FG)),
+                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .fill(BG.alpha(0.64)),
+                );
+        } else {
+            art_surface = art_surface.fill(BG);
+        }
+        stage_overlays.push(
+            col()
+                .key("sg-trailer-error")
+                .role("alert")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .center()
+                .gap(10.0)
+                .child(
+                    text("Trailer couldn’t load.")
+                        .font(type_control())
+                        .color(FG),
+                )
+                .child(
+                    Btn::quiet("sg-trailer-retry", "Try again")
+                        .on_art(poster_img.is_some() && !crate::shell::modal_scrim_active(s))
+                        .on_press(move |s: &mut AppState| {
+                            s.store_retry_trailer(trailer_idx);
+                        }),
                 ),
         );
-        if !selected {
-            art = art.dim(0.45);
-        }
-        let indicator = el()
-            .w(if selected { 28.0 } else { 0.0 })
-            .h(3.0)
-            .radius(RADIUS_PILL)
-            .fill(if selected { FG } else { TRANSPARENT })
-            .motion(MOTION_OUT);
-        let btn = col()
-            .key(format!("sg-thumb-trailer-{i}"))
-            .role("option")
-            .label(format!("Show trailer {}", i + 1))
-            .checked(selected)
-            .focus_selected(selected)
-            .focusable(true)
-            .focus_ring(ring_w, ring_off, ring_col)
-            .hit()
-            .cursor(Cursor::Pointer)
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .gap(4.0)
-            .items_center()
-            .radius(RADIUS_SMALL)
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .hover_motion(MOTION_IN, MOTION_OUT)
-            .motion(MOTION_OUT)
-            .on_press(move |s: &mut AppState| {
-                s.store_select_media(ShownMedia::Trailer(i));
-            })
-            .child(art)
-            .child(indicator);
-        thumbs.push(btn);
-    }
-
-    for (i, shot) in game.screenshots.iter().enumerate() {
-        let selected = matches!(shown, Some(ShownMedia::Screenshot(cur)) if cur == i);
-        let small = thumb_of_screenshot(shot);
-        let thumb_img = match remote_image_status(s, &small, 320.0, scale) {
-            RemoteImageStatus::Ready(img) => Some(img),
-            RemoteImageStatus::Failed if small != *shot => s.remote_image_sized(shot, 320.0, scale),
-            _ => None,
-        };
-        let mut art = el()
-            .size(144.0, 81.0)
-            .radius(RADIUS_SMALL)
-            .continuous_corners()
-            .clip_rounded(RADIUS_SMALL);
-        if let Some(img) = thumb_img {
-            art = art.pixels_fit(img.pixels(), SurfaceFit::Fill);
+    } else {
+        if let Some(ref img) = poster_img {
+            art_surface = art_surface
+                .pixels_fit(img.pixels(), SurfaceFit::Fill)
+                .child(trailer_scrim());
         } else {
-            art = art.fill(BG);
+            art_surface = art_surface.fill(BG);
         }
-        if !selected {
-            art = art.dim(0.45);
-        }
-        let indicator = el()
-            .w(if selected { 28.0 } else { 0.0 })
-            .h(3.0)
-            .radius(RADIUS_PILL)
-            .fill(if selected { FG } else { TRANSPARENT })
-            .motion(MOTION_OUT);
-        let btn = col()
-            .key(format!("sg-thumb-shot-{i}"))
-            .role("option")
-            .label(format!("Show screenshot {}", i + 1))
-            .checked(selected)
-            .focus_selected(selected)
-            .focusable(true)
-            .focus_ring(ring_w, ring_off, ring_col)
-            .hit()
-            .cursor(Cursor::Pointer)
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .gap(4.0)
-            .items_center()
-            .radius(RADIUS_SMALL)
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .hover_motion(MOTION_IN, MOTION_OUT)
-            .motion(MOTION_OUT)
-            .on_press(move |s: &mut AppState| {
-                s.store_select_media(ShownMedia::Screenshot(i));
-            })
-            .child(art)
-            .child(indicator);
-        thumbs.push(btn);
+        let (resume_t, resume_d) = s
+            .store_ext
+            .trailer_resume
+            .as_ref()
+            .filter(|r| r.app_id == game.app_id && r.index == trailer_idx)
+            .map(|r| (r.position, r.duration))
+            .unwrap_or((0.0, 0.0));
+        stage_overlays.push(trailer_control_strip(
+            s,
+            false,
+            s.store_ext.trailer_muted,
+            resume_t,
+            resume_d,
+            false,
+        ));
     }
 
-    let mut wrap = col().w_full().gap(12.0).child(stage);
-    if !thumbs.is_empty() {
-        let fade_right = if thumbs.len() > 5 { 24.0 } else { 0.0 };
-        wrap = wrap.child(
-            row()
-                .key("sg-media-strip")
-                .role("listbox")
-                .label("Trailers and screenshots")
-                .focus_group()
-                .w_full()
-                .gap(8.0)
-                .scroll_x()
-                .clip_fade_linear(0.0, 0.0, fade_right, 0.0)
-                .children(thumbs),
-        );
+    let close = IconBtn::quiet("sg-trailer-close", "Close trailer", icon_close(16.0, FG))
+        .keys("Esc")
+        .on_art(!crate::shell::modal_scrim_active(s))
+        .on_press_tx(|s: &mut AppState, tx| s.store_close_trailer_tx(tx));
+    Some(
+        el().key(TRAILER_STAGE_KEY)
+            .role("group")
+            .label("Trailer")
+            .w_full()
+            .max_w(max_stage_w)
+            .aspect_ratio(16.0 / 9.0)
+            .max_h(max_stage_h)
+            .radius(RADIUS_COVER)
+            .child(art_surface)
+            .children(stage_overlays)
+            .child(el().pin(None, Some(12.0), Some(12.0), None).child(close)),
+    )
+}
+
+pub fn media_count(game: &StoreGame) -> usize {
+    game.media.iter().filter(|m| media_has_source(m)).count() + game.screenshots.len()
+}
+
+fn shot_tile(
+    (key, label): (String, String),
+    (position, count): (usize, usize),
+    image: Option<rune::Image>,
+    size: (f32, f32),
+    selected: bool,
+    overlay: Option<El>,
+    on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
+) -> El {
+    let mut art = exo_kit::art_image(image.as_ref().map(rune::Image::pixels), RADIUS_COVER);
+    if let Some(overlay) = overlay {
+        art = art
+            .child(
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .radius(RADIUS_COVER)
+                    .fill(exo_kit::art_shade_fill())
+                    .inert(),
+            )
+            .child(overlay);
     }
-    wrap
+    art = art.child(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(RADIUS_COVER)
+            .fill(hover_fill())
+            .group_opacity(0.0, 1.0)
+            .inert(),
+    );
+    let button = el()
+        .key(key)
+        .role("option")
+        .label(label)
+        .position_in_set(position + 1, count)
+        .checked(selected)
+        .focus_selected(selected)
+        .focusable(true)
+        .hit()
+        .cursor(Cursor::Pointer)
+        .hover_group()
+        .press_on_down()
+        .press_scale(PRESS_SCALE)
+        .size(size.0, size.1)
+        .radius(RADIUS_COVER)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
+        .on_press_tx(on_press)
+        .child(art);
+    exo_kit::art_selection(
+        el().size(size.0, size.1)
+            .radius(RADIUS_COVER)
+            .child(focus_rings_at(
+                button,
+                RADIUS_COVER,
+                if selected {
+                    ART_RING_GAP + ART_RING_WIDTH + FOCUS_RING_OFFSET
+                } else {
+                    ART_RING_GAP
+                },
+            )),
+        selected,
+    )
+}
+
+pub fn strip_metrics(s: &AppState) -> ShelfMetrics {
+    ShelfMetrics::filled(
+        s.store_content_width(),
+        shot_min_w(s.store_viewport_width()),
+        STRIP_GAP,
+    )
+}
+
+pub fn media_wait(s: &AppState) -> El {
+    let metrics = strip_metrics(s);
+    let height = (metrics.card_w * SHOT_RATIO).round();
+    row()
+        .key("sg-media-wait")
+        .role("status")
+        .label("Loading media")
+        .w_full()
+        .gap(STRIP_GAP)
+        .children((0..metrics.columns).map(|i| {
+            el().key(format!("sg-thumb-wait-{i}"))
+                .size(metrics.card_w, height)
+                .radius(RADIUS_COVER)
+                .fill(placeholder_fill())
+        }))
+}
+
+enum StripItem {
+    Trailer {
+        index: usize,
+        words: String,
+        thumb: String,
+    },
+    Shot {
+        index: usize,
+        url: String,
+    },
+}
+
+fn strip_items(game: &StoreGame) -> Vec<StripItem> {
+    let trailers = game
+        .media
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| media_has_source(m))
+        .enumerate()
+        .map(|(number, (index, m))| StripItem::Trailer {
+            index,
+            words: if number == 0 {
+                "Trailer".to_string()
+            } else {
+                format!("Trailer {}", number + 1)
+            },
+            thumb: m.thumb.clone(),
+        });
+    let shots = game
+        .screenshots
+        .iter()
+        .enumerate()
+        .map(|(index, url)| StripItem::Shot {
+            index,
+            url: url.clone(),
+        });
+    trailers.chain(shots).collect()
+}
+
+fn strip_tile(
+    s: &AppState,
+    item: &StripItem,
+    place: (usize, usize),
+    size: (f32, f32),
+    scale: f32,
+) -> El {
+    let shown = &s.store_ext.shown_media;
+    match item {
+        StripItem::Trailer {
+            index,
+            words,
+            thumb,
+        } => {
+            let index = *index;
+            let badge = el()
+                .pin(Some(10.0), None, None, Some(10.0))
+                .child(media_chip(words.clone()));
+            shot_tile(
+                (format!("sg-thumb-trailer-{index}"), words.clone()),
+                place,
+                s.remote_image_sized(thumb, 600.0, scale),
+                size,
+                matches!(shown, Some(ShownMedia::Trailer(cur)) if *cur == index),
+                Some(badge),
+                move |s: &mut AppState, tx| {
+                    s.store_select_media(ShownMedia::Trailer(index));
+                    tx.scroll_into_view(TRAILER_STAGE_KEY);
+                },
+            )
+        }
+        StripItem::Shot { index, url } => {
+            let index = *index;
+            let small = thumb_of_screenshot(url);
+            let image = match remote_image_status(s, &small, 600.0, scale) {
+                RemoteImageStatus::Ready(img) => Some(img),
+                RemoteImageStatus::Failed if small != *url => {
+                    s.remote_image_sized(url, 600.0, scale)
+                }
+                _ => None,
+            };
+            let key = format!("sg-thumb-shot-{index}");
+            let opener = key.clone();
+            shot_tile(
+                (key, format!("Show screenshot {}", index + 1)),
+                place,
+                image,
+                size,
+                matches!(shown, Some(ShownMedia::Screenshot(cur)) if *cur == index),
+                None,
+                move |s: &mut AppState, _| {
+                    s.store_open_lightbox_from(index, Some(opener.clone()));
+                },
+            )
+        }
+    }
+}
+
+pub fn media_strip(s: &AppState, game: &StoreGame, scale: f32) -> Option<El> {
+    if media_count(game) == 0 {
+        return None;
+    }
+    let metrics = strip_metrics(s);
+    let size = (metrics.card_w, (metrics.card_w * SHOT_RATIO).round());
+    let items = Rc::new(strip_items(game));
+    let count = items.len();
+    let keys = Rc::clone(&items);
+    let version = (
+        game.app_id.clone(),
+        count,
+        format!("{:?}", s.store_ext.shown_media),
+    );
+    let (can_prev, can_next) = s.store_media_can_page(count, metrics);
+    let strip = row()
+        .key("sg-media-items")
+        .gap(STRIP_GAP)
+        .virtual_cols(
+            count,
+            metrics.stride(),
+            move |_: &AppState, i| match &keys[i] {
+                StripItem::Trailer { index, .. } => format!("sg-media-trailer-{index}").into(),
+                StripItem::Shot { index, .. } => format!("sg-media-shot-{index}").into(),
+            },
+            move |s: &AppState, i| strip_tile(s, &items[i], (i, count), size, scale),
+        )
+        .virtual_cols_version(version);
+    let slot = s.store_ext.media_scroll.clone();
+    let mut track = track_room(
+        row()
+            .key("sg-media-strip")
+            .role("listbox")
+            .label("Trailers and screenshots")
+            .focus_group()
+            .scroll_x(),
+        strip,
+    )
+    .on_scroll_offset(move |pos| slot.set(pos));
+    if can_prev {
+        track = track.clip_fade_linear(SHELF_PAGE_FADE, 0.0, SHELF_EDGE_FADE, 0.0);
+    }
+    let arrow = |key: &'static str, label: &'static str, icon: El, dir: f32| {
+        IconBtn::quiet(key, label, icon)
+            .ground(Ground::from_media(!crate::shell::modal_scrim_active(s)))
+            .on_press_tx(move |s: &mut AppState, tx| {
+                s.store_page_media(dir, count, metrics, tx);
+            })
+    };
+    let edge = |button: El, left: bool| {
+        el().pin(
+            left.then_some(8.0),
+            Some((size.1 - CONTROL_H) * 0.5),
+            (!left).then_some(8.0),
+            None,
+        )
+        .group_opacity(0.0, 1.0)
+        .child(button)
+    };
+    Some(
+        col()
+            .key("sg-media")
+            .w(metrics.width)
+            .hover_group()
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .child(track)
+            .children(can_prev.then(|| {
+                edge(
+                    arrow(
+                        "sg-media-prev",
+                        "Show previous trailers and screenshots",
+                        icon_chevron_left(16.0, FG),
+                        -1.0,
+                    ),
+                    true,
+                )
+            }))
+            .children(can_next.then(|| {
+                edge(
+                    arrow(
+                        "sg-media-next",
+                        "Show more trailers and screenshots",
+                        icon_chevron_right(16.0, FG),
+                        1.0,
+                    ),
+                    false,
+                )
+            })),
+    )
 }
 
 pub fn lightbox_image_size(
@@ -1437,6 +1431,7 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         "Close screenshot viewer",
         icon_close(16.0, FG),
     )
+    .keys("Esc")
     .on_art(lb_glass)
     .on_press(|s: &mut AppState| s.store_close_lightbox())
     .autofocus();
@@ -1454,15 +1449,17 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         let prev = IconBtn::quiet(
             "store-lightbox-prev",
             "Show previous screenshot",
-            icon_chevron_left(18.0, FG),
+            icon_chevron_left(20.0, FG),
         )
+        .keys("←")
         .on_art(lb_glass)
         .on_press(|s: &mut AppState| s.store_step_lightbox(-1));
         let next = IconBtn::quiet(
             "store-lightbox-next",
             "Show next screenshot",
-            icon_chevron_right(18.0, FG),
+            icon_chevron_right(20.0, FG),
         )
+        .keys("→")
         .on_art(lb_glass)
         .on_press(|s: &mut AppState| s.store_step_lightbox(1));
         stage_row = stage_row.child(prev).child(image_box).child(next);
@@ -1474,7 +1471,7 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         .store_ext
         .lightbox_return_key
         .clone()
-        .unwrap_or_else(|| format!("sg-banner-{}", game.app_id));
+        .unwrap_or_else(|| format!("sg-thumb-shot-{idx}"));
 
     let modal = col()
         .key("store-lightbox-stage")
@@ -1523,6 +1520,7 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
 mod tests {
     use super::*;
     use crate::image_cache::CacheRoom;
+    use exo_rpc::StoreArt;
     use exo_rpc::StoreMedia;
 
     #[test]
@@ -1540,28 +1538,24 @@ mod tests {
     }
 
     #[test]
-    fn default_shown_media_prefers_av1_or_hls_trailer_and_skips_in_standalone() {
-        let game = StoreGame {
-            media: vec![
-                StoreMedia {
-                    thumb: "t0".into(),
-                    hls: None,
-                    av1: None,
-                },
-                StoreMedia {
-                    thumb: "t1".into(),
-                    hls: None,
-                    av1: Some("https://video.fastly.steamstatic.com/a.mpd".into()),
-                },
-            ],
+    fn trailers_prefer_av1_or_hls_and_nothing_plays_until_picked() {
+        let mut s = AppState::with_demo_games();
+        s.status = HostStatus::Connected;
+        s.store_game = Some(StoreGame {
+            ok: true,
+            app_id: "1091500".into(),
+            media: vec![StoreMedia {
+                thumb: "t1".into(),
+                hls: None,
+                av1: Some("https://video.fastly.steamstatic.com/a.mpd".into()),
+            }],
             screenshots: vec!["https://shared.fastly.steamstatic.com/s0.jpg".into()],
             ..Default::default()
-        };
-        assert_eq!(default_shown_media(&game), Some(ShownMedia::Trailer(1)));
-        assert_eq!(
-            default_shown_media_for(&game, false),
-            Some(ShownMedia::Screenshot(0))
-        );
+        });
+        s.store_sync_trailer_for_game();
+        assert_eq!(s.store_ext.shown_media, None);
+        assert!(s.store_ext.trailer_player.is_none());
+        assert!(s.store_ext.trailer_mf.is_none());
 
         let av1_and_hls = StoreMedia {
             thumb: "t".into(),
@@ -1577,15 +1571,6 @@ mod tests {
             Some(("https://video.fastly.steamstatic.com/a.m3u8", true))
         );
 
-        let shots_only = StoreGame {
-            screenshots: vec!["s0".into()],
-            ..Default::default()
-        };
-        assert_eq!(
-            default_shown_media(&shots_only),
-            Some(ShownMedia::Screenshot(0))
-        );
-        assert_eq!(default_shown_media(&StoreGame::default()), None);
         assert_eq!(format_media_time(75.2), "1:15");
     }
 
@@ -1635,7 +1620,8 @@ mod tests {
             ..Default::default()
         });
         s.store_sync_trailer_for_game();
-        assert_eq!(s.store_ext.shown_media, Some(ShownMedia::Screenshot(0)));
+        assert_eq!(s.store_ext.shown_media, None);
+        s.store_select_media(ShownMedia::Trailer(0));
         assert!(s.store_ext.trailer_player.is_none());
         assert!(s.store_ext.trailer_mf.is_none());
     }
@@ -1833,7 +1819,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_stage_screenshot_shows_error_and_retry_and_standalone_trailer_warns() {
+    fn failed_screenshot_shows_error_and_retry_in_viewer_and_standalone_trailer_warns() {
         use crate::shell;
         use crate::state::Room;
         use rune::{Env, Runtime};
@@ -1855,9 +1841,9 @@ mod tests {
             ..Default::default()
         });
         s.store_sync_trailer_for_game();
-        assert_eq!(s.store_ext.shown_media, Some(ShownMedia::Screenshot(0)));
+        s.store_open_lightbox(0);
 
-        let dim = bucket_dim(1440.0);
+        let dim = bucket_dim(1920.0);
         let key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(bad_url));
         s.images
             .borrow_mut()
@@ -1867,21 +1853,34 @@ mod tests {
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.presented("sg-stage-shot-error").is_some());
-        assert!(rt.presented("sg-stage-shot-retry").is_some());
-        assert!(rt.presented("sg-stage-shot-spinner").is_none());
+        assert!(rt.presented("store-lightbox-error").is_some());
+        assert!(rt.presented("store-lightbox-retry").is_some());
+        assert!(rt.presented("store-lightbox-spinner").is_none());
 
-        let (rx, ry) = rt.find("sg-stage-shot-retry").expect("retry btn");
+        let (rx, ry) = rt.find("store-lightbox-retry").expect("retry btn");
         rt.pointer_down(rx, ry);
         rt.pointer_up(rx, ry);
         rt.frame(2.0 / 60.0);
         assert_eq!(rt.state.store_ext.screenshot_retry_seq, 1);
 
-        rt.update(|s, _| s.store_select_media(ShownMedia::Trailer(0)));
+        rt.update(|s, _| {
+            s.store_close_lightbox();
+            s.store_select_media(ShownMedia::Trailer(0));
+        });
         rt.frame(1.0 / 60.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
+        assert!(rt.presented("sg-trailer-stage").is_some());
         assert!(rt.presented("sg-trailer-standalone").is_some());
+
+        let (cx, cy) = rt.find("sg-trailer-close").expect("close trailer");
+        rt.pointer_down(cx, cy);
+        rt.pointer_up(cx, cy);
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert_eq!(rt.state.store_ext.shown_media, None);
+        assert!(rt.presented("sg-trailer-stage").is_none());
     }
 
     #[test]
@@ -1928,6 +1927,9 @@ mod tests {
                 .and_then(|(_, n)| n.label().map(str::to_string))
         };
         assert_eq!(a11y_label(&rt).as_deref(), Some("Pause trailer"));
+        rt.update(|_, tx| tx.scroll_to_instant("room-store-scroll", 0.0, 520.0));
+        rt.frame(1.5 / 60.0);
+        rt.settle_all();
 
         let (px, py) = rt.find("sg-trailer-play").expect("sg-trailer-play");
         rt.pointer_move(px, py);
@@ -2123,8 +2125,8 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        assert!(rt.presented("sg-title-892970").is_some());
-        assert!(rt.presented("sg-logo-892970").is_none());
+        assert!(rt.presented("sg-logo-892970").is_some());
+        assert!(rt.presented("sg-title-892970").is_none());
         assert!(rt.presented("sg-trailer-controls").is_some());
 
         let (dx, dy) = rt.find("nav-devices").expect("nav-devices");
@@ -2149,12 +2151,12 @@ mod tests {
 
         assert_eq!(rt.state.room, Room::Store);
         assert!(
-            rt.presented("sg-title-892970").is_some(),
-            "title must remain text on return"
+            rt.presented("sg-logo-892970").is_some(),
+            "the logo must still lead the page on return"
         );
         assert!(
-            rt.presented("sg-logo-892970").is_none(),
-            "title must not swap to a logo image on return"
+            rt.presented("sg-title-892970").is_none(),
+            "the logo must not swap back to a title on return"
         );
         assert!(
             rt.state.store_ext.trailer_mf.is_some(),
@@ -2169,6 +2171,20 @@ mod tests {
             rt.presented("sg-trailer-play").is_some(),
             "Play trailer button must be presented on return"
         );
+        for key in ["sg-trailer-play", "sg-trailer-mute", "sg-trailer-close"] {
+            assert!(
+                rt.elements().iter().any(|e| {
+                    e.key.as_deref() == Some(key)
+                        && e.label.as_deref().is_some_and(|name| {
+                            e.help.as_deref().is_some_and(|tip| tip.starts_with(name))
+                        })
+                }),
+                "{key} carries its name and tooltip"
+            );
+        }
+        rt.update(|_, tx| tx.scroll_to_instant("room-store-scroll", 0.0, 520.0));
+        rt.frame(5.5 / 60.0);
+        rt.settle_all();
         let a11y_return = rt.a11y_json();
         assert!(a11y_return.contains("Play trailer"));
         assert!(
@@ -2205,6 +2221,9 @@ mod tests {
         rt.frame(10.0 / 60.0);
         assert!(!rt.state.store_ext.trailer_playing);
 
+        rt.update(|_, tx| tx.scroll_into_view("sg-thumb-trailer-0"));
+        rt.frame(10.5 / 60.0);
+        rt.settle_all();
         let (tx, ty) = rt.find("sg-thumb-trailer-0").expect("sg-thumb-trailer-0");
         rt.pointer_move(tx, ty);
         rt.pointer_down(tx, ty);
@@ -2337,6 +2356,7 @@ mod tests {
         });
         s.store_ext.trailer_track_width.set(600.0);
         s.store_sync_trailer_for_game();
+        s.store_select_media(ShownMedia::Trailer(0));
 
         assert_eq!(s.store_ext.shown_media, Some(ShownMedia::Trailer(0)));
         assert!(

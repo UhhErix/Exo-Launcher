@@ -1,14 +1,16 @@
 use crate::button::{Btn, IconBtn};
-use crate::icons::{icon_close, icon_minimize, icon_win_maximize, icon_win_restore};
+use crate::icons::{icon_close, icon_minimize, icon_play, icon_win_maximize, icon_win_restore};
 use crate::material::{Ground, Material, material};
 use crate::tokens::{
-    ACTIVITY_PERIOD, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT, PRESS_SCALE,
-    PRIMARY_FG, PROGRESS_H, PROGRESS_RADIUS, RADIUS_PILL, TOP_BAR_CAPSULE_H, TOP_BAR_H, TOP_BAR_X,
-    TRANSPARENT, bad, focus_ring_color, hover_fill, motion_reduced, pressed_fill,
-    primary_hover_fill, primary_press_fill, track_fill, type_control,
+    ACTIVITY_PERIOD, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, INFO_CHIP_H, MOTION_IN, MOTION_OUT,
+    PAGER_DOT_ACTIVE_W, PAGER_DOT_GAP, PAGER_DOT_H, PAGER_DOT_W, PRESS_SCALE, PRIMARY_FG,
+    PROGRESS_H, PROGRESS_RADIUS, RADIUS_PILL, TOP_BAR_CAPSULE_H, TOP_BAR_H, TOP_BAR_X, TRANSPARENT,
+    bad, chip_ink, fg_on_art, focus_ring_color, hover_fill, info_chip_fill, media_chip_fill,
+    motion_reduced, pager_dot_fill, pressed_fill, primary_hover_fill, primary_press_fill,
+    track_fill, type_control, type_label, type_tag,
 };
 use rune::{
-    Align, CaptionGlyph, CaptionStyle, Color, Cursor, Effect, El, LoopSpec, Side, SpringPair,
+    Align, CaptionGlyph, CaptionStyle, Color, Cursor, Effect, El, LoopSpec, Side, Span, SpringPair,
     Titlebar, Transition, Vec2, el, row, text,
 };
 
@@ -224,6 +226,94 @@ pub fn quiet_icon_button(
         .on_art(over_art)
         .size_px(size)
         .build()
+}
+
+pub fn info_chip(label: impl Into<String>) -> El {
+    row()
+        .h(INFO_CHIP_H)
+        .px(13.0)
+        .center_y()
+        .radius(RADIUS_PILL)
+        .fill(info_chip_fill())
+        .child(text(label.into()).font(type_control()).color(chip_ink()))
+}
+
+pub fn media_chip(label: impl Into<String>) -> El {
+    row()
+        .h(28.0)
+        .pl(10.0)
+        .pr(12.0)
+        .gap(6.0)
+        .center_y()
+        .radius(RADIUS_PILL)
+        .fill(media_chip_fill())
+        .child(icon_play(16.0, FG))
+        .child(text(label.into()).font(type_tag()).color(FG))
+}
+
+pub fn pager<S: 'static>(
+    key: impl Into<String>,
+    group_label: impl Into<String>,
+    names: &[String],
+    active: usize,
+    on_select: impl Fn(&mut S, usize) + 'static,
+) -> El {
+    let key = key.into();
+    let count = names.len();
+    let on_select = std::rc::Rc::new(on_select);
+    let dots = names.iter().enumerate().map(|(i, name)| {
+        let on = i == active;
+        let select = std::rc::Rc::clone(&on_select);
+        let width = if on { PAGER_DOT_ACTIVE_W } else { PAGER_DOT_W };
+        let dot = el()
+            .key(format!("{key}-dot-{i}"))
+            .role("button")
+            .label(format!("Show {name}"))
+            .help(format!("Show {name}"))
+            .checked(on)
+            .focusable(true)
+            .focus_selected(on)
+            .hit()
+            .cursor(Cursor::Pointer)
+            .press_on_down()
+            .w((width + PAGER_DOT_GAP).max(24.0))
+            .h(24.0)
+            .center()
+            .radius(RADIUS_PILL)
+            .hover(hover_fill())
+            .press(pressed_fill())
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .on_press(move |s: &mut S| select(s, i))
+            .child(
+                el().size(width, PAGER_DOT_H)
+                    .radius(RADIUS_PILL)
+                    .fill(if on { FG } else { pager_dot_fill() })
+                    .motion(MOTION_OUT),
+            );
+        crate::focus::focus_rings(dot, RADIUS_PILL)
+    });
+    let current = (active + 1).min(count);
+    let words = format!("{current} of {count}");
+    let digits = current.to_string().len();
+    row()
+        .key(key.clone())
+        .gap(12.0)
+        .center_y()
+        .child(
+            text(words)
+                .key(format!("{key}-count"))
+                .font(type_label())
+                .color(fg_on_art())
+                .spans(vec![Span::new(0, digits).bold().color(FG)]),
+        )
+        .child(
+            row()
+                .role("group")
+                .label(group_label.into())
+                .focus_group()
+                .center_y()
+                .children(dots),
+        )
 }
 
 fn clamp_fraction(fraction: f32) -> f32 {

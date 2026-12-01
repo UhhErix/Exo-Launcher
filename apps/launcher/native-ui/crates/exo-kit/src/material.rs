@@ -1,12 +1,17 @@
+use crate::art::{ArtGrid, art_grid, art_tone, shade_for};
 use crate::tokens::{
-    BG, FG, HEADER_BACKDROP, MOTION_ART_FADE, MOTION_FLIGHT, MOTION_OUT, ON_ART_BACKDROP,
-    RADIUS_FLOAT, RADIUS_PILL, RADIUS_RAISED, RADIUS_TOOLTIP, SMOKE_BACKDROP, TOOLTIP_H, bar_fill,
-    bar_still, control_fill, control_fill_raised, control_hover, control_pressed, fg_quiet,
-    fg_secondary, fg_tertiary, header_glass_tint, header_still, on_art_fill, on_art_hover,
+    AMBIENT_FADE_AT_MOST, AMBIENT_FLOOR_AT, AMBIENT_GROUND_CAP, BAR_BACKDROP, BG, FG,
+    HEADER_BACKDROP, LEGIBLE_LARGE, LEGIBLE_PANEL, LEGIBLE_RAMP, LEGIBLE_TEXT, MOTION_ART_FADE,
+    MOTION_FLIGHT, MOTION_OUT, ON_ART_BACKDROP, RADIUS_FLOAT, RADIUS_PILL, RADIUS_RAISED,
+    RADIUS_TOOLTIP, SMOKE_BACKDROP, TOOLTIP_H, bar_fill, bar_still, control_fill,
+    control_fill_raised, control_hover, control_pressed, fg_quiet, fg_secondary, fg_tertiary,
+    header_glass_tint, header_still, hover_fill, motion_reduced, on_art_fill, on_art_hover,
     on_art_pressed, on_art_still, on_art_veil, panel_highlight, panel_still, panel_tint,
-    quiet_on_glass, raised, raised_highlight, shadow_contact, shadow_deep, shadow_raised,
-    smoke_still, smoke_tint, top_highlight, type_tooltip,
+    pressed_fill, quiet_on_glass, raised, raised_highlight, row_hover_on_art, row_hover_on_panel,
+    row_press_on_art, row_press_on_panel, shadow_contact, shadow_deep, shadow_raised, smoke_still,
+    smoke_tint, top_highlight, type_tooltip,
 };
+use rune::color::{srgb_decode, srgb_encode};
 use rune::{
     Color, El, GlassPolicy, HelpLook, LiquidGlass, Pixels, Shadow, SpringPair, SurfaceFit,
     Transition, el,
@@ -80,6 +85,29 @@ impl Ground {
             Self::Art => on_art_pressed(),
             Self::Glass => FG.alpha(0.09),
             _ => control_pressed(),
+        }
+    }
+
+    pub fn row_hover(self) -> Color {
+        match self {
+            Self::Art => row_hover_on_art(),
+            Self::Glass => row_hover_on_panel(),
+            Self::Void | Self::Raised => hover_fill(),
+        }
+    }
+
+    pub fn row_press(self) -> Color {
+        match self {
+            Self::Art => row_press_on_art(),
+            Self::Glass => row_press_on_panel(),
+            Self::Void | Self::Raised => pressed_fill(),
+        }
+    }
+
+    pub fn detail_ink(self) -> Color {
+        match self {
+            Self::Art => fg_quiet(),
+            Self::Glass | Self::Void | Self::Raised => fg_secondary(),
         }
     }
 
@@ -184,7 +212,7 @@ impl Material {
             Self::Dialog if ground.is_art() => {
                 (50.0, 1.7, SMOKE_BACKDROP, smoke_tint(), smoke_still())
             }
-            Self::Bar if ground.is_art() => (30.0, 1.4, ON_ART_BACKDROP, bar_fill(), bar_still()),
+            Self::Bar if ground.is_art() => (30.0, 1.4, BAR_BACKDROP, bar_fill(), bar_still()),
             Self::Header => (
                 40.0,
                 1.5,
@@ -329,6 +357,13 @@ pub enum HeroHeight {
     Points(f32),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AmbientLayer {
+    Whole,
+    Haze,
+    Stage,
+}
+
 pub struct Ambient<'a> {
     key: String,
     art: Option<&'a Pixels>,
@@ -339,6 +374,100 @@ pub struct Ambient<'a> {
     bottom_shade: f32,
     dim: f32,
     flight: Option<String>,
+    darken: f32,
+    left_mid: Option<(f32, f32)>,
+    left_end: f32,
+    top_shade: f32,
+    layer: AmbientLayer,
+    content_from: Option<f32>,
+    legible: Option<(f32, Reading)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reading {
+    pub rect: [f32; 4],
+    pub max_luminance: f32,
+    pub in_panel: bool,
+}
+
+impl Reading {
+    pub fn text(rect: [f32; 4]) -> Self {
+        Self {
+            rect,
+            max_luminance: LEGIBLE_TEXT,
+            in_panel: false,
+        }
+    }
+
+    pub fn large(rect: [f32; 4]) -> Self {
+        Self {
+            max_luminance: LEGIBLE_LARGE,
+            ..Self::text(rect)
+        }
+    }
+
+    pub fn panels(rect: [f32; 4]) -> Self {
+        Self {
+            rect,
+            max_luminance: LEGIBLE_PANEL,
+            in_panel: true,
+        }
+    }
+
+    fn shade(&self, under: [f32; 3]) -> f32 {
+        let seen = |alpha: f32| {
+            let mut c = shaded_by(under, alpha);
+            if self.in_panel {
+                let grey = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+                c = c.map(|v| {
+                    let v = (grey + (v - grey) * PANEL_SATURATION).clamp(0.0, 255.0);
+                    v + PANEL_VEIL * (255.0 - v)
+                });
+            }
+            luminance(c)
+        };
+        if seen(0.0) <= self.max_luminance {
+            return 0.0;
+        }
+        let (mut low, mut high) = (0.0_f32, 1.0_f32);
+        for _ in 0..12 {
+            let middle = (low + high) * 0.5;
+            if seen(middle) > self.max_luminance {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        high
+    }
+}
+
+const PANEL_SATURATION: f32 = 1.5;
+const PANEL_VEIL: f32 = 0.07;
+const HAZE_OUTSET: f32 = 120.0;
+const HAZE_BLUR: f32 = 70.0;
+const HAZE_SATURATE: f32 = 1.35;
+const HAZE_REACH: f32 = HAZE_BLUR * 1.5;
+const VEIL_BAND: f32 = 32.0;
+const VEIL_BANDS: f32 = 13.0;
+const SAMPLE_X: f32 = 20.0;
+const SAMPLE_Y: f32 = 8.0;
+const SCRIM_EDGE: f32 = 0.94;
+const CONTENT_SHARE: f32 = 0.9;
+
+fn shaded_by(under: [f32; 3], alpha: f32) -> [f32; 3] {
+    let ink = srgb_encode(BG.r) * 255.0;
+    under.map(|v| v + alpha.clamp(0.0, 1.0) * (ink - v))
+}
+
+fn luminance(c: [f32; 3]) -> f32 {
+    let [r, g, b] = c.map(|v| srgb_decode(v / 255.0));
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+fn steps(from: f32, length: f32, every: f32) -> impl Iterator<Item = f32> {
+    let count = (length / every).ceil().max(1.0) as usize;
+    (0..=count).map(move |i| from + length * i as f32 / count as f32)
 }
 
 impl<'a> Ambient<'a> {
@@ -353,11 +482,156 @@ impl<'a> Ambient<'a> {
             bottom_shade: 0.0,
             dim: 0.0,
             flight: None,
+            darken: 0.64,
+            left_mid: None,
+            left_end: 0.55,
+            top_shade: 0.40,
+            layer: AmbientLayer::Whole,
+            content_from: None,
+            legible: None,
         }
+    }
+
+    pub fn legible(mut self, width: f32, content: Reading) -> Self {
+        self.legible = Some((width.max(1.0), content));
+        self
+    }
+
+    pub fn shade_under(&self, page_h: f32, text: &[Reading]) -> f32 {
+        let Some((width, content)) = self.legible else {
+            return 0.0;
+        };
+        let Some(grid) = self.art.and_then(art_grid) else {
+            return 0.0;
+        };
+        let veil = self.veil(&grid, width, page_h, content);
+        let need = text
+            .iter()
+            .flat_map(|reading| {
+                let [x, y, w, h] = reading.rect;
+                steps(y, h, SAMPLE_Y)
+                    .flat_map(move |py| steps(x, w, SAMPLE_X).map(move |px| (reading, px, py)))
+            })
+            .map(|(reading, px, py)| {
+                let under = self.colour(&grid, width, page_h, px, py);
+                reading.shade(shaded_by(under, veil.at(py)))
+            })
+            .fold(0.0, f32::max);
+        (need / SCRIM_EDGE).min(1.0)
+    }
+
+    fn hero_height(&self, page_h: f32) -> f32 {
+        match self.hero {
+            HeroHeight::Fraction(f) => (page_h * f).max(1.0),
+            HeroHeight::Points(p) => p,
+        }
+    }
+
+    fn colour(&self, grid: &ArtGrid, width: f32, page_h: f32, x: f32, y: f32) -> [f32; 3] {
+        let haze = grid.mean(
+            [
+                -HAZE_OUTSET,
+                -HAZE_OUTSET,
+                width + HAZE_OUTSET * 2.0,
+                page_h + HAZE_OUTSET * 2.0,
+            ],
+            (0.5, 0.5),
+            (x, y.min(page_h)),
+            HAZE_REACH,
+        );
+        let grey = 0.2126 * haze[0] + 0.7152 * haze[1] + 0.0722 * haze[2];
+        let haze = haze.map(|v| (grey + (v - grey) * HAZE_SATURATE).clamp(0.0, 255.0));
+        let mut c = shaded_by(haze, self.darken);
+        let hero_h = self.hero_height(page_h);
+        if y < hero_h {
+            let sharp = grid.mean([0.0, 0.0, width, hero_h], self.focus, (x, y), 0.0);
+            let fade = hero_h * (1.0 - self.fade_from);
+            let shown = ((hero_h - y) / fade.max(1.0)).clamp(0.0, 1.0);
+            c = std::array::from_fn(|i| c[i] + shown * (sharp[i] - c[i]));
+        }
+        let across = (x / width).clamp(0.0, 1.0);
+        let (mid_at, mid) = self
+            .left_mid
+            .unwrap_or((self.left_end * 0.5, self.left_shade * 0.5));
+        let left = if across <= mid_at {
+            self.left_shade + (mid - self.left_shade) * across / mid_at.max(0.001)
+        } else {
+            mid * (1.0 - (across - mid_at) / (self.left_end - mid_at).max(0.001)).max(0.0)
+        };
+        c = shaded_by(c, left);
+        let top_h = (page_h * 0.18).max(60.0);
+        c = shaded_by(c, self.top_shade * (1.0 - y / top_h).max(0.0));
+        c = shaded_by(c, self.dim);
+        if y <= page_h {
+            let from = page_h * 0.55;
+            let share = ((y - from) / (page_h - from).max(1.0)).clamp(0.0, 1.0);
+            c = shaded_by(c, self.bottom_shade * share);
+        }
+        c
+    }
+
+    fn veil(&self, grid: &ArtGrid, width: f32, page_h: f32, content: Reading) -> Veil {
+        let [x, from, w, _] = content.rect;
+        let band = VEIL_BAND.max((page_h - from) / VEIL_BANDS);
+        let need = |y: f32, h: f32| {
+            let mut across: Vec<f32> = steps(x, w, SAMPLE_X)
+                .map(|px| {
+                    steps(y, h, SAMPLE_Y)
+                        .map(|py| content.shade(self.colour(grid, width, page_h, px, py)))
+                        .fold(0.0, f32::max)
+                })
+                .collect();
+            across.sort_by(f32::total_cmp);
+            across[((across.len() - 1) as f32 * CONTENT_SHARE) as usize]
+        };
+        let count = ((page_h - from) / band).ceil().max(1.0) as usize;
+        let bands: Vec<f32> = (0..count)
+            .map(|i| need(from + band * i as f32, band))
+            .collect();
+        let edges = (0..=count)
+            .map(|i| {
+                let before = i.checked_sub(1).map_or(0.0, |p| bands[p]);
+                let after = bands.get(i).copied().unwrap_or(0.0);
+                (from + band * i as f32, before.max(after))
+            })
+            .collect();
+        let tail = if content.in_panel {
+            need(page_h + 1.0, page_h)
+        } else {
+            0.0
+        };
+        Veil { edges, tail }
+    }
+
+    pub fn content_from(mut self, y: f32) -> Self {
+        self.content_from = Some(y.max(0.0));
+        self
     }
 
     pub fn flight(mut self, matched: Option<String>) -> Self {
         self.flight = matched;
+        self
+    }
+
+    pub fn layer(mut self, layer: AmbientLayer) -> Self {
+        self.layer = layer;
+        self
+    }
+
+    pub fn darken(mut self, alpha: f32) -> Self {
+        self.darken = alpha.clamp(0.0, 1.0);
+        self
+    }
+
+    pub fn left_ramp(mut self, mid_at: f32, mid_alpha: f32, end_at: f32) -> Self {
+        let end = end_at.clamp(0.0, 1.0);
+        self.left_mid = Some((mid_at.clamp(0.0, end), mid_alpha.clamp(0.0, 1.0)));
+        self.left_end = end;
+        self
+    }
+
+    pub fn top_shade(mut self, alpha: f32) -> Self {
+        self.top_shade = alpha.clamp(0.0, 1.0);
         self
     }
 
@@ -393,56 +667,95 @@ impl<'a> Ambient<'a> {
 
     pub fn build(self, page_h: f32) -> El {
         let full = || el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-        let mut root = full()
-            .key("ambient")
-            .inert()
-            .a11y_hidden()
-            .fill(BG)
-            .dissolve();
-        let Some(art) = self.art else {
-            return root;
-        };
+        let layer = self.layer;
         let hero_h = match self.hero {
             HeroHeight::Fraction(f) => (page_h * f).max(1.0),
             HeroHeight::Points(p) => p,
         };
-        let haze = full().clip_rounded(0.0).cache().child(
-            el().pin(Some(-120.0), Some(-120.0), Some(-120.0), Some(-120.0))
-                .pixels_fit(art, SurfaceFit::Fill)
-                .saturate(1.35)
-                .blur(70.0),
-        );
-        let darken = full().fill(Color::BLACK.alpha(0.64));
-        let mut picture = el()
-            .key(format!("ambient-hero-{}", self.key))
-            .w_full()
-            .h_full()
-            .pixels_fit(art, SurfaceFit::Fill)
-            .surface_anchor_fraction(self.focus.0, self.focus.1);
-        if let Some(id) = self.flight {
-            picture = picture.matched(id).motion(MOTION_FLIGHT);
+        let stage_only = layer == AmbientLayer::Stage;
+        let mut root = if stage_only {
+            el().pin(Some(0.0), Some(0.0), Some(0.0), None)
+                .h(hero_h)
+                .key("ambient-stage")
+        } else {
+            full().key("ambient").fill(BG)
         }
-        let sharp = el()
-            .pin(Some(0.0), Some(0.0), Some(0.0), None)
-            .h(hero_h)
-            .clip_fade_linear(0.0, 0.0, 0.0, hero_h * (1.0 - self.fade_from))
-            .child(picture);
-        let shade_left = full().linear_gradient(
-            std::f32::consts::FRAC_PI_2,
-            [(0.0, BG.alpha(self.left_shade)), (0.55, BG.alpha(0.0))],
-        );
+        .inert()
+        .a11y_hidden()
+        .dissolve();
+        let Some(art) = self.art else {
+            return root;
+        };
+        let guard = self.legible.and_then(|(width, content)| {
+            let grid = art_grid(art)?;
+            Some(self.veil(&grid, width, page_h, content))
+        });
+        let tone = if self.legible.is_some() {
+            None
+        } else {
+            Some(art_tone(art))
+        };
+        let darken = tone.map_or(self.darken, |tone| {
+            self.darken.max(shade_for(tone.haze, AMBIENT_GROUND_CAP))
+        });
+        let mut stack = full()
+            .key(match layer {
+                AmbientLayer::Stage => format!("ambient-stage-{}", self.key),
+                _ => format!("ambient-{}", self.key),
+            })
+            .transition(art_fade());
+        if !stage_only {
+            let haze = full().clip_rounded(0.0).cache().child(
+                el().pin(Some(-120.0), Some(-120.0), Some(-120.0), Some(-120.0))
+                    .pixels_fit(art, SurfaceFit::Fill)
+                    .saturate(1.35)
+                    .blur(70.0),
+            );
+            stack = stack.child(haze).child(full().fill(BG.alpha(darken)));
+        }
+        let mut ramp = vec![(0.0, BG.alpha(self.left_shade))];
+        ramp.extend(self.left_mid.map(|(at, alpha)| (at, BG.alpha(alpha))));
+        ramp.push((self.left_end, BG.alpha(0.0)));
+        let shade_left = full().linear_gradient(std::f32::consts::FRAC_PI_2, ramp);
         let shade_top = el()
             .pin(Some(0.0), Some(0.0), Some(0.0), None)
             .h((page_h * 0.18).max(60.0))
-            .gradient(BG.alpha(0.40), BG.alpha(0.0));
-        let mut stack = full()
-            .key(format!("ambient-{}", self.key))
-            .transition(Transition::opacity().springs(SpringPair::new(MOTION_ART_FADE, MOTION_OUT)))
-            .child(haze)
-            .child(darken)
-            .child(sharp)
-            .child(shade_left)
-            .child(shade_top);
+            .gradient(BG.alpha(self.top_shade), BG.alpha(0.0));
+        if layer == AmbientLayer::Haze {
+            stack = stack.child(shade_left).child(shade_top);
+        } else {
+            let mut picture = el()
+                .key(format!("ambient-hero-{}", self.key))
+                .w_full()
+                .h(hero_h)
+                .pixels_fit(art, SurfaceFit::Fill)
+                .surface_anchor_fraction(self.focus.0, self.focus.1);
+            if let Some(id) = self.flight {
+                picture = picture.matched(id).motion(MOTION_FLIGHT);
+            }
+            let mut start = hero_h * self.fade_from;
+            let mut end = hero_h;
+            if let Some(tone) = tone.filter(|tone| tone.floor > AMBIENT_GROUND_CAP) {
+                let from = self.content_from.unwrap_or(hero_h * AMBIENT_FLOOR_AT);
+                start = start.min(from * AMBIENT_FADE_AT_MOST);
+                let under = srgb_encode(BG.r) * 255.0;
+                let ground = tone.haze + darken * (under - tone.haze);
+                let room = ((AMBIENT_GROUND_CAP - ground) / (tone.floor - ground)).clamp(0.0, 1.0);
+                if room < 1.0 {
+                    end = ((from - room * start) / (1.0 - room)).clamp(start + 1.0, hero_h);
+                }
+            }
+            let sharp = el()
+                .pin(Some(0.0), Some(0.0), Some(0.0), None)
+                .h(end)
+                .clip_fade_linear(0.0, 0.0, 0.0, end - start)
+                .child(picture);
+            stack = if stage_only {
+                stack.child(sharp.child(shade_left).child(shade_top))
+            } else {
+                stack.child(sharp).child(shade_left).child(shade_top)
+            };
+        }
         if self.dim > 0.0 {
             stack = stack.child(full().fill(BG.alpha(self.dim)));
         }
@@ -453,8 +766,75 @@ impl<'a> Ambient<'a> {
                     .gradient(BG.alpha(0.0), BG.alpha(self.bottom_shade)),
             );
         }
+        if let Some(veil) = guard {
+            stack = stack.children(veil.layers(page_h));
+        }
         root = root.child(stack);
         root
+    }
+}
+
+fn art_fade() -> Transition {
+    if motion_reduced() {
+        Transition::none()
+    } else {
+        Transition::opacity().springs(SpringPair::new(MOTION_ART_FADE, MOTION_OUT))
+    }
+}
+
+struct Veil {
+    edges: Vec<(f32, f32)>,
+    tail: f32,
+}
+
+impl Veil {
+    fn at(&self, y: f32) -> f32 {
+        let Some(&(from, first)) = self.edges.first() else {
+            return 0.0;
+        };
+        if y < from {
+            return first * (1.0 - (from - y) / LEGIBLE_RAMP).max(0.0);
+        }
+        self.edges
+            .windows(2)
+            .find(|pair| y <= pair[1].0)
+            .map_or(self.tail, |pair| {
+                let share = (y - pair[0].0) / (pair[1].0 - pair[0].0).max(0.001);
+                pair[0].1 + share * (pair[1].1 - pair[0].1)
+            })
+    }
+
+    fn layers(&self, page_h: f32) -> Vec<El> {
+        let mut layers = Vec::new();
+        let seen = |alpha: f32| alpha > 0.004;
+        if !self.edges.iter().any(|&(_, alpha)| seen(alpha)) && !seen(self.tail) {
+            return layers;
+        }
+        if let Some(&(from, _)) = self.edges.first() {
+            let top = (from - LEGIBLE_RAMP).max(0.0);
+            let height = (page_h - top).max(1.0);
+            let stops: Vec<(f32, Color)> = std::iter::once((0.0, BG.alpha(0.0)))
+                .chain(
+                    self.edges
+                        .iter()
+                        .map(|&(y, alpha)| (((y - top) / height).min(1.0), BG.alpha(alpha))),
+                )
+                .collect();
+            layers.push(
+                el().key("ambient-veil")
+                    .pin(Some(0.0), Some(top), Some(0.0), None)
+                    .h(height)
+                    .linear_gradient(std::f32::consts::PI, stops),
+            );
+        }
+        if seen(self.tail) {
+            layers.push(
+                el().key("ambient-veil-tail")
+                    .pin(Some(0.0), Some(page_h), Some(0.0), Some(0.0))
+                    .fill(BG.alpha(self.tail)),
+            );
+        }
+        layers
     }
 }
 
@@ -750,13 +1130,16 @@ mod tests {
 
     #[test]
     fn controls_and_bars_dim_the_art_under_a_light_veil() {
-        for m in [Material::Control, Material::Bar] {
+        for (m, backdrop) in [
+            (Material::Control, ON_ART_BACKDROP),
+            (Material::Bar, BAR_BACKDROP),
+        ] {
             let glass = m.glass(Ground::Art).expect("on-art glass");
             let mut rt = Runtime::new((m, Ground::Art), probe, (400.0, 200.0), Env::new(true, 1.0));
             rt.set_glass_policy(EXO_GLASS_POLICY);
             rt.frame(0.0);
             let sh = rt.liquid_glass_frame().shapes[0];
-            assert!((sh.tone[0] - ON_ART_BACKDROP).abs() < 1e-6, "{m:?}");
+            assert!((sh.tone[0] - backdrop).abs() < 1e-6, "{m:?}");
             assert_eq!(sh.tint[0..3], [sh.tint[0]; 3], "{m:?}: a neutral veil");
             assert!(sh.tint[3] <= 0.08 + 1e-6, "{m:?}");
             assert_ne!(glass, LiquidGlass::identity());

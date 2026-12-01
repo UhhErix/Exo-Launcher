@@ -1,13 +1,26 @@
 use crate::material::EXO_GLASS_POLICY;
 use crate::tokens::{EXO_MAX_BACKDROP_BLURS, FONT_FAMILIES, FONTS};
-use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
-use rune::{Cx, El, Env, Runtime};
+use rune::color::srgb_encode;
+use rune::render::{Gpu, KIND_GLYPH, KIND_RECT, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
+use rune::{Color, Cx, El, Env, Runtime};
 use std::path::{Path, PathBuf};
 
 pub struct Proof {
     pub gpu: Gpu,
     renderer: Renderer,
 }
+
+#[derive(Clone, Debug)]
+pub struct TextContrast {
+    pub words: String,
+    pub path: String,
+    pub rect: [f32; 4],
+    pub ratio: f32,
+    pub needs: f32,
+    pub ground: [u8; 3],
+}
+
+const LARGE_TEXT: f32 = 24.0;
 
 impl Default for Proof {
     fn default() -> Self {
@@ -62,6 +75,113 @@ impl Proof {
         target.read(&self.gpu.device)
     }
 
+    pub fn text_contrasts<S: 'static>(
+        &mut self,
+        rt: &mut Runtime<S>,
+        (w, h): (u32, u32),
+        top: f32,
+    ) -> Vec<TextContrast> {
+        let texts: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| !e.exiting && e.opacity > 0.05)
+            .filter(|e| e.text.as_deref().is_some_and(|t| !t.trim().is_empty()))
+            .collect();
+        let whole = std::mem::take(&mut rt.instances);
+        rt.instances = whole
+            .iter()
+            .filter(|i| {
+                let strike = i.params[1] == KIND_RECT
+                    && i.rect[3] <= 2.0
+                    && texts.iter().any(|e| {
+                        let r = e.rect;
+                        i.rect[0] >= r[0] - 1.0
+                            && i.rect[0] + i.rect[2] <= r[0] + r[2] + 1.0
+                            && i.rect[1] >= r[1]
+                            && i.rect[1] <= r[1] + r[3]
+                    });
+                i.params[1] != KIND_GLYPH && !strike
+            })
+            .copied()
+            .collect();
+        let pixels = self.render(rt, (w, h));
+        let glyphs: Vec<[f32; 4]> = whole
+            .iter()
+            .filter(|i| i.params[1] == KIND_GLYPH)
+            .map(|i| i.rect)
+            .collect();
+        rt.instances = whole;
+
+        texts
+            .into_iter()
+            .filter_map(|e| {
+                let ink = e.text_color?;
+                let style = e.text_style.as_ref()?;
+                let [x, y, rw, rh] = e.rect;
+                let [left, right] = inked(&glyphs, e.rect).unwrap_or([x, x + rw]);
+                let (x0, x1) = (left.max(0.0) as u32, right.min(w as f32) as u32);
+                let (y0, y1) = (y.max(0.0) as u32, (y + rh).min(h as f32) as u32);
+                if y < top || x1 <= x0 || y1 <= y0 {
+                    return None;
+                }
+                let alpha = ink.a * e.opacity;
+                let ink = [ink.r, ink.g, ink.b].map(|v| (srgb_encode(v) * 255.0).round() as u8);
+                let (ratio, ground) = (y0..y1)
+                    .flat_map(|py| (x0..x1).map(move |px| (px, py)))
+                    .map(|(px, py)| {
+                        let under = pixel(&pixels, w, px, py);
+                        let under = [under[0], under[1], under[2]];
+                        (contrast(srgb_over(ink, alpha, under), under), under)
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0))?;
+                Some(TextContrast {
+                    words: e.text.unwrap_or_default(),
+                    path: e.path,
+                    rect: e.rect,
+                    ratio,
+                    needs: if style.size >= LARGE_TEXT { 3.0 } else { 4.5 },
+                    ground,
+                })
+            })
+            .collect()
+    }
+
+    pub fn mark_contrast<S: 'static>(
+        &mut self,
+        rt: &mut Runtime<S>,
+        (w, h): (u32, u32),
+        [x, y, rw, rh]: [f32; 4],
+        ink: Color,
+    ) -> Option<(f32, [u8; 3])> {
+        let whole = std::mem::take(&mut rt.instances);
+        rt.instances = whole
+            .iter()
+            .filter(|i| {
+                let small = i.rect[2] <= rw + 2.0 && i.rect[3] <= rh + 2.0;
+                let touches = i.rect[0] < x + rw
+                    && i.rect[0] + i.rect[2] > x
+                    && i.rect[1] < y + rh
+                    && i.rect[1] + i.rect[3] > y;
+                !(small && touches)
+            })
+            .copied()
+            .collect();
+        let pixels = self.render(rt, (w, h));
+        rt.instances = whole;
+        let alpha = ink.a;
+        let ink = [ink.r, ink.g, ink.b].map(|v| (srgb_encode(v) * 255.0).round() as u8);
+        let (x0, x1) = (x.max(0.0) as u32, (x + rw).min(w as f32) as u32);
+        let (y0, y1) = (y.max(0.0) as u32, (y + rh).min(h as f32) as u32);
+        (y0..y1)
+            .flat_map(|py| (x0..x1).map(move |px| (px, py)))
+            .map(|(px, py)| {
+                let under = pixel(&pixels, w, px, py);
+                let under = [under[0], under[1], under[2]];
+                (contrast(srgb_over(ink, alpha, under), under), under)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
     pub fn glass_stats(&self) -> rune::render::LiquidGlassStats {
         self.renderer.liquid_glass_stats()
     }
@@ -76,6 +196,17 @@ impl Proof {
         write_png(path, size.0, size.1, &pixels).expect("save proof png");
         pixels
     }
+}
+
+fn inked(glyphs: &[[f32; 4]], [x, y, w, h]: [f32; 4]) -> Option<[f32; 2]> {
+    glyphs
+        .iter()
+        .filter(|g| {
+            let (cx, cy) = (g[0] + g[2] * 0.5, g[1] + g[3] * 0.5);
+            cx >= x && cx <= x + w && cy >= y && cy <= y + h
+        })
+        .map(|g| [g[0].max(x), (g[0] + g[2]).min(x + w)])
+        .reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
 }
 
 pub fn window_renderer(gpu: &Gpu) -> Renderer {
@@ -110,6 +241,23 @@ pub fn pixel(pixels: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
     [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
 }
 
+pub fn luminance(c: [u8; 3]) -> f32 {
+    let lin = |v: u8| {
+        let s = f32::from(v) / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+}
+
+pub fn contrast(a: [u8; 3], b: [u8; 3]) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
 pub fn srgb_over(fg: [u8; 3], alpha: f32, bg: [u8; 3]) -> [u8; 3] {
     std::array::from_fn(|c| {
         (alpha * f32::from(fg[c]) + (1.0 - alpha) * f32::from(bg[c])).round() as u8
@@ -120,7 +268,7 @@ pub fn srgb_over(fg: [u8; 3], alpha: f32, bg: [u8; 3]) -> [u8; 3] {
 mod tests {
     use super::*;
     use crate::tokens::{BG, FG, hex};
-    use rune::{Color, el, row};
+    use rune::{el, row};
 
     const VOID: [u8; 3] = [7, 7, 7];
     const PATCHES: [(Color, [u8; 3], f32, [u8; 3]); 6] = [

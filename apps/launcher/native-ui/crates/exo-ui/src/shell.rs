@@ -11,14 +11,15 @@ use exo_kit::{
     CAPTION_TRAILING_INSET, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, Ground,
     MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, TOP_BAR_CAPSULE_H,
     TOP_BAR_CAPSULE_Y, TOP_BAR_X, TOP_TAB_H, TRANSPARENT, bad, bar_capsule, exo_titlebar,
-    fg_secondary, focus_ring_color, good, hover_fill, icon_camera, icon_chat, icon_chat_filled,
-    icon_close, icon_grid, icon_grid_filled, icon_library, icon_library_filled, icon_minimize,
-    icon_mouse, icon_mouse_filled, icon_music, icon_music_filled, icon_settings,
-    icon_settings_filled, icon_sparkles, icon_sparkles_filled, icon_store, icon_store_filled,
-    icon_volume, icon_volume_low, icon_volume_off, icon_win_maximize, icon_win_restore, material,
-    popover_transition_for, pressed_fill, primary_hover_fill, primary_press_fill, recording,
-    scale_enter, selected_fill, set_motion_reduced, set_text_scale, slider_drag_fraction,
-    slider_range, slider_track, type_control, type_detail, type_label, window_glyph_ink,
+    fg_secondary, focus_ring_color, good, header_scroll_tracker, hover_fill, icon_camera,
+    icon_chat, icon_chat_filled, icon_close, icon_grid, icon_grid_filled, icon_library,
+    icon_library_filled, icon_minimize, icon_mouse, icon_mouse_filled, icon_music,
+    icon_music_filled, icon_settings, icon_settings_filled, icon_sparkles, icon_sparkles_filled,
+    icon_store, icon_store_filled, icon_volume, icon_volume_low, icon_volume_off,
+    icon_win_maximize, icon_win_restore, material, popover_transition_for, pressed_fill,
+    primary_hover_fill, primary_press_fill, recording, scale_enter, scroll_backing, selected_fill,
+    set_motion_reduced, set_text_scale, slider_drag_fraction, slider_range, slider_track,
+    type_control, type_detail, type_label, window_glyph_ink,
 };
 use rune::{
     Align, Cursor, Cx, El, Phase, ScrollFade, ScrollSpec, Side, SpringPair, Transition, col, el,
@@ -28,6 +29,7 @@ use serde_json::{Value, json};
 use std::cell::Cell;
 
 pub const TOP_BAR_IDLE_HIDE_S: f64 = 2.5;
+const STORE_BAR: &str = "store-bar";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FullSizeMedia {
@@ -782,7 +784,11 @@ pub(crate) fn top_bar_over_media(s: &AppState) -> bool {
     let game_hero = s.room == Room::Library && s.open_game_id.is_some();
     let music_immersion = s.room == Room::Music && s.media.music_immersion;
     let store_lightbox = s.store_ext.lightbox_index.is_some();
-    full_bleed_home || game_hero || music_immersion || store_lightbox
+    full_bleed_home || game_hero || music_immersion || store_lightbox || store_art(s)
+}
+
+fn store_art(s: &AppState) -> bool {
+    s.room == Room::Store && store::has_ambient(s)
 }
 
 pub(crate) fn top_bar_backdrop(s: &AppState) -> Ground {
@@ -1569,7 +1575,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         s.room == Room::Library && s.open_game_id.is_none() && !s.library_all_games;
     let hero_bleeds_top = full_bleed_home
         || (s.room == Room::Library && s.open_game_id.is_some())
-        || (s.room == Room::Music && s.media.music_immersion);
+        || (s.room == Room::Music && s.media.music_immersion)
+        || store_art(s);
 
     let content = boot::render_room_guarded(s, s.room.label(), || {
         if s.room == Room::Discord {
@@ -1611,7 +1618,17 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                         .with_end(ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_BOTTOM)),
                 )
             };
-            scroll.child(page).exo_page_scroll_bar()
+            if s.room != Room::Store {
+                return scroll.child(page).exo_page_scroll_bar();
+            }
+            let backdrop = store::backdrop(s, scale);
+            let backing = backdrop.is_some().then(|| scroll_backing(STORE_BAR));
+            let scroll = scroll.on_scroll_offset(header_scroll_tracker(STORE_BAR));
+            el().w_full()
+                .h_full()
+                .children(backdrop)
+                .child(scroll.child(page).exo_page_scroll_bar())
+                .children(backing)
         }
     });
 

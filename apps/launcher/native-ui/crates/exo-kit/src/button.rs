@@ -4,9 +4,9 @@ use crate::tokens::{
     ACTIVITY_PERIOD, CONTROL_GAP, CONTROL_H, CONTROL_H_COMPACT, CONTROL_H_HERO, CONTROL_ICON_GAP,
     CONTROL_PAD_X, CONTROL_PAD_X_COMPACT, CONTROL_PAD_X_HERO, DISABLED_ALPHA, FG, MOTION_IN,
     MOTION_OUT, PRESS_SCALE, PRIMARY_FG, PRIMARY_HERO_PAD_X, RADIUS_PILL, RADIUS_TAG, TAG_H,
-    TRANSPARENT, bad, chip_on_glass, danger_hover_fill, fg_tertiary, hover_fill, pressed_fill,
-    primary_hover_fill, primary_press_fill, tag_fill, type_control, type_control_hero, type_detail,
-    type_tag,
+    TRANSPARENT, bad, chip_on_glass, danger_hover_fill, fg_on_art, fg_tertiary, hover_fill,
+    pressed_fill, primary_hover_fill, primary_press_fill, tag_fill, type_control,
+    type_control_hero, type_detail, type_tag,
 };
 use crate::tokens::{
     NAV_PILL_GAP, NAV_PILL_H, NAV_PILL_PAD_END, NAV_PILL_PAD_START, window_glyph_ink,
@@ -183,6 +183,7 @@ pub struct Btn {
     busy: bool,
     checked: Option<bool>,
     expanded: Option<bool>,
+    pad_x: Option<f32>,
 }
 
 impl Btn {
@@ -202,7 +203,13 @@ impl Btn {
             busy: false,
             checked: None,
             expanded: None,
+            pad_x: None,
         }
+    }
+
+    pub fn pad_x(mut self, pad: f32) -> Self {
+        self.pad_x = Some(pad);
+        self
     }
 
     pub fn primary(key: impl Into<String>, label: impl Into<String>) -> Self {
@@ -304,11 +311,13 @@ impl Btn {
         let checked = self.checked == Some(true);
         let ink = ink(kind);
         let h = self.size.height();
-        let pad = if self.kind == BtnKind::Primary && self.size == BtnSize::Hero {
-            PRIMARY_HERO_PAD_X
-        } else {
-            self.size.pad_x()
-        };
+        let pad = self.pad_x.unwrap_or(
+            if self.kind == BtnKind::Primary && self.size == BtnSize::Hero {
+                PRIMARY_HERO_PAD_X
+            } else {
+                self.size.pad_x()
+            },
+        );
         let lead = self.busy || self.icon.is_some();
         let mut node = row()
             .key(self.key.clone())
@@ -383,6 +392,17 @@ pub fn back_pill<S: 'static>(
     .on_press(on_press)
 }
 
+pub fn back_icon<S: 'static>(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    on_press: impl Fn(&mut S) + 'static,
+) -> El {
+    IconBtn::quiet(key, label, icon_chevron_left(16.0, FG))
+        .keys("Esc")
+        .on_press(on_press)
+        .self_start()
+}
+
 pub struct IconBtn {
     kind: BtnKind,
     size: f32,
@@ -397,6 +417,7 @@ pub struct IconBtn {
     checked: Option<bool>,
     expanded: Option<bool>,
     tooltip: bool,
+    keys: Option<&'static str>,
 }
 
 impl IconBtn {
@@ -415,6 +436,7 @@ impl IconBtn {
             checked: None,
             expanded: None,
             tooltip: true,
+            keys: None,
         }
     }
 
@@ -477,6 +499,11 @@ impl IconBtn {
         self
     }
 
+    pub fn keys(mut self, keys: &'static str) -> Self {
+        self.keys = Some(keys);
+        self
+    }
+
     pub fn tooltip(mut self, show: bool) -> Self {
         self.tooltip = show;
         self
@@ -511,6 +538,9 @@ impl IconBtn {
             .radius(RADIUS_PILL);
         if self.tooltip {
             node = node.help(self.label);
+            if let Some(keys) = self.keys {
+                node = node.help_keys([keys]).shortcut_hint(keys);
+            }
         }
         if let Some(on) = self.checked {
             node = node.checked(on);
@@ -542,6 +572,17 @@ impl IconBtn {
             node
         }
     }
+}
+
+pub fn back_icon_tx<S: 'static>(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    on_press: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
+    IconBtn::quiet(key, label, icon_chevron_left(16.0, FG))
+        .keys("Esc")
+        .on_press_tx(on_press)
+        .self_start()
 }
 
 pub struct ToolPill {
@@ -820,17 +861,25 @@ pub fn discount_tag(percent: i32) -> El {
         .fill(tag_fill())
         .label(format!("{percent}% off"))
         .child(
-            text(format!("-{}%", percent.abs()))
+            text(format!("\u{2212}{}%", percent.abs()))
                 .font(type_tag())
                 .color(FG),
         )
 }
 
 pub fn was_price(price: impl Into<String>) -> El {
+    struck(price, fg_tertiary())
+}
+
+pub fn was_price_on_art(price: impl Into<String>) -> El {
+    struck(price, fg_on_art())
+}
+
+fn struck(price: impl Into<String>, ink: Color) -> El {
     let price = price.into();
     let len = price.len();
     text(price)
         .font(type_detail())
-        .color(fg_tertiary())
-        .strike(0, len, Some(fg_tertiary()))
+        .color(ink)
+        .strike(0, len, Some(ink))
 }

@@ -7,16 +7,16 @@ use crate::state::{
     friends_playing_indices,
 };
 use exo_kit::{
-    Ambient, AmbientHero, BG, Btn, CONTROL_GAP, CONTROL_H, Chip, CoverTile, EmptyTone, FG,
-    FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GRID_GAP_X, GRID_GAP_Y, Ground, HeroHeight, IconBtn,
-    LABEL_VALUE_GAP, Lift, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE,
-    PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, SHELF_GAP, SHELF_MAX_COVER_H,
-    SelectTrigger, ToolPill, control_fill, empty_state, fg_on_art, fg_secondary, fg_tertiary,
-    focus_within_rings, good, header_glass_tint, icon_check, icon_chevron_left, icon_chevron_right,
-    icon_close, icon_download, icon_grid, icon_more_horiz, icon_play, icon_plus, icon_search,
-    material, meta_spans, page_frame, popover_transition_for, scrim_fill, search_field,
-    select_trigger, shelf_room, smoke_still, spinner, type_body, type_control, type_detail,
-    type_row_title, type_section, warn,
+    Ambient, AmbientHero, BG, Btn, CONTROL_GAP, CONTROL_H, CONTROL_H_HERO, Chip, CoverTile,
+    EmptyTone, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GRID_GAP_X, GRID_GAP_Y, Ground, HeroHeight,
+    IconBtn, LABEL_VALUE_GAP, Lift, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PAGE_X,
+    PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, Reading, SHELF_GAP,
+    SHELF_MAX_COVER_H, SelectTrigger, ToolPill, control_fill, empty_state, fg_on_art, fg_secondary,
+    fg_tertiary, focus_within_rings, good, header_glass_tint, icon_check, icon_chevron_left,
+    icon_chevron_right, icon_close, icon_download, icon_grid, icon_more_horiz, icon_play,
+    icon_plus, icon_search, material, meta_spans, page_frame, popover_transition_for, scrim_fill,
+    search_field, select_trigger, shelf_room, smoke_still, spinner, type_body, type_control,
+    type_detail, type_display, type_row_title, type_section, warn,
 };
 use exo_rpc::{Game, InstallProgress};
 use rune::{
@@ -35,6 +35,10 @@ const HOME_LOGO_H: (f32, f32, f32) = (112.0, 0.15, 180.0);
 const DECK_HEAD_GAP: (f32, f32, f32) = (40.0, 0.06, 64.0);
 const SEARCH_W: (f32, f32, f32) = (200.0, 0.18, 300.0);
 const HOME_BOTTOM: f32 = 34.0;
+const HOME_META_GAP: f32 = 20.0;
+const HOME_ACTION_GAP: f32 = 22.0;
+const TITLE_MAX_W: f32 = 760.0;
+const META_DOT_ROOM: f32 = 18.0;
 const DECK_HEAD_TO_COVERS: f32 = 30.0;
 const DECK_LIFT_ROOM: f32 = 8.0;
 const GRID_HOVER_LIFT: f32 = 4.0;
@@ -841,7 +845,7 @@ fn attach_portable_file_drop(node: El, s: &AppState) -> El {
 
 fn home_search(s: &AppState, ground: Ground) -> El {
     if !(s.library_search_open || !s.library_search.text.is_empty()) {
-        return ToolPill::new("home-search-btn", "Search", icon_search(16.0, FG))
+        return IconBtn::quiet("home-search-btn", "Search", icon_search(16.0, FG))
             .ground(ground)
             .on_press_tx(|s: &mut AppState, tx| {
                 s.library_search_open = true;
@@ -851,13 +855,14 @@ fn home_search(s: &AppState, ground: Ground) -> El {
     let bar = material(
         row()
             .key("home-inline-search")
-            .role("textbox")
             .cursor(Cursor::Text)
             .h(CONTROL_H)
             .pl(12.0)
             .pr(4.0)
             .gap(7.0)
             .center_y()
+            .hit()
+            .on_background_press_tx(|_: &mut AppState, tx| tx.focus("library-search-input", false))
             .child(icon_search(16.0, FG))
             .child(
                 text_input(&s.library_search, type_control())
@@ -885,7 +890,7 @@ fn home_search(s: &AppState, ground: Ground) -> El {
                     }),
             )
             .child(
-                IconBtn::plain("home-search-clear", "Close search", icon_close(14.0, FG))
+                IconBtn::plain("home-search-clear", "Close search", icon_close(16.0, FG))
                     .size_px(26.0)
                     .on_press(|s: &mut AppState| {
                         s.library_search.text.clear();
@@ -918,7 +923,7 @@ fn home_tools(s: &AppState, total: usize, ground: Ground) -> El {
                 }),
         )
         .child(
-            ToolPill::new("home-more-btn", "More", icon_more_horiz(16.0, FG))
+            IconBtn::quiet("home-more-btn", "More", icon_more_horiz(16.0, FG))
                 .expanded(s.library_more_open)
                 .ground(ground)
                 .on_press(|s: &mut AppState| {
@@ -929,14 +934,57 @@ fn home_tools(s: &AppState, total: usize, ground: Ground) -> El {
                 }),
         )
         .child(
-            ToolPill::new("home-add-btn", "Add a game", icon_plus(16.0, FG))
+            IconBtn::quiet("home-add-btn", "Add a game", icon_plus(16.0, FG))
                 .expanded(s.library_add_open)
                 .ground(ground)
                 .on_press(|s: &mut AppState| s.toggle_library_add()),
         )
 }
 
-fn home_lockup(s: &AppState, game: &Game, scale: f32, vw: f32, vh: f32, ground: Ground) -> El {
+pub(crate) fn meta_width(groups: &[Vec<(String, bool)>]) -> f32 {
+    let strong = rune::TextStyle {
+        weight: 600.0,
+        ..type_body()
+    };
+    let words: f32 = groups
+        .iter()
+        .flatten()
+        .map(|(part, bold)| {
+            let style = if *bold { strong } else { type_body() };
+            rune::text::measure(part, &[], style, None).0
+        })
+        .sum();
+    let dot = rune::text::measure("·", &[], type_body(), None).0 + META_DOT_ROOM;
+    words + dot * groups.len().saturating_sub(1) as f32
+}
+
+fn home_readings(s: &AppState, game: &Game, scale: f32, bottom: f32) -> Vec<Reading> {
+    let line = rune::text::measure("A", &[], type_body(), None).1;
+    let meta_top = bottom - CONTROL_H_HERO - HOME_ACTION_GAP - line;
+    let groups = game_meta_groups(
+        game,
+        active_transfer_for(s, game).map(|tr| transfer_phase_label(tr, game.installed)),
+        true,
+    );
+    let mut readings = vec![Reading::text([PAGE_X, meta_top, meta_width(&groups), line])];
+    let logo = s
+        .logo_image(game, scale, s.current_cache_room())
+        .filter(|img| img.is_ready() && img.error().is_none());
+    if logo.is_none() {
+        let (w, h) = rune::text::measure(&game.title, &[], type_display(), Some(TITLE_MAX_W));
+        readings.push(Reading::large([PAGE_X, meta_top - HOME_META_GAP - h, w, h]));
+    }
+    readings
+}
+
+fn home_lockup(
+    s: &AppState,
+    game: &Game,
+    scale: f32,
+    (vw, vh): (f32, f32),
+    ground: Ground,
+    shade: f32,
+) -> El {
     let transfer = active_transfer_for(s, game);
     let starting = s.is_game_held(&game.id) == Some(GameHold::Starting);
     let is_install = !game.installed && !game.is_running;
@@ -973,6 +1021,8 @@ fn home_lockup(s: &AppState, game: &Game, scale: f32, vw: f32, vh: f32, ground: 
     let transfer_words = transfer.map(|tr| transfer_phase_label(tr, game.installed));
     let meta = meta_spans(&game_meta_groups(game, transfer_words, true));
     let mut hero = AmbientHero::new(format!("hero-lockup-{}", game.id), game.title.clone())
+        .gaps(HOME_META_GAP, HOME_ACTION_GAP)
+        .shade(shade)
         .meta(meta)
         .action(play)
         .action(details);
@@ -986,11 +1036,15 @@ fn home_lockup(s: &AppState, game: &Game, scale: f32, vw: f32, vh: f32, ground: 
             clamp_by(HOME_LOGO_H, vh).round(),
         );
     }
-    hero.build().pl(PAGE_X).transition(
-        Transition::offset(0.0, 10.0)
-            .combined(Transition::opacity())
-            .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
-    )
+    hero.build()
+        .pl(PAGE_X)
+        .transition(if s.effective_reduce_motion() {
+            Transition::none()
+        } else {
+            Transition::offset(0.0, 10.0)
+                .combined(Transition::opacity())
+                .springs(SpringPair::new(MOTION_IN, MOTION_OUT))
+        })
 }
 
 fn view_home_deck(s: &AppState, scale: f32) -> El {
@@ -1025,6 +1079,14 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         s.hero_image(g, scale)
             .filter(|img| img.is_ready() && img.error().is_none())
     });
+    let (top_room, ring_room) = shelf_room(cover_h);
+    let head_to_track = (DECK_HEAD_TO_COVERS - top_room).max(0.0);
+    let deck_top = vh
+        - (HOME_BOTTOM - ring_room)
+        - (cover_h + top_room + ring_room)
+        - head_to_track
+        - CONTROL_H;
+    let lockup_bottom = deck_top - clamp_by(DECK_HEAD_GAP, vh).round();
     let ambient = Ambient::new(
         format!("home-{}", active_id.as_deref().unwrap_or("none")),
         hero_art.as_ref().map(|img| img.pixels()),
@@ -1034,7 +1096,11 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
     .fade_from(0.52)
     .left_shade(0.62)
     .bottom_shade(0.45)
-    .build(vh);
+    .legible(vw, Reading::text([0.0, deck_top, vw, vh - deck_top]));
+    let lockup_shade = active_game.map_or(0.0, |g| {
+        ambient.shade_under(vh, &home_readings(s, g, scale, lockup_bottom))
+    });
+    let ambient = ambient.build(vh);
 
     let deck_total = snap.home_deck_indices.len();
     let trimmed_query = s.library_search.text.trim();
@@ -1062,7 +1128,6 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         )
         .child(home_tools(s, snap.library_indices.len(), ground));
 
-    let (top_room, ring_room) = shelf_room(cover_h);
     let lower = if deck_total > 0 {
         let deck_ids_rc: Rc<Vec<String>> = Rc::new(
             snap.home_deck_indices
@@ -1185,7 +1250,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
             ))
     };
 
-    let lockup = active_game.map(|g| home_lockup(s, g, scale, vw, vh, ground));
+    let lockup = active_game.map(|g| home_lockup(s, g, scale, (vw, vh), ground, lockup_shade));
     let stage = col()
         .key("home-stage")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -1197,7 +1262,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                 .map(|n| el().w_full().px(PAGE_X).pb(24.0).child(n)),
         )
         .children(lockup)
-        .child(head.mb((DECK_HEAD_TO_COVERS - top_room).max(0.0)))
+        .child(head.mb(head_to_track))
         .child(lower);
 
     attach_portable_file_drop(
@@ -1824,6 +1889,41 @@ mod tests {
                 .map(|(id, n)| format!("{id:?} {:?}", n.role()))
                 .collect();
             assert!(unnamed.is_empty(), "{view}: unnamed controls {unnamed:?}");
+            let elements = rt.elements();
+            let shown: Vec<_> = elements.iter().filter(|e| !e.exiting && !e.inert).collect();
+            let untipped: Vec<String> = shown
+                .iter()
+                .filter(|e| e.role == "button" && e.path.contains("/room-library"))
+                .filter(|e| {
+                    let inside = format!("{}/", e.path);
+                    !shown
+                        .iter()
+                        .any(|c| c.text.is_some() && c.path.starts_with(&inside))
+                })
+                .filter(|e| e.rect[2] <= 48.0 && e.rect[3] <= 48.0)
+                .filter(|e| {
+                    let name = e.label.as_deref().unwrap_or_default();
+                    name.trim().is_empty()
+                        || e.help.as_deref().is_none_or(|tip| !tip.starts_with(name))
+                })
+                .map(|e| format!("{:?} {:?} tip {:?}", e.key, e.label, e.help))
+                .collect();
+            assert!(untipped.is_empty(), "{view}: {untipped:#?}");
+            if view == "home" {
+                for (key, name) in [
+                    ("home-search-btn", "Search"),
+                    ("home-more-btn", "More"),
+                    ("home-add-btn", "Add a game"),
+                ] {
+                    let button = shown
+                        .iter()
+                        .find(|e| e.key.as_deref() == Some(key))
+                        .unwrap_or_else(|| panic!("{key}"));
+                    assert_eq!(button.label.as_deref(), Some(name));
+                    assert_eq!(button.help.as_deref(), Some(name));
+                    assert!((button.rect[2] - exo_kit::CONTROL_H).abs() <= 0.5, "{key}");
+                }
+            }
         }
     }
 
@@ -4564,5 +4664,279 @@ mod tests {
             !rt.state.games[1].is_running,
             "invoking Library tile must never launch the game"
         );
+    }
+
+    fn art_library(shade: u8) -> AppState {
+        let cache = rune::ImageCache::with_budget(std::sync::Arc::new(|| {}), 64 << 20);
+        let mut s = AppState::with_demo_games();
+        let art = cache.rgba(96, 40, [shade, shade, shade, 255].repeat(96 * 40));
+        let _ = art.wait();
+        let dim = crate::image_cache::bucket_dim(1920.0);
+        for (i, game) in s.games.iter_mut().enumerate() {
+            let url = format!("https://shared.fastly.steamstatic.com/proof_hero_{i}.jpg");
+            s.images.borrow_mut().insert(
+                format!(
+                    "rem:{}@{dim:.0}",
+                    exo_rpc::remote_art::canonical_cache_key(&url)
+                ),
+                Some(art.clone()),
+                crate::image_cache::CacheRoom::Library,
+                dim,
+                1.0,
+            );
+            game.hero_url = Some(url);
+        }
+        s.image_cache = Some(cache);
+        s
+    }
+
+    fn set_hero_shade(s: &mut AppState, index: usize, shade: u8) {
+        let cache = s.image_cache.as_ref().expect("art cache");
+        let art = cache.rgba(96, 40, [shade, shade, shade, 255].repeat(96 * 40));
+        let _ = art.wait();
+        let dim = crate::image_cache::bucket_dim(1920.0);
+        let url = s.games[index].hero_url.clone().expect("hero url");
+        s.images.borrow_mut().insert(
+            format!(
+                "rem:{}@{dim:.0}",
+                exo_rpc::remote_art::canonical_cache_key(&url)
+            ),
+            Some(art),
+            crate::image_cache::CacheRoom::Library,
+            dim,
+            1.0,
+        );
+    }
+
+    #[test]
+    fn picking_another_game_on_library_home_fades_its_shade_with_its_art() {
+        use exo_kit::proof::Proof;
+        let mut proof = Proof::new();
+        let size = (1280_u32, 800_u32);
+        let run = |rt: &mut rune::Runtime<AppState>, frames: u32| {
+            for _ in 0..frames {
+                rt.frame(1.0 / 60.0);
+            }
+        };
+        for (first, second) in [(0_u8, 255_u8), (255, 0)] {
+            for reduce in [false, true] {
+                let mut s = art_library(first);
+                set_hero_shade(&mut s, 1, second);
+                s.settings.reduce_motion = reduce;
+                s.selected_game_id = Some(s.games[0].id.clone());
+                let (old, new) = (s.games[0].id.clone(), s.games[1].id.clone());
+                let mut rt = Proof::runtime(s, crate::shell::view, (1280.0, 800.0), 1.0);
+                rt.set_system_reduced_motion(reduce);
+                run(&mut rt, 120);
+                let opacity = |rt: &rune::Runtime<AppState>, key: String| {
+                    rt.presented(&key).map_or(0.0, |p| p.1)
+                };
+                let (x, y) = rt.find(&format!("tile-{new}")).expect("deck tile");
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                let mut seen = Vec::new();
+                let mut read = 0;
+                for step in 0..12 {
+                    run(&mut rt, if step < 4 { 4 } else { 8 });
+                    seen.push((
+                        opacity(&rt, format!("hero-lockup-{new}")),
+                        opacity(&rt, format!("ambient-home-{new}")),
+                    ));
+                    let arriving: std::collections::HashSet<String> = rt
+                        .elements()
+                        .into_iter()
+                        .filter(|e| e.opacity < 0.99)
+                        .map(|e| e.path)
+                        .collect();
+                    for text in proof.text_contrasts(&mut rt, size, exo_kit::TOP_BAR_H) {
+                        if text.path.contains(&format!("hero-lockup-{new}"))
+                            && !arriving.contains(&text.path)
+                        {
+                            read += 1;
+                            assert!(
+                                text.ratio >= text.needs,
+                                "{first}->{second} reduce {reduce} step {step}: {:?} {:.2}:1",
+                                text.words,
+                                text.ratio
+                            );
+                        }
+                    }
+                }
+                eprintln!("FADE library {first}->{second} reduce {reduce}: {seen:?}");
+                assert!(read > 0, "the new lockup is measured");
+                assert!(rt.presented(&format!("hero-lockup-{old}")).is_none());
+                let (lockup, art) = seen[0];
+                if reduce {
+                    assert!(lockup > 0.99 && art > 0.99, "{seen:?}");
+                } else {
+                    assert!(lockup > 0.02 && lockup < 0.99, "{seen:?}");
+                    assert!((0.02..0.9).contains(&art), "{seen:?}");
+                    assert!(lockup >= art, "the shade leads the art: {seen:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn library_pages_and_the_top_bar_read_over_pure_white_and_pure_black_art() {
+        use exo_kit::proof::{Proof, TextContrast, settle};
+        let mut proof = Proof::new();
+        let mut failures = Vec::new();
+        let mut worst: std::collections::BTreeMap<(u8, &str), TextContrast> = Default::default();
+        let mut keep = |shade: u8, area: &'static str, text: TextContrast| {
+            if text.ratio < text.needs {
+                failures.push(format!(
+                    "{area} art {shade}: {:?} {:.2}:1 needs {} on {:?} at {:?} {}",
+                    text.words, text.ratio, text.needs, text.ground, text.rect, text.path
+                ));
+            }
+            let margin = text.ratio / text.needs;
+            if worst
+                .get(&(shade, area))
+                .is_none_or(|w| margin < w.ratio / w.needs)
+            {
+                worst.insert((shade, area), text);
+            }
+        };
+        for shade in [255_u8, 0] {
+            for size in [(1280_u32, 800_u32), (1920, 1080)] {
+                let view = (size.0 as f32, size.1 as f32);
+                for page in [false, true] {
+                    let mut s = art_library(shade);
+                    s.chrome.top_bar_width = view.0;
+                    s.chrome.window_height = view.1;
+                    if page {
+                        let id = s.games[0].id.clone();
+                        s.open_game_page(&id);
+                    }
+                    let title = s.games[0].title.clone();
+                    let mut rt = Proof::runtime(s, crate::shell::view, view, 1.0);
+                    settle(&mut rt);
+                    settle(&mut rt);
+                    let texts = proof.text_contrasts(&mut rt, size, 0.0);
+                    assert!(
+                        texts
+                            .iter()
+                            .any(|t| t.words == title && t.rect[1] > exo_kit::TOP_BAR_H),
+                        "the hero title is measured"
+                    );
+                    for text in texts {
+                        if text.path.contains("/room-library") {
+                            let area = match (page, text.rect[1] < view.1 * 0.62) {
+                                (false, true) => "home hero",
+                                (false, false) => "home deck",
+                                (true, true) => "game hero",
+                                (true, false) => "game panels",
+                            };
+                            keep(shade, area, text);
+                        } else if text.rect[1] < exo_kit::TOP_BAR_H {
+                            let covered = text.words == "Library" && text.ground == [255; 3];
+                            if covered {
+                                continue;
+                            }
+                            let area = match text.words.as_str() {
+                                "Search" => "bar search",
+                                "Midnight City" => "bar mini title",
+                                "M83" => "bar mini artist",
+                                _ => "bar room words",
+                            };
+                            keep(shade, area, text);
+                        }
+                    }
+                    let tools: &[&str] = if page {
+                        &[]
+                    } else {
+                        &["home-search-btn", "home-more-btn", "home-add-btn"]
+                    };
+                    for &key in [
+                        "top-capture-btn",
+                        "nav-settings",
+                        "win-min",
+                        "win-max",
+                        "win-close",
+                    ]
+                    .iter()
+                    .chain(tools)
+                    {
+                        let (rect, _) = rt.presented(key).unwrap_or_else(|| panic!("{key}"));
+                        let glyph = [
+                            rect[0] + rect[2] * 0.5 - 9.0,
+                            rect[1] + rect[3] * 0.5 - 9.0,
+                            18.0,
+                            18.0,
+                        ];
+                        let ink = if key == "top-capture-btn" || tools.contains(&key) {
+                            exo_kit::FG
+                        } else {
+                            exo_kit::window_glyph_ink()
+                        };
+                        let (ratio, ground) = proof
+                            .mark_contrast(&mut rt, size, glyph, ink)
+                            .expect("glyph");
+                        keep(
+                            shade,
+                            if tools.contains(&key) {
+                                "home tool icons"
+                            } else {
+                                "bar glyphs"
+                            },
+                            TextContrast {
+                                words: key.into(),
+                                path: key.into(),
+                                rect: glyph,
+                                ratio,
+                                needs: 4.5,
+                                ground,
+                            },
+                        );
+                    }
+                    if !page {
+                        continue;
+                    }
+                    let sections = rt
+                        .state
+                        .game_props
+                        .as_ref()
+                        .map(crate::game_actions::sections_for)
+                        .expect("the game page has properties");
+                    assert!(sections.len() > 1, "{sections:?}");
+                    for (index, (section, _)) in sections.into_iter().enumerate() {
+                        rt.update(|s, tx| {
+                            s.select_props_section(section, index);
+                            tx.scroll_to_instant("room-library-scroll", 0.0, view.1 * 0.4);
+                        });
+                        settle(&mut rt);
+                        for text in proof.text_contrasts(&mut rt, size, exo_kit::TOP_BAR_H) {
+                            let disabled = text.path.contains("/gp-beta-code-check/");
+                            if text.path.contains("/room-library")
+                                && text.path.contains("gp-panels")
+                                && !disabled
+                            {
+                                keep(shade, "game panels", text);
+                            }
+                        }
+                    }
+                    let (x, y) = rt.find("gp-perf-upscalers").expect("a panel row");
+                    rt.pointer_move(x, y);
+                    settle(&mut rt);
+                    let hovered: Vec<_> = proof
+                        .text_contrasts(&mut rt, size, exo_kit::TOP_BAR_H)
+                        .into_iter()
+                        .filter(|t| t.path.contains("gp-perf-upscalers"))
+                        .collect();
+                    assert!(hovered.len() >= 2, "the hovered row's words are measured");
+                    for text in hovered {
+                        keep(shade, "hovered panel row", text);
+                    }
+                }
+            }
+        }
+        for ((shade, area), text) in &worst {
+            eprintln!(
+                "LEGIBILITY art {shade} | {area} | {:.2}:1 needs {} | {:?} on {:?}",
+                text.ratio, text.needs, text.words, text.ground
+            );
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 }

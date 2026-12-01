@@ -244,6 +244,22 @@ pub fn pressed_fill() -> Color {
     FG.alpha(0.12)
 }
 
+pub fn row_hover_on_art() -> Color {
+    srgb(ROW_ART_LIMIT, ROW_ART_LIMIT, ROW_ART_LIMIT, 0.70)
+}
+
+pub fn row_press_on_art() -> Color {
+    srgb(ROW_ART_LIMIT, ROW_ART_LIMIT, ROW_ART_LIMIT, 0.90)
+}
+
+pub fn row_hover_on_panel() -> Color {
+    srgb(ROW_PANEL_LIMIT, ROW_PANEL_LIMIT, ROW_PANEL_LIMIT, 0.50)
+}
+
+pub fn row_press_on_panel() -> Color {
+    srgb(ROW_PANEL_LIMIT, ROW_PANEL_LIMIT, ROW_PANEL_LIMIT, 0.80)
+}
+
 pub fn selected_fill() -> Color {
     FG.alpha(0.09)
 }
@@ -266,6 +282,40 @@ pub fn track_fill() -> Color {
 
 pub fn tag_fill() -> Color {
     FG.alpha(0.14)
+}
+
+pub fn info_chip_fill() -> Color {
+    FG.alpha(0.08)
+}
+
+pub fn pager_dot_fill() -> Color {
+    FG.alpha(0.28)
+}
+
+pub fn fg_on_art_body() -> Color {
+    FG.alpha(0.84)
+}
+
+pub const LEGIBLE_TEXT: f32 = 0.088;
+pub const LEGIBLE_LARGE: f32 = 0.21;
+pub const LEGIBLE_PANEL: f32 = 0.035;
+pub const LEGIBLE_RAMP: f32 = 80.0;
+pub const BAR_BACKDROP: f32 = 0.25;
+pub const ROW_ART_LIMIT: u8 = 0x24;
+pub const ROW_PANEL_LIMIT: u8 = 0x3c;
+pub const AMBIENT_GROUND_CAP: f32 = 30.0;
+pub const AMBIENT_TEXT_CAP: f32 = 72.0;
+pub const AMBIENT_FLOOR_AT: f32 = 0.70;
+pub const AMBIENT_FADE_AT_MOST: f32 = 0.75;
+pub const HERO_SHADE_PAD: f32 = 88.0;
+pub const HERO_SHADE_BLUR: f32 = 48.0;
+
+pub fn art_shade_fill() -> Color {
+    BG.alpha(0.18)
+}
+
+pub fn media_chip_fill() -> Color {
+    Color::BLACK.alpha(0.6)
 }
 
 pub fn switch_off_fill() -> Color {
@@ -444,6 +494,7 @@ pub const SECTION_STATUS_GAP: f32 = 4.0;
 pub const ROW_PAD_Y: f32 = 15.0;
 pub const ROW_MIN_H: f32 = 58.0;
 pub const ROW_GAP: f32 = 24.0;
+pub const PASSIVE_VALUE_GAP: f32 = 14.0;
 pub const LIST_ROW_PAD_X: f32 = 12.0;
 pub const LIST_ROW_H: f32 = 40.0;
 pub const STACK_GAP: f32 = 24.0;
@@ -472,6 +523,7 @@ pub const CONTROL_PAD_X_HERO: f32 = 22.0;
 pub const CONTROL_PAD_X_COMPACT: f32 = 13.0;
 pub const CONTROL_ICON_GAP: f32 = 8.0;
 pub const PRIMARY_HERO_PAD_X: f32 = 44.0;
+pub const PRIMARY_STORE_PAD_X: f32 = 36.0;
 pub const SEGMENT_PAD: f32 = 3.0;
 pub const TAB_H: f32 = 38.0;
 pub const TAB_GAP: f32 = 28.0;
@@ -618,6 +670,26 @@ pub const PANEL_PAD_BOTTOM: f32 = 8.0;
 pub const PANEL_GAP: f32 = 10.0;
 pub const PANEL_ROW_PAD_Y: f32 = 12.0;
 
+pub const STRIP_GAP: f32 = 14.0;
+pub const CAPSULE_RATIO: f32 = 215.0 / 460.0;
+pub const CAPSULE_MIN_W: f32 = 210.0;
+pub const SHOT_RATIO: f32 = 9.0 / 16.0;
+pub const ROW_ART_W: f32 = 92.0;
+pub const SEARCH_FIELD_W: f32 = 232.0;
+pub const BACK_PILL_TOP: f32 = 72.0;
+pub const INFO_CHIP_H: f32 = 30.0;
+pub const PAGER_DOT_W: f32 = 18.0;
+pub const PAGER_DOT_ACTIVE_W: f32 = 28.0;
+pub const PAGER_DOT_H: f32 = 3.0;
+pub const PAGER_DOT_GAP: f32 = 5.0;
+pub const HERO_COPY_MAX_W: f32 = 440.0;
+pub const READ_MAX_W: f32 = 640.0;
+pub const SHELF_ROOM_X: f32 = 14.0;
+pub const SHELF_EDGE_FADE: f32 = 8.0;
+pub const SHELF_PAGE_FADE: f32 = 36.0;
+pub const SHELF_ROOM_TOP: f32 = 20.0;
+pub const SHELF_ROOM_BOTTOM: f32 = 40.0;
+
 pub const SCROLLBAR_W: f32 = 4.0;
 pub const SCROLLBAR_HOVER_W: f32 = 6.0;
 pub const SCROLLBAR_MIN_THUMB: f32 = 28.0;
@@ -715,6 +787,15 @@ pub fn type_read() -> TextStyle {
 
 pub fn type_control() -> TextStyle {
     sans(13.0, 600.0)
+}
+
+pub fn type_pitch() -> TextStyle {
+    let s = sans(16.0, 400.0);
+    s.lh(s.size * 1.45)
+}
+
+pub fn type_hero_meta() -> TextStyle {
+    sans(13.0, 400.0)
 }
 
 pub fn type_control_hero() -> TextStyle {

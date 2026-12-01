@@ -1010,6 +1010,13 @@ fn stage_surfaces() -> Vec<Surface> {
     let all = text_levels().to_vec();
     let primary = vec![("primary", FG)];
     let on_glass = vec![("primary", FG), ("muted", Ground::Glass.muted_ink())];
+    let on_bar = vec![
+        ("primary", FG),
+        ("quiet", fg_quiet()),
+        ("glyph", window_glyph_ink()),
+        ("detail", Ground::Art.detail_ink()),
+    ];
+    let on_hovered_bar = vec![("primary", FG), ("quiet", fg_quiet())];
     let on_rows = vec![("primary", FG), ("secondary", fg_secondary())];
     let solid = |c: Color| Box::new(move |_: [f32; 3]| encoded(c)) as Box<dyn Fn(_) -> _>;
     let on = |under: Box<dyn Fn([f32; 3]) -> [f32; 3]>, top: Color| {
@@ -1126,12 +1133,12 @@ fn stage_surfaces() -> Vec<Surface> {
         Surface {
             name: "bar capsule over art",
             floor: glass(bar),
-            levels: primary.clone(),
+            levels: on_bar,
         },
         Surface {
             name: "hovered bar tab over art",
             floor: on(glass(bar), hover_fill()),
-            levels: primary,
+            levels: on_hovered_bar,
         },
     ]
 }
@@ -2259,4 +2266,132 @@ fn disabled_segments_and_a_disabled_apply_never_fire() {
     assert_eq!((rt.state.picked, rt.state.applied), (0, 0));
     click(&mut rt, "sp-pending-discard", 1.2);
     assert_eq!(rt.state.discarded, 1);
+}
+
+#[derive(Default)]
+struct StoreProbe {
+    back: usize,
+    all: usize,
+    picked: usize,
+}
+
+fn store_pieces_view(_: &StoreProbe, cx: &mut Cx<StoreProbe>) -> El {
+    cx.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
+    let names: Vec<String> = ["Hades II", "Stray", "Balatro"]
+        .iter()
+        .map(|name| (*name).to_string())
+        .collect();
+    let strip = row().gap(GRID_GAP_X).children((0..4).map(|i| {
+        el().key(format!("tile-{i}"))
+            .size(120.0, 60.0)
+            .fill(placeholder_fill())
+    }));
+    col()
+        .w_full()
+        .h_full()
+        .fill(BG)
+        .padding(40.0)
+        .gap(20.0)
+        .child(crate::button::back_icon(
+            "back",
+            "Back to the store",
+            |s: &mut StoreProbe| s.back += 1,
+        ))
+        .child(crate::components::pager(
+            "pager",
+            "Games",
+            &names,
+            1,
+            |s: &mut StoreProbe, i| s.picked = i,
+        ))
+        .child(section_head(
+            "Deals",
+            Some(crate::layout::head_link(
+                "all",
+                "See all",
+                Some("124".into()),
+                |s: &mut StoreProbe, _| s.all += 1,
+            )),
+        ))
+        .child(crate::art::meta_spans(&[
+            vec![("Team Cherry".into(), false)],
+            vec![("97%".into(), true), (" positive".into(), false)],
+        ]))
+        .child(crate::layout::fact_row(
+            "fact",
+            "Storage",
+            "10 GB",
+            Some(("483 GB free".into(), fg_tertiary())),
+            None,
+        ))
+        .child(
+            el().w(396.0)
+                .child(crate::art::track_room(row().key("room").scroll_x(), strip)),
+        )
+        .child(
+            el().w(300.0).child(
+                ListRow::new("A game with a name far too long for one line of a narrow column")
+                    .key("long")
+                    .truncate()
+                    .value(el().key("long-value").size(60.0, 20.0))
+                    .build(),
+            ),
+        )
+}
+
+#[test]
+fn store_pieces_name_their_controls_keep_hit_sizes_and_leave_ring_room() {
+    let mut rt = runtime(StoreProbe::default(), store_pieces_view, (600.0, 600.0));
+    assert!(has_a11y(&rt, "Back to the store", "Button"));
+    assert!(
+        rt.elements().iter().any(|e| {
+            e.key.as_deref() == Some("back") && e.help.as_deref() == Some("Back to the store Esc")
+        }),
+        "the back arrow names itself in a tooltip"
+    );
+    assert!(has_a11y(&rt, "See all 124", "Button"));
+    assert!(has_a11y(&rt, "Show Stray", "Button"));
+    let back = rect(&rt, "back");
+    assert!((back[2] - CONTROL_H).abs() <= 0.5 && (back[3] - CONTROL_H).abs() <= 0.5);
+    for i in 0..3 {
+        let dot = rect(&rt, &format!("pager-dot-{i}"));
+        assert!(dot[2] >= 24.0 && dot[3] >= 24.0, "{dot:?}");
+    }
+    assert!(rt.a11y_json().contains("2 of 3"));
+    assert!(rt.a11y_json().contains("97%"));
+
+    let room = rect(&rt, "room");
+    let first = rect(&rt, "tile-0");
+    assert!((first[0] - 40.0).abs() <= 0.5, "{first:?}");
+    let ring = ART_RING_GAP + ART_RING_WIDTH + FOCUS_RING_OFFSET + FOCUS_RING_WIDTH;
+    assert!(
+        first[0] - room[0] >= ring && first[1] - room[1] >= ring,
+        "room={room:?} first={first:?}"
+    );
+
+    let row = rect(&rt, "long");
+    let value = rect(&rt, "long-value");
+    assert!(row[3] < 70.0, "a truncated row stays one line: {row:?}");
+    assert!((value[0] + value[2] - (row[0] + row[2])).abs() <= 0.5);
+
+    let mut t = 1.0;
+    for key in ["back", "all", "pager-dot-2"] {
+        let (x, y) = rt.find(key).expect(key);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        settle_at(&mut rt, &mut t);
+    }
+    assert_eq!((rt.state.back, rt.state.all, rt.state.picked), (1, 1, 2));
+}
+
+#[test]
+fn fill_columns_ends_exactly_on_the_width() {
+    for width in [400.0_f32, 762.0, 1200.0, 1840.0] {
+        let (count, each) = crate::art::fill_columns(width, 150.0, GRID_GAP_X);
+        assert!(count >= 1);
+        assert!((count as f32 * each + (count - 1) as f32 * GRID_GAP_X - width).abs() < 0.01);
+        assert!(count == 1 || each >= 150.0);
+    }
+    assert_eq!(crate::art::fill_columns(10.0, 150.0, GRID_GAP_X).0, 1);
 }
