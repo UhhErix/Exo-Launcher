@@ -1,7 +1,9 @@
-use crate::button::{Btn, Chip, IconBtn, ToolPill, chip_row};
+use crate::button::{Btn, BtnKind, Chip, IconBtn, ToolPill, chip_row};
 use crate::controls::{Segmented, Switch, search_field};
 use crate::gallery::{Gallery, GalleryGround, gallery_view};
-use crate::icons::{icon_check, icon_play, icon_refresh, icon_search, icon_trash};
+use crate::icons::{
+    icon_check, icon_heart, icon_heart_outline, icon_play, icon_refresh, icon_search, icon_trash,
+};
 use crate::layout::{
     EmptyTone, ListRow, LiveMetric, Metric, PendingBar, empty_state, list_section, metric_row,
     modal_host, page_frame, section_head,
@@ -198,9 +200,8 @@ fn toggle_view(s: &ToggleProbe, cx: &mut Cx<ToggleProbe>) -> El {
         .padding(24.0)
         .gap(8.0)
         .child(
-            IconBtn::quiet("tg-icon", "Camera", crate::icons::icon_video(16.0, FG))
-                .checked_icon(crate::icons::icon_video_filled(16.0, FG).key("tg-icon-twin"))
-                .selected_look()
+            IconBtn::quiet("tg-icon", "Mute", crate::icons::icon_mic(16.0, FG))
+                .checked_icon(crate::icons::icon_mic_off(16.0, FG).key("tg-icon-twin"))
                 .checked(s.on)
                 .on_press(|st: &mut ToggleProbe| st.on = !st.on),
         )
@@ -222,24 +223,53 @@ fn toggle_view(s: &ToggleProbe, cx: &mut Cx<ToggleProbe>) -> El {
         .child(
             Btn::quiet("tg-btn", "Pinned")
                 .icon(crate::icons::icon_pin(16.0, FG))
-                .selected_look()
                 .checked(s.on)
                 .build(),
+        )
+        .child(
+            IconBtn::quiet("tg-broadcast", "Camera", crate::icons::icon_video(16.0, FG))
+                .checked_icon(crate::icons::icon_video_filled(16.0, FG).key("tg-broadcast-twin"))
+                .broadcast_look()
+                .checked(s.on)
+                .build(),
+        )
+        .child(
+            IconBtn::destructive(
+                "tg-danger",
+                "Silenced",
+                crate::icons::icon_mic_off(16.0, bad()).key("tg-danger-glyph"),
+            )
+            .checked(s.on)
+            .build(),
         )
 }
 
 #[test]
 fn a_checked_quiet_control_draws_selected_with_its_filled_twin() {
-    let mut rt = runtime(ToggleProbe::default(), toggle_view, (400.0, 120.0));
+    let mut rt = runtime(ToggleProbe::default(), toggle_view, (600.0, 120.0));
     assert_eq!(
         fill_of(&rt, "tg-icon"),
         control_fill(),
         "off is the quiet fill"
     );
     assert_eq!(fill_of(&rt, "tg-btn"), control_fill());
+    assert_eq!(fill_of(&rt, "tg-state-only"), TRANSPARENT);
+    assert_eq!(fill_of(&rt, "tg-broadcast"), control_fill());
     assert!(
         rt.presented("tg-icon-twin").is_none(),
         "off draws the outline icon"
+    );
+    let ink_of = |rt: &Runtime<ToggleProbe>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("{key}"))
+            .text_color
+    };
+    assert_eq!(
+        ink_of(&rt, "tg-saved-glyph"),
+        Some(good()),
+        "a caller's icon color is kept while off"
     );
     let (x, y) = rt.find("tg-icon").expect("toggle");
     rt.pointer_down(x, y);
@@ -247,41 +277,46 @@ fn a_checked_quiet_control_draws_selected_with_its_filled_twin() {
     let mut t = 1.0;
     settle_at(&mut rt, &mut t);
     assert!(rt.state.on);
-    assert_eq!(fill_of(&rt, "tg-icon"), FG, "on is the white selected fill");
-    assert_eq!(fill_of(&rt, "tg-btn"), FG);
+    for key in ["tg-icon", "tg-btn", "tg-state-only", "tg-quiet-state-only"] {
+        assert_eq!(
+            fill_of(&rt, key),
+            segment_selected(),
+            "{key}: on is the grey selected fill, never white"
+        );
+    }
     assert_eq!(
-        fill_of(&rt, "tg-state-only"),
-        TRANSPARENT,
-        "checked without selected_look is state only"
+        ink_of(&rt, "tg-saved-glyph"),
+        Some(FG),
+        "an on toggle draws its glyph in full ink"
     );
-    assert_eq!(fill_of(&rt, "tg-quiet-state-only"), control_fill());
-    let saved = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("tg-saved-glyph"))
-        .expect("saved glyph");
     assert_eq!(
-        saved.text_color,
-        Some(good()),
-        "a caller's icon color is kept"
+        ink_of(&rt, "tg-icon-twin"),
+        Some(FG),
+        "on draws the twin in white on grey"
     );
-    let twin = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("tg-icon-twin"))
-        .expect("on draws the filled twin");
     assert_eq!(
-        twin.text_color,
+        fill_of(&rt, "tg-broadcast"),
+        FG,
+        "a broadcast toggle that is on is white"
+    );
+    assert_eq!(
+        ink_of(&rt, "tg-broadcast-twin"),
         Some(PRIMARY_FG),
         "the glyph turns black on white"
     );
+    assert_eq!(
+        fill_of(&rt, "tg-danger"),
+        control_fill(),
+        "a destructive control keeps its own look"
+    );
+    assert_eq!(ink_of(&rt, "tg-danger-glyph"), Some(bad()));
     let label = rt
         .elements()
         .into_iter()
         .filter(|e| e.role == "text")
         .find(|e| e.text.as_deref() == Some("Pinned"))
         .expect("label");
-    assert_eq!(label.text_color, Some(PRIMARY_FG));
+    assert_eq!(label.text_color, Some(FG));
     let a11y = rt.a11y_json();
     assert!(
         a11y.contains(r##""p":"#0/tg-icon","pr":"true""##),
@@ -295,14 +330,14 @@ fn a_checked_quiet_control_draws_selected_with_its_filled_twin() {
         .find(|e| e.key.as_deref() == Some("tg-icon"))
         .expect("toggle");
     assert!(hovered.hover > 0.5, "an on control still answers hover");
-    rt.pointer_move(390.0, 110.0);
+    rt.pointer_move(590.0, 110.0);
     let focused_on = |rt: &Runtime<ToggleProbe>| {
         rt.elements()
             .into_iter()
             .find(|e| e.key.as_deref() == Some("tg-icon"))
             .expect("toggle")
     };
-    for _ in 0..4 {
+    for _ in 0..8 {
         let now = focused_on(&rt);
         if now.focused && now.focus_visible {
             break;
@@ -318,7 +353,401 @@ fn a_checked_quiet_control_draws_selected_with_its_filled_twin() {
         focused.focused && focused.focus_visible,
         "keyboard focus shows its ring"
     );
-    assert_eq!(focused.fill, FG, "focus keeps the selected fill");
+    assert_eq!(
+        focused.fill,
+        segment_selected(),
+        "focus keeps the selected fill"
+    );
+}
+
+const GROUNDS: [Ground; 4] = [Ground::Void, Ground::Raised, Ground::Art, Ground::Glass];
+
+struct GroundProbe {
+    ground: Ground,
+    under: Color,
+}
+
+fn ground_toggles(s: &GroundProbe, cx: &mut Cx<GroundProbe>) -> El {
+    cx.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
+    let ground = s.ground;
+    let icon = |kind: BtnKind, key: &str| {
+        IconBtn::new(
+            kind,
+            key.to_string(),
+            "Favorite",
+            icon_heart_outline(16.0, FG),
+        )
+        .checked_icon(icon_heart(16.0, FG))
+        .ground(ground)
+    };
+    let word = |kind: BtnKind, key: &str| {
+        Btn::new(kind, key.to_string(), "Following")
+            .icon(icon_heart_outline(16.0, FG))
+            .checked_icon(icon_heart(16.0, FG))
+            .ground(ground)
+    };
+    let (quiet, plain) = (BtnKind::Quiet, BtnKind::Plain);
+    col()
+        .w_full()
+        .h_full()
+        .fill(s.under)
+        .padding(24.0)
+        .gap(16.0)
+        .child(
+            row()
+                .gap(12.0)
+                .child(icon(quiet, "gt-quiet-icon-rest").build())
+                .child(icon(quiet, "gt-quiet-icon-off").checked(false).build())
+                .child(icon(quiet, "gt-quiet-icon-on").checked(true).build())
+                .child(icon(plain, "gt-plain-icon-rest").build())
+                .child(icon(plain, "gt-plain-icon-off").checked(false).build())
+                .child(icon(plain, "gt-plain-icon-on").checked(true).build()),
+        )
+        .child(
+            row()
+                .gap(12.0)
+                .child(word(quiet, "gt-quiet-word-rest").build())
+                .child(word(quiet, "gt-quiet-word-off").checked(false).build())
+                .child(word(quiet, "gt-quiet-word-on").checked(true).build())
+                .child(word(plain, "gt-plain-word-rest").build())
+                .child(word(plain, "gt-plain-word-off").checked(false).build())
+                .child(word(plain, "gt-plain-word-on").checked(true).build()),
+        )
+        .child(
+            row()
+                .gap(12.0)
+                .child(icon(quiet, "gt-busy-on").checked(true).busy(true).build())
+                .child(
+                    icon(quiet, "gt-disabled-on")
+                        .checked(true)
+                        .disabled(true)
+                        .build(),
+                )
+                .child(
+                    icon(quiet, "gt-broadcast-on")
+                        .broadcast_look()
+                        .checked(true)
+                        .build(),
+                ),
+        )
+}
+
+fn element<S: 'static>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing element {key}"))
+}
+
+#[test]
+fn a_checked_toggle_fills_grey_on_every_ground_and_an_unchecked_one_does_not() {
+    for ground in GROUNDS {
+        let probe = GroundProbe { ground, under: BG };
+        let mut rt = runtime(probe, ground_toggles, (900.0, 220.0));
+        let grey = ground.selected_fill();
+        if matches!(ground, Ground::Void | Ground::Raised) {
+            assert_eq!(grey, segment_selected(), "{ground:?}");
+        }
+        for face in ["icon", "word"] {
+            for kind in ["quiet", "plain"] {
+                let at = |state: &str| format!("gt-{kind}-{face}-{state}");
+                let rest = element(&rt, &at("rest")).fill;
+                let off = element(&rt, &at("off")).fill;
+                let on = element(&rt, &at("on")).fill;
+                assert_eq!(off, rest, "{ground:?} {kind} {face}: off looks like today");
+                let today = match (kind, ground) {
+                    ("plain", _) | (_, Ground::Art) => TRANSPARENT,
+                    _ => ground.control_fill(),
+                };
+                assert_eq!(off, today, "{ground:?} {kind} {face}");
+                assert_eq!(on, grey, "{ground:?} {kind} {face}: on is grey");
+                assert_ne!(on, off, "{ground:?} {kind} {face}");
+                assert_ne!(on, FG, "{ground:?} {kind} {face}: on is never white");
+            }
+        }
+        assert_eq!(
+            glass_draws(&rt),
+            if ground.is_art() { 4 } else { 0 },
+            "{ground:?}: only resting quiet controls over art blur"
+        );
+        assert_eq!(element(&rt, "gt-busy-on").fill, grey, "{ground:?} busy");
+        let disabled = element(&rt, "gt-disabled-on");
+        assert_eq!(disabled.fill, grey, "{ground:?} disabled");
+        assert!(
+            (disabled.opacity - DISABLED_ALPHA).abs() < 0.01,
+            "{ground:?}: a disabled toggle dims"
+        );
+        assert_eq!(element(&rt, "gt-broadcast-on").fill, FG, "{ground:?}");
+        let mut t = 1.0;
+        let (x, y) = rt.find("gt-plain-icon-on").expect("toggle");
+        rt.pointer_move(x, y);
+        settle_at(&mut rt, &mut t);
+        let hovered = element(&rt, "gt-plain-icon-on");
+        assert!(hovered.hover > 0.5, "{ground:?}: on still answers hover");
+        assert_eq!(
+            hovered.fill, grey,
+            "{ground:?}: hover is a layer on the grey"
+        );
+        rt.pointer_down(x, y);
+        settle_at(&mut rt, &mut t);
+        let pressed = element(&rt, "gt-plain-icon-on");
+        assert!(pressed.press > 0.5, "{ground:?}: on still answers a press");
+        assert_eq!(
+            pressed.fill, grey,
+            "{ground:?}: press is a layer on the grey"
+        );
+        rt.pointer_up(x, y);
+        rt.update(|_, tx| tx.focus("gt-plain-icon-on", true));
+        settle_at(&mut rt, &mut t);
+        let focused = element(&rt, "gt-plain-icon-on");
+        assert!(
+            focused.focused && focused.focus_visible,
+            "{ground:?}: the ring shows"
+        );
+        assert_eq!(focused.fill, grey, "{ground:?}: focus keeps the grey");
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Beneath {
+    Void,
+    Raised,
+    Art,
+    Smoke,
+    Bar,
+}
+
+const BENEATH: [(Beneath, Ground); 5] = [
+    (Beneath::Void, Ground::Void),
+    (Beneath::Raised, Ground::Raised),
+    (Beneath::Art, Ground::Art),
+    (Beneath::Smoke, Ground::Glass),
+    (Beneath::Bar, Ground::Glass),
+];
+
+struct ToggleStack {
+    off: Box<dyn Fn([f32; 3]) -> [f32; 3]>,
+    on: [(&'static str, Box<dyn Fn([f32; 3]) -> [f32; 3]>); 3],
+}
+
+fn toggle_stack(beneath: Beneath, ground: Ground) -> ToggleStack {
+    let under = move || -> Box<dyn Fn([f32; 3]) -> [f32; 3]> {
+        match beneath {
+            Beneath::Void => Box::new(|_| encoded(BG)),
+            Beneath::Raised => Box::new(|_| encoded(raised())),
+            Beneath::Art => Box::new(|b| b),
+            Beneath::Smoke => {
+                let r = recipe(Material::Smoke, Ground::Void);
+                Box::new(move |b| r.through(b))
+            }
+            Beneath::Bar => {
+                let r = recipe(Material::Bar, Ground::Art);
+                Box::new(move |b| r.through(b))
+            }
+        }
+    };
+    let off: Box<dyn Fn([f32; 3]) -> [f32; 3]> = match beneath {
+        Beneath::Art => {
+            let r = recipe(Material::Control, Ground::Art);
+            Box::new(move |b| r.through(b))
+        }
+        _ => {
+            let u = under();
+            Box::new(move |b| over(ground.control_fill(), u(b)))
+        }
+    };
+    let layered = |tops: Vec<Color>| -> Box<dyn Fn([f32; 3]) -> [f32; 3]> {
+        let u = under();
+        Box::new(move |b| {
+            tops.iter()
+                .fold(over(ground.selected_fill(), u(b)), |fill, &top| {
+                    over(top, fill)
+                })
+        })
+    };
+    ToggleStack {
+        off,
+        on: [
+            ("rest", layered(vec![])),
+            ("hover", layered(vec![ground.selected_hover()])),
+            (
+                "pressed",
+                layered(vec![ground.selected_hover(), ground.selected_pressed()]),
+            ),
+        ],
+    }
+}
+
+#[test]
+fn an_on_toggle_reads_on_every_ground_and_stands_apart_from_an_off_one() {
+    let mut failures = Vec::new();
+    for (beneath, ground) in BENEATH {
+        let stack = toggle_stack(beneath, ground);
+        let mut ink = [f32::MAX; 3];
+        let mut apart = f32::MAX;
+        for backdrop in worst_backdrops() {
+            for (i, (state, floor)) in stack.on.iter().enumerate() {
+                let c = contrast(encoded(FG), floor(backdrop));
+                ink[i] = ink[i].min(c);
+                if c < 4.5 {
+                    failures.push(format!(
+                        "{beneath:?} {state} over {backdrop:?}: words and icon at {c:.2}:1"
+                    ));
+                }
+            }
+            let (on, off) = (stack.on[0].1(backdrop), (stack.off)(backdrop));
+            let c = contrast(on, off);
+            apart = apart.min(c);
+            if luminance(on) <= luminance(off) || c < 1.1 {
+                failures.push(format!(
+                    "{beneath:?} over {backdrop:?}: on {on:.0?} does not stand above off {off:.0?}"
+                ));
+            }
+        }
+        println!(
+            "toggle on {beneath:?} ({ground:?}): ink rest {:.2} hover {:.2} pressed {:.2}, on:off at least {apart:.2}",
+            ink[0], ink[1], ink[2]
+        );
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn toggle_proof_view(s: &(Beneath, Color), cx: &mut Cx<(Beneath, Color)>) -> El {
+    cx.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
+    let (beneath, under) = *s;
+    let ground = BENEATH
+        .iter()
+        .find(|(b, _)| std::mem::discriminant(b) == std::mem::discriminant(&beneath))
+        .expect("beneath")
+        .1;
+    let pair = row()
+        .gap(12.0)
+        .padding(12.0)
+        .child(
+            IconBtn::quiet("tp-icon", "Favorite", icon_heart_outline(16.0, FG))
+                .checked_icon(icon_heart(16.0, FG).key("tp-glyph"))
+                .ground(ground)
+                .checked(true)
+                .build(),
+        )
+        .child(
+            Btn::quiet("tp-word", "Following")
+                .ground(ground)
+                .checked(true)
+                .build(),
+        );
+    let pair = match beneath {
+        Beneath::Void | Beneath::Art => pair,
+        Beneath::Raised => pair.fill(raised()),
+        Beneath::Smoke => material(pair, Material::Smoke, Ground::Void),
+        Beneath::Bar => material(pair, Material::Bar, Ground::Art),
+    };
+    col()
+        .w_full()
+        .h_full()
+        .fill(under)
+        .padding(24.0)
+        .items_start()
+        .child(pair)
+}
+
+#[test]
+fn rendered_toggles_that_are_on_keep_words_at_4_5_and_icons_at_3() {
+    let mut proof = Proof::new();
+    for (beneath, _) in BENEATH {
+        let backdrops: &[Color] = match beneath {
+            Beneath::Void => &[BG],
+            Beneath::Raised => &[BG],
+            _ => &[
+                Color::WHITE,
+                BG,
+                srgb(128, 128, 128, 1.0),
+                srgb(200, 80, 40, 1.0),
+            ],
+        };
+        let mut worst = [f32::MAX; 2];
+        for &under in backdrops {
+            for state in ["rest", "hover", "pressed"] {
+                let mut rt = runtime((beneath, under), toggle_proof_view, (320.0, 120.0));
+                let mut t = 1.0;
+                let mut marks = Vec::new();
+                for key in ["tp-icon", "tp-word"] {
+                    let (x, y) = rt.find(key).expect("toggle");
+                    if state != "rest" {
+                        rt.pointer_move(x, y);
+                    }
+                    if state == "pressed" {
+                        rt.pointer_down(x, y);
+                    }
+                    settle_at(&mut rt, &mut t);
+                    if key == "tp-icon" {
+                        let glyph = rect(&rt, "tp-glyph");
+                        marks.push(
+                            proof
+                                .mark_contrast(&mut rt, (320, 120), glyph, FG)
+                                .expect("glyph pixels")
+                                .0,
+                        );
+                    } else {
+                        marks.extend(
+                            proof
+                                .text_contrasts(&mut rt, (320, 120), 0.0)
+                                .iter()
+                                .map(|c| c.ratio),
+                        );
+                    }
+                    rt.pointer_up(x, y);
+                    rt.pointer_move(-10.0, -10.0);
+                    settle_at(&mut rt, &mut t);
+                }
+                let [icon, words] = marks[..] else {
+                    panic!("{beneath:?} {state}: measured {marks:?}");
+                };
+                assert!(
+                    icon >= 3.0,
+                    "{beneath:?} {state} over {under:?}: icon {icon:.2}"
+                );
+                assert!(
+                    words >= 4.5,
+                    "{beneath:?} {state} over {under:?}: words {words:.2}"
+                );
+                worst = [worst[0].min(icon), worst[1].min(words)];
+            }
+        }
+        println!(
+            "rendered toggle on {beneath:?}: icon at least {:.2}, words at least {:.2}",
+            worst[0], worst[1]
+        );
+    }
+}
+
+#[test]
+fn gallery_shows_off_on_and_broadcast_toggles_on_both_grounds() {
+    for (ground, kit) in [
+        (GalleryGround::Void, Ground::Void),
+        (GalleryGround::Art, Ground::Art),
+    ] {
+        let rt = gallery_runtime(ground, (1920, 1720));
+        let off = element(&rt, "g-toggle-off").fill;
+        for key in ["g-toggle-on", "g-toggle-word-on"] {
+            assert_eq!(
+                element(&rt, key).fill,
+                kit.selected_fill(),
+                "{ground:?} {key}"
+            );
+        }
+        assert_eq!(off, element(&rt, "g-toggle-word-off").fill, "{ground:?}");
+        assert_ne!(off, kit.selected_fill(), "{ground:?}");
+        assert_eq!(element(&rt, "g-toggle-broadcast").fill, FG, "{ground:?}");
+        let row = rect(&rt, "g-toggles");
+        let at = |key: &str| rect(&rt, key);
+        for key in ["g-toggle-off", "g-toggle-on", "g-toggle-broadcast"] {
+            assert!(
+                (at(key)[1] - at("g-toggle-off")[1]).abs() < 0.5,
+                "{ground:?} {key} sits beside the others: {row:?}"
+            );
+        }
+    }
 }
 
 #[derive(Default)]

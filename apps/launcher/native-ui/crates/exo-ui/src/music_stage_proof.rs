@@ -761,6 +761,20 @@ fn mini_state(art: usize) -> AppState {
     s
 }
 
+fn toggles_on() -> AppState {
+    let mut s = queue_state();
+    s.media.music_repeat = 1;
+    s.media.music_can_repeat = true;
+    s.media.music_muted = true;
+    s
+}
+
+fn mini_muted() -> AppState {
+    let mut s = mini_state(0);
+    s.media.music_muted = true;
+    s
+}
+
 fn signed_out() -> AppState {
     let mut s = base();
     s.media.music_room_state = MusicRoomState::SignedOut;
@@ -814,7 +828,7 @@ fn youtube_home() -> AppState {
 
 type Scene = (&'static str, fn() -> AppState);
 
-const SCENES: [Scene; 23] = [
+const SCENES: [Scene; 25] = [
     ("library-albums", library_albums),
     ("home", base),
     ("home-youtube", youtube_home),
@@ -830,6 +844,8 @@ const SCENES: [Scene; 23] = [
     ("lyrics", || now_playing_state(true)),
     ("panel-now-playing", || panel_state(MusicPanel::NowPlaying)),
     ("queue", queue_state),
+    ("toggles-on", toggles_on),
+    ("mini-player-muted", mini_muted),
     ("sound", || panel_state(MusicPanel::Sound)),
     ("devices", || panel_state(MusicPanel::Devices)),
     ("friends", || panel_state(MusicPanel::Friends)),

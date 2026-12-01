@@ -2432,6 +2432,290 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn only_camera_and_share_fill_white_when_a_checked_button_is_on() {
+        use crate::discord_chat_state::ChatDrawer;
+        use crate::discord_voice_state::VoicePanel;
+        use crate::media_state::{MusicNav, MusicPanel, MusicRoomState};
+        const BROADCAST: [&str; 4] = [
+            "dc-dock-cam",
+            "dc-dock-share",
+            "dc-voice-cam",
+            "dc-voice-share",
+        ];
+        const PICKS_THAT_ARE_NOT_KIT_BUTTONS: [&str; 3] = ["clip-spd-", "gp-source-", "kb-key-"];
+        fn demo() -> AppState {
+            let mut s = AppState::with_demo_games();
+            s.discord = crate::discord_state::DiscordState::demo();
+            s
+        }
+        fn everything_on(s: &mut AppState) {
+            s.discord.voice.state = "connected".into();
+            s.discord.voice.guild_id = Some("g-exo".into());
+            s.discord.voice.channel_id = Some("vc-lounge".into());
+            s.discord.voice.muted = true;
+            s.discord.voice.deafened = true;
+            s.discord.voice_ui.camera_on = true;
+            s.discord.voice_ui.golive_state = "live".into();
+            s.discord.voice_ui.show_voice_chat = true;
+            s.media.music_shuffle = true;
+            s.media.music_can_shuffle = true;
+            s.media.music_repeat = 1;
+            s.media.music_can_repeat = true;
+            s.media.music_liked = true;
+            s.media.music_muted = true;
+            s.media.clip_muted = true;
+            s.media.captures_ui.viewer_info_open = true;
+            for item in &mut s.media.capture_items {
+                item.favourite = true;
+            }
+        }
+        fn playing() -> AppState {
+            let mut s = demo();
+            s.media.music_room_state = MusicRoomState::Running;
+            s.media.music_track_uri = "spotify:track:1".into();
+            s.media.playback = Some(exo_rpc::MusicPlayback {
+                title: "Silver Path".into(),
+                artist: "Ember Foundry".into(),
+                status: "playing".into(),
+                duration_ms: Some(238_000),
+                can_play: true,
+                can_pause: true,
+                ..Default::default()
+            });
+            s
+        }
+        fn album() -> AppState {
+            let mut s = playing();
+            s.room = Room::Music;
+            s.media.music_history = vec![MusicNav::Home];
+            s.media.music_nav = MusicNav::Collection {
+                uri: "spotify:album:1".into(),
+                kind: "album".into(),
+                title: "Album".into(),
+                edit: false,
+            };
+            s.media.music_page_data = Some(exo_rpc::PlayerViewData {
+                header: Some(exo_rpc::PlayerHeader {
+                    uri: "spotify:album:1".into(),
+                    title: "Album".into(),
+                    saved: Some(true),
+                    ..Default::default()
+                }),
+                tracks: vec![exo_rpc::PlayerTrack {
+                    uri: "spotify:track:1".into(),
+                    title: "Track".into(),
+                    playable: true,
+                    liked: Some(true),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+            s
+        }
+        fn captures() -> AppState {
+            let mut s = demo();
+            s.media.captures_open = true;
+            s.media.capture_items = vec![exo_rpc::CaptureItem {
+                id: "cap-a".into(),
+                kind: "video".into(),
+                game: "Hades II".into(),
+                name: "cap-a.mp4".into(),
+                url: "capture://cap-a.mp4".into(),
+                favourite: true,
+                duration_ms: Some(20_000.0),
+                ..Default::default()
+            }];
+            s.media.open_capture_id = Some("cap-a".into());
+            s
+        }
+        type Build = Box<dyn Fn() -> AppState>;
+        let mut scenes: Vec<(String, Build)> = Vec::new();
+        for room in [
+            Room::Library,
+            Room::Store,
+            Room::Discord,
+            Room::Music,
+            Room::Devices,
+            Room::ExoAi,
+            Room::Apps,
+            Room::Settings,
+        ] {
+            scenes.push((
+                format!("{room:?}"),
+                Box::new(move || {
+                    let mut s = demo();
+                    s.switch_room(room);
+                    s
+                }),
+            ));
+        }
+        for (name, setup) in crate::PARITY_SCENES {
+            scenes.push((
+                (*name).to_string(),
+                Box::new(move || {
+                    let mut s = demo();
+                    setup(&mut s);
+                    s
+                }),
+            ));
+        }
+        for (name, drawer) in [("pins", ChatDrawer::Pins), ("search", ChatDrawer::Search)] {
+            scenes.push((
+                format!("discord drawer {name}"),
+                Box::new(move || {
+                    let mut s = demo();
+                    s.switch_room(Room::Discord);
+                    s.open_discord_guild("g-exo");
+                    s.open_discord_channel("ch-general");
+                    s.discord.chat.drawer = drawer;
+                    s.discord.voice_ui.panel = VoicePanel::Soundboard;
+                    s
+                }),
+            ));
+        }
+        for (name, panel) in [("", None), (" soundboard", Some(VoicePanel::Soundboard))] {
+            scenes.push((
+                format!("voice stage{name}"),
+                Box::new(move || {
+                    let mut s = demo();
+                    s.switch_room(Room::Discord);
+                    s.open_discord_guild("g-exo");
+                    s.open_discord_channel("vc-lounge");
+                    if let Some(panel) = panel {
+                        s.discord.voice_ui.panel = panel;
+                    }
+                    s
+                }),
+            ));
+        }
+        scenes.push(("music album".into(), Box::new(album)));
+        scenes.push((
+            "music album queue".into(),
+            Box::new(|| {
+                let mut s = album();
+                s.media.music_panel = Some(MusicPanel::Queue);
+                s
+            }),
+        ));
+        scenes.push((
+            "music sound panel".into(),
+            Box::new(|| {
+                let mut s = album();
+                s.media.music_panel = Some(MusicPanel::Sound);
+                s
+            }),
+        ));
+        scenes.push((
+            "music immersion".into(),
+            Box::new(|| {
+                let mut s = album();
+                s.media.music_immersion = true;
+                s
+            }),
+        ));
+        scenes.push((
+            "mini player".into(),
+            Box::new(|| {
+                let mut s = playing();
+                s.room = Room::Library;
+                s
+            }),
+        ));
+        scenes.push(("capture viewer".into(), Box::new(captures)));
+        scenes.push((
+            "clip editor".into(),
+            Box::new(|| {
+                let mut s = captures();
+                s.media.clip_editor_open = true;
+                s
+            }),
+        ));
+        scenes.push((
+            "store wished".into(),
+            Box::new(|| {
+                let mut s = demo();
+                s.room = Room::Store;
+                s.open_store_game("1091500");
+                s.store_ext.wishlist_loaded = true;
+                s.store_ext.wishlist = vec![
+                    serde_json::from_value(json!({
+                        "appId": "1091500",
+                        "name": "Cyberpunk 2077"
+                    }))
+                    .expect("wishlist entry"),
+                ];
+                s
+            }),
+        ));
+
+        let mut offenders = Vec::new();
+        let mut on = std::collections::BTreeSet::new();
+        let mut white = std::collections::BTreeSet::new();
+        for (name, build) in &scenes {
+            for forced in [false, true] {
+                let mut s = build();
+                if forced {
+                    everything_on(&mut s);
+                }
+                let mut rt = Runtime::new(s, view, (1920.0, 1080.0), Env::new(true, 1.0));
+                let mut t = 0.0;
+                rt.frame(t);
+                settle_frames(&mut rt, &mut t);
+                let spoken: Vec<Value> =
+                    serde_json::from_str(&rt.a11y_json()).expect("accessibility mirror");
+                let elements = rt.elements();
+                for item in spoken.iter().filter(|item| item["pr"] == "true") {
+                    let path = item["p"].as_str().expect("path");
+                    let Some(e) = elements.iter().find(|e| e.path == path && !e.exiting) else {
+                        continue;
+                    };
+                    let key = e.key.clone().unwrap_or_else(|| e.path.clone());
+                    on.insert(key.clone());
+                    if e.fill != FG {
+                        continue;
+                    }
+                    if BROADCAST.contains(&key.as_str()) {
+                        white.insert(key);
+                    } else if !PICKS_THAT_ARE_NOT_KIT_BUTTONS
+                        .iter()
+                        .any(|prefix| key.starts_with(prefix))
+                    {
+                        offenders.push(format!("{name} forced={forced}: {key} is white"));
+                    }
+                }
+            }
+        }
+        offenders.sort();
+        offenders.dedup();
+        assert!(offenders.is_empty(), "{}", offenders.join("\n"));
+        assert_eq!(
+            white.iter().map(String::as_str).collect::<Vec<_>>(),
+            BROADCAST,
+            "the walk saw both broadcast toggles white in the dock and the call bar"
+        );
+        for key in [
+            "cap-viewer-fav",
+            "cap-viewer-info",
+            "clip-ed-mute",
+            "dc-hdr-pins",
+            "dc-me-deafen",
+            "dc-me-mute",
+            "dc-voice-chat-toggle",
+            "mini-mute",
+            "music-bar-like",
+            "music-more",
+            "music-page-save",
+            "music-panel-queue",
+            "music-repeat",
+            "music-shuffle",
+            "setup-music-apple",
+            "sg-wishlist",
+        ] {
+            assert!(on.contains(key), "the walk never saw {key} on: {on:?}");
+        }
+    }
+
+    #[test]
     fn nav_capsule_is_centered_words_only_on_1080p() {
         let mut rt = Runtime::new(
             AppState::default(),

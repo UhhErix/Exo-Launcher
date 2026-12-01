@@ -94,15 +94,35 @@ pub fn spinner(key: impl Into<String>, size: f32, color: Color) -> El {
         )
 }
 
-fn ink(kind: BtnKind) -> Color {
-    match kind {
-        BtnKind::Primary => PRIMARY_FG,
-        BtnKind::Quiet | BtnKind::Plain => FG,
-        BtnKind::Destructive => bad(),
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Drawn {
+    Kind(BtnKind),
+    Selected,
+}
+
+fn ink(drawn: Drawn) -> Color {
+    match drawn {
+        Drawn::Kind(BtnKind::Primary) => PRIMARY_FG,
+        Drawn::Kind(BtnKind::Quiet | BtnKind::Plain) | Drawn::Selected => FG,
+        Drawn::Kind(BtnKind::Destructive) => bad(),
     }
 }
 
-fn surface(node: El, kind: BtnKind, ground: Ground, interactive: bool) -> El {
+fn selected_surface(node: El, ground: Ground, interactive: bool) -> El {
+    let styled = node.fill(ground.selected_fill());
+    if !interactive {
+        return styled;
+    }
+    styled
+        .hover(ground.selected_hover())
+        .press(ground.selected_pressed())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+}
+
+fn surface(node: El, drawn: Drawn, ground: Ground, interactive: bool) -> El {
+    let Drawn::Kind(kind) = drawn else {
+        return selected_surface(node, ground, interactive);
+    };
     let danger_on_glass = kind == BtnKind::Destructive && ground == Ground::Glass;
     let styled = match kind {
         BtnKind::Primary => node.fill(FG),
@@ -130,10 +150,11 @@ fn surface(node: El, kind: BtnKind, ground: Ground, interactive: bool) -> El {
     }
 }
 
-fn drawn_kind(kind: BtnKind, checked: Option<bool>, selected_look: bool) -> BtnKind {
-    match (kind, checked, selected_look) {
-        (BtnKind::Quiet | BtnKind::Plain, Some(true), true) => BtnKind::Primary,
-        _ => kind,
+fn drawn_as(kind: BtnKind, checked: Option<bool>, broadcast: bool) -> Drawn {
+    match (kind, checked) {
+        (BtnKind::Quiet | BtnKind::Plain, Some(true)) if broadcast => Drawn::Kind(BtnKind::Primary),
+        (BtnKind::Quiet | BtnKind::Plain, Some(true)) => Drawn::Selected,
+        _ => Drawn::Kind(kind),
     }
 }
 
@@ -176,7 +197,7 @@ pub struct Btn {
     aria_label: Option<String>,
     icon: Option<El>,
     checked_icon: Option<El>,
-    selected_look: bool,
+    broadcast: bool,
     trailing: Option<El>,
     ground: Ground,
     disabled: bool,
@@ -196,7 +217,7 @@ impl Btn {
             aria_label: None,
             icon: None,
             checked_icon: None,
-            selected_look: false,
+            broadcast: false,
             trailing: None,
             ground: Ground::current(),
             disabled: false,
@@ -256,8 +277,8 @@ impl Btn {
         self
     }
 
-    pub fn selected_look(mut self) -> Self {
-        self.selected_look = true;
+    pub fn broadcast_look(mut self) -> Self {
+        self.broadcast = true;
         self
     }
 
@@ -306,10 +327,10 @@ impl Btn {
 
     pub fn build(self) -> El {
         let interactive = self.interactive();
-        let kind = drawn_kind(self.kind, self.checked, self.selected_look);
-        let on = kind != self.kind;
+        let drawn = drawn_as(self.kind, self.checked, self.broadcast);
+        let on = drawn != Drawn::Kind(self.kind);
         let checked = self.checked == Some(true);
-        let ink = ink(kind);
+        let ink = ink(drawn);
         let h = self.size.height();
         let pad = self.pad_x.unwrap_or(
             if self.kind == BtnKind::Primary && self.size == BtnSize::Hero {
@@ -337,7 +358,7 @@ impl Btn {
             node = node.expanded(open);
         }
         node = interaction(node, interactive, self.busy, self.disabled);
-        node = surface(node, kind, self.ground, interactive);
+        node = surface(node, drawn, self.ground, interactive);
         if self.busy {
             node = node.child(spinner(format!("{}-spinner", self.key), 14.0, ink));
         } else if let Some(ic) = self.icon {
@@ -383,7 +404,7 @@ pub fn back_pill<S: 'static>(
         .radius(RADIUS_PILL);
     surface(
         interaction(node, true, false, false),
-        BtnKind::Quiet,
+        Drawn::Kind(BtnKind::Quiet),
         Ground::current(),
         true,
     )
@@ -410,7 +431,7 @@ pub struct IconBtn {
     label: String,
     icon: El,
     checked_icon: Option<El>,
-    selected_look: bool,
+    broadcast: bool,
     ground: Ground,
     disabled: bool,
     busy: bool,
@@ -430,7 +451,7 @@ impl IconBtn {
             label: label.into(),
             icon,
             checked_icon: None,
-            selected_look: false,
+            broadcast: false,
             ground: Ground::current(),
             disabled: false,
             busy: false,
@@ -516,8 +537,8 @@ impl IconBtn {
         self
     }
 
-    pub fn selected_look(mut self) -> Self {
-        self.selected_look = true;
+    pub fn broadcast_look(mut self) -> Self {
+        self.broadcast = true;
         self
     }
 
@@ -532,10 +553,10 @@ impl IconBtn {
 
     pub fn build(self) -> El {
         let interactive = self.interactive();
-        let kind = drawn_kind(self.kind, self.checked, self.selected_look);
-        let on = kind != self.kind;
+        let drawn = drawn_as(self.kind, self.checked, self.broadcast);
+        let on = drawn != Drawn::Kind(self.kind);
         let checked = self.checked == Some(true);
-        let ink = ink(kind);
+        let ink = ink(drawn);
         let mut node = el()
             .key(self.key.clone())
             .role("button")
@@ -556,7 +577,7 @@ impl IconBtn {
             node = node.expanded(open);
         }
         node = interaction(node, interactive, self.busy, self.disabled);
-        node = surface(node, kind, self.ground, interactive);
+        node = surface(node, drawn, self.ground, interactive);
         if self.busy {
             node.child(spinner(format!("{}-spinner", self.key), 14.0, ink))
         } else {
@@ -663,7 +684,7 @@ impl ToolPill {
             node = node.expanded(open);
         }
         node = interaction(node, interactive, false, self.disabled);
-        node = surface(node, BtnKind::Quiet, self.ground, interactive);
+        node = surface(node, Drawn::Kind(BtnKind::Quiet), self.ground, interactive);
         node.child(self.icon)
             .child(text(self.label).font(type_control()).color(FG))
             .children(self.count.map(|c| {
@@ -801,7 +822,12 @@ impl Chip {
             )
         };
         node = if self.active {
-            surface(node, BtnKind::Primary, self.ground, interactive)
+            surface(
+                node,
+                Drawn::Kind(BtnKind::Primary),
+                self.ground,
+                interactive,
+            )
         } else if self.ground == Ground::Glass {
             let styled = node.fill(chip_on_glass());
             if interactive {
@@ -813,7 +839,7 @@ impl Chip {
                 styled
             }
         } else {
-            surface(node, BtnKind::Quiet, self.ground, interactive)
+            surface(node, Drawn::Kind(BtnKind::Quiet), self.ground, interactive)
         };
         if let Some(ic) = self.icon {
             node = node.child(ic);

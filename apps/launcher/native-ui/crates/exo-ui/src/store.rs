@@ -4,8 +4,8 @@ use exo_kit::{
     Ambient, AmbientHero, AmbientLayer, BACK_PILL_TOP, BG, Btn, CAPSULE_MIN_W, CAPSULE_RATIO,
     COLUMN_GAP, CONTROL_GAP, CONTROL_H, COVER_RATIO, CoverTile, FG, GRID_GAP_X, Ground,
     GroundScope, HERO_COPY_MAX_W, HeroHeight, HeroStage, IconBtn, ListRow, MOTION_IN, MOTION_OUT,
-    Material, NAV_PILL_H, PAGE_BOTTOM, PAGE_X, PRIMARY_FG, PRIMARY_STORE_PAD_X, RADIUS_COVER,
-    RADIUS_PILL, RADIUS_SMALL, RADIUS_TAG, ROW_ART_W, SEARCH_FIELD_W, SECTION_GAP, SHELF_EDGE_FADE,
+    Material, NAV_PILL_H, PAGE_BOTTOM, PAGE_X, PRIMARY_STORE_PAD_X, RADIUS_COVER, RADIUS_PILL,
+    RADIUS_SMALL, RADIUS_TAG, ROW_ART_W, SEARCH_FIELD_W, SECTION_GAP, SHELF_EDGE_FADE,
     SHELF_PAGE_FADE, ToolPill, back_icon, bad, cover_min_w, discount_tag, fg_on_art,
     fg_on_art_body, fg_secondary, fg_tertiary, fill_columns, focus_rings, focus_within_rings,
     hairline, head_link, hover_fill, icon_check, icon_chevron_left, icon_chevron_right, icon_close,
@@ -2044,12 +2044,8 @@ pub fn wishlist_button(
     ground: Ground,
     tile: StoreTile,
 ) -> El {
-    let button = if wished {
-        IconBtn::primary(key, "Wishlist", icon_heart(16.0, PRIMARY_FG))
-    } else {
-        IconBtn::quiet(key, "Wishlist", icon_heart_outline(16.0, FG))
-    };
-    button
+    IconBtn::quiet(key, "Wishlist", icon_heart_outline(16.0, FG))
+        .checked_icon(icon_heart(16.0, FG))
         .ground(ground)
         .checked(wished)
         .busy(busy)

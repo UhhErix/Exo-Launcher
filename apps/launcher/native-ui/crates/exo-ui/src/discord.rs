@@ -1704,7 +1704,7 @@ fn pill_toggle(pill: MePill, icon: El, twin: Option<El>) -> El {
         btn = btn.checked_icon(twin);
     }
     if let Some(on) = pill.on {
-        btn = btn.selected_look().checked(on);
+        btn = btn.checked(on);
     }
     btn.build().help(help)
 }
@@ -6176,6 +6176,7 @@ pub fn overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
 
 #[cfg(test)]
 mod tests {
+    use crate::discord_chat_state::ChatDrawer;
     use crate::discord_state::{DiscordPlace, DiscordState};
     use crate::discord_voice_state::VoicePanel;
     use crate::shell;
@@ -6576,6 +6577,108 @@ mod tests {
             "the compact tile is one row high, not an empty stage: {compact:?}"
         );
         assert!(rt.presented(&format!("dc-active-title-{plain}")).is_some());
+    }
+
+    #[test]
+    fn only_camera_and_share_fill_white_when_every_dock_toggle_is_on() {
+        for (drawer, header) in [
+            (ChatDrawer::Pins, "dc-hdr-pins"),
+            (ChatDrawer::Search, "dc-hdr-search"),
+        ] {
+            let mut s = demo_discord_state(true);
+            s.open_discord_guild("g-exo");
+            s.open_discord_channel("ch-general");
+            s.discord.voice.state = "connected".into();
+            s.discord.voice.muted = true;
+            s.discord.voice.deafened = true;
+            s.discord.voice_ui.camera_on = true;
+            s.discord.voice_ui.golive_state = "live".into();
+            s.discord.voice_ui.panel = VoicePanel::Soundboard;
+            s.discord.chat.drawer = drawer;
+            let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let elements = rt.elements();
+            let fill = |key: &str| {
+                elements
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(key))
+                    .unwrap_or_else(|| panic!("{key}"))
+                    .fill
+            };
+            for key in ["dc-dock-cam", "dc-dock-share"] {
+                assert_eq!(fill(key), exo_kit::FG, "{key} broadcasts, so it is white");
+            }
+            for key in ["dc-me-mute", "dc-me-deafen", "dc-dock-sb"] {
+                assert_eq!(
+                    fill(key),
+                    exo_kit::segment_selected(),
+                    "{key} is on, so it is grey"
+                );
+            }
+            if header == "dc-hdr-pins" {
+                assert_eq!(fill(header), exo_kit::segment_selected());
+            } else {
+                assert_ne!(fill(header), exo_kit::FG);
+            }
+            let white: Vec<_> = elements
+                .iter()
+                .filter(|e| e.role == "button" && e.fill == exo_kit::FG)
+                .filter_map(|e| e.key.as_deref())
+                .collect();
+            assert_eq!(white, ["dc-dock-cam", "dc-dock-share"], "{header}");
+        }
+    }
+
+    #[test]
+    fn the_voice_stage_bar_fills_white_only_for_camera_and_share() {
+        let mut s = demo_discord_state(true);
+        s.open_discord_guild("g-exo");
+        s.open_discord_channel("vc-lounge");
+        s.discord.voice.state = "connected".into();
+        s.discord.voice.guild_id = Some("g-exo".into());
+        s.discord.voice.channel_id = Some("vc-lounge".into());
+        s.discord.voice_ui.camera_on = true;
+        s.discord.voice_ui.golive_state = "live".into();
+        s.discord.voice_ui.show_voice_chat = true;
+        s.discord.voice_ui.panel = VoicePanel::Soundboard;
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let elements = rt.elements();
+        let fill = |key: &str| {
+            elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key}"))
+                .fill
+        };
+        for key in ["dc-voice-cam", "dc-voice-share"] {
+            assert_eq!(fill(key), exo_kit::FG, "{key} broadcasts, so it is white");
+        }
+        for key in ["dc-voice-sb", "dc-voice-chat-toggle", "dc-dock-sb"] {
+            assert_eq!(
+                fill(key),
+                exo_kit::segment_selected(),
+                "{key} is on, so it is grey"
+            );
+        }
+        let white: Vec<_> = elements
+            .iter()
+            .filter(|e| e.role == "button" && e.fill == exo_kit::FG)
+            .filter_map(|e| e.key.as_deref())
+            .collect();
+        assert_eq!(
+            white,
+            [
+                "dc-dock-cam",
+                "dc-dock-share",
+                "dc-voice-cam",
+                "dc-voice-share"
+            ]
+        );
     }
 
     #[test]
@@ -7765,6 +7868,36 @@ mod tests {
             s.settings.text_size = Some("large".into());
             s
         };
+        let toggles_state = || {
+            let mut s = dock_state();
+            s.discord.voice.muted = true;
+            s.discord.voice.deafened = true;
+            s
+        };
+        let pins_state = || {
+            let mut s = toggles_state();
+            s.discord.chat.drawer = ChatDrawer::Pins;
+            s
+        };
+        let soundboard_state = || {
+            let mut s = toggles_state();
+            s.discord.voice_ui.panel = VoicePanel::Soundboard;
+            s
+        };
+        let stage_state = || {
+            let mut s = toggles_state();
+            s.open_discord_channel("vc-lounge");
+            s.discord.voice.state = "connected".into();
+            s.discord.voice.guild_id = Some("g-exo".into());
+            s.discord.voice.channel_id = Some("vc-lounge".into());
+            s.discord.voice_ui.show_voice_chat = true;
+            s
+        };
+        let stage_soundboard_state = || {
+            let mut s = stage_state();
+            s.discord.voice_ui.panel = VoicePanel::Soundboard;
+            s
+        };
         let picker_state = || {
             let mut s = channel_state();
             s.discord.chat.picker.open_for_composer = true;
@@ -7784,6 +7917,15 @@ mod tests {
                 dock_state(),
                 &none,
             );
+            for (name, state) in [
+                ("toggles", toggles_state()),
+                ("toggles-pins", pins_state()),
+                ("toggles-soundboard", soundboard_state()),
+                ("toggles-stage", stage_state()),
+                ("toggles-stage-soundboard", stage_soundboard_state()),
+            ] {
+                capture_with(&format!("discord-{name}-{tag}.png"), dims, state, &none);
+            }
             dpi.set(1.25);
             capture_with(
                 &format!("discord-large-125-{tag}.png"),

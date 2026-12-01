@@ -1631,7 +1631,7 @@ fn transport_button(
         .ground(control_ground(ground))
         .disabled(reason.is_some());
     if let Some(on) = checked {
-        button = button.selected_look().checked(on);
+        button = button.checked(on);
     }
     let node = button.on_press(on_press);
     match reason {
@@ -1852,7 +1852,6 @@ fn bar_word(
     Btn::quiet(key, label)
         .icon(icons.0)
         .checked_icon(icons.1)
-        .selected_look()
         .checked(checked)
         .ground(control_ground(ground))
         .on_press(on_press)
@@ -2195,7 +2194,7 @@ fn transport_bar(s: &AppState, f: Frame) -> El {
         .ground(control_ground(ground))
         .expanded(more_open);
     if more_active {
-        more = more.selected_look().checked(true);
+        more = more.checked(true);
     }
     right = right.child(more.on_press(|s: &mut AppState| {
         s.media.music_menu = match s.media.music_menu {
@@ -2211,7 +2210,6 @@ fn transport_bar(s: &AppState, f: Frame) -> El {
                 icon_fullscreen(16.0, FG),
             )
             .ground(control_ground(ground))
-            .selected_look()
             .checked(s.media.music_immersion)
             .on_press_tx(|s: &mut AppState, tx| open_music_immersion(s, tx, "music-immersion"))
             .help(tip(s, "Immersive view", Shortcut::Immersive)),
@@ -3056,9 +3054,14 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     let full = step == MiniStep::Full;
     let mut mute_btn = IconBtn::plain("mini-mute", "Mute music", vol_icon)
         .checked_icon(icon_volume_mute_filled(16.0, FG))
+        .ground(if top_bar_ground.is_art() {
+            Ground::Glass
+        } else {
+            Ground::Void
+        })
         .size_px(MINI_BTN);
     if full {
-        mute_btn = mute_btn.selected_look().checked(muted);
+        mute_btn = mute_btn.checked(muted);
     } else {
         mute_btn = mute_btn.expanded(s.chrome.mini_volume_open);
     }
@@ -8114,9 +8117,23 @@ mod tests {
                 .fill
         };
         for key in ["music-shuffle", "music-page-save"] {
-            assert_eq!(fill(key), exo_kit::FG, "{key} is on, so it is filled white");
+            assert_eq!(
+                fill(key),
+                exo_kit::segment_selected(),
+                "{key} is on, so it is filled grey"
+            );
         }
-        assert_ne!(fill("music-repeat"), exo_kit::FG);
+        assert_ne!(fill("music-repeat"), exo_kit::segment_selected());
+        let white: Vec<_> = elements
+            .iter()
+            .filter(|e| matches!(e.role, "button" | "switch") && e.fill == exo_kit::FG)
+            .filter_map(|e| e.key.as_deref())
+            .collect();
+        assert_eq!(
+            white,
+            ["music-page-play", "music-toggle"],
+            "only the album's Play and the player bar's own Play are white"
+        );
     }
 
     #[test]

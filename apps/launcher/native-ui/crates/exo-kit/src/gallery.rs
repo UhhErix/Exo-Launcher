@@ -359,56 +359,36 @@ fn controls_column(s: &Gallery) -> El {
 }
 
 fn toggles_row(ground: Ground) -> El {
-    use crate::icons::{
-        icon_pin, icon_pin_filled, icon_screen_share, icon_screen_share_filled, icon_video,
-        icon_video_filled,
+    use crate::icons::{icon_heart, icon_pin, icon_pin_filled, icon_video, icon_video_filled};
+    let favorite = |key: &str, on: bool| {
+        IconBtn::quiet(key.to_string(), "Favorite", icon_heart_outline(16.0, FG))
+            .checked_icon(icon_heart(16.0, FG))
+            .checked(on)
+            .ground(ground)
+    };
+    let pinned = |key: &str, on: bool| {
+        Btn::quiet(key.to_string(), "Pinned")
+            .icon(icon_pin(16.0, FG))
+            .checked_icon(icon_pin_filled(16.0, FG))
+            .checked(on)
+            .ground(ground)
+    };
+    let camera = |key: &str, on: bool| {
+        IconBtn::quiet(key.to_string(), "Camera", icon_video(16.0, FG))
+            .checked_icon(icon_video_filled(16.0, FG))
+            .checked(on)
+            .broadcast_look()
+            .ground(ground)
     };
     row()
         .key("g-toggles")
         .gap(CONTROL_GAP)
         .center_y()
-        .child(
-            IconBtn::quiet("g-toggle-cam-off", "Camera", icon_video(16.0, FG))
-                .checked(false)
-                .ground(ground)
-                .build(),
-        )
-        .child(
-            IconBtn::quiet("g-toggle-cam-on", "Camera", icon_video(16.0, FG))
-                .checked_icon(icon_video_filled(16.0, FG))
-                .checked(true)
-                .selected_look()
-                .ground(ground)
-                .build(),
-        )
-        .child(
-            IconBtn::quiet(
-                "g-toggle-share-on",
-                "Share screen",
-                icon_screen_share(16.0, FG),
-            )
-            .checked_icon(icon_screen_share_filled(16.0, FG))
-            .checked(true)
-            .selected_look()
-            .ground(ground)
-            .build(),
-        )
-        .child(
-            Btn::quiet("g-toggle-pin-off", "Pinned")
-                .icon(icon_pin(16.0, FG))
-                .checked(false)
-                .ground(ground)
-                .build(),
-        )
-        .child(
-            Btn::quiet("g-toggle-pin-on", "Pinned")
-                .icon(icon_pin(16.0, FG))
-                .checked_icon(icon_pin_filled(16.0, FG))
-                .checked(true)
-                .selected_look()
-                .ground(ground)
-                .build(),
-        )
+        .child(favorite("g-toggle-off", false).build())
+        .child(favorite("g-toggle-on", true).build())
+        .child(camera("g-toggle-broadcast", true).build())
+        .child(pinned("g-toggle-word-off", false).build())
+        .child(pinned("g-toggle-word-on", true).build())
 }
 
 fn badges_row() -> El {
