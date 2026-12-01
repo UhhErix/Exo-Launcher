@@ -3024,7 +3024,7 @@ pub fn slash_command_form(s: &AppState) -> Option<El> {
             Btn::quiet(format!("dc-cmd-add-{}", opt.name), opt.name.clone())
                 .aria_label(format!("Add {}", opt.name))
                 .compact()
-                .icon(icon_plus(10.0, FG))
+                .icon(icon_plus(12.0, FG))
                 .on_press(move |s: &mut AppState| {
                     if let Some(ref mut c) = s.discord.chat.apps.active_command {
                         c.used_options.push(name_c.clone());
@@ -3274,7 +3274,7 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .color(fg_secondary()),
             );
         if burst {
-            tab = tab.child(icon_star_filled(10.0, FG));
+            tab = tab.child(icon_star_filled(12.0, FG));
         }
         if active {
             tab = tab.autofocus();

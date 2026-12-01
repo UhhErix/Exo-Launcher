@@ -469,7 +469,7 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
         |s: &mut AppState, _| s.lib.folder_sort_open = !s.lib.folder_sort_open,
     );
 
-    let edit_btn = IconBtn::quiet("folder-panel-edit", "Edit folder", icon_edit(15.0, FG))
+    let edit_btn = IconBtn::quiet("folder-panel-edit", "Edit folder", icon_edit(16.0, FG))
         .on_press(move |s: &mut AppState| s.open_edit_folder_sheet(&folder_id_edit));
 
     let head = row()
@@ -909,7 +909,7 @@ fn folder_sheet_body(
     };
     pic_row = pic_row.child(
         Btn::quiet("folder-sheet-pick-pic", pic_btn_label)
-            .icon(icon_image_upload(15.0, FG))
+            .icon(icon_image_upload(16.0, FG))
             .on_press_tx(|_: &mut AppState, tx| {
                 let opts = FileDialogOptions::default()
                     .filter("Pictures", &["png", "jpg", "jpeg", "webp"]);
@@ -1038,7 +1038,7 @@ fn folder_sheet_body(
                                     .radius(RADIUS_PILL)
                                     .center()
                                     .fill(FG)
-                                    .child(icon_check(14.0, PRIMARY_FG)),
+                                    .child(icon_check(16.0, PRIMARY_FG)),
                             );
                         }
                         tile
@@ -1311,7 +1311,7 @@ fn folder_cropper_body(
             IconBtn::quiet(
                 "folder-crop-zoom-out",
                 "Zoom out of picture",
-                icon_zoom_out(14.0, FG),
+                icon_zoom_out(16.0, FG),
             )
             .compact()
             .disabled(crop.busy)

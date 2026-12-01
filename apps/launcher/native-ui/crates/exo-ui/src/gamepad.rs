@@ -266,7 +266,7 @@ pub fn bar_view(s: &AppState) -> El {
                 .gap(10.0)
                 .center_y()
                 .transition(bar_transition)
-                .child(icon_gamepad(14.0, FG))
+                .child(icon_gamepad(16.0, FG))
                 .child(
                     text("Controller Lab · navigation paused · Esc to exit")
                         .font(type_detail())
@@ -304,7 +304,7 @@ pub fn bar_view(s: &AppState) -> El {
             .gap(12.0)
             .center_y()
             .transition(bar_transition)
-            .child(icon_gamepad(14.0, FG))
+            .child(icon_gamepad(16.0, FG))
             .children(hints.into_iter().map(|(keys, label)| {
                 row()
                     .gap(5.0)

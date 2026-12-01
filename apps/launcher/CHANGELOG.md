@@ -1,10 +1,15 @@
 # Changelog
 
-## Unreleased
-- **Competitive games keep V-Sync unless they are on the no-limit list.** Forza Horizon 5, Destiny 2, Rust, Dead by Daylight, Roblox, NBA 2K, and a game whose anti-cheat cannot be named stay capped. A V-Sync setting or frame limit you set on the old profile stays. An Intel per-game limit turns off only while it still matches the limit Exo saved. CONTROL Resonant treats Dynamic frame generation as an RTX 50 feature. Exo waits to write game settings while a protected game is running, and skips a game that is already open. _Checked in code only._
-- **First-party labels say and.** Setup, boot, Discord settings, and emoji categories use and instead of an ampersand. All games More and Add a game are icon buttons, with the name kept for the tooltip and screen reader. _Checked in code only._
-- **The quiet Exo look is back.** Exo's monochrome look is back on a near-black “Void” background, with the new Katagami typeface and original icons. Settings is one roomy column again, Devices cards are bigger, PC spec popovers and Discord menus are fixed so menus no longer appear behind chats, the opening animation plays again, and concentric corners and balanced pill buttons complete the look. _Checked in code only._
-- **Version numbers are back.** Exo shows its real version (4.x) in Settings › About, What's New, Setup and Windows' Installed apps. _Checked in code only._
+## 4.2.0 — December 1, 2026
+- **Exo is Stage.** Library, Store, Discord, Music, Devices, PC and Settings share one quiet look on Void, with Exo's own icons and Katagami. _Checked in code only._
+- **The version reads 4.2.** Settings › About, What's New, Setup and Windows' Installed apps show 4.2, not a 0.x beta label. _Checked in code only._
+- **Auto tune leaves your choices alone.** Auto tune does not turn back on a setting you turned off. _Checked in code only._
+- **Tuning stays out of protected games.** A security option that could touch a game with anti-cheat stays off, and Exo says why. _Checked in code only._
+- **More mice show up.** Devices lists mice from the vendors the bundled drivers already support. _Checked in code only._
+- **Competitive games keep V-Sync unless they are on the no-limit list.** Forza Horizon 5, Destiny 2, Rust, Dead by Daylight, Roblox, NBA 2K, and a game whose anti-cheat cannot be named stay capped. A V-Sync setting or frame limit you set on the old profile stays. An Intel per-game limit turns off only while it still matches the limit Exo saved. _Checked in code only._
+- **The counter stays on the game's screen.** The frame counter follows the screen the game is using, and achievement banners show the whole message. _Checked in code only._
+- **A switch that is on fills grey.** Camera and screen share are the only switches that turn white. _Checked in code only._
+- **First-party labels say and.** Setup, boot, Discord settings and emoji categories use and. All games More and Add a game are icon buttons, and icons are drawn at 12, 16 or 20. _Checked in code only._
 
 ## 4.1.0 — November 29, 2026
 - **Exo is now 0.2 beta.** Build `4.1.0` reads as `0.2 beta` in Settings › About, What's New, Setup, and Windows' Installed apps. Report anything odd from Settings › About › Report a problem. _Checked in code only._

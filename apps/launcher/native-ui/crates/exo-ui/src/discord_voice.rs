@@ -221,7 +221,7 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                     el().size(52.0, 52.0)
                         .radius(26.0)
                         .center()
-                        .child(icon_screen_share(22.0, fg_secondary())),
+                        .child(icon_screen_share(20.0, fg_secondary())),
                 )
                 .child(
                     text(format!("Waiting for {streamer_name}’s stream…"))
@@ -550,7 +550,7 @@ fn my_stream_tile(s: &AppState, members: &[DiscordVoiceMember], tile_w: f32, sca
                 .h_full()
                 .center()
                 .gap(8.0)
-                .child(icon_screen_share(28.0, FG))
+                .child(icon_screen_share(20.0, FG))
                 .child(text(title.clone()).font(type_section()).color(FG)),
         );
     }
@@ -761,9 +761,9 @@ fn golive_modal(s: &AppState) -> El {
                     .center()
                     .gap(8.0)
                     .child(if chosen.kind == "screen" {
-                        icon_monitor(36.0, fg_secondary())
+                        icon_monitor(20.0, fg_secondary())
                     } else {
-                        icon_app_window(36.0, fg_secondary())
+                        icon_app_window(20.0, fg_secondary())
                     })
                     .child(
                         text(chosen.title.clone())
@@ -966,7 +966,7 @@ fn golive_modal(s: &AppState) -> El {
                 .hover_motion(MOTION_IN, MOTION_OUT)
                 .motion(MOTION_OUT)
                 .on_press(move |s: &mut AppState| s.pick_golive_source(g_clone.clone()))
-                .child(icon_app_window(22.0, FG))
+                .child(icon_app_window(20.0, FG))
                 .child(
                     col()
                         .grow(1.0)
@@ -1045,9 +1045,9 @@ fn golive_modal(s: &AppState) -> El {
                         .fill(BG)
                         .center()
                         .child(if src.kind == "screen" {
-                            icon_monitor(26.0, fg_secondary())
+                            icon_monitor(20.0, fg_secondary())
                         } else {
-                            icon_app_window(26.0, fg_secondary())
+                            icon_app_window(20.0, fg_secondary())
                         }),
                 )
                 .child(
@@ -1457,7 +1457,7 @@ fn audio_diag_popover(s: &AppState) -> El {
                                 .color(FG),
                         )
                         .child(
-                            row().gap(6.0).center_y().child(icon_lock(11.0, FG)).child(
+                            row().gap(6.0).center_y().child(icon_lock(12.0, FG)).child(
                                 text(format!("End-to-end encrypted · {dur}"))
                                     .font(type_label())
                                     .color(fg_secondary()),
@@ -2169,7 +2169,7 @@ pub fn voice_stage_view(
                         .radius(28.0)
                         .fill(BG)
                         .center()
-                        .child(icon_volume(24.0, FG)),
+                        .child(icon_volume(20.0, FG)),
                 )
                 .child(text(ch.name.clone()).font(type_title()).color(FG))
                 .child(
@@ -2497,9 +2497,9 @@ pub fn voice_stage_view(
                     ),
                     compact_bar,
                     if s.discord.voice_ui.panel == VoicePanel::Soundboard {
-                        exo_kit::icon_music_filled(18.0, FG)
+                        exo_kit::icon_music_filled(20.0, FG)
                     } else {
-                        icon_music(18.0, FG)
+                        icon_music(20.0, FG)
                     },
                 )
                 .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Soundboard)),

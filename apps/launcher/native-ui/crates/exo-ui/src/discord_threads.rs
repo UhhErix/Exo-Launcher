@@ -2029,9 +2029,9 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                             .fill(placeholder_fill())
                             .child(text(acc.name.clone()).font(type_detail()).color(FG))
                             .child(if acc.verified {
-                                icon_check(11.0, FG)
+                                icon_check(12.0, FG)
                             } else {
-                                icon_external(11.0, fg_secondary())
+                                icon_external(12.0, fg_secondary())
                             }),
                     );
                 }
@@ -2383,7 +2383,7 @@ fn profile_roles_section(s: &AppState) -> El {
             } else {
                 rm = rm.opacity(DISABLED_ALPHA);
             }
-            chip = chip.child(rm.child(icon_close(10.0, fg_secondary())));
+            chip = chip.child(rm.child(icon_close(12.0, fg_secondary())));
         }
         chips = chips.child(chip);
     }

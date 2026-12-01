@@ -287,7 +287,7 @@ fn discord_status_entries(s: &AppState) -> Vec<MenuEntry<AppState>> {
         MenuEntry::Separator,
         MenuEntry::item(
             MenuItem::new("dc-copy-my-id", "Copy user ID")
-                .trailing_icon(icon_copy(14.0, fg_secondary()))
+                .trailing_icon(icon_copy(16.0, fg_secondary()))
                 .disabled(me_id.is_empty())
                 .on_select(move |s: &mut AppState, tx| {
                     tx.copy(me_id.clone());
@@ -354,7 +354,7 @@ fn discord_audio_quick_entries(s: &AppState, input: bool) -> Vec<MenuEntry<AppSt
     items.push(MenuEntry::Separator);
     items.push(MenuEntry::item(
         MenuItem::new("dc-aq-voice-settings", "Voice settings")
-            .icon(icon_settings(15.0, FG))
+            .icon(icon_settings(16.0, FG))
             .on_select(|s: &mut AppState, _| s.open_discord_settings(DiscordSettingsPage::Voice)),
     ));
     items
@@ -888,7 +888,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 ),
                 MenuEntry::item(
                     MenuItem::new("dc-dm-pin", if pinned { "Unpin DM" } else { "Pin DM" })
-                        .trailing_icon(icon_pin(14.0, fg_secondary()))
+                        .trailing_icon(icon_pin(16.0, fg_secondary()))
                         .on_select({
                             let cid = dm_id.clone();
                             move |s: &mut AppState, _| s.toggle_pin_dm(&cid)
@@ -991,7 +991,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                     ));
                     items.push(MenuEntry::item(
                         MenuItem::new("dc-dm-report", "Report")
-                            .trailing_icon(icon_flag(14.0, bad()))
+                            .trailing_icon(icon_flag(16.0, bad()))
                             .danger()
                             .on_select({
                                 let u = uid.clone();
@@ -1039,7 +1039,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                     if s.discord.developer_mode {
                         items.push(MenuEntry::item(
                             MenuItem::new("dc-dm-copy-uid", "Copy user ID")
-                                .trailing_icon(icon_copy(14.0, fg_secondary()))
+                                .trailing_icon(icon_copy(16.0, fg_secondary()))
                                 .on_select(move |s: &mut AppState, tx| {
                                     tx.copy(uid.clone());
                                     s.notice = Some("Copied user ID".into());
@@ -1088,7 +1088,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             if s.discord.developer_mode {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-dm-copy-cid", "Copy channel ID")
-                        .trailing_icon(icon_copy(14.0, fg_secondary()))
+                        .trailing_icon(icon_copy(16.0, fg_secondary()))
                         .on_select(move |s: &mut AppState, tx| {
                             tx.copy(dm_id.clone());
                             s.notice = Some("Copied channel ID".into());
@@ -1215,7 +1215,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             if s.discord.developer_mode {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-ch-copy-id", "Copy channel ID")
-                        .trailing_icon(icon_copy(14.0, fg_secondary()))
+                        .trailing_icon(icon_copy(16.0, fg_secondary()))
                         .on_select(move |s: &mut AppState, tx| {
                             tx.copy(channel_id.clone());
                             s.notice = Some("Copied channel ID".into());
@@ -1258,7 +1258,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 MenuEntry::Separator,
                 MenuEntry::item(
                     MenuItem::new("dc-cat-copy-id", "Copy category ID")
-                        .icon(icon_copy(15.0, FG))
+                        .icon(icon_copy(16.0, FG))
                         .on_select(move |s: &mut AppState, tx| {
                             tx.copy(category_id.clone());
                             s.notice = Some("Copied category ID".into());
@@ -1296,7 +1296,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 })),
                 MenuEntry::item(
                     MenuItem::new("dc-srv-invite", "Invite to server")
-                        .icon(icon_user_plus(15.0, FG))
+                        .icon(icon_user_plus(16.0, FG))
                         .on_select({
                             let gid = guild_id.clone();
                             let gname = name.clone();
@@ -1315,7 +1315,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             if muted {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-srv-unmute", "Unmute server")
-                        .icon(icon_bell_off(15.0, FG))
+                        .icon(icon_bell_off(16.0, FG))
                         .on_select({
                             let gid = guild_id.clone();
                             move |s: &mut AppState, _| {
@@ -1329,7 +1329,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             } else {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-srv-mute", "Mute server")
-                        .icon(icon_bell_off(15.0, FG))
+                        .icon(icon_bell_off(16.0, FG))
                         .submenu(server_mute_submenu(&guild_id)),
                 ));
             }
@@ -1375,7 +1375,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 if !sec_entries.is_empty() {
                     items.push(MenuEntry::item(
                         MenuItem::new("dc-srv-settings", "Server settings")
-                            .icon(icon_settings(15.0, FG))
+                            .icon(icon_settings(16.0, FG))
                             .submenu(sec_entries),
                     ));
                 }
@@ -1473,7 +1473,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 ));
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-srv-report", "Report server")
-                        .icon(icon_flag(15.0, bad()))
+                        .icon(icon_flag(16.0, bad()))
                         .danger()
                         .on_select({
                             let gid = guild_id.clone();
@@ -1497,7 +1497,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 items.push(MenuEntry::Separator);
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-srv-copy-id", "Copy server ID")
-                        .icon(icon_copy(15.0, FG))
+                        .icon(icon_copy(16.0, FG))
                         .on_select(move |s: &mut AppState, tx| {
                             tx.copy(guild_id.clone());
                             s.notice = Some("Copied server ID".into());
@@ -1540,7 +1540,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             let mut items = vec![
                 MenuEntry::item(
                     MenuItem::new("dc-msg-react", "Add reaction")
-                        .icon(icon_smile(15.0, FG))
+                        .icon(icon_smile(16.0, FG))
                         .on_select({
                             let mid = message_id.clone();
                             move |s: &mut AppState, _| {
@@ -1550,7 +1550,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 ),
                 MenuEntry::item(
                     MenuItem::new("dc-msg-reply", "Reply")
-                        .icon(icon_reply(15.0, FG))
+                        .icon(icon_reply(16.0, FG))
                         .on_select({
                             let mid = message_id.clone();
                             let aname = author_name.clone();
@@ -1564,7 +1564,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             if mine {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-msg-edit", "Edit message")
-                        .icon(icon_edit(15.0, FG))
+                        .icon(icon_edit(16.0, FG))
                         .on_select({
                             let mid = message_id.clone();
                             let body = content.clone();
@@ -1574,7 +1574,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             }
             items.push(MenuEntry::item(
                 MenuItem::new("dc-msg-forward", "Forward")
-                    .icon(icon_forward(15.0, FG))
+                    .icon(icon_forward(16.0, FG))
                     .on_select({
                         let cid = channel_id.clone();
                         let mid = message_id.clone();
@@ -1584,7 +1584,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             if guild_id.is_some() && !has_thread {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-msg-thread", "Create thread")
-                        .icon(icon_chat(15.0, FG))
+                        .icon(icon_chat(16.0, FG))
                         .on_select({
                             let cid = channel_id.clone();
                             let mid = message_id.clone();
@@ -1598,7 +1598,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             if has_reactions {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-msg-view-rx", "View reactions")
-                        .icon(icon_smile(15.0, FG))
+                        .icon(icon_smile(16.0, FG))
                         .on_select({
                             let cid = channel_id.clone();
                             let mid = message_id.clone();
@@ -1684,7 +1684,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                         "Pin message"
                     },
                 )
-                .icon(icon_pin(15.0, FG))
+                .icon(icon_pin(16.0, FG))
                 .on_select({
                     let cid = channel_id.clone();
                     let mid = message_id.clone();
@@ -1701,7 +1701,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             let copy_content = content.clone();
             items.push(MenuEntry::item(
                 MenuItem::new("dc-msg-copy-text", "Copy text")
-                    .icon(icon_copy(15.0, FG))
+                    .icon(icon_copy(16.0, FG))
                     .disabled(copy_content.trim().is_empty())
                     .on_select(move |s: &mut AppState, tx| {
                         tx.copy(copy_content.clone());
@@ -1710,7 +1710,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             ));
             items.push(MenuEntry::item(
                 MenuItem::new("dc-msg-copy-link", "Copy message link")
-                    .icon(icon_link(15.0, FG))
+                    .icon(icon_link(16.0, FG))
                     .on_select(move |s: &mut AppState, tx| {
                         tx.copy(link.clone());
                         s.notice = Some("Copied message link".into());
@@ -1739,7 +1739,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             if mine {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-msg-delete", "Delete message")
-                        .icon(icon_trash(15.0, bad()))
+                        .icon(icon_trash(16.0, bad()))
                         .danger()
                         .on_select({
                             let cid = channel_id.clone();
@@ -1780,14 +1780,14 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                     });
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-msg-report", "Report message")
-                        .icon(icon_flag(15.0, bad()))
+                        .icon(icon_flag(16.0, bad()))
                         .danger()
                         .submenu(vec![MenuEntry::item(full), MenuEntry::item(quick)]),
                 ));
             }
             items.push(MenuEntry::item(
                 MenuItem::new("dc-msg-copy-id", "Copy message ID")
-                    .icon(icon_copy(15.0, FG))
+                    .icon(icon_copy(16.0, FG))
                     .on_select(move |s: &mut AppState, tx| {
                         tx.copy(message_id.clone());
                         s.notice = Some("Copied message ID".into());
@@ -1829,7 +1829,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             let mut items = vec![
                 MenuEntry::item(
                     MenuItem::new("dc-mem-profile", "Profile")
-                        .icon(icon_user(15.0, FG))
+                        .icon(icon_user(16.0, FG))
                         .on_select({
                             let u = user_id.clone();
                             let g = guild_id.clone();
@@ -1856,7 +1856,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 })),
                 MenuEntry::item(
                     MenuItem::new("dc-mem-message", "Message")
-                        .icon(icon_chat(15.0, FG))
+                        .icon(icon_chat(16.0, FG))
                         .on_select({
                             let u = user_id.clone();
                             move |s: &mut AppState, _| s.open_dm_with_friend(&u)
@@ -1864,7 +1864,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 ),
                 MenuEntry::item(
                     MenuItem::new("dc-mem-call", "Start a call")
-                        .icon(icon_volume(15.0, FG))
+                        .icon(icon_volume(16.0, FG))
                         .on_select({
                             let u = user_id.clone();
                             move |s: &mut AppState, _| s.open_dm_with_friend(&u)
@@ -1875,7 +1875,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 items.push(MenuEntry::Separator);
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-mem-vol", "User volume")
-                        .icon(icon_volume(15.0, FG))
+                        .icon(icon_volume(16.0, FG))
                         .submenu(voice_volume_submenu(&user_id, mix.volume)),
                 ));
                 items.push(MenuEntry::item(
@@ -1909,7 +1909,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                         "Add friend"
                     },
                 )
-                .icon(icon_user_plus(15.0, FG))
+                .icon(icon_user_plus(16.0, FG))
                 .on_select({
                     let u = user_id.clone();
                     move |s: &mut AppState, _| {
@@ -1940,7 +1940,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             if !is_me {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-mem-report", "Report")
-                        .icon(icon_flag(15.0, bad()))
+                        .icon(icon_flag(16.0, bad()))
                         .danger()
                         .on_select({
                             let u = user_id.clone();
@@ -2060,7 +2060,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             items.push(MenuEntry::Separator);
             items.push(MenuEntry::item(
                 MenuItem::new("dc-mem-copy-user", "Copy username")
-                    .icon(icon_copy(15.0, FG))
+                    .icon(icon_copy(16.0, FG))
                     .on_select(move |s: &mut AppState, tx| {
                         tx.copy(handle.clone());
                         s.notice = Some("Copied username".into());
@@ -2069,7 +2069,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             if s.discord.developer_mode {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-mem-copy-id", "Copy user ID")
-                        .icon(icon_copy(15.0, FG))
+                        .icon(icon_copy(16.0, FG))
                         .on_select(move |s: &mut AppState, tx| {
                             tx.copy(user_id.clone());
                             s.notice = Some("Copied user ID".into());
@@ -2109,7 +2109,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                         "Share screen"
                     },
                 )
-                .icon(icon_camera(15.0, FG))
+                .icon(icon_camera(16.0, FG))
                 .on_select(|s: &mut AppState, _| s.open_voice_panel(VoicePanel::GoLive)),
             ));
             if active {

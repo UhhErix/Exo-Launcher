@@ -778,7 +778,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
             .radius(RADIUS_PILL)
             .border(2.0, good())
             .center()
-            .child(icon_check(36.0, good()))
+            .child(icon_check(20.0, good()))
     } else if install.kind == DriverInstallKind::Chipset {
         el().size(96.0, 96.0).center().child(icon_cpu(
             56.0,

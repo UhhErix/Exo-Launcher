@@ -656,7 +656,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
                 "web-host-reload",
                 "Reload page",
                 30.0,
-                icon_refresh(14.0, FG),
+                icon_refresh(16.0, FG),
                 false,
             )
             .on_press(|s: &mut AppState| s.web_host.reload()),
@@ -665,7 +665,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
             quiet_button(
                 "web-host-external",
                 "Open in browser",
-                Some(icon_external(13.0, FG)),
+                Some(icon_external(12.0, FG)),
                 false,
             )
             .on_press(move |s: &mut AppState| s.store_open_external_url(open_url.clone())),
@@ -675,7 +675,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
                 "web-host-close",
                 "Close page",
                 30.0,
-                icon_close(14.0, FG),
+                icon_close(16.0, FG),
                 false,
             )
             .on_press(|s: &mut AppState| s.close_web_surface()),

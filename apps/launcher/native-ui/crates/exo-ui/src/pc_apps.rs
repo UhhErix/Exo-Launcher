@@ -51,7 +51,7 @@ fn checkbox_btn(
                 .center()
                 .fill(if checked { FG } else { exo_kit::control_fill() })
                 .motion(MOTION_OUT)
-                .children(checked.then(|| icon_check(11.0, PRIMARY_FG))),
+                .children(checked.then(|| icon_check(12.0, PRIMARY_FG))),
         );
     focus_rings(node, RADIUS_SMALL)
 }
@@ -1520,7 +1520,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
                     el().center()
                         .rotate(if open { std::f32::consts::PI } else { 0.0 })
                         .motion(MOTION_IN)
-                        .child(icon_chevron_down(14.0, fg_secondary())),
+                        .child(icon_chevron_down(16.0, fg_secondary())),
                 );
             let mut card = col().w_full().child(
                 el().w_full()
@@ -1887,7 +1887,7 @@ pub(crate) fn apps_room(s: &AppState) -> El {
                             0.0
                         })
                         .motion(MOTION_IN)
-                        .child(icon_chevron_down(14.0, fg_secondary())),
+                        .child(icon_chevron_down(16.0, fg_secondary())),
                 );
             let mut parts_card = col().w_full().child(focus_rings(toggle, RADIUS_FIELD));
             if show_parts {

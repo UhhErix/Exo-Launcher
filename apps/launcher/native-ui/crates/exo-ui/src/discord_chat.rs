@@ -2162,7 +2162,7 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                                     .w_full()
                                     .gap(10.0)
                                     .center_y()
-                                    .child(icon_sparkles(22.0, FG))
+                                    .child(icon_sparkles(20.0, FG))
                                     .child(
                                         col()
                                             .grow(1.0)
@@ -3120,7 +3120,7 @@ fn message_row(
                 .w_full()
                 .gap(6.0)
                 .center_y()
-                .child(icon_sparkles(11.0, fg_tertiary()))
+                .child(icon_sparkles(12.0, fg_tertiary()))
                 .child(
                     text(who.to_string())
                         .font(type_label())
@@ -3941,7 +3941,7 @@ fn message_row(
             if (msg.flags & 4096) != 0 {
                 author_prefix = author_prefix.child(
                     el().label_static("Silent message")
-                        .child(icon_bell_off(11.0, fg_tertiary())),
+                        .child(icon_bell_off(12.0, fg_tertiary())),
                 );
             }
             if msg.pinned {
@@ -4046,7 +4046,7 @@ fn message_row(
             if (msg.flags & 4096) != 0 {
                 header_left = header_left.child(
                     el().label_static("Silent message")
-                        .child(icon_bell_off(11.0, fg_tertiary())),
+                        .child(icon_bell_off(12.0, fg_tertiary())),
                 );
             }
             if msg.pinned {
@@ -4775,7 +4775,7 @@ fn pending_upload_chip(u: &PendingAttachment) -> El {
                 format!("dc-up-ed-{}", u.local_id),
                 "Modify attachment",
                 false,
-                icon_edit(11.0, fg_secondary()),
+                icon_edit(12.0, fg_secondary()),
             )
             .on_press(move |s: &mut AppState| s.open_modify_attachment(&lid_mod)),
         )
@@ -4815,7 +4815,7 @@ fn pending_upload_chip(u: &PendingAttachment) -> El {
                 format!("dc-up-rm-{}", u.local_id),
                 "Remove attachment",
                 false,
-                icon_close(11.0, fg_secondary()),
+                icon_close(12.0, fg_secondary()),
             )
             .on_press(move |s: &mut AppState| s.remove_pending_upload(&lid_rm)),
         )

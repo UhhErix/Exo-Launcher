@@ -740,7 +740,7 @@ fn signed_out_view(s: &AppState) -> El {
             .radius(RADIUS_COVER)
             .fill(BG)
             .center()
-            .child(icon_chat(22.0, FG)),
+            .child(icon_chat(20.0, FG)),
     )
     .child(text("Discord in Exo").font(type_page_title()).color(FG))
     .child(
@@ -1164,7 +1164,7 @@ fn rail_badges(node: El, mentions: i32, unread: bool, in_voice: bool) -> El {
                         .radius(RADIUS_PILL)
                         .fill(control_fill())
                         .center()
-                        .child(icon_volume(11.0, good())),
+                        .child(icon_volume(12.0, good())),
                     BG,
                 )),
         );
@@ -4603,7 +4603,7 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
             let title = row()
                 .gap(6.0)
                 .center_y()
-                .child(icon_hash(24.0, fg_tertiary()))
+                .child(icon_hash(20.0, fg_tertiary()))
                 .child(
                     text(ch.name.clone())
                         .key("dc-channel-title")
@@ -5792,12 +5792,12 @@ fn server_hover_voice_channel_block(
             mrow = mrow.child(live_tag().key(format!("dc-hover-vc-live-{}-{}", ch.id, m.id)));
         }
         if m.video {
-            mrow = mrow.child(icon_video(11.0, good()));
+            mrow = mrow.child(icon_video(12.0, good()));
         }
         if m.deaf || m.server_deaf {
-            mrow = mrow.child(icon_headphones_off(11.0, fg_tertiary()));
+            mrow = mrow.child(icon_headphones_off(12.0, fg_tertiary()));
         } else if m.mute || m.server_mute {
-            mrow = mrow.child(icon_mic_off(11.0, fg_tertiary()));
+            mrow = mrow.child(icon_mic_off(12.0, fg_tertiary()));
         }
         block = block.child(mrow);
     }

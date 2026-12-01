@@ -235,7 +235,7 @@ pub fn view(s: &AppState, game: &Game) -> El {
             .radius(RADIUS_PILL)
             .fill(exo_kit::quiet_on_glass())
             .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)))
-            .child(icon_check(14.0, FG))
+            .child(icon_check(16.0, FG))
             .child(text(label).font(type_control()).color(FG))
     });
 

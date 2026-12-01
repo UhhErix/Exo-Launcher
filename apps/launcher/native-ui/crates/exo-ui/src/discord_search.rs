@@ -85,7 +85,7 @@ fn result_message_card(
                 format!("dc-res-rm-{}", m.id),
                 rm_label,
                 true,
-                icon_close(11.0, bad()),
+                icon_close(12.0, bad()),
             )
             .on_press(move |s: &mut AppState| rm_cb(s)),
         );
@@ -347,7 +347,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                             .press_on_down()
                             .press_scale(PRESS_SCALE)
                             .on_press(move |s: &mut AppState| s.remove_search_chip(idx))
-                            .child(icon_close(10.0, fg_secondary())),
+                            .child(icon_close(12.0, fg_secondary())),
                     ),
             );
         }
@@ -1104,7 +1104,7 @@ fn inbox_saved_list(s: &AppState, reminders: bool, scale: f32) -> El {
                     row()
                         .gap(5.0)
                         .center_y()
-                        .child(icon_bookmark(11.0, FG))
+                        .child(icon_bookmark(12.0, FG))
                         .child(
                             text(format!("Due {due}"))
                                 .font(type_label())

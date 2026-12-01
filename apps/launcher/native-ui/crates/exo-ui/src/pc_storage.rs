@@ -589,7 +589,7 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
                     "Scan space"
                 },
             )
-            .icon(icon_refresh(14.0, FG))
+            .icon(icon_refresh(16.0, FG))
             .aria_label(if s.pc.storage_scanning {
                 "Scanning…, storage"
             } else {

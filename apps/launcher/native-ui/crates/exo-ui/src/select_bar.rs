@@ -51,9 +51,9 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
     };
 
     let hide_icon = if hidden_view {
-        icon_eye(15.0, FG)
+        icon_eye(16.0, FG)
     } else {
-        icon_eye_off(15.0, FG)
+        icon_eye_off(16.0, FG)
     };
     let hide_btn = Btn::quiet(
         "select-bar-hide",
@@ -106,7 +106,7 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
 
     if !hidden_view {
         let folder_btn = Btn::quiet("select-bar-folder", "Add to folder")
-            .icon(icon_folder(15.0, FG))
+            .icon(icon_folder(16.0, FG))
             .ground(Ground::Glass)
             .disabled(count == 0)
             .expanded(s.lib.select_folder_menu_open)
@@ -125,7 +125,7 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
             action_label.to_string()
         };
         let btn = Btn::destructive("select-bar-uninstall", btn_label)
-            .icon(icon_trash(15.0, bad()))
+            .icon(icon_trash(16.0, bad()))
             .ground(Ground::Glass)
             .on_press_tx(|s: &mut AppState, tx| {
                 if s.is_confirm_armed(CONFIRM_KEY) {
@@ -178,7 +178,7 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
                 let fid = folder.id.clone();
                 MenuEntry::item(
                     MenuItem::new(format!("sel-folder-{}", folder.id), folder.name.clone())
-                        .icon(icon_folder(15.0, FG))
+                        .icon(icon_folder(16.0, FG))
                         .on_select(move |s: &mut AppState, _| {
                             s.bulk_add_picked_to_folder(Some(&fid));
                         }),
@@ -187,7 +187,7 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
             .collect();
         entries.push(MenuEntry::item(
             MenuItem::new("sel-folder-new", "Create folder")
-                .icon(icon_folder_plus(15.0, FG))
+                .icon(icon_folder_plus(16.0, FG))
                 .on_select(|s: &mut AppState, _| {
                     s.bulk_add_picked_to_folder(None);
                 }),
