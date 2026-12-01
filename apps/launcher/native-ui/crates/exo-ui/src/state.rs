@@ -107,7 +107,7 @@ impl Room {
             Room::Discord => "Discord",
             Room::Music => "Music",
             Room::Devices => "Devices",
-            Room::ExoAi => "Exo AI",
+            Room::ExoAi => "PC",
             Room::Apps => "Apps",
             Room::Settings => "Settings",
         }
@@ -5107,6 +5107,7 @@ impl AppState {
             (
                 Room::ExoAi,
                 &[
+                    "exo ai",
                     "auto tune",
                     "specs",
                     "overclock",
@@ -5144,7 +5145,7 @@ impl AppState {
                 (
                     "overview",
                     "This PC",
-                    "Exo AI",
+                    "PC",
                     &[
                         "this pc",
                         "about",
@@ -5167,7 +5168,7 @@ impl AppState {
                 (
                     "drivers",
                     "Updates",
-                    "Exo AI",
+                    "PC",
                     &[
                         "updates",
                         "update",
@@ -5187,7 +5188,7 @@ impl AppState {
                 (
                     "graphics",
                     "Graphics",
-                    "Exo AI",
+                    "PC",
                     &[
                         "nvidia",
                         "radeon",
@@ -5203,13 +5204,13 @@ impl AppState {
                 (
                     "shaders",
                     "Shaders",
-                    "Exo AI",
+                    "PC",
                     &["shaders", "compile", "shader cache"],
                 ),
                 (
                     "control",
                     "Control Panel",
-                    "Exo AI",
+                    "PC",
                     &[
                         "control panel",
                         "nvidia control panel",
@@ -5222,7 +5223,7 @@ impl AppState {
                 (
                     "display",
                     "Display",
-                    "Exo AI",
+                    "PC",
                     &[
                         "screen",
                         "monitor",
@@ -5238,7 +5239,7 @@ impl AppState {
                 (
                     "board",
                     "Motherboard",
-                    "Exo AI",
+                    "PC",
                     &[
                         "motherboard",
                         "bios",
@@ -5253,7 +5254,7 @@ impl AppState {
                 (
                     "network",
                     "Network",
-                    "Exo AI",
+                    "PC",
                     &[
                         "network",
                         "internet",
@@ -5271,7 +5272,7 @@ impl AppState {
                 (
                     "autopilot",
                     "Autopilot",
-                    "Exo AI",
+                    "PC",
                     &[
                         "autopilot",
                         "game optimizer",
@@ -5290,7 +5291,7 @@ impl AppState {
                 (
                     "performance",
                     "Performance",
-                    "Exo AI",
+                    "PC",
                     &[
                         "performance",
                         "power plan",
@@ -5309,7 +5310,7 @@ impl AppState {
                 (
                     "drives",
                     "Drives",
-                    "Exo AI",
+                    "PC",
                     &[
                         "drives",
                         "storage",
@@ -5328,7 +5329,7 @@ impl AppState {
                 (
                     "compress",
                     "Compress games",
-                    "Exo AI",
+                    "PC",
                     &[
                         "compress",
                         "compress games",

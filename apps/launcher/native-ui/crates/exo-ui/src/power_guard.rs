@@ -332,7 +332,7 @@ impl AppState {
         self.push_rich_notice(RichNoticeSpec {
             key_id: Some("power-guard-stage3-cancelled".into()),
             title: Some("Power guard".into()),
-            where_label: Some("Exo AI".into()),
+            where_label: Some("PC".into()),
             text: msg,
             tone: NoticeTone::Neutral,
             sticky: Some(false),
@@ -362,7 +362,7 @@ impl AppState {
                 self.push_rich_notice(RichNoticeSpec {
                     key_id: Some("power-guard-fault".into()),
                     title: Some("Power guard".into()),
-                    where_label: Some("Exo AI".into()),
+                    where_label: Some("PC".into()),
                     text: first_msg,
                     tone,
                     sticky: Some(severity == Severity::Critical),
@@ -430,7 +430,7 @@ impl AppState {
                 self.push_rich_notice(RichNoticeSpec {
                     key_id: Some("power-guard-stage1".into()),
                     title: Some("Power guard · Power limit lowered".into()),
-                    where_label: Some("Exo AI".into()),
+                    where_label: Some("PC".into()),
                     text: msg,
                     tone: NoticeTone::Bad,
                     sticky: Some(true),
@@ -479,7 +479,7 @@ impl AppState {
                 self.push_rich_notice(RichNoticeSpec {
                     key_id: Some("power-guard-restore".into()),
                     title: Some("Power guard · Restored".into()),
-                    where_label: Some("Exo AI".into()),
+                    where_label: Some("PC".into()),
                     text: msg,
                     tone: if ok {
                         NoticeTone::Good
@@ -516,7 +516,7 @@ impl AppState {
                 self.push_rich_notice(RichNoticeSpec {
                     key_id: Some("power-guard-stage2".into()),
                     title: Some("Power guard · Closing game".into()),
-                    where_label: Some("Exo AI".into()),
+                    where_label: Some("PC".into()),
                     text: msg,
                     tone: NoticeTone::Bad,
                     sticky: Some(true),
@@ -545,7 +545,7 @@ impl AppState {
                 self.push_rich_notice(RichNoticeSpec {
                     key_id: Some("power-guard-stage3".into()),
                     title: Some(format!("Power guard · Shutdown in {remaining_secs} s")),
-                    where_label: Some("Exo AI".into()),
+                    where_label: Some("PC".into()),
                     text: msg,
                     tone: NoticeTone::Bad,
                     sticky: Some(true),
@@ -591,7 +591,7 @@ impl AppState {
                 self.push_rich_notice(RichNoticeSpec {
                     key_id: Some("power-guard-stage3".into()),
                     title: Some("Power guard · Shutting down".into()),
-                    where_label: Some("Exo AI".into()),
+                    where_label: Some("PC".into()),
                     text: msg,
                     tone: NoticeTone::Bad,
                     sticky: Some(true),
@@ -1178,6 +1178,12 @@ mod tests {
         assert_eq!(s.pc.power_guard_ui.live.shutdown_countdown_secs, Some(30));
         assert_eq!(s.pc.power_guard_ui.mock_alert_sounds, 1);
         assert_eq!(s.pc.power_guard_ui.mock_pc_shutdowns, 0);
+        assert!(!s.notices.is_empty());
+        assert!(
+            s.notices
+                .iter()
+                .all(|n| n.where_label.as_deref() == Some("PC"))
+        );
         let _ = card_view(&s);
 
         s.cancel_power_guard_shutdown();

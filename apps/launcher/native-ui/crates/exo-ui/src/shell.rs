@@ -2464,6 +2464,96 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_room_is_called_pc_and_exo_ai_names_only_the_engine() {
+        use crate::state::PaletteTarget;
+        let names = |rt: &Runtime<AppState>, word: &str| -> Vec<String> {
+            rt.elements()
+                .into_iter()
+                .flat_map(|e| [e.text, e.label])
+                .flatten()
+                .filter(|words| words.contains(word))
+                .collect()
+        };
+        assert_eq!(
+            Room::NAV_TABS.map(Room::label),
+            [
+                "Library", "Store", "Discord", "Music", "Devices", "PC", "Apps"
+            ]
+        );
+        for size in [(1280.0, 800.0), (1920.0, 1080.0)] {
+            let mut s = AppState::default();
+            s.switch_room(Room::ExoAi);
+            let mut rt = Runtime::new(s, view, size, Env::new(true, 1.0));
+            let mut t = 0.0;
+            rt.frame(t);
+            settle_frames(&mut rt, &mut t);
+            let elements = rt.elements();
+            let find = |key: &str| {
+                elements
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(key))
+                    .unwrap_or_else(|| panic!("missing {key}"))
+            };
+            assert_eq!(find("nav-exo-ai").label.as_deref(), Some("PC"));
+            assert_eq!(find("exo-ai-head").text.as_deref(), Some("PC"));
+            assert_eq!(names(&rt, "Exo AI"), ["Exo AI · Autopilot on"], "{size:?}");
+
+            rt.update(|s, _| {
+                s.open_context_menu(ContextMenuTarget::NavTab(Room::ExoAi), 860.0, 28.0);
+            });
+            settle_frames(&mut rt, &mut t);
+            assert!(!names(&rt, "Open PC").is_empty());
+            assert_eq!(names(&rt, "Exo AI"), ["Exo AI · Autopilot on"], "{size:?}");
+        }
+
+        let mut s = AppState::default();
+        for query in [
+            "",
+            "pc",
+            "exo ai",
+            "auto tune",
+            "updates",
+            "graphics",
+            "shaders",
+            "display",
+            "network",
+            "performance",
+            "drives",
+            "compress",
+            "autopilot",
+            "bios",
+        ] {
+            s.palette_query.text = query.into();
+            for item in s.palette_results() {
+                assert!(!item.title.contains("Exo AI"), "{query}: {}", item.title);
+                assert!(
+                    !item
+                        .detail
+                        .as_deref()
+                        .unwrap_or_default()
+                        .contains("Exo AI"),
+                    "{query}: {}",
+                    item.title
+                );
+            }
+        }
+        for query in ["pc", "exo ai", "auto tune"] {
+            s.palette_query.text = query.into();
+            assert!(
+                s.palette_results().iter().any(|item| item.title == "PC"
+                    && matches!(item.target, PaletteTarget::Room(Room::ExoAi))),
+                "{query} finds the PC room"
+            );
+        }
+        s.palette_query.text = "shaders".into();
+        assert!(
+            s.palette_results()
+                .iter()
+                .any(|item| item.title == "Shaders" && item.detail.as_deref() == Some("PC"))
+        );
+    }
+
+    #[test]
     fn tour_modal_opens_centered_nine_step_welcome_and_steps_through_rooms() {
         let mut s = AppState::default();
         s.start_tour();

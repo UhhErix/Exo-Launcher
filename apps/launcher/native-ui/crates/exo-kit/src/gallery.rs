@@ -74,7 +74,7 @@ fn top_bar(s: &Gallery) -> El {
             .color(crate::tokens::fg_quiet()),
     );
     let rooms = [
-        "Library", "Store", "Discord", "Music", "Devices", "Exo AI", "Apps",
+        "Library", "Store", "Discord", "Music", "Devices", "PC", "Apps",
     ];
     let tabs = bar_capsule("g-rooms", ground).role("tablist").children(
         rooms
@@ -456,9 +456,9 @@ fn page_column(s: &Gallery) -> El {
         .w(560.0)
         .gap(22.0)
         .child(
-            PageHeader::new("g-header", "Exo AI")
+            PageHeader::new("g-header", "PC")
                 .sticky(false)
-                .status(status_text("Autopilot on".into(), Tone::Good))
+                .status(status_text("Exo AI · Autopilot on".into(), Tone::Good))
                 .action(row_ctl("g-h-sessions", "Sessions"))
                 .action(Btn::primary("g-h-storage", "Storage").build())
                 .build(),

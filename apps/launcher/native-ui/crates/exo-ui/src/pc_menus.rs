@@ -1299,7 +1299,7 @@ fn driver_install_overlay_layer(s: &AppState) -> Option<El> {
         "restoring" => "Putting your settings back".into(),
         "done" => "Driver updated".into(),
         "failed" => install.message.clone().unwrap_or_else(|| {
-            "The driver update didn’t finish. Try again from Exo AI › Updates.".into()
+            "The driver update didn’t finish. Try again from PC › Updates.".into()
         }),
         other => other.into(),
     };

@@ -2267,6 +2267,7 @@ fn autopilot_status(s: &AppState) -> El {
     } else {
         Tone::Neutral
     };
+    let line = format!("Exo AI · {line}");
     row()
         .key("exo-ai-autopilot-status")
         .gap(STATUS_DOT_GAP)
@@ -2783,7 +2784,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         .key("exo-ai-grid")
     };
 
-    page_frame("Exo AI")
+    page_frame("PC")
         .key("exo-ai-scroll")
         .title_key("exo-ai-head")
         .gap(HEADER_TO_METRICS)
