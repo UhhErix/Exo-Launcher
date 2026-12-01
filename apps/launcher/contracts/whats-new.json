@@ -38,7 +38,7 @@
         "detail": "The frame counter stays on the screen the game is using, and achievement banners show the whole message."
       },
       {
-        "icon": "Appearance",
+        "icon": "Calibrate",
         "title": "A switch that is on fills grey",
         "detail": "A switch that is on fills grey. Camera and screen share are the only ones that turn white."
       },
