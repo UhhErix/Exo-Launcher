@@ -6,13 +6,14 @@ namespace ExoLauncher.Services;
 
 internal enum SyncClass { Unclassified, Synced, Uncapped }
 
-internal enum FrameGenKind { None, Fsr, Other }
+internal enum FrameGenKind { None, Fsr, Other, DynamicMfg }
 
 internal static class SyncPolicy
 {
     internal const string OverrideUncapped = "uncapped", OverrideSynced = "synced", OverrideLeaveAlone = "leave alone";
     internal const uint VSyncOn = 0x47814940, VSyncOff = 0x08416747;
     internal const int LowestSyncedRefresh = 50;
+    internal const uint DynamicMfgSyncDriver = 61664;
 
     internal static readonly uint[] NvidiaIds =
     [
@@ -38,6 +39,9 @@ internal static class SyncPolicy
         return new(game.Id, game.Title ?? "", metadata.SteamTagIds, AntiCheatClass.Classify(game, antiCheat, metadata), hasProfile);
     }
 
+    internal static FrameGenKind ForDriver(FrameGenKind frameGen, uint? nvidiaDriver) =>
+        frameGen != FrameGenKind.DynamicMfg ? frameGen : nvidiaDriver >= DynamicMfgSyncDriver ? FrameGenKind.None : FrameGenKind.Other;
+
     internal static uint? SyncedCap(double refreshHz)
     {
         var hz = Math.Floor(refreshHz);
@@ -50,7 +54,7 @@ internal static class SyncPolicy
         if (!vrr || syncClass == SyncClass.Unclassified) return [];
         uint? vsync, cap;
         if (syncClass == SyncClass.Uncapped || frameGen == FrameGenKind.Fsr) (vsync, cap) = (VSyncOff, 0u);
-        else if (frameGen == FrameGenKind.Other) (vsync, cap) = (null, null);
+        else if (frameGen != FrameGenKind.None) (vsync, cap) = (null, null);
         else if (SyncedCap(refreshHz) is { } synced) (vsync, cap) = (VSyncOn, synced);
         else return [];
         List<GameSettings.NvidiaValue> values = [];

@@ -376,6 +376,57 @@ public sealed class SyncMigrationTests : IDisposable
         Assert.Equal(1, driver.Values[screen]);
     }
 
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(0, null)]
+    public void AFreeSyncValueExoDidNotSwitchOffIsLeftAlone(int held, int? before)
+    {
+        var screen = Keys.FreeSync + "Main";
+        var driver = new Vendor(new() { [screen] = held });
+        var backup = before is { } was ? "\"" + screen + "\":" + was : "\"antiLag\":0";
+        File.WriteAllText(Path.Combine(_data, "amd-profile.json"), "{\"software\":\"26.10.1\",\"before\":{" + backup + "}}");
+
+        new RadeonProfileService(driver, _data, () => true, () => false, () => true).AtStart(() => new GpuProfile.Screen("Main", 144, true));
+
+        Assert.Equal(held, driver.Values[screen]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void TheRadeonAndIntelProfilesSwitchVariableRefreshOnAndUndoPutsTheStartBack(int start)
+    {
+        var screen = Keys.FreeSync + "Main";
+        var amd = new Vendor(new() { [screen] = start });
+        var radeon = new RadeonProfileService(amd, _data, () => true, () => false, () => true);
+        radeon.Apply(new GpuProfile.Screen("Main", 144, true));
+        radeon.Apply(new GpuProfile.Screen("Main", 144, true));
+        Assert.Equal(1, amd.Values[screen]);
+        radeon.Undo(new GpuProfile.Screen("Main", 144, true));
+        Assert.Equal(start, amd.Values[screen]);
+
+        var arc = new Vendor(new() { [IntelIgcl.Keys.AdaptiveSync] = start });
+        var intel = new IntelProfileService(arc, _data, () => true, () => false);
+        intel.Apply(GpuProfile.LowLatencyOn);
+        intel.Apply(GpuProfile.LowLatencyOn);
+        Assert.Equal(1, arc.Values[IntelIgcl.Keys.AdaptiveSync]);
+        intel.Undo();
+        Assert.Equal(start, arc.Values[IntelIgcl.Keys.AdaptiveSync]);
+    }
+
+    [Theory]
+    [InlineData(1, """{"adaptiveSync":1}""")]
+    [InlineData(0, """{"endurance":1}""")]
+    public void AnAdaptiveSyncValueExoDidNotSwitchOffIsLeftAlone(int held, string before)
+    {
+        var driver = new Vendor(new() { [IntelIgcl.Keys.AdaptiveSync] = held });
+        File.WriteAllText(Path.Combine(_data, "intel-profile.json"), "{\"driver\":\"1\",\"lowLatency\":\"on\",\"before\":" + before + "}");
+
+        new IntelProfileService(driver, _data, () => true, () => false).TurnAdaptiveSyncBackOn(driver.Read()!);
+
+        Assert.Equal(held, driver.Values[IntelIgcl.Keys.AdaptiveSync]);
+    }
+
     [Fact]
     public void AdaptiveSyncComesBackOnOnceAndAPerGameLimitGoesBack()
     {

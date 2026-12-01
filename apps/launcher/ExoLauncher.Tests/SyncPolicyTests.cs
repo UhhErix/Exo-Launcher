@@ -153,6 +153,45 @@ public sealed class SyncPolicyTests
                 Assert.Empty(Written(syncClass, vrr: false, refresh, frameGen));
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(59186u, false)]
+    [InlineData(61663u, false)]
+    [InlineData(61664u, true)]
+    [InlineData(62140u, true)]
+    public void DynamicMultiFrameGenerationTakesACapAndVSyncOnlyFromTheDriverThatAddedThem(uint? driver, bool normal)
+    {
+        var values = Written(SyncClass.Synced, vrr: true, 164, SyncPolicy.ForDriver(FrameGenKind.DynamicMfg, driver));
+
+        Assert.Equal(normal ? VSyncOn : null, values.GetValueOrDefault(VSync));
+        Assert.Equal(normal ? 156u : null, values.GetValueOrDefault(Cap));
+        Assert.Equal(1u, values[LowLatency]);
+        foreach (var other in new[] { FrameGenKind.None, FrameGenKind.Fsr, FrameGenKind.Other })
+            Assert.Equal(other, SyncPolicy.ForDriver(other, driver));
+    }
+
+    [Theory]
+    [InlineData("NVIDIA GeForce RTX 5080", 61663u, false)]
+    [InlineData("NVIDIA GeForce RTX 5080", 62140u, true)]
+    [InlineData("NVIDIA GeForce RTX 3070", 62140u, false)]
+    public void ControlResonantsFrameGenerationDecidesItsSyncedValues(string gpu, uint driver, bool synced)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "exo-sync-control-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(folder, "CONTROLResonant.exe"), [0x4D, 0x5A]);
+            var game = new GameEntry { Id = "local:control", Title = "CONTROL Resonant", Store = StoreKind.Local, Installed = true, Path = folder };
+            var pc = new GameSettings.Pc("nvidia", null, 16, TopRefresh: 164, Gpu: gpu, Vrr: true, NvidiaDriver: driver);
+
+            var values = GameSettings.For(game, pc)!.Sync!.Select(value => value.Id).ToList();
+
+            Assert.Equal(synced, values.Contains(VSync));
+            Assert.Equal(synced, values.Contains(Cap));
+        }
+        finally { DeletionGate.DeleteDirectory(folder, recursive: true); }
+    }
+
     [Fact]
     public void OnlyTheFiveAllowedSettingsAreEverNamed()
     {

@@ -80,7 +80,7 @@ internal static partial class GameSettings
     /// </summary>
     internal sealed record Pc(string? Vendor, int? RenderThreads, double? VideoMemoryGb, int Screens = 1, int TopRefresh = 0,
         bool Headphones = false, int? HdrPeak = null, string? Gpu = null, bool Fullscreen = false,
-        bool Vrr = false, int RamGb = 0, bool X3d = false, bool LowBandwidth = false);
+        bool Vrr = false, int RamGb = 0, bool X3d = false, bool LowBandwidth = false, uint? NvidiaDriver = null);
 
     /// <summary>One setting line: "Name@ids = value // allowed", where allowed is "one of a, b" or "low to high".</summary>
     internal sealed record Line(int Index, string Name, string Id, string Value, string? Allowed, int ValueStart, int ValueLength);
@@ -112,7 +112,8 @@ internal static partial class GameSettings
         if (pc.Vendor != "nvidia") return profile;
         var added = smoothMotion ? FrameGenKind.Other : FrameGenLookup?.Invoke(game) ?? FrameGenKind.None;
         var syncClass = SyncPolicy.Decide(SyncPolicy.FactsFor(game, AntiCheatCheck.Cached(game), !profile.Generic));
-        return profile with { Sync = SyncPolicy.NvidiaValues(syncClass, pc.Vrr, pc.TopRefresh, added == FrameGenKind.None ? profile.FrameGen : added) };
+        var frameGen = added == FrameGenKind.None ? SyncPolicy.ForDriver(profile.FrameGen, pc.NvidiaDriver) : added;
+        return profile with { Sync = SyncPolicy.NvidiaValues(syncClass, pc.Vrr, pc.TopRefresh, frameGen) };
     }
 
     /// <summary>The profile with what Keep needs to know about this game and this PC.</summary>
@@ -233,7 +234,8 @@ internal static partial class GameSettings
         var specs = SystemSpecs.Read();
         return new(vendor, RenderThreads(topology), GpuCapability.VideoMemoryGb(), Math.Max(1, screens.Count), top,
             ListensOnHeadphones(), GameHdr.MainScreenPeak(), SystemSpecs.Gpu, false,
-            DetectVrr(vendor), specs.RamGb, IsX3dCpu(topology, specs.Cpu), DetectLowBandwidth());
+            DetectVrr(vendor), specs.RamGb, IsX3dCpu(topology, specs.Cpu), DetectLowBandwidth(),
+            vendor == "nvidia" && NvidiaProfiles.Available ? NvidiaProfiles.DriverVersion() : null);
     }
 
     private static bool ListensOnHeadphones()
