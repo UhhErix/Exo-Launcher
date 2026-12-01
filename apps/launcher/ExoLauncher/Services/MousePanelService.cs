@@ -12,6 +12,8 @@ internal sealed class MousePanelService
     private readonly AppServices _services;
     private readonly ConcurrentDictionary<string, byte> _openedHidKeys = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _runStateGate = new(1, 1);
+    private readonly SemaphoreSlim _openGate = new(1, 1);
+    private readonly MouseProfileSession _profileSession = new();
     private Dictionary<string, string> _cardOf = new(StringComparer.Ordinal);
     private readonly Lock _cardLock = new();
 
@@ -24,6 +26,7 @@ internal sealed class MousePanelService
     private long _generation;
     private bool _iframeReady;
     private bool _eventsWired;
+    private bool _watchWanted;
     private int _lastRailWidth;
 
     internal MousePanelService(AppServices services)
@@ -37,6 +40,16 @@ internal sealed class MousePanelService
     {
         _queue = queue;
         _bridge = bridge;
+        EnsureWatch();
+    }
+
+    internal void EnsureWatch()
+    {
+        _watchWanted = true;
+        var queue = _queue;
+        if (queue is null) return;
+        if (!queue.TryEnqueue(() => UiGuard.Run(() => _ = EnsureWatchOnUiThreadAsync())))
+            WireHostEvents();
     }
 
     internal Task<object> OpenAsync(
@@ -80,19 +93,17 @@ internal sealed class MousePanelService
     internal Task<object> CloseAsync()
     {
         if (_queue is not { } queue)
-        {
-            CloseCoreOnUiThread();
             return Task.FromResult<object>(new { ok = true });
-        }
         return RunOnQueueAsync(queue, () =>
         {
-            CloseCoreOnUiThread();
+            ParkOnUiThread();
             return Task.FromResult<object>(new { ok = true });
         });
     }
 
     internal void Close()
     {
+        _watchWanted = false;
         var queue = _queue;
         if (queue is null || queue.HasThreadAccess)
         {
@@ -120,6 +131,21 @@ internal sealed class MousePanelService
         }));
     }
 
+    private async Task EnsureWatchOnUiThreadAsync()
+    {
+        WireHostEvents();
+        await _openGate.WaitAsync().ConfigureAwait(true);
+        try
+        {
+            if (_window is { IsClosed: false }) return;
+            await OpenHoldingGateAsync(0, 0, 0, 8, 8, false, CancellationToken.None).ConfigureAwait(true);
+        }
+        finally
+        {
+            _openGate.Release();
+        }
+    }
+
     private async Task<object> OpenOnUiThreadAsync(
         nint ownerHwnd,
         double x,
@@ -129,12 +155,33 @@ internal sealed class MousePanelService
         bool visible,
         CancellationToken ct)
     {
-        if (_window is { IsClosed: false } existing && existing.OwnerHandle == ownerHwnd)
+        await _openGate.WaitAsync().ConfigureAwait(true);
+        try
         {
+            return await OpenHoldingGateAsync(ownerHwnd, x, y, width, height, visible, ct).ConfigureAwait(true);
+        }
+        finally
+        {
+            _openGate.Release();
+        }
+    }
+
+    private async Task<object> OpenHoldingGateAsync(
+        nint ownerHwnd,
+        double x,
+        double y,
+        double width,
+        double height,
+        bool visible,
+        CancellationToken ct)
+    {
+        if (_window is { IsClosed: false } existing)
+        {
+            existing.AdoptOwner(ownerHwnd);
             existing.UpdateBounds(x, y, width, height, visible);
             if (_iframeReady)
             {
-                PushRailIfChanged(existing);
+                PushRailIfChanged(existing, force: true);
                 PostEventOnUiThread(MousePanelRelay.SerializeEvent("room.visible", existing.IsShown));
             }
             return new { ok = true };
@@ -164,7 +211,11 @@ internal sealed class MousePanelService
         }
 
         _window = window;
-        window.OwnerDestroyed += () => Close();
+        window.OwnerDestroyed += () =>
+        {
+            if (!ReferenceEquals(_window, window)) return;
+            Close();
+        };
         window.VisibilityChanged += shown =>
         {
             if (Volatile.Read(ref _generation) != gen || !_iframeReady) return;
@@ -324,6 +375,8 @@ internal sealed class MousePanelService
                     _iframeReady = true;
                     PostEventOnUiThread(MousePanelRelay.SerializeEvent("room.visible", window.IsShown));
                     PushRailIfChanged(window, force: true);
+                    var readyGen = Volatile.Read(ref _generation);
+                    _ = Task.Run(() => SeedRunningAsync(readyGen));
                 }
                 return;
             }
@@ -513,21 +566,53 @@ internal sealed class MousePanelService
 
     private void OnGameRunStateChanged(string gameId, GameRunState state)
     {
+        var edges = _profileSession.Observe(gameId, state.IsRunning);
+        if (edges.Count == 0) return;
         var gen = Volatile.Read(ref _generation);
-        _ = Task.Run(async () =>
+        _ = Task.Run(() => DeliverAsync(gen, edges));
+    }
+
+    private async Task SeedRunningAsync(long gen)
+    {
+        var running = new List<string>();
+        try
         {
-            await _runStateGate.WaitAsync().ConfigureAwait(false);
-            try
+            var library = await _services.Library.GetLibraryAsync().ConfigureAwait(false);
+            var states = _services.Launcher.GetGameRunStates(
+                library.Where(g => g.Installed && !string.IsNullOrEmpty(g.Id)).ToList());
+            running.AddRange(states.Where(kv => kv.Value.IsRunning).Select(kv => kv.Key));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            AppLog.Warn("MousePanel: could not read running games: " + ex.Message);
+        }
+        if (Volatile.Read(ref _generation) != gen) return;
+        await DeliverAsync(gen, _profileSession.Arm(running)).ConfigureAwait(false);
+    }
+
+    private async Task DeliverAsync(long gen, IReadOnlyList<(string Id, bool IsRunning)> edges)
+    {
+        if (edges.Count == 0) return;
+        await _runStateGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            foreach (var (id, on) in edges)
             {
                 if (Volatile.Read(ref _generation) != gen) return;
-                var cardId = await ResolveCardIdAsync(gameId).ConfigureAwait(false);
-                PostIfCurrent(gen, MousePanelRelay.SerializeGameRunState(cardId, state.IsRunning));
+                var cardId = await ResolveCardIdAsync(id).ConfigureAwait(false);
+                PostIfCurrent(gen, MousePanelRelay.SerializeGameRunState(cardId, on));
             }
-            finally
-            {
-                _runStateGate.Release();
-            }
-        });
+        }
+        finally
+        {
+            _runStateGate.Release();
+        }
+    }
+
+    private void ParkOnUiThread()
+    {
+        _profileSession.PageClosed();
+        _window?.Hide();
     }
 
     private void PushRailIfChanged(MousePanelWindow window, bool force = false)
@@ -567,7 +652,9 @@ internal sealed class MousePanelService
         Interlocked.Increment(ref _generation);
         _iframeReady = false;
         _lastRailWidth = 0;
-        UnwireHostEvents();
+        _profileSession.Shutdown();
+        if (!_watchWanted)
+            UnwireHostEvents();
 
         if (Interlocked.Exchange(ref _panelCts, null) is { } cts)
         {

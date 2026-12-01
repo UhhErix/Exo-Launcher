@@ -321,6 +321,7 @@ public sealed partial class WebHostBridge
         StopWatch(Interlocked.Exchange(ref _controllerWatch, null));
         _musicLevel.SetWatching(false);
         _services.MousePanel.Close();
+        _services.MousePanel.EnsureWatch();
     });
 
     public void Detach()
