@@ -5675,7 +5675,6 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
             icon_search(16.0, FG),
         )
         .checked_icon(exo_kit::icon_search_filled(16.0, FG))
-        .selected_look()
         .checked(search_open)
         .on_press(|s: &mut AppState| s.toggle_discord_search_drawer())
     } else {
@@ -5725,7 +5724,6 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
         .child(
             IconBtn::quiet("dc-hdr-pins", "Pinned messages", icon_pin(16.0, FG))
                 .checked_icon(exo_kit::icon_pin_filled(16.0, FG))
-                .selected_look()
                 .checked(pins_open)
                 .on_press(|s: &mut AppState| s.toggle_discord_pins_drawer()),
         )

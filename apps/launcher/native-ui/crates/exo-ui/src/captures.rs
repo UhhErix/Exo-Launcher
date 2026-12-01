@@ -1472,13 +1472,10 @@ pub fn popover_layers(s: &AppState) -> Vec<El> {
     )
 }
 
-fn toggle_icon(key: &str, name: &str, icon: El, on: bool) -> IconBtn {
-    let kind = if on {
-        IconBtn::primary(key, name, icon)
-    } else {
-        IconBtn::quiet(key, name, icon)
-    };
-    kind.checked(on)
+fn toggle_icon(key: &str, name: &str, icon: El, twin: El, on: bool) -> IconBtn {
+    IconBtn::quiet(key, name, icon)
+        .checked_icon(twin)
+        .checked(on)
 }
 
 fn play_button(key: &str, playing: bool) -> El {
@@ -1491,12 +1488,14 @@ fn play_button(key: &str, playing: bool) -> El {
 }
 
 fn mute_button(key: &str, muted: bool) -> El {
-    let icon = if muted {
-        icon_volume_off(16.0, PRIMARY_FG)
-    } else {
-        icon_volume(16.0, FG)
-    };
-    toggle_icon(key, "Mute clip", icon, muted).on_press(|s: &mut AppState| s.toggle_clip_mute())
+    toggle_icon(
+        key,
+        "Mute clip",
+        icon_volume(16.0, FG),
+        icon_volume_off(16.0, FG),
+        muted,
+    )
+    .on_press(|s: &mut AppState| s.toggle_clip_mute())
 }
 
 fn bulk_delete_button(picked: usize, busy: bool) -> El {
@@ -2359,11 +2358,8 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
             toggle_icon(
                 "cap-viewer-fav",
                 "Favorite",
-                if is_fav {
-                    icon_star_filled(16.0, PRIMARY_FG)
-                } else {
-                    icon_star(16.0, FG)
-                },
+                icon_star(16.0, FG),
+                icon_star_filled(16.0, FG),
                 is_fav,
             )
             .on_press(move |s: &mut AppState| {

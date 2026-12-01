@@ -10,10 +10,10 @@ use crate::state::{AppState, ContextMenuTarget};
 use exo_kit::{
     BG, Btn, BtnKind, Chip, DISABLED_ALPHA, ExoScrollBar, FG, Ground, INSET_X, INSET_Y, IconBtn,
     MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
-    RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT, bad, chip_row, control_fill,
-    divider, fg_secondary, good, hairline, hover_fill, icon_app_window, icon_chat,
-    icon_chevron_left, icon_close, icon_hand, icon_headphones, icon_headphones_off, icon_lock,
-    icon_maximize, icon_mic, icon_mic_off, icon_monitor, icon_music, icon_phone, icon_phone_off,
+    RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, bad, chip_row, control_fill, divider,
+    fg_secondary, good, hairline, hover_fill, icon_app_window, icon_chat, icon_chevron_left,
+    icon_close, icon_hand, icon_headphones, icon_headphones_off, icon_lock, icon_maximize,
+    icon_mic, icon_mic_off, icon_monitor, icon_music, icon_phone, icon_phone_off,
     icon_screen_share, icon_search, icon_settings, icon_video, icon_volume, icon_volume_off,
     material, modal_card_transition, modal_host, pressed_fill, switch_pill, type_body,
     type_control, type_detail, type_label, type_section, type_title, warn,
@@ -103,34 +103,49 @@ fn estimated_stage_width(s: &AppState, chat_open: bool) -> f32 {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum BarState {
+    Off,
+    On,
+    Broadcasting,
+    Silenced,
+}
+
+impl BarState {
+    fn when(on: bool, state: Self) -> Self {
+        if on { state } else { Self::Off }
+    }
+}
+
 fn bar_word_btn(
     key: &'static str,
     word: &'static str,
     label: &'static str,
-    active: bool,
-    danger: bool,
+    state: BarState,
     compact: bool,
     icon: El,
 ) -> El {
-    let kind = if danger {
+    let kind = if state == BarState::Silenced {
         BtnKind::Destructive
-    } else if active {
-        BtnKind::Primary
     } else {
         BtnKind::Quiet
     };
+    let checked = state != BarState::Off;
     if compact {
-        IconBtn::new(kind, key, label, icon)
-            .checked(active || danger)
-            .build()
-            .size(40.0, 40.0)
+        let mut button = IconBtn::new(kind, key, label, icon).checked(checked);
+        if state == BarState::Broadcasting {
+            button = button.broadcast_look();
+        }
+        button.build().size(40.0, 40.0)
     } else {
-        Btn::new(kind, key, word)
+        let mut button = Btn::new(kind, key, word)
             .aria_label(label)
             .icon(icon)
-            .checked(active || danger)
-            .build()
-            .h(40.0)
+            .checked(checked);
+        if state == BarState::Broadcasting {
+            button = button.broadcast_look();
+        }
+        button.build().h(40.0)
     }
 }
 
@@ -256,7 +271,6 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                         icon_volume(16.0, FG),
                     )
                     .checked_icon(icon_volume_off(16.0, FG))
-                    .selected_look()
                     .checked(mix.stream_muted)
                     .on_press(move |s: &mut AppState| {
                         s.set_discord_user_mix(&uid_mute, None, None, Some(!mix.stream_muted));
@@ -272,7 +286,6 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                         },
                         icon_maximize(16.0, FG),
                     )
-                    .selected_look()
                     .checked(fs)
                     .on_press(|s: &mut AppState| {
                         s.discord.voice_ui.fullscreen_stream =
@@ -1656,9 +1669,7 @@ pub fn call_dock(s: &AppState) -> Option<El> {
         let tool = |key: &'static str, label: &'static str, on: bool, icon: El, twin: El| {
             exo_kit::IconBtn::quiet(key, label, icon)
                 .checked_icon(twin)
-                .selected_look()
                 .checked(on)
-                .build()
         };
         let sb_open = s.discord.voice_ui.panel == VoicePanel::Soundboard;
         dock = dock.child(
@@ -1674,6 +1685,7 @@ pub fn call_dock(s: &AppState) -> Option<El> {
                         icon_video(16.0, FG),
                         exo_kit::icon_video_filled(16.0, FG),
                     )
+                    .broadcast_look()
                     .on_press(|s: &mut AppState| s.toggle_discord_camera()),
                 )
                 .child(
@@ -1684,6 +1696,7 @@ pub fn call_dock(s: &AppState) -> Option<El> {
                         icon_screen_share(16.0, FG),
                         exo_kit::icon_screen_share_filled(16.0, FG),
                     )
+                    .broadcast_look()
                     .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::GoLive)),
                 )
                 .child(
@@ -1793,38 +1806,18 @@ pub fn voice_stage_view(
     }
 
     let head_right = row().gap(8.0).center_y().child(
-        el().key("dc-voice-chat-toggle")
-            .role("button")
-            .label(if chat_open {
+        IconBtn::plain(
+            "dc-voice-chat-toggle",
+            if chat_open {
                 "Hide channel chat"
             } else {
                 "Show channel chat"
-            })
-            .checked(chat_open)
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .dc_focus(RADIUS_PILL)
-            .hit()
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .size(34.0, 34.0)
-            .radius(RADIUS_PILL)
-            .fill(if chat_open { FG } else { TRANSPARENT })
-            .hover(if chat_open {
-                BG.alpha(0.10)
-            } else {
-                hover_fill()
-            })
-            .press(if chat_open {
-                BG.alpha(0.18)
-            } else {
-                pressed_fill()
-            })
-            .hover_motion(MOTION_IN, MOTION_OUT)
-            .center()
-            .motion(MOTION_OUT)
-            .on_press(|s: &mut AppState| s.toggle_voice_chat())
-            .child(icon_chat(16.0, if chat_open { PRIMARY_FG } else { FG })),
+            },
+            icon_chat(16.0, FG),
+        )
+        .checked_icon(exo_kit::icon_chat_filled(16.0, FG))
+        .checked(chat_open)
+        .on_press(|s: &mut AppState| s.toggle_voice_chat()),
     );
 
     let voice_head = row()
@@ -2406,8 +2399,7 @@ pub fn voice_stage_view(
                     } else {
                         "Mute microphone"
                     },
-                    false,
-                    muted,
+                    BarState::when(muted, BarState::Silenced),
                     compact_bar,
                     if muted {
                         icon_mic_off(20.0, bad())
@@ -2429,8 +2421,7 @@ pub fn voice_stage_view(
                     "dc-voice-deafen",
                     if deaf { "Undeafen" } else { "Deafen" },
                     if deaf { "Undeafen" } else { "Deafen" },
-                    false,
-                    deaf,
+                    BarState::when(deaf, BarState::Silenced),
                     compact_bar,
                     if deaf {
                         icon_headphones_off(20.0, bad())
@@ -2456,10 +2447,13 @@ pub fn voice_stage_view(
                     } else {
                         "Turn on camera"
                     },
-                    cam,
-                    false,
+                    BarState::when(cam, BarState::Broadcasting),
                     compact_bar,
-                    icon_video(20.0, if cam { PRIMARY_FG } else { FG }),
+                    if cam {
+                        exo_kit::icon_video_filled(20.0, FG)
+                    } else {
+                        icon_video(20.0, FG)
+                    },
                 )
                 .on_press(|s: &mut AppState| s.toggle_discord_camera()),
             )
@@ -2473,10 +2467,13 @@ pub fn voice_stage_view(
                     } else {
                         "Share screen"
                     },
-                    is_golive,
-                    false,
+                    BarState::when(is_golive, BarState::Broadcasting),
                     compact_bar,
-                    icon_screen_share(20.0, if is_golive { PRIMARY_FG } else { FG }),
+                    if is_golive {
+                        exo_kit::icon_screen_share_filled(20.0, FG)
+                    } else {
+                        icon_screen_share(20.0, FG)
+                    },
                 )
                 .on_press(move |s: &mut AppState| {
                     if is_golive {
@@ -2494,17 +2491,16 @@ pub fn voice_stage_view(
                     "dc-voice-sb",
                     "Open soundboard",
                     "Open soundboard",
-                    s.discord.voice_ui.panel == VoicePanel::Soundboard,
-                    false,
-                    compact_bar,
-                    icon_music(
-                        18.0,
-                        if s.discord.voice_ui.panel == VoicePanel::Soundboard {
-                            PRIMARY_FG
-                        } else {
-                            FG
-                        },
+                    BarState::when(
+                        s.discord.voice_ui.panel == VoicePanel::Soundboard,
+                        BarState::On,
                     ),
+                    compact_bar,
+                    if s.discord.voice_ui.panel == VoicePanel::Soundboard {
+                        exo_kit::icon_music_filled(18.0, FG)
+                    } else {
+                        icon_music(18.0, FG)
+                    },
                 )
                 .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Soundboard)),
             )

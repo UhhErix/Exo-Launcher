@@ -1223,16 +1223,12 @@ fn setup_apps_card(s: &AppState) -> El {
     let mut tiles = row().w_full().gap(8.0);
     for (id, label, logo) in choices {
         let selected = active == id;
-        let btn = if selected {
-            Btn::primary(format!("setup-music-{id}"), label)
-        } else {
-            Btn::quiet(format!("setup-music-{id}"), label)
-        }
-        .icon(store_logo_or_fallback(logo, 15.0))
-        .checked(selected)
-        .disabled(saving)
-        .on_press(move |s: &mut AppState| s.wp4_set_web_music_service(id))
-        .grow(1.0);
+        let btn = Btn::quiet(format!("setup-music-{id}"), label)
+            .icon(el().child(store_logo_or_fallback(logo, 15.0)))
+            .checked(selected)
+            .disabled(saving)
+            .on_press(move |s: &mut AppState| s.wp4_set_web_music_service(id))
+            .grow(1.0);
         tiles = tiles.child(btn);
     }
     let mut card = col()

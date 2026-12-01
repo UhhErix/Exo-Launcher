@@ -161,8 +161,14 @@ pub fn segment_selected() -> Color {
     hex(0x3a3a3a, 1.0)
 }
 
+pub fn segment_selected_on_glass() -> Color {
+    FG.alpha(0.21)
+}
+
 pub const ON_ART_BACKDROP: f32 = 0.36;
 pub const ON_ART_VEIL: f32 = 0.08;
+pub const ON_ART_SELECTED_BACKDROP: f32 = 0.19;
+pub const ON_ART_SELECTED_VEIL: f32 = 0.31;
 pub const SMOKE_BACKDROP: f32 = 0.18;
 pub const HEADER_BACKDROP: f32 = 0.38;
 
@@ -170,15 +176,31 @@ pub fn on_art_veil() -> Color {
     FG.alpha(ON_ART_VEIL)
 }
 
-pub fn on_art_fill() -> Color {
-    let a = 1.0 - ON_ART_BACKDROP * (1.0 - ON_ART_VEIL);
-    let ink = srgb_decode(ON_ART_VEIL / a);
+fn veiled_art(backdrop: f32, veil: f32) -> Color {
+    let a = 1.0 - backdrop * (1.0 - veil);
+    let ink = srgb_decode(veil / a);
     Color {
         r: ink,
         g: ink,
         b: ink,
         a,
     }
+}
+
+pub fn on_art_fill() -> Color {
+    veiled_art(ON_ART_BACKDROP, ON_ART_VEIL)
+}
+
+pub fn on_art_selected_fill() -> Color {
+    veiled_art(ON_ART_SELECTED_BACKDROP, ON_ART_SELECTED_VEIL)
+}
+
+pub fn selected_dim_hover() -> Color {
+    BG.alpha(0.08)
+}
+
+pub fn selected_dim_pressed() -> Color {
+    BG.alpha(0.14)
 }
 
 pub fn on_art_hover() -> Color {
