@@ -89,15 +89,13 @@ internal static class GpuProfileService
                 if (!variant.Vrr && !legacy) return true;
                 if (driver.Plan(variant) is not { } plan) return false;
                 var exos = GsyncIds.Where(backup.Before.ContainsKey).ToList();
-                var caps = legacy ? new[] { GpuProfile.VSync, GpuProfile.FrameRateLimit, GpuProfile.FrameRateLimitSlider }.Where(backup.Before.ContainsKey).ToList() : [];
-                var asked = exos.Concat(caps).ToList();
+                var asked = exos.ToList();
                 var held = asked.Count == 0 ? new Dictionary<uint, uint?>() : driver.Read([.. asked.Union(GsyncIds.Where(plan.ContainsKey))]);
                 if (held is null) return false;
                 var untouched = variant.Vrr && exos.Count > 0 && exos.All(id => held.GetValueOrDefault(id) == 0u);
                 var writes = new Dictionary<uint, uint?>();
                 if (untouched)
                     foreach (var id in GsyncIds.Where(plan.ContainsKey)) writes[id] = plan[id];
-                foreach (var id in caps.Where(id => id == GpuProfile.VSync ? held.GetValueOrDefault(id) == SyncPolicy.VSyncOn : held.GetValueOrDefault(id) is not null)) writes[id] = null;
                 if (writes.Count > 0)
                 {
                     var ids = writes.Keys.Order().ToList();
@@ -112,7 +110,6 @@ internal static class GpuProfileService
                     }
                     backup = next;
                 }
-                if (caps.Count > 0) AppLog.Info("GPU profile: the V-Sync and frame cap of Exo's old G-SYNC profile are back to the driver's own.");
                 if (variant.Vrr && exos.Count > 0)
                     AppLog.Info(untouched ? "GPU profile: G-SYNC is on again." : "GPU profile: G-SYNC is not as Exo left it, so it stays as you have it.");
                 return SaveBackup(backup with { Policy = variant.Vrr ? SyncPolicyVersion : backup.Policy });
@@ -149,42 +146,46 @@ internal static class GpuProfileService
 
     internal static State ApplyWith(string? lowLatency, bool? vrr)
     {
-        lock (Gate)
+        (State state, bool sync, bool syncVrr, double refresh) pending;
+        lock (Gate) pending = ApplyLocked(lowLatency, vrr);
+        if (pending.sync) ApplyGameSync(App.Services.Library.PeekCachedLibrary(), pending.syncVrr, pending.refresh);
+        return pending.state;
+    }
+
+    private static (State State, bool Sync, bool Vrr, double Refresh) ApplyLocked(string? lowLatency, bool? vrr)
+    {
+        var vendor = GraphicsService.Vendor();
+        if (vendor == "amd")
+            return (Radeon(RadeonProfileService.Shared.Apply(MainScreen(vendor))) ?? ReadLocked() with { Ok = false, Message = "AMD's driver did not answer." }, false, false, 0);
+        if (vendor == "intel")
+            return (Intel(IntelProfileService.Shared.Apply(lowLatency ?? GpuProfile.LowLatencyOn), MainScreen(vendor)) ?? ReadLocked() with { Ok = false, Message = "Intel's driver did not answer." }, false, false, 0);
+        if (vendor != "nvidia") return (ReadLocked() with { Ok = false, Message = "Exo changes only NVIDIA, AMD and Intel driver settings." }, false, false, 0);
+        if (lowLatency is not null && GpuProfile.IsNvidiaLowLatencyChoice(lowLatency))
+            App.Services.Settings.UpdateProfile(s => s.NvidiaLowLatency = lowLatency);
+        if (vrr is { } gsync)
+            App.Services.Settings.UpdateProfile(s => s.NvidiaGsync = gsync);
+        var screen = MainScreen("nvidia");
+        var variant = NvidiaVariant(screen);
+        var (ok, message, writes, values, skipped, _) = Nvidia(variant);
+        if (!ok) return (ReadLocked() with { Ok = false, Message = message }, false, false, 0);
+        var ids = writes.Keys.Order().ToList();
+        var earlier = LoadBackup();
+        var policy = variant.Vrr ? SyncPolicyVersion : earlier?.Policy ?? 0;
+        if (!SaveBackup(new Backup(NvidiaProfiles.DriverVersion() ?? 0, GpuProfile.MergeBackup(earlier?.Before, values, ids), policy)))
+            return (ReadLocked() with { Ok = false, Message = "Exo could not save a backup, so it changed nothing." }, false, false, 0);
+        var written = NvidiaProfiles.Write(writes.OrderBy(write => write.Key).ToList(), ids);
+        if (!written.Ok)
         {
-            var vendor = GraphicsService.Vendor();
-            if (vendor == "amd")
-                return Radeon(RadeonProfileService.Shared.Apply(MainScreen(vendor))) ?? ReadLocked() with { Ok = false, Message = "AMD's driver did not answer." };
-            if (vendor == "intel")
-                return Intel(IntelProfileService.Shared.Apply(lowLatency ?? GpuProfile.LowLatencyOn), MainScreen(vendor)) ?? ReadLocked() with { Ok = false, Message = "Intel's driver did not answer." };
-            if (vendor != "nvidia") return ReadLocked() with { Ok = false, Message = "Exo changes only NVIDIA, AMD and Intel driver settings." };
-            if (lowLatency is not null && GpuProfile.IsNvidiaLowLatencyChoice(lowLatency))
-                App.Services.Settings.UpdateProfile(s => s.NvidiaLowLatency = lowLatency);
-            if (vrr is { } gsync)
-                App.Services.Settings.UpdateProfile(s => s.NvidiaGsync = gsync);
-            var screen = MainScreen("nvidia");
-            var variant = NvidiaVariant(screen);
-            var (ok, message, writes, values, skipped, _) = Nvidia(variant);
-            if (!ok) return ReadLocked() with { Ok = false, Message = message };
-            var ids = writes.Keys.Order().ToList();
-            var earlier = LoadBackup();
-            var policy = variant.Vrr ? SyncPolicyVersion : earlier?.Policy ?? 0;
-            if (!SaveBackup(new Backup(NvidiaProfiles.DriverVersion() ?? 0, GpuProfile.MergeBackup(earlier?.Before, values, ids), policy)))
-                return ReadLocked() with { Ok = false, Message = "Exo could not save a backup, so it changed nothing." };
-            var written = NvidiaProfiles.Write(writes.OrderBy(write => write.Key).ToList(), ids);
-            if (!written.Ok)
-            {
-                // One session, one save: nothing was written, so the backup goes back to what it was.
-                if (earlier is null) DeleteBackup(); else SaveBackup(earlier);
-                return ReadLocked() with { Ok = false, Message = written.Message };
-            }
-            // What the driver really took: the ids it does not list, and the ones it refused. Nothing else goes to Keep or the page.
-            var notTaken = skipped.Concat(written.Refused ?? []).Distinct().Order().ToList();
-            AppLog.Info($"GPU profile applied: series={Series()}; settings={ids.Count - (written.Refused?.Count ?? 0)}." +
-                (notTaken.Count > 0 ? $" Not in this driver: {string.Join(", ", notTaken.Select(id => $"0x{id:X8}"))}." : ""));
-            RememberNotTaken(notTaken);
-            GameSyncProfiles.Apply(App.Services.Library.PeekCachedLibrary(), variant.Vrr, GameSyncProfiles.TopRefresh(screen));
-            return ReadLocked();
+            // One session, one save: nothing was written, so the backup goes back to what it was.
+            if (earlier is null) DeleteBackup(); else SaveBackup(earlier);
+            return (ReadLocked() with { Ok = false, Message = written.Message }, false, false, 0);
         }
+        // What the driver really took: the ids it does not list, and the ones it refused. Nothing else goes to Keep or the page.
+        var notTaken = skipped.Concat(written.Refused ?? []).Distinct().Order().ToList();
+        AppLog.Info($"GPU profile applied: series={Series()}; settings={ids.Count - (written.Refused?.Count ?? 0)}." +
+            (notTaken.Count > 0 ? $" Not in this driver: {string.Join(", ", notTaken.Select(id => $"0x{id:X8}"))}." : ""));
+        RememberNotTaken(notTaken);
+        return (ReadLocked(), true, variant.Vrr, GameSyncProfiles.TopRefresh(screen));
     }
 
     /// <summary>
@@ -278,9 +279,19 @@ internal static class GpuProfileService
         {
             if (!HasBackup || GraphicsService.Vendor() != "nvidia") return;
             var screen = MainScreen("nvidia");
-            GameSyncProfiles.Apply(games, NvidiaVariant(screen).Vrr, GameSyncProfiles.TopRefresh(screen), onlyNew: true);
+            ApplyGameSync(games, NvidiaVariant(screen).Vrr, GameSyncProfiles.TopRefresh(screen), onlyNew: true);
         }
-        catch (Exception ex) { AppLog.Warn("Game sync for new games: " + ex.Message); }
+        catch (Exception ex) { AppLog.Warn("Game sync for new games: " + ex.GetType().Name); }
+    }
+
+    private static void ApplyGameSync(IReadOnlyList<Models.GameEntry> games, bool vrr, double refresh, bool onlyNew = false)
+    {
+        if (AntiCheatCheck.RunningProtectedGameName() is not null)
+        {
+            AppLog.Info("Game sync waits until the protected game closes.");
+            return;
+        }
+        GameSyncProfiles.Apply(games, vrr, refresh, onlyNew, running: id => MainWindow.RunningLibraryGames().ContainsKey(id));
     }
 
     /// <summary>

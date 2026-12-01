@@ -49,12 +49,13 @@ internal static class GameSyncProfiles
         }
     }
 
-    internal static void Apply(IEnumerable<GameEntry> games, bool vrr, double refresh, bool onlyNew = false, Func<GameEntry, AntiCheatCheck.Answer>? antiCheat = null)
+    internal static void Apply(IEnumerable<GameEntry> games, bool vrr, double refresh, bool onlyNew = false, Func<GameEntry, AntiCheatCheck.Answer>? antiCheat = null, Func<string, bool>? running = null)
     {
         if (!vrr || !NvidiaProfiles.GameProfilesUsable) return;
         antiCheat ??= AntiCheatCheck.Cached;
         foreach (var game in games.Where(game => game.Installed && !string.IsNullOrEmpty(game.Path)).ToList())
         {
+            if (running?.Invoke(game.Id) == true) continue;
             var answer = antiCheat(game);
             var facts = SyncPolicy.FactsFor(game, answer, hasProfile: false);
             var syncClass = SyncPolicy.Decide(facts);

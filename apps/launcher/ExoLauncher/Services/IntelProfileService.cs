@@ -130,7 +130,7 @@ internal sealed class IntelProfileService(IGpuDriver driver, string folder, Func
         }
     }
 
-    internal bool RetireFrameLimits(Func<string, string?> program, Func<string, int, string?> write)
+    internal bool RetireFrameLimits(Func<string, string?> program, Func<string, int, string?> write, Func<string, int?>? read = null)
     {
         lock (_gate)
         {
@@ -138,15 +138,26 @@ internal sealed class IntelProfileService(IGpuDriver driver, string folder, Func
             if (games.FrameLimit is not { } limits) return true;
             foreach (var gameId in limits.Keys.ToList())
             {
-                if (program(gameId) is not { } exe) continue;
-                var value = games.Restore.GetValueOrDefault(Keys.FrameLimit);
-                if (write(exe, value) is { } failed)
+                if (program(gameId) is not { } exe || !limits.TryGetValue(gameId, out var saved)) continue;
+                var live = read?.Invoke(exe);
+                if (live is null)
+                {
+                    AppLog.Info($"Intel frame limit of {gameId} stays for now: the current value could not be read.");
+                    continue;
+                }
+                if (live != saved)
+                {
+                    limits.Remove(gameId);
+                    AppLog.Info($"Intel frame limit of {gameId} was changed since Exo set it, so it stays.");
+                    continue;
+                }
+                if (write(exe, 0) is { } failed)
                 {
                     AppLog.Warn($"Intel frame limit of {gameId} stays for now: {failed}");
                     continue;
                 }
                 limits.Remove(gameId);
-                AppLog.Info($"Intel frame limit of {gameId} set back to {(value == 0 ? "off" : value.ToString(System.Globalization.CultureInfo.InvariantCulture) + " fps")}. Check it in Intel Graphics Software if you had one of your own.");
+                AppLog.Info($"Intel frame limit of {gameId} set back to off.");
             }
             if (limits.Count == 0) games.FrameLimit = null;
             return SaveGames(games) && games.FrameLimit is null;

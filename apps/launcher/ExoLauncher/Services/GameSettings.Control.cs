@@ -104,7 +104,7 @@ internal static partial class GameSettings
 
     internal static Profile ControlResonant(Pc pc) =>
         new("control-resonant", "CONTROL Resonant", ControlResonantConfig, file => ControlGroups(pc, file), ["CONTROLResonant"], Format: ParseControl, WindowMode: pc.Fullscreen ? Fullscreen : Borderless, WindowLines: ["m_eWindowMode"],
-            FrameGen: pc.Vendor != "nvidia" ? FrameGenKind.None : GpuProfile.NvidiaSeries(pc.Gpu ?? "") >= 40 ? FrameGenKind.DynamicMfg : FrameGenKind.Other);
+            FrameGen: pc.Vendor != "nvidia" ? FrameGenKind.None : GpuProfile.NvidiaSeries(pc.Gpu ?? "") >= 50 ? FrameGenKind.DynamicMfg : FrameGenKind.Other);
 
     /// <summary>Output height the file already has, else 1080.</summary>
     private static int ControlHeight(SettingsFile file) =>

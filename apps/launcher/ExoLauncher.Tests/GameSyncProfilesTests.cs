@@ -125,6 +125,17 @@ public sealed class GameSyncProfilesTests : IDisposable
     }
 
     [Fact]
+    public void AGameThatIsAlreadyRunningIsLeftForTheNextLaunch()
+    {
+        var (cs2, _) = CounterStrike();
+
+        GameSyncProfiles.Apply([cs2], vrr: true, 164, antiCheat: Clean, running: id => id == cs2.Id);
+
+        Assert.Empty(_driver.Writes);
+        Assert.False(File.Exists(GameSyncProfiles.StatePath));
+    }
+
+    [Fact]
     public void ValorantGetsOnlyTheAllowedDriverSettingsAndNoFileOfRiotsIsTouched()
     {
         var (valorant, exe) = Valorant();

@@ -17,7 +17,7 @@ internal static class SyncMigration
         Step("OptiScaler frame caps", () => new DlssSwapService().RetireDriverCaps(games, game => MainWindow.RunningLibraryGames().ContainsKey(game.Id)));
         Step("Intel frame limits", () => IntelProfileService.Shared.RetireFrameLimits(
             id => games.FirstOrDefault(game => game.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } game ? GameSyncProfiles.Program(game) : null,
-            IntelIgcl.WritePerAppFrameLimit));
+            IntelIgcl.WritePerAppFrameLimit, IntelIgcl.ReadPerAppFrameLimit));
         Step("competitive games", () =>
         {
             if (GpuProfileService.SyncMigrated) GpuProfileService.SyncNewGames(games);

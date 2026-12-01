@@ -303,6 +303,36 @@ internal static unsafe partial class IntelIgcl
         return status == Success ? Get(session, device, feature, valueType, key) : null;
     }
 
+    internal static int? ReadPerAppFrameLimit(string exeName)
+    {
+        if (string.IsNullOrWhiteSpace(exeName)) return null;
+        var clean = Path.GetFileName(exeName.Trim());
+        var nameBytes = System.Text.Encoding.UTF8.GetBytes(clean + "\0");
+        if (nameBytes.Length > sbyte.MaxValue) return null;
+        return WithSession<int?>("per-app frame limit read", session =>
+        {
+            var (device, _, _) = session.Main();
+            if (Capabilities(session, device) is not { } features || !features.TryGetValue(FeatureFrameLimit, out var f) || !f.PerApp)
+                return null;
+            fixed (byte* appPtr = nameBytes)
+            {
+                var custom = stackalloc byte[CustomBytes];
+                new Span<byte>(custom, CustomBytes).Clear();
+                var req = new FeatureGetSet
+                {
+                    Size = (uint)sizeof(FeatureGetSet),
+                    FeatureType = FeatureFrameLimit,
+                    ApplicationName = (nint)appPtr,
+                    ApplicationNameLength = (sbyte)(nameBytes.Length - 1),
+                    ValueType = f.ValueType,
+                };
+                return GetSet(session)(device, &req) == Success
+                    ? Decode(Keys.FrameLimit, f.ValueType, req, new ReadOnlySpan<byte>(custom, CustomBytes))
+                    : null;
+            }
+        });
+    }
+
     internal static string? WritePerAppFrameLimit(string exeName, int fps)
     {
         if (string.IsNullOrWhiteSpace(exeName)) return "No game executable path available for per-app Intel frame limit.";

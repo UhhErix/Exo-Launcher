@@ -26,10 +26,11 @@ public sealed class SyncPolicyTests
     }
 
     [Fact]
-    public void TheListThenTheAntiCheatClassThenTheProfileDecide()
+    public void TheListThenTheProfileDecideAndTheAntiCheatClassDoesNotUncap()
     {
         Assert.Equal(SyncClass.Uncapped, SyncPolicy.Decide(Facts("Counter-Strike 2", profile: true)));
-        Assert.Equal(SyncClass.Uncapped, SyncPolicy.Decide(Facts("Unlisted Arena", GameAntiCheatClass.CompetitivePvpOnline, profile: true)));
+        Assert.Equal(SyncClass.Synced, SyncPolicy.Decide(Facts("Unlisted Arena", GameAntiCheatClass.CompetitivePvpOnline, profile: true)));
+        Assert.Equal(SyncClass.Unclassified, SyncPolicy.Decide(Facts("Unlisted Arena", GameAntiCheatClass.CompetitivePvpOnline)));
         Assert.Equal(SyncClass.Synced, SyncPolicy.Decide(Facts("Hell is Us", profile: true)));
         Assert.Equal(SyncClass.Synced, SyncPolicy.Decide(Facts("Wuthering Waves", GameAntiCheatClass.OnlineNonCompetitivePve, profile: true)));
         Assert.Equal(SyncClass.Unclassified, SyncPolicy.Decide(Facts("Warframe", GameAntiCheatClass.OnlineNonCompetitivePve)));
@@ -45,11 +46,28 @@ public sealed class SyncPolicyTests
     }
 
     [Fact]
-    public void AnAntiCheatExoCannotNameIsNeverCapped()
+    public void AnAntiCheatExoCannotNameIsNotUncapped()
     {
         var game = new GameEntry { Id = "steam:999001", Title = "Unlisted Online", Store = StoreKind.Steam, Installed = true };
         var unknown = new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Unknown, [], "unknown");
-        Assert.Equal(SyncClass.Uncapped, SyncPolicy.Decide(SyncPolicy.FactsFor(game, unknown, hasProfile: true)));
+        var possiblyVac = new AntiCheatCheck.Answer(AntiCheatCheck.Kind.PossiblyVac, [AntiCheatCheck.PossiblyVacName], "steam");
+        Assert.Equal(SyncClass.Synced, SyncPolicy.Decide(SyncPolicy.FactsFor(game, unknown, hasProfile: true)));
+        Assert.Equal(SyncClass.Unclassified, SyncPolicy.Decide(SyncPolicy.FactsFor(game, possiblyVac, hasProfile: false)));
+    }
+
+    [Theory]
+    [InlineData("steam:1551360", "Forza Horizon 5")]
+    [InlineData("steam:1085660", "Destiny 2")]
+    [InlineData("steam:252490", "Rust")]
+    [InlineData("steam:381210", "Dead by Daylight")]
+    [InlineData("roblox:player", "Roblox")]
+    [InlineData("steam:3472040", "NBA 2K26")]
+    public void ACompetitiveClassThatIsNotOnTheUncappedListStaysCapped(string id, string title)
+    {
+        var game = new GameEntry { Id = id, Title = title, Store = StoreKind.Steam, Installed = true };
+        var found = new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Found, ["Easy Anti-Cheat"], "files");
+        Assert.Equal(SyncClass.Unclassified, SyncPolicy.Decide(SyncPolicy.FactsFor(game, found, hasProfile: false)));
+        Assert.Equal(SyncClass.Synced, SyncPolicy.Decide(SyncPolicy.FactsFor(game, found, hasProfile: true)));
     }
 
     [Theory]
@@ -173,6 +191,7 @@ public sealed class SyncPolicyTests
     [Theory]
     [InlineData("NVIDIA GeForce RTX 5080", 61663u, false)]
     [InlineData("NVIDIA GeForce RTX 5080", 62140u, true)]
+    [InlineData("NVIDIA GeForce RTX 4070", 62140u, false)]
     [InlineData("NVIDIA GeForce RTX 3070", 62140u, false)]
     public void ControlResonantsFrameGenerationDecidesItsSyncedValues(string gpu, uint driver, bool synced)
     {

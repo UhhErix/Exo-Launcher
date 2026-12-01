@@ -28,7 +28,6 @@ internal static class SyncPolicy
         OverrideSynced => SyncClass.Synced,
         OverrideLeaveAlone => SyncClass.Unclassified,
         _ when UncappedGames.Lists(facts.GameId, facts.Title, facts.SteamTags) => SyncClass.Uncapped,
-        _ when facts.AntiCheat == GameAntiCheatClass.CompetitivePvpOnline => SyncClass.Uncapped,
         _ when facts.HasProfile => SyncClass.Synced,
         _ => SyncClass.Unclassified,
     };

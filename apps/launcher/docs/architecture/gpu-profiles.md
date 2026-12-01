@@ -22,12 +22,11 @@ The stored choice `NvidiaGsync = false` (the bridge's `vrr` parameter) counts as
 Each game has one class (`Services/SyncPolicy.cs`, a pure function):
 
 1. The player's choice for the game, where one is passed in (`uncapped`, `synced`, `leave alone`). No setting stores one today.
-2. Else uncapped when the title is on the uncapped list (`Services/UncappedGames.cs`: store ids, title keys, the Call of Duty, Battlefield and Rainbow Six series, and Steam's competitive tags unless Singleplayer, Story Rich or MMORPG is voted higher). Fluid Motion Frames reads the same list.
-3. Else uncapped when its anti-cheat class is competitive, which includes an anti-cheat Exo cannot name.
-4. Else synced when Exo has a researched Optimize profile for it (the generic Unreal HDR profile does not count).
-5. Else unclassified: no per-game sync value and no cap.
+2. Else uncapped when the title is on the uncapped list (`Services/UncappedGames.cs`: store ids, title keys, the Call of Duty, Battlefield and Rainbow Six series, and Steam's competitive tags unless Singleplayer, Story Rich or MMORPG is voted higher). Fluid Motion Frames reads the same list. The anti-cheat class does not uncap a game by itself: Forza Horizon 5, Destiny 2, Rust, Dead by Daylight, Roblox, NBA 2K and a game whose anti-cheat Exo cannot name stay off that list.
+3. Else synced when Exo has a researched Optimize profile for it (the generic Unreal HDR profile does not count).
+4. Else unclassified: no per-game sync value and no cap.
 
-R is the main screen's highest refresh rate, rounded down, whichever screen the game runs on. Without a variable refresh screen no class writes anything. A game optimized by an earlier version can keep reading Applied without these values until Optimize is pressed again.
+R is the main screen's highest refresh rate, rounded down. The screen a game runs on is not read. Without a variable refresh screen no class writes anything. A game optimized by an earlier version can keep reading Applied without these values until Optimize is pressed again.
 
 | Per-game setting | Synced | Uncapped | Unclassified |
 | --- | --- | --- | --- |

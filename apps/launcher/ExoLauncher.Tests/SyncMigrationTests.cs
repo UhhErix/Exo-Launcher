@@ -147,7 +147,7 @@ public sealed class SyncMigrationTests : IDisposable
     }
 
     [Fact]
-    public void TheOldGsyncProfilesVSyncAndCapGoBackToTheDriversOwn()
+    public void APlayerSetVSyncAndCapOnTheOldGsyncProfileStay()
     {
         OldBackup("""{"0x00A879CF":null,"0x10835002":null}""", "\"gsync\":true,");
         var global = new Global();
@@ -156,8 +156,10 @@ public sealed class SyncMigrationTests : IDisposable
 
         Assert.True(GpuProfileService.MigrateSync(global.Driver));
 
-        Assert.Null(global.Held[VSync]);
-        Assert.Null(global.Held[Cap]);
+        Assert.Equal(VSyncOn, global.Held[VSync]);
+        Assert.Equal(157u, global.Held[Cap]);
+        Assert.DoesNotContain(VSync, global.Written);
+        Assert.DoesNotContain(Cap, global.Written);
         Assert.False(GpuProfileService.WasGsync(File.ReadAllText(Backup)));
     }
 
@@ -446,9 +448,22 @@ public sealed class SyncMigrationTests : IDisposable
             written.Add((exe, fps));
             return null;
         }
-        Assert.False(intel.RetireFrameLimits(id => id == "steam:1" ? "one.exe" : null, Write));
-        Assert.True(intel.RetireFrameLimits(id => "two.exe", Write));
-        Assert.True(intel.RetireFrameLimits(id => "two.exe", Write));
+        Assert.False(intel.RetireFrameLimits(id => id == "steam:1" ? "one.exe" : null, Write, exe => exe == "one.exe" ? 60 : null));
+        Assert.True(intel.RetireFrameLimits(id => "two.exe", Write, _ => 90));
+        Assert.True(intel.RetireFrameLimits(id => "two.exe", Write, _ => 90));
         Assert.Equal([("one.exe", 0), ("two.exe", 0)], written);
+    }
+
+    [Fact]
+    public void AnIntelLimitThePlayerChangedAfterExoIsLeftAlone()
+    {
+        File.WriteAllText(Path.Combine(_data, "intel-games.json"), """{"frameLimit":{"steam:1":60},"restore":{}}""");
+        var intel = new IntelProfileService(new Vendor([]), _data, () => true, () => false);
+        var written = new List<int>();
+
+        Assert.True(intel.RetireFrameLimits(_ => "one.exe", (_, fps) => { written.Add(fps); return null; }, _ => 144));
+
+        Assert.Empty(written);
+        Assert.False(File.ReadAllText(Path.Combine(_data, "intel-games.json")).Contains("steam:1", StringComparison.Ordinal));
     }
 }
