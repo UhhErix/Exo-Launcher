@@ -200,6 +200,17 @@ internal static partial class GpuProfile
     internal static IReadOnlyDictionary<uint, uint?> Nvidia(Variant variant, long cacheDriveFreeGb, IReadOnlySet<uint> known, IReadOnlyDictionary<uint, uint?> current) =>
         NvidiaPlan(variant, cacheDriveFreeGb, known).Writes;
 
+    internal static bool VrrStaysOn(Variant variant)
+    {
+        var values = Rules.Where(rule => rule.Id is GsyncFeature or GsyncGlobalMode or GsyncAppMode or VrrControl)
+            .Where(rule => rule.Touches?.Invoke(variant) != false)
+            .ToDictionary(rule => rule.Id, rule => rule.Value(variant));
+        return values.GetValueOrDefault(GsyncFeature) == 1u
+            && values.GetValueOrDefault(VrrControl) == 1u
+            && values.GetValueOrDefault(GsyncGlobalMode) is 1u or 2u
+            && values.GetValueOrDefault(GsyncAppMode) is 1u or 2u;
+    }
+
     /// <summary>
     /// One feature the page names, as this driver really has it: <c>on</c> (every id it needs was written and reads back
     /// what Exo set), <c>off</c> (the driver holds something else), or <c>unavailable</c> (an id it needs was skipped

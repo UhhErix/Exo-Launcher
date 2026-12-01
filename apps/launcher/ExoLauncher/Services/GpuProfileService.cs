@@ -210,6 +210,8 @@ internal static class GpuProfileService
         return new GpuProfile.Variant(Series(), Vrr: false, LowLatency: latency);
     }
 
+    internal static bool VrrStaysOn() => GpuProfile.VrrStaysOn(NvidiaVariant(MainScreen("nvidia")));
+
     /// <summary>
     /// The profile's status over the writes the driver took: an id this driver skipped or refused never holds what Exo set,
     /// so counting it would read "changed" for ever and every put back would "fail".

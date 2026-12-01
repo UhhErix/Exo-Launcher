@@ -1,3 +1,5 @@
+using System.Text.Json;
+using ExoLauncher.Helpers;
 using ExoLauncher.Services;
 using Microsoft.Win32;
 using static ExoLauncher.Services.SystemTuning;
@@ -83,6 +85,8 @@ public sealed class SystemTuningTests : IDisposable
         public IReadOnlyList<string> HvciRequiringGames() => HvciGames;
         public List<string> NvidiaKeys { get; } = [];
         public IReadOnlyList<string> NvidiaDisplayClassKeys() => NvidiaKeys;
+        public bool VrrOn { get; set; }
+        public bool VrrStaysOn() => VrrOn;
         public List<string> AmdKeys { get; } = [];
         public IReadOnlyList<string> AmdDisplayClassKeys() => AmdKeys;
         public List<string> UsbHubKeys { get; } = [];
@@ -878,6 +882,7 @@ public sealed class SystemTuningTests : IDisposable
     {
         var adapter = $@"{DisplayClassRoot}\0000";
         _system.NvidiaKeys.Add(adapter);
+        _system.VrrOn = true;
         _system.Dwords[(adapter, VrrFrameSplitBehavior)] = unchecked((int)0x80000055u);
         _system.OnRun = lines => _system.Take(lines);
 
@@ -904,6 +909,52 @@ public sealed class SystemTuningTests : IDisposable
         Assert.Equal(VrrLfcLowestMultiplier, _system.Dwords[(adapter, VrrFrameSplitBehavior)]);
         Assert.Null(await Make().TurnOffAsync(VrrLfcKey));
         Assert.False(_system.Dwords.ContainsKey((adapter, VrrFrameSplitBehavior)));
+    }
+
+    [Fact]
+    public async Task Vrr_lfc_is_skipped_when_the_profile_turns_vrr_off()
+    {
+        var adapter = $@"{DisplayClassRoot}\0000";
+        _system.NvidiaKeys.Add(adapter);
+        _system.Dwords[(adapter, VrrFrameSplitBehavior)] = unchecked((int)0x80000055u);
+
+        Assert.DoesNotContain(Make().Read().Items, i => i.Key == VrrLfcKey);
+        Assert.Null(await Make().ApplyAsync());
+        Assert.DoesNotContain(_system.Runs.SelectMany(run => run), line => line.Contains(VrrFrameSplitBehavior, StringComparison.Ordinal));
+        Assert.Equal(unchecked((int)0x80000055u), _system.Dwords[(adapter, VrrFrameSplitBehavior)]);
+    }
+
+    [Fact]
+    public async Task Vrr_lfc_written_by_an_earlier_version_still_undoes_when_vrr_is_off()
+    {
+        var valued = $@"{DisplayClassRoot}\0000";
+        var absent = $@"{DisplayClassRoot}\0001";
+        _system.NvidiaKeys.Add(valued);
+        _system.NvidiaKeys.Add(absent);
+        _system.Dwords[(valued, VrrFrameSplitBehavior)] = VrrLfcLowestMultiplier;
+        _system.Dwords[(absent, VrrFrameSplitBehavior)] = VrrLfcLowestMultiplier;
+        _system.OnRun = lines => _system.Take(lines);
+        File.WriteAllText(SavedPath, JsonSerializer.Serialize(new Saved(
+            [],
+            new Dictionary<string, Was> { [VrrLfcKey] = new(Strings: [$"{valued}=0x80000000", $"{absent}=absent"]) },
+            new Dictionary<string, DateTimeOffset>(),
+            [])));
+
+        var item = Make().Read().Items.Single(i => i.Key == VrrLfcKey);
+        Assert.True(item.On);
+        Assert.True(item.CanUndo);
+
+        Assert.Null(await Make().ApplyAsync([VrrLfcKey]));
+        Assert.Empty(_system.Runs);
+
+        Assert.Null(await Make().TurnOffAsync(VrrLfcKey));
+        Assert.Equal(unchecked((int)0x80000000u), _system.Dwords[(valued, VrrFrameSplitBehavior)]);
+        Assert.False(_system.Dwords.ContainsKey((absent, VrrFrameSplitBehavior)));
+        var undone = Make().Read().Items.Single(i => i.Key == VrrLfcKey);
+        Assert.False(undone.CanUndo);
+        Assert.True(undone.Off);
+        _system.BootAt = _now.AddMinutes(5);
+        Assert.DoesNotContain(Make().Read().Items, i => i.Key == VrrLfcKey);
     }
 
     [Fact]
