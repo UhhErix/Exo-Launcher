@@ -31,7 +31,7 @@ use exo_rpc::{
 pub const STAGES: usize = 6;
 pub const STAGE_TITLES: [&str; STAGES] = [
     "Welcome",
-    "Accounts & stores",
+    "Accounts and stores",
     "Devices",
     "PC defaults",
     "Live tour",
@@ -1469,7 +1469,7 @@ fn accounts(s: &AppState) -> El {
                     stick_bottom: false,
                 })
                 .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
-                .child(text("Accounts & stores").font(type_page_title()).color(FG))
+                .child(text("Accounts and stores").font(type_page_title()).color(FG))
                 .child(
                     text("Exo reads each store’s library from this PC. Sign-ins happen only when you press their button.")
                         .font(type_body())
@@ -1756,7 +1756,7 @@ fn pc_cards(s: &AppState) -> El {
         .unwrap_or_else(|| "Checking network".into());
     let net = spec_card(
         "setup-card-net",
-        "Network & Windows",
+        "Network and Windows",
         net_name,
         about
             .network_mbps
@@ -2101,7 +2101,7 @@ fn done(s: &AppState, scale: f32) -> El {
                 .w_full()
                 .gap(24.0)
                 .child(done_fact(
-                    "Stores & library",
+                    "Stores and library",
                     format!(
                         "{} · {}",
                         count_word(stores_count(s), "store", "stores"),

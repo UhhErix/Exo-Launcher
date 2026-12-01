@@ -1443,7 +1443,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::LibrarySort),
     );
 
-    let more = ToolPill::new("all-games-more-btn", "More", icon_more_horiz(16.0, FG))
+    let more = IconBtn::quiet("all-games-more-btn", "More", icon_more_horiz(16.0, FG))
         .expanded(s.library_more_open)
         .on_press(|s: &mut AppState| {
             let next = !s.library_more_open;
@@ -1451,7 +1451,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
             s.library_more_open = next;
         });
 
-    let add = ToolPill::new("all-games-add-btn", "Add a game", icon_plus(16.0, FG))
+    let add = IconBtn::quiet("all-games-add-btn", "Add a game", icon_plus(16.0, FG))
         .expanded(s.library_add_open)
         .on_press(|s: &mut AppState| s.toggle_library_add());
 

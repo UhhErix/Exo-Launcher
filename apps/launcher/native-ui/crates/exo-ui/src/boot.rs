@@ -133,7 +133,7 @@ impl DriverInstall {
             }
             (DriverInstallKind::Chipset, DriverInstallPhase::Waiting) => "Waiting to install",
             (DriverInstallKind::Chipset, DriverInstallPhase::Installing) => {
-                "Installing the CPU & chipset drivers"
+                "Installing the CPU and chipset drivers"
             }
             (DriverInstallKind::Chipset, DriverInstallPhase::Reloading) => {
                 "Applying chipset updates"
@@ -810,7 +810,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
         let title = if !named.is_empty() {
             named
         } else if install.kind == DriverInstallKind::Chipset {
-            "CPU & chipset drivers".into()
+            "CPU and chipset drivers".into()
         } else {
             "Graphics driver".into()
         };
