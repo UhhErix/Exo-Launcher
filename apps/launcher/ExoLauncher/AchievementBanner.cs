@@ -20,7 +20,7 @@ internal static class AchievementBanner
 {
     /// <summary>The window's smallest size, in the page's pixels; it grows with a taller card (banner.html reports its height).</summary>
     private const int Width = 480, Height = 176;
-    private const int RoomAroundCard = 48, TallestCard = 4096;
+    private const int RoomAroundCard = 58, TallestCard = 4096;
     private static Overlay? _overlay;
     private static Task<Overlay>? _creating;
     private static Timer? _close, _wait;

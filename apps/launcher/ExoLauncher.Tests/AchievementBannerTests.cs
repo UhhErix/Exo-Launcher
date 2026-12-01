@@ -145,16 +145,16 @@ public sealed class AchievementBannerTests
     [Theory]
     [InlineData(0, 176)]
     [InlineData(96, 176)]
-    [InlineData(128, 176)]
-    [InlineData(129, 177)]
-    [InlineData(262.4, 311)]
-    [InlineData(1e9, 4144)]
+    [InlineData(118, 176)]
+    [InlineData(119, 177)]
+    [InlineData(262.4, 321)]
+    [InlineData(1e9, 4154)]
     public void The_window_grows_with_a_taller_card(double card, int height) => Assert.Equal(height, AchievementBanner.WindowHeight(card));
 
     [Theory]
-    [InlineData(1.0, 720, 480, 308)]
-    [InlineData(1.25, 660, 600, 385)]
-    [InlineData(1.5, 600, 720, 462)]
+    [InlineData(1.0, 720, 480, 318)]
+    [InlineData(1.25, 660, 600, 398)]
+    [InlineData(1.5, 600, 720, 477)]
     public void A_tall_card_fits_top_centre_of_the_games_screen_at_every_scale(double scale, int x, int width, int height)
     {
         var screen = new GameScreen.Rect(0, 0, 1920, 1080);
@@ -209,6 +209,16 @@ public sealed class AchievementBannerTests
         var rule = BannerPage().Split('\n').Single(line => line.TrimStart().StartsWith(selector + " {", StringComparison.Ordinal));
         foreach (var cut in (string[])["line-clamp", "ellipsis", "nowrap", "hidden"]) Assert.DoesNotContain(cut, rule, StringComparison.Ordinal);
         Assert.Contains("overflow-wrap: anywhere", rule, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Banner_page_leaves_room_above_the_card_for_the_highest_start_of_its_entrance()
+    {
+        var page = BannerPage();
+        var above = int.Parse(System.Text.RegularExpressions.Regex.Match(page, @"padding-top: (\d+)px").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var highest = System.Text.RegularExpressions.Regex.Matches(page, @"translate: 0 -(\d+)px")
+            .Max(match => int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.True(above >= highest + 2, $"{above} px above the card, an entrance starts {highest} px higher");
     }
 
     [Fact]
