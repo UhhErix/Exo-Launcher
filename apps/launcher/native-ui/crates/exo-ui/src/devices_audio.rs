@@ -755,7 +755,6 @@ impl AppState {
                 lasting: true,
                 action: Some(NoticeActionSpec {
                     label: "Turn on again".into(),
-                    primary: true,
                     danger: false,
                     busy: false,
                     confirm: None,

@@ -3,15 +3,15 @@ use crate::settings_state::{
 };
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, DISABLED_ALPHA, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
-    MOTION_IN, MOTION_OUT, PAGE_X, PRIMARY_FG, RADIUS_SMALL, TOP_BAR_H, bad, control_fill,
-    fg_secondary, floating_panel, focus_ring_color, hairline, icon_check, icon_close,
-    modal_card_transition, scaled, scrim_fill, switch_pill, type_body, type_control, type_detail,
-    type_mono, type_title,
+    Btn, CONTROL_GAP, CONTROL_H_COMPACT, DISABLED_ALPHA, FG, MOTION_IN, MOTION_OUT, PAGE_X,
+    PRESS_SCALE, PRIMARY_FG, RADIUS_SMALL, SHEET_BODY_PAD_Y, SHEET_HEAD_BOTTOM, SHEET_HEAD_X,
+    SHEET_W, Switch, TOP_BAR_H, bad, close_group, divider, fg_secondary, fg_tertiary, focus_rings,
+    hover_fill, icon_check, modal_host, pressed_fill, scaled, sheet_header, text_field, type_body,
+    type_control, type_detail, type_mono, type_row_title,
 };
 use rune::{
-    Cursor, El, Key, ScrollFade, ScrollSpec, SpringPair, Transition, col, edit_access, el, row,
-    text, text_input,
+    Cursor, El, Key, ScrollFade, ScrollSpec, SpringPair, Transition, col, edit_access, row, text,
+    text_input,
 };
 
 fn report_modal_bounds(s: &AppState) -> (f32, f32) {
@@ -25,10 +25,11 @@ fn report_modal_bounds(s: &AppState) -> (f32, f32) {
     } else {
         f32::MAX
     };
-    (scaled(560.0).min(w_room), scaled(720.0).min(h_room))
+    (scaled(SHEET_W).min(w_room), scaled(720.0).min(h_room))
 }
 
 pub fn layers(s: &AppState) -> Vec<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let sent = matches!(s.wp4.report_phase, ReportPhase::Sent(_));
     let sending = matches!(s.wp4.report_phase, ReportPhase::Sending);
     let version = s.settings.app_version.as_deref().or_else(|| {
@@ -81,15 +82,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
             false
         });
 
-    let msg_box = col()
-        .w_full()
-        .px(12.0)
-        .py(10.0)
-        .cursor(Cursor::Text)
-        .radius(RADIUS_SMALL)
-        .fill(control_fill())
-        .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .child(msg_input);
+    let msg_box = text_field(msg_input.py(10.0));
 
     let attach = s.wp4.report_attach_logs;
     let showing = s.wp4.report_showing_excerpt;
@@ -98,18 +91,18 @@ pub fn layers(s: &AppState) -> Vec<El> {
     } else {
         "Show what’s sent"
     };
-    let toggle_link = {
+    let toggle = {
         let base = row()
             .key("report-toggle-preview")
             .role("button")
             .label(toggle_label)
-            .h(exo_kit::CONTROL_H_COMPACT)
-            .pl(0.0)
-            .pr(8.0)
+            .expanded(showing && attach)
+            .disabled(!attach)
+            .min_h(CONTROL_H_COMPACT)
+            .pr(10.0)
             .center_y()
             .radius(RADIUS_SMALL)
             .focusable(attach)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .cursor(if attach {
                 Cursor::Pointer
             } else {
@@ -123,45 +116,25 @@ pub fn layers(s: &AppState) -> Vec<El> {
                     .color(fg_secondary()),
             );
         if attach {
-            base.hit()
-                .press_on_down()
-                .press_scale(exo_kit::PRESS_SCALE)
-                .hover(exo_kit::hover_fill())
-                .press(exo_kit::pressed_fill())
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .motion(MOTION_OUT)
-                .on_press(|s: &mut AppState| {
-                    if s.wp4.report_attach_logs {
-                        s.wp4.report_showing_excerpt = !s.wp4.report_showing_excerpt;
-                    }
-                })
+            focus_rings(
+                base.hit()
+                    .press_on_down()
+                    .press_scale(PRESS_SCALE)
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
+                    .on_press(|s: &mut AppState| {
+                        if s.wp4.report_attach_logs {
+                            s.wp4.report_showing_excerpt = !s.wp4.report_showing_excerpt;
+                        }
+                    }),
+                RADIUS_SMALL,
+            )
         } else {
             base
         }
     };
-
-    let attach_switch = {
-        let sw = switch_pill("report-attach-logs", "Attach logs", attach)
-            .disabled(sent)
-            .focusable(!sent)
-            .cursor(if sent {
-                Cursor::NotAllowed
-            } else {
-                Cursor::Pointer
-            })
-            .opacity(if sent { DISABLED_ALPHA } else { 1.0 });
-        if sent {
-            sw
-        } else {
-            sw.on_press(move |s: &mut AppState| {
-                s.wp4.report_attach_logs = !attach;
-                if !s.wp4.report_attach_logs {
-                    s.wp4.report_showing_excerpt = false;
-                }
-            })
-        }
-    };
-
     let attach_row = col()
         .w_full()
         .gap(4.0)
@@ -175,17 +148,26 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 .child(
                     text("Attach logs")
                         .key("report-attach-label")
-                        .font(type_control())
+                        .font(type_row_title())
                         .color(FG),
                 )
-                .child(attach_switch),
+                .child(
+                    Switch::new("report-attach-logs", "Attach logs", attach)
+                        .disabled(sent)
+                        .on_press(move |s: &mut AppState| {
+                            s.wp4.report_attach_logs = !attach;
+                            if !s.wp4.report_attach_logs {
+                                s.wp4.report_showing_excerpt = false;
+                            }
+                        }),
+                ),
         )
         .child(
             row()
                 .key("report-show-logs-row")
                 .w_full()
                 .items_start()
-                .child(toggle_link),
+                .child(toggle),
         );
 
     let contact_input = text_input(&s.wp4.report_contact, type_body())
@@ -209,57 +191,14 @@ pub fn layers(s: &AppState) -> Vec<El> {
             }
         });
 
-    let contact_box = row()
-        .w_full()
-        .h(38.0)
-        .px(12.0)
-        .center_y()
-        .cursor(Cursor::Text)
-        .radius(RADIUS_SMALL)
-        .fill(control_fill())
-        .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .child(contact_input);
-
-    let (card_w, card_max_h) = report_modal_bounds(s);
-    let content_max_h = (card_max_h - 68.0).max(160.0);
-
-    let mut content = col()
-        .key("report-content-scroll")
-        .w_full()
-        .min_h(0.0)
-        .max_h(content_max_h)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
-        .px(22.0)
-        .py(20.0)
-        .gap(14.0)
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .gap(12.0)
-                .child(text("Report a problem").font(type_title()).color(FG))
-                .child(
-                    IconBtn::plain(
-                        "report-close",
-                        "Close dialog",
-                        icon_close(15.0, fg_secondary()),
-                    )
-                    .compact()
-                    .on_press(|s: &mut AppState| s.wp4_close_report()),
-                ),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(6.0)
-                .child(text("What happened?").font(type_control()).color(FG))
-                .child(msg_box),
-        )
-        .child(attach_row);
+    let mut content = vec![
+        col()
+            .w_full()
+            .gap(8.0)
+            .child(text("What happened?").font(type_row_title()).color(FG))
+            .child(msg_box),
+        attach_row,
+    ];
 
     if showing && attach {
         let preview_text = match s.wp4.report_excerpt.as_deref() {
@@ -272,48 +211,59 @@ pub fn layers(s: &AppState) -> Vec<El> {
             Transition::opacity(),
         )
         .springs(SpringPair::new(MOTION_IN, MOTION_OUT));
-        content = content.child(
+        content.push(
             col()
                 .key("report-log-preview")
                 .w_full()
-                .max_h(160.0)
-                .padding(10.0)
-                .radius(RADIUS_SMALL)
-                .continuous_corners()
-                .fill(BG)
                 .transition(preview_transition)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .scroll_fade(ScrollFade::strength(10.0).with_end(ScrollFade::strength(14.0)))
+                .child(divider())
                 .child(
-                    text(preview_text.to_string())
-                        .font(type_mono())
-                        .color(fg_secondary())
-                        .wrap(),
-                ),
+                    col()
+                        .key("report-log-scroll")
+                        .w_full()
+                        .max_h(160.0)
+                        .py(10.0)
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .scroll_fade(
+                            ScrollFade::strength(10.0).with_end(ScrollFade::strength(14.0)),
+                        )
+                        .child(
+                            text(preview_text.to_string())
+                                .font(type_mono())
+                                .color(fg_secondary())
+                                .w_full()
+                                .wrap_anywhere(),
+                        ),
+                )
+                .child(divider()),
         );
     }
 
-    content = content
-        .child(
-            col()
-                .w_full()
-                .gap(6.0)
-                .child(text("Contact (optional)").font(type_control()).color(FG))
-                .child(contact_box),
-        )
-        .child(
-            text(
-                "Send goes privately to Exo’s team. Open on GitHub posts in public, without logs.",
-            )
+    content.push(
+        col()
+            .w_full()
+            .gap(8.0)
+            .child(text("Contact (optional)").font(type_row_title()).color(FG))
+            .child(text_field(contact_input)),
+    );
+    content.push(
+        text("Send goes privately to Exo’s team. Open on GitHub posts in public, without logs.")
             .font(type_detail())
-            .color(fg_secondary())
+            .color(fg_tertiary())
+            .w_full()
             .wrap(),
-        );
+    );
 
     if let Some(ref err) = s.wp4.report_error {
-        content = content.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
+        content.push(
+            text(err.clone())
+                .font(type_detail())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
     }
 
     let gh_url = bug_report_url(version, &s.wp4.report_message.text);
@@ -328,7 +278,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     let send_btn = match &s.wp4.report_phase {
         ReportPhase::Sent(words) => Btn::primary("report-send", words)
-            .icon(icon_check(14.0, PRIMARY_FG))
+            .icon(icon_check(16.0, PRIMARY_FG))
             .disabled(true)
             .build(),
         ReportPhase::Sending => Btn::primary("report-send", "Sending…").busy(true).build(),
@@ -339,36 +289,43 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     let footer = row()
         .w_full()
-        .px(22.0)
-        .py(14.0)
+        .px(SHEET_HEAD_X)
+        .py(SHEET_HEAD_BOTTOM)
         .justify_between()
         .center_y()
-        .gap(8.0)
+        .gap(CONTROL_GAP)
         .child(github_btn)
-        .child(row().gap(8.0).center_y().child(cancel_btn).child(send_btn));
+        .child(
+            row()
+                .gap(CONTROL_GAP)
+                .center_y()
+                .child(cancel_btn)
+                .child(send_btn),
+        );
 
-    let card = floating_panel("report-problem-modal", card_w)
-        .max_h(card_max_h)
-        .role("dialog")
+    let (card_w, card_max_h) = report_modal_bounds(s);
+    vec![
+        modal_host("report-problem-modal", |s: &mut AppState| {
+            s.wp4_close_report()
+        })
         .label("Report a problem")
-        .motion(MOTION_IN)
-        .transition(modal_card_transition())
-        .modal(true, |s: &mut AppState| s.wp4_close_report())
-        .modal_live(["top-bar"])
-        .modal_scrim(scrim_fill())
-        .child(content.exo_scroll_bar())
-        .child(el().w_full().h(1.0).fill(hairline()))
-        .child(footer);
-
-    let host = col()
-        .key("report-modal-host")
-        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
-        .padding(PAGE_X)
-        .center()
-        .transition(Transition::none())
-        .child(card);
-
-    vec![host]
+        .width(card_w)
+        .max_h(card_max_h)
+        .header(sheet_header(
+            "Report a problem",
+            None,
+            vec![close_group(
+                "report-close",
+                "Close dialog",
+                |s: &mut AppState| s.wp4_close_report(),
+            )],
+        ))
+        .footer(footer)
+        .body_padding(SHEET_HEAD_X, SHEET_BODY_PAD_Y)
+        .body_gap(16.0)
+        .children(content)
+        .build(),
+    ]
 }
 
 #[cfg(test)]

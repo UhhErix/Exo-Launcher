@@ -2,17 +2,18 @@ use crate::pc_state::SettingsSection;
 use crate::shell::room_icon;
 use crate::state::{AppState, PaletteItem, PaletteTarget, Room};
 use exo_kit::{
-    ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, IconBtn, MOTION_IN, MOTION_OUT,
-    Material, PAGE_X, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT, fg_secondary,
-    focus_ring_color, hairline, hover_fill, icon_chat, icon_close, icon_download, icon_gamepad,
-    icon_key, icon_minimize, icon_music, icon_pause, icon_play, icon_refresh, icon_search,
-    icon_server, icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles, material,
-    pressed_fill, scale_enter, scaled, scrim_fill, type_body, type_control, type_detail,
+    ExoScrollBar, FG, Ground, IconBtn, MENU_PAD, MENU_ROW_H, MOTION_IN, MOTION_OUT, PAGE_X,
+    PALETTE_MAX_H, PALETTE_QUERY_H, PALETTE_TOP_GAP, PALETTE_W, RADIUS_MENU_ROW, ROW_PRESS_SCALE,
+    TOP_BAR_H, fg_secondary, fg_tertiary, focus_rings, icon_chat, icon_close, icon_download,
+    icon_gamepad, icon_key, icon_minimize, icon_music, icon_pause, icon_play, icon_refresh,
+    icon_search, icon_server, icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles,
+    menu_hint, menu_section_label, palette_art, palette_row, palette_sheet, palette_tile,
+    pressed_fill, scale_enter, scaled, scrim_fill, type_body, type_detail,
 };
 use exo_rpc::{DiscordChannels, DiscordHome};
 use rune::{
-    Cursor, El, Key, KeyEvent, ScrollFade, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx,
-    Vec2, col, edit_access, el, row, text, text_input,
+    Cursor, El, Key, KeyEvent, ScrollFade, ScrollSpec, SpringPair, Transition, Tx, Vec2, col,
+    edit_access, el, row, text, text_input,
 };
 use serde_json::json;
 
@@ -461,11 +462,21 @@ fn game_cover_icon(s: &AppState, target: &PaletteTarget, scale: f32) -> Option<E
     };
     let game = s.games.iter().find(|g| &g.id == id)?;
     let cover = s.cover_image(game, scale)?;
+    Some(palette_art(cover.pixels()))
+}
+
+fn game_state_words(s: &AppState, target: &PaletteTarget) -> Option<String> {
+    let PaletteTarget::OpenGame(id) = target else {
+        return None;
+    };
+    let game = s.games.iter().find(|g| &g.id == id)?;
     Some(
-        el().size(scaled(20.0), scaled(28.0))
-            .radius(4.0)
-            .clip_rounded(4.0)
-            .pixels_fit(cover.pixels(), SurfaceFit::Fill),
+        if game.installed {
+            "Installed"
+        } else {
+            "Not installed"
+        }
+        .to_string(),
     )
 }
 
@@ -475,63 +486,39 @@ fn focused_palette_index(items: &[PaletteItem], focused: Option<&str>) -> Option
     items.iter().position(|item| item.id == id)
 }
 
-fn palette_row(item: PaletteItem, index: usize, selected: bool, cover: Option<El>) -> El {
+fn result_row(
+    item: PaletteItem,
+    index: usize,
+    selected: bool,
+    cover: Option<El>,
+    state: Option<String>,
+) -> El {
     let target = item.target.clone();
-    let icon = cover.unwrap_or_else(|| palette_icon(&target));
-    let label = match item.detail {
+    let leading = cover.unwrap_or_else(|| palette_tile(palette_icon(&target)));
+    let detail = item.detail.clone().or(state);
+    let label = match detail {
         Some(ref detail) => format!("{}, {}", item.title, detail),
         None => item.title.clone(),
     };
-    let mut text_col = col().grow(1.0).min_w(0.0).child(
-        text(item.title)
-            .font(type_control())
-            .color(FG)
-            .w_full()
-            .truncate(),
-    );
-    if let Some(detail) = item.detail {
-        text_col = text_col.child(
-            text(detail)
-                .font(type_detail())
-                .color(fg_secondary())
-                .w_full()
-                .truncate(),
-        );
-    }
-    row()
-        .key(format!("command-palette-{}", item.id))
-        .role("option")
-        .checked(selected)
-        .focus_selected(selected)
-        .label(label)
-        .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(ROW_PRESS_SCALE)
-        .w_full()
-        .min_h(scaled(44.0))
-        .px(scaled(10.0))
-        .py(scaled(8.0))
-        .gap(scaled(12.0))
-        .center_y()
-        .radius(RADIUS_SMALL)
-        .fill(if selected {
-            exo_kit::selected_fill()
-        } else {
-            TRANSPARENT
-        })
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .motion(MOTION_OUT)
-        .on_press_tx(move |s: &mut AppState, tx| {
-            s.palette_index = index;
-            s.execute_palette_target(target.clone(), tx);
-        })
-        .child(icon)
-        .child(text_col)
+    let row = palette_row(
+        format!("command-palette-{}", item.id),
+        leading,
+        item.title,
+        detail,
+        selected,
+    )
+    .label(label)
+    .focus_selected(selected)
+    .focusable(true)
+    .press_on_down()
+    .press_scale(ROW_PRESS_SCALE)
+    .press(pressed_fill())
+    .motion(MOTION_OUT)
+    .on_press_tx(move |s: &mut AppState, tx| {
+        s.palette_index = index;
+        s.execute_palette_target(target.clone(), tx);
+    });
+    focus_rings(row, RADIUS_MENU_ROW)
 }
 
 pub fn handle_palette_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -627,7 +614,6 @@ pub fn handle_palette_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
 }
 
 pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
-    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let items = s.palette_results();
     let clamped = if items.is_empty() {
         0
@@ -635,13 +621,18 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
         s.palette_index.min(items.len() - 1)
     };
 
-    let input = text_input(&s.palette_query, type_body())
+    let input_style = rune::TextStyle {
+        weight: 500.0,
+        ..type_body()
+    };
+    let input = text_input(&s.palette_query, input_style)
         .key("palette-input")
         .label("Search")
         .grow(1.0)
+        .min_w(0.0)
         .single_line()
         .color(FG)
-        .placeholder("Search", fg_secondary())
+        .placeholder("Search games, rooms, actions", fg_tertiary())
         .on_edit(edit_access(|s: &mut AppState| &mut s.palette_query))
         .on_input_change(|s: &mut AppState, _| s.palette_index = 0)
         .on_input_key(handle_palette_key)
@@ -657,9 +648,10 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
         IconBtn::plain(
             "palette-input-clear",
             "Clear search",
-            icon_close(12.0, fg_secondary()),
+            icon_close(16.0, fg_secondary()),
         )
         .compact()
+        .ground(Ground::Glass)
         .on_press_tx(|s: &mut AppState, tx| {
             s.palette_query.text.clear();
             s.palette_query.sync_invariants();
@@ -667,61 +659,54 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
             tx.focus("palette-input", false);
         })
     });
-    let header_h = scaled(48.0);
-    let header = row()
-        .w_full()
-        .h(header_h)
-        .pl(scaled(16.0))
-        .pr(if clear_btn.is_some() {
-            scaled(10.0)
-        } else {
-            scaled(16.0)
-        })
-        .gap(scaled(12.0))
+    let query = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .gap(12.0)
         .center_y()
         .cursor(Cursor::Text)
-        .child(icon_search(16.0, fg_secondary()))
+        .child(icon_search(20.0, fg_secondary()))
         .child(input)
-        .children(clear_btn);
+        .child(match clear_btn {
+            Some(button) => button,
+            None => menu_hint("Ctrl K").key("palette-shortcut"),
+        });
 
-    let max_palette_h = 580.0;
     let body = if items.is_empty() {
-        el().w_full().h(72.0).center().child(
-            text("No matches. Try another search.")
-                .font(type_detail())
-                .color(fg_secondary()),
-        )
+        el().key("command-palette-empty")
+            .w_full()
+            .h(scaled(72.0))
+            .center()
+            .child(
+                text("No matches. Try another search.")
+                    .font(type_detail())
+                    .color(fg_secondary()),
+            )
     } else {
         let mut rows: Vec<El> = Vec::new();
         let mut last_group: Option<&'static str> = None;
         for (i, item) in items.into_iter().enumerate() {
             if last_group != Some(item.group) {
-                rows.push(
-                    el().key(format!("pal-grp-{}", item.group))
-                        .w_full()
-                        .px(scaled(10.0))
-                        .pt(if last_group.is_some() {
-                            scaled(14.0)
-                        } else {
-                            scaled(10.0)
-                        })
-                        .pb(scaled(6.0))
-                        .child(text(item.group).font(type_detail()).color(fg_secondary())),
-                );
+                rows.push(menu_section_label(item.group).key(format!("pal-grp-{}", item.group)));
                 last_group = Some(item.group);
             }
             let cover = game_cover_icon(s, &item.target, scale);
-            rows.push(palette_row(item, i, i == clamped, cover));
+            let state = game_state_words(s, &item.target);
+            rows.push(result_row(item, i, i == clamped, cover, state));
         }
+        let room = if s.chrome.window_height > 0.0 {
+            (s.chrome.window_height - TOP_BAR_H - 2.0 * PALETTE_TOP_GAP).max(scaled(160.0))
+        } else {
+            PALETTE_MAX_H
+        };
         col()
             .key("command-palette-list")
             .role("listbox")
             .label("Search results")
             .focus_group()
             .w_full()
-            .max_h(max_palette_h - header_h - 1.0)
-            .px(scaled(6.0))
-            .py(scaled(6.0))
+            .max_h(room.min(PALETTE_MAX_H) - scaled(PALETTE_QUERY_H) - 1.0 - 2.0 * MENU_PAD)
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
@@ -730,9 +715,8 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
                 col()
                     .key("command-palette-rows")
                     .w_full()
-                    .gap(scaled(2.0))
                     .growth(rune::GrowthSpec::default())
-                    .virtualize(scaled(40.0))
+                    .virtualize(scaled(MENU_ROW_H))
                     .reveal_selected(true)
                     .children(rows),
             )
@@ -746,40 +730,27 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
     .springs(SpringPair::new(MOTION_IN, MOTION_OUT));
 
     let pal_w = if s.chrome.top_bar_width > 0.0 {
-        scaled(576.0).min((s.chrome.top_bar_width - 2.0 * PAGE_X).max(320.0))
+        scaled(PALETTE_W).min((s.chrome.top_bar_width - 2.0 * PAGE_X).max(320.0))
     } else {
-        scaled(576.0)
+        scaled(PALETTE_W)
     };
-    let card = material(
-        col()
-            .key("command-palette")
-            .role("dialog")
-            .label("Search")
-            .w(pal_w)
-            .max_h(max_palette_h)
-            .continuous_corners()
-            .hit()
-            .cursor(Cursor::Default),
-        Material::Raised,
-        Ground::Void,
-    )
-    .motion(MOTION_IN)
-    .transition(pal_transition)
-    .focus_return("search-capsule")
-    .modal_tx(true, |s: &mut AppState, tx| {
-        tx.instant();
-        s.close_palette();
-    })
-    .modal_live(["top-bar"])
-    .modal_scrim(scrim_fill())
-    .child(header)
-    .child(el().w_full().h(1.0).fill(hairline()))
-    .child(body);
+    let card = palette_sheet("command-palette", pal_w, query, body)
+        .label("Search")
+        .continuous_corners()
+        .motion(MOTION_IN)
+        .transition(pal_transition)
+        .focus_return("search-capsule")
+        .modal_tx(true, |s: &mut AppState, tx| {
+            tx.instant();
+            s.close_palette();
+        })
+        .modal_live(["top-bar"])
+        .modal_scrim(scrim_fill());
 
     let host = col()
         .key("palette-host")
         .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
-        .pt(36.0)
+        .pt(PALETTE_TOP_GAP)
         .items_center()
         .transition(Transition::none())
         .child(card);
@@ -920,7 +891,7 @@ mod tests {
             "command-palette over black scrim must shut off liquid glass passes, got {} shapes",
             shapes.len()
         );
-        let sheet = exo_kit::raised();
+        let sheet = exo_kit::smoke_still();
         let sheet_fills: Vec<[f32; 4]> = rt
             .instances
             .iter()
@@ -943,6 +914,99 @@ mod tests {
             }),
             "command-palette must paint its own quad with the still panel fill above Void: {sheet_fills:?}"
         );
+    }
+
+    #[test]
+    fn the_highlighted_row_keeps_its_detail_and_a_long_server_never_squeezes_the_title() {
+        let long = "The Extremely Long Server Name That Goes On And On For Exactly One Hundred Characters Of Text Okay!!";
+        assert_eq!(long.len(), 100);
+        let two_generals = || {
+            let mut s = AppState::with_demo_games();
+            s.palette_extras.channels = [("g1", "c1", "Night Owls"), ("g2", "c2", long)]
+                .into_iter()
+                .map(|(guild, id, server)| PaletteChannelItem {
+                    id: id.into(),
+                    guild_id: guild.into(),
+                    name: "general".into(),
+                    server: server.into(),
+                })
+                .collect();
+            s.palette_open = true;
+            s.palette_query.text = "general".into();
+            s.palette_query.sync_invariants();
+            s
+        };
+        let items = two_generals().palette_results();
+        let at = |server: &str| {
+            items
+                .iter()
+                .position(|i| i.title == "general" && i.detail.as_deref() == Some(server))
+                .unwrap_or_else(|| panic!("channel in {server}"))
+        };
+        let (short_row, long_row) = (at("Night Owls"), at(long));
+        for selected in [short_row, long_row] {
+            let mut s = two_generals();
+            s.palette_index = selected;
+            let mut rt = rune::Runtime::new(
+                s,
+                crate::shell::view,
+                (1440.0, 900.0),
+                rune::Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let elements = rt.elements();
+            for (index, server) in [(short_row, "Night Owls"), (long_row, long)] {
+                let key = format!("command-palette-{}", items[index].id);
+                let root = elements
+                    .iter()
+                    .position(|e| e.key.as_deref() == Some(key.as_str()))
+                    .unwrap_or_else(|| panic!("{key} on screen"));
+                let inside = |mut i: usize| loop {
+                    match elements[i].parent {
+                        Some(p) if p == root => break true,
+                        Some(p) => i = p,
+                        None => break false,
+                    }
+                };
+                let words: Vec<(String, [f32; 4])> = (0..elements.len())
+                    .filter(|&i| inside(i))
+                    .filter_map(|i| elements[i].text.clone().map(|t| (t, elements[i].rect)))
+                    .collect();
+                let find = |word: &str| words.iter().find(|(t, _)| t == word).map(|(_, r)| *r);
+                let detail = find(server).unwrap_or_else(|| panic!("{key}: {words:?}"));
+                let title = find("general").expect("title");
+                let row_w = elements[root].rect[2];
+                assert!(
+                    detail[2] <= row_w * 0.42,
+                    "{key}: detail takes {} of {row_w}",
+                    detail[2]
+                );
+                assert!(
+                    title[2] >= 50.0 && title[0] + title[2] <= detail[0] + 0.5,
+                    "{key}: title {title:?} squeezed by {detail:?}"
+                );
+                match find("Enter") {
+                    Some(enter) => {
+                        assert_eq!(
+                            index, selected,
+                            "{key}: only the highlighted row says Enter"
+                        );
+                        assert!(detail[0] + detail[2] <= enter[0] + 0.5);
+                        assert!(
+                            enter[0] + enter[2] <= elements[root].rect[0] + row_w + 0.5,
+                            "{key}: Enter leaves the row"
+                        );
+                    }
+                    None => assert_ne!(index, selected, "{key}: highlighted row lost Enter"),
+                }
+                assert_eq!(
+                    elements[root].label.as_deref(),
+                    Some(format!("general, {server}").as_str())
+                );
+            }
+        }
     }
 
     #[test]

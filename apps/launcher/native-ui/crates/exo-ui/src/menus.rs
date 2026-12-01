@@ -435,6 +435,22 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             },
             240.0,
         ),
+        ContextMenuTarget::SearchCapsule
+        | ContextMenuTarget::CaptureButton
+        | ContextMenuTarget::SettingsButton => (
+            "exo-ctx".to_string(),
+            MenuAnchor::Element {
+                key: return_focus.clone().unwrap_or_default(),
+                side: Side::Bottom,
+                align: if cm.target == ContextMenuTarget::SearchCapsule {
+                    Align::Start
+                } else {
+                    Align::End
+                },
+                gap: 12.0,
+            },
+            240.0,
+        ),
         _ => (
             "exo-ctx".to_string(),
             match cm.anchor_key.clone() {
@@ -461,24 +477,24 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
         ContextMenuTarget::SearchCapsule => vec![
             MenuEntry::item(
                 MenuItem::new("ctx-search-open", "Open search")
-                    .icon(icon_search(15.0, FG))
+                    .icon(icon_search(16.0, FG))
                     .hint("Ctrl+K")
                     .on_select(|s: &mut AppState, tx| s.open_palette(tx)),
             ),
             MenuEntry::item(
                 MenuItem::new("ctx-search-key", "Activate a key")
-                    .icon(icon_key(15.0, FG))
+                    .icon(icon_key(16.0, FG))
                     .on_select(|s: &mut AppState, tx| s.open_key_modal(tx)),
             ),
             MenuEntry::Separator,
             MenuEntry::item(
                 MenuItem::new("ctx-search-refresh", "Refresh library")
-                    .icon(icon_refresh(15.0, FG))
+                    .icon(icon_refresh(16.0, FG))
                     .on_select(|s: &mut AppState, _| s.refresh_library()),
             ),
             MenuEntry::item(
                 MenuItem::new("ctx-search-tour", "Guided tour")
-                    .icon(icon_sparkles(15.0, FG))
+                    .icon(icon_sparkles(16.0, FG))
                     .on_select(|s: &mut AppState, _| s.start_tour()),
             ),
         ],
@@ -498,7 +514,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 ),
                 MenuEntry::item(
                     MenuItem::new("ctx-nav-rooms", "Go to room")
-                        .icon(icon_sliders(15.0, FG))
+                        .icon(icon_sliders(16.0, FG))
                         .submenu(room_submenu(s.room)),
                 ),
                 MenuEntry::Separator,
@@ -522,14 +538,14 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                     ));
                     items.push(MenuEntry::item(
                         MenuItem::new("ctx-nav-refresh-lib", "Refresh library")
-                            .icon(icon_refresh(15.0, FG))
+                            .icon(icon_refresh(16.0, FG))
                             .on_select(|s: &mut AppState, _| s.refresh_library()),
                     ));
                 }
                 Room::Store => {
                     items.push(MenuEntry::item(
                         MenuItem::new("ctx-nav-refresh-store", "Refresh Store")
-                            .icon(icon_refresh(15.0, FG))
+                            .icon(icon_refresh(16.0, FG))
                             .on_select(|s: &mut AppState, _| s.load_store_home(true)),
                     ));
                 }
@@ -544,7 +560,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 _ => {
                     items.push(MenuEntry::item(
                         MenuItem::new("ctx-nav-search", "Open search")
-                            .icon(icon_search(15.0, FG))
+                            .icon(icon_search(16.0, FG))
                             .hint("Ctrl+K")
                             .on_select(|s: &mut AppState, tx| s.open_palette(tx)),
                     ));
@@ -553,7 +569,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             items.push(MenuEntry::Separator);
             items.push(MenuEntry::item(
                 MenuItem::new("ctx-nav-settings", "Open settings")
-                    .icon(icon_settings(15.0, FG))
+                    .icon(icon_settings(16.0, FG))
                     .hint("Ctrl+,")
                     .on_select(|s: &mut AppState, _| s.switch_room(Room::Settings)),
             ));
@@ -575,7 +591,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                     "Start recording"
                 },
             )
-            .icon(icon_record_dot(15.0, if recording { bad() } else { FG }))
+            .icon(icon_record_dot(16.0, if recording { bad() } else { FG }))
             .hint("Ctrl+Alt+F9")
             .on_select(|s: &mut AppState, _| s.capture_act("record"));
             if recording {
@@ -585,29 +601,33 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 MenuEntry::item(
                     MenuItem::new("ctx-cap-replay", "Save replay")
                         .icon(icon_replay(
-                            15.0,
+                            16.0,
                             if buffering { FG } else { fg_tertiary() },
                         ))
-                        .hint("Ctrl+Alt+F10")
+                        .hint(if buffering {
+                            "Ctrl+Alt+F10"
+                        } else {
+                            crate::captures::replay_unavailable_reason(s)
+                        })
                         .disabled(!buffering)
                         .on_select(|s: &mut AppState, _| s.capture_act("saveReplay")),
                 ),
                 MenuEntry::item(rec_item),
                 MenuEntry::item(
                     MenuItem::new("ctx-cap-snip", "Snip screen")
-                        .icon(icon_scissors(15.0, FG))
+                        .icon(icon_scissors(16.0, FG))
                         .hint("Ctrl+Alt+F8")
                         .on_select(|s: &mut AppState, _| s.capture_act("snip")),
                 ),
                 MenuEntry::Separator,
                 MenuEntry::item(
                     MenuItem::new("ctx-cap-open", "Open captures")
-                        .icon(icon_camera(15.0, FG))
+                        .icon(icon_camera(16.0, FG))
                         .on_select(|s: &mut AppState, _| s.open_captures(None)),
                 ),
                 MenuEntry::item(
                     MenuItem::new("ctx-cap-settings", "Capture settings")
-                        .icon(icon_settings(15.0, FG))
+                        .icon(icon_settings(16.0, FG))
                         .on_select(|s: &mut AppState, _| s.open_capture_settings()),
                 ),
             ]
@@ -617,24 +637,24 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             vec![
                 MenuEntry::item(
                     MenuItem::new("ctx-set-open", "Open settings")
-                        .icon(icon_settings(15.0, FG))
+                        .icon(icon_settings(16.0, FG))
                         .hint("Ctrl+,")
                         .on_select(|s: &mut AppState, _| s.switch_room(Room::Settings)),
                 ),
                 MenuEntry::item(
                     MenuItem::new("ctx-set-text-size", "Text size")
-                        .icon(icon_sliders(15.0, FG))
+                        .icon(icon_sliders(16.0, FG))
                         .submenu(text_size_submenu(text_size)),
                 ),
                 MenuEntry::Separator,
                 MenuEntry::item(
                     MenuItem::new("ctx-set-updates", "Check for updates")
-                        .icon(icon_refresh(15.0, FG))
+                        .icon(icon_refresh(16.0, FG))
                         .on_select(|s: &mut AppState, _| s.check_app_update()),
                 ),
                 MenuEntry::item(
                     MenuItem::new("ctx-set-tour", "Guided tour")
-                        .icon(icon_sparkles(15.0, FG))
+                        .icon(icon_sparkles(16.0, FG))
                         .on_select(|s: &mut AppState, _| s.start_tour()),
                 ),
             ]
@@ -663,9 +683,9 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                     "Install"
                 };
                 let primary_icon = if is_installed {
-                    icon_play(15.0, FG)
+                    icon_play(16.0, FG)
                 } else {
-                    icon_download(15.0, FG)
+                    icon_download(16.0, FG)
                 };
                 let gid_primary = game_id.clone();
                 items.push(MenuEntry::item(
@@ -692,7 +712,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                             format!("ctx-game-as-{}", acct.key),
                             format!("Play as {}", acct.name),
                         )
-                        .icon(icon_play(15.0, FG))
+                        .icon(icon_play(16.0, FG))
                         .on_select(move |s: &mut AppState, _| {
                             s.play_game_as_riot_account(&gid_as, &akey, &aname);
                         }),
@@ -703,14 +723,14 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 let gid_folder = game_id.clone();
                 items.push(MenuEntry::item(
                     MenuItem::new("ctx-game-folder", "Open folder")
-                        .icon(icon_folder(15.0, FG))
+                        .icon(icon_folder(16.0, FG))
                         .on_select(move |s: &mut AppState, _| s.open_game_folder(&gid_folder)),
                 ));
                 if !is_add_portable {
                     let gid_props = game_id.clone();
                     items.push(MenuEntry::item(
                         MenuItem::new("ctx-game-props", "Properties")
-                            .icon(icon_sliders(15.0, FG))
+                            .icon(icon_sliders(16.0, FG))
                             .on_select(move |s: &mut AppState, _| {
                                 s.open_game_page(&gid_props);
                                 s.props_open = true;
@@ -729,9 +749,9 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                     },
                 )
                 .icon(if is_hidden {
-                    icon_eye(15.0, FG)
+                    icon_eye(16.0, FG)
                 } else {
-                    icon_eye_off(15.0, FG)
+                    icon_eye_off(16.0, FG)
                 })
                 .on_select(move |s: &mut AppState, _| s.toggle_hide_game(&gid_hide)),
             ));
@@ -739,7 +759,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 let gid_new_folder = game_id.clone();
                 items.push(MenuEntry::item(
                     MenuItem::new("ctx-game-new-folder", "New folder")
-                        .icon(icon_folder_plus(15.0, FG))
+                        .icon(icon_folder_plus(16.0, FG))
                         .on_select(move |s: &mut AppState, _| {
                             s.open_new_folder_sheet(vec![gid_new_folder.clone()]);
                         }),
@@ -750,7 +770,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                     let gid_toggle = game_id.clone();
                     items.push(MenuEntry::item(
                         MenuItem::new(format!("ctx-game-in-{}", folder.id), folder.name.clone())
-                            .icon(icon_folder(15.0, FG))
+                            .icon(icon_folder(16.0, FG))
                             .checked(in_folder)
                             .on_select(move |s: &mut AppState, _| {
                                 let next = if in_folder {
@@ -780,14 +800,14 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             let fid_edit = folder_id.clone();
             let mut items = vec![MenuEntry::item(
                 MenuItem::new("ctx-folder-edit", "Edit folder")
-                    .icon(icon_edit(15.0, FG))
+                    .icon(icon_edit(16.0, FG))
                     .on_select(move |s: &mut AppState, _| s.open_edit_folder_sheet(&fid_edit)),
             )];
             if let Some(target_id) = earlier {
                 let fid_move = folder_id.clone();
                 items.push(MenuEntry::item(
                     MenuItem::new("ctx-folder-earlier", "Move earlier")
-                        .icon(icon_chevron_left(15.0, FG))
+                        .icon(icon_chevron_left(16.0, FG))
                         .on_select(move |s: &mut AppState, _| {
                             let next = move_folder(
                                 &s.settings.library_folders,
@@ -803,7 +823,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 let fid_move = folder_id.clone();
                 items.push(MenuEntry::item(
                     MenuItem::new("ctx-folder-later", "Move later")
-                        .icon(icon_chevron_right(15.0, FG))
+                        .icon(icon_chevron_right(16.0, FG))
                         .on_select(move |s: &mut AppState, _| {
                             let next = move_folder(
                                 &s.settings.library_folders,
@@ -828,7 +848,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                         "Delete folder"
                     },
                 )
-                .icon(icon_trash(15.0, bad()))
+                .icon(icon_trash(16.0, bad()))
                 .danger()
                 .on_select(move |s: &mut AppState, tx| {
                     if s.is_confirm_armed(&del_key_cb) {
@@ -2151,27 +2171,27 @@ pub fn library_more_overlay(s: &AppState) -> Vec<El> {
     if !s.lib.selecting {
         entries.push(MenuEntry::item(
             MenuItem::new("lib-menu-select", "Select games")
-                .icon(icon_select_many(15.0, FG))
+                .icon(icon_select_many(16.0, FG))
                 .on_select(|s: &mut AppState, _| s.enter_select_mode()),
         ));
     }
     entries.push(MenuEntry::item(
         MenuItem::new("lib-menu-downloads", "Downloads")
-            .icon(icon_download(15.0, FG))
+            .icon(icon_download(16.0, FG))
             .on_select(|s: &mut AppState, _| {
                 s.open_downloads();
             }),
     ));
     entries.push(MenuEntry::item(
         MenuItem::new("lib-menu-refresh", "Refresh library")
-            .icon(icon_refresh(15.0, FG))
+            .icon(icon_refresh(16.0, FG))
             .disabled(s.lib.refresh_all_active)
             .on_select(|s: &mut AppState, _| s.refresh_library_all()),
     ));
     if !s.library_all_games {
         entries.push(MenuEntry::item(
             MenuItem::new("lib-menu-hidden", "Hidden games")
-                .icon(icon_eye_off(15.0, FG))
+                .icon(icon_eye_off(16.0, FG))
                 .checked(s.library_show_hidden)
                 .on_select(|s: &mut AppState, _| {
                     s.library_show_hidden = !s.library_show_hidden;
@@ -2212,17 +2232,17 @@ fn library_add_entries() -> Vec<MenuEntry<AppState>> {
     vec![
         MenuEntry::item(
             MenuItem::new("lib-add-game", "Add a game")
-                .icon(icon_gamepad(15.0, FG))
+                .icon(icon_gamepad(16.0, FG))
                 .on_select(|s: &mut AppState, _| s.add_portable_program()),
         ),
         MenuEntry::item(
             MenuItem::new("lib-add-folder", "New folder")
-                .icon(icon_folder_plus(15.0, FG))
+                .icon(icon_folder_plus(16.0, FG))
                 .on_select(|s: &mut AppState, _| s.open_new_folder_sheet(Vec::new())),
         ),
         MenuEntry::item(
             MenuItem::new("lib-add-key", "Activate key")
-                .icon(icon_key(15.0, FG))
+                .icon(icon_key(16.0, FG))
                 .on_select(|s: &mut AppState, tx| s.open_key_modal(tx)),
         ),
     ]
@@ -2265,6 +2285,13 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
     let Some(which) = s.open_dropdown else {
         return Vec::new();
     };
+    if matches!(
+        which,
+        OpenDropdown::TextSize | OpenDropdown::FpsPosition | OpenDropdown::MusicService
+    ) && (!s.settings_open || !s.pc.settings_query.text.trim().is_empty())
+    {
+        return Vec::new();
+    }
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
     let dismiss = Rc::new(|s: &mut AppState, _: &mut Tx| s.close_dropdown());
 

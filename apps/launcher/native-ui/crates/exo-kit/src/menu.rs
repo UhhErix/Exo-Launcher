@@ -1,14 +1,18 @@
 use crate::components::popover_transition_from;
 use crate::icons::{icon_check, icon_chevron_right};
 use crate::layout::compact_scroll_fade;
-use crate::material::{Ground, Material, material};
+use crate::material::{Ground, Material, Shape, Shaped, material};
 use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
     DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, MENU_PAD, MENU_ROW_GAP, MENU_ROW_H, MENU_ROW_PAD_X,
-    MOTION_IN, MOTION_OUT, RADIUS_MENU_ROW, ROW_PRESS_SCALE, TRANSPARENT, bad, danger_hover_fill,
-    fg_secondary, fg_tertiary, hairline, hover_fill, pressed_fill, type_label, type_menu,
+    MOTION_IN, MOTION_OUT, PALETTE_DETAIL_SHARE, PALETTE_TILE, PALETTE_W, RADIUS_FLOAT,
+    RADIUS_MENU_ROW, RADIUS_PALETTE_TILE, ROW_PRESS_SCALE, TRANSPARENT, bad, danger_hover_fill,
+    fg_secondary, fg_tertiary, hairline, hover_fill, palette_tile_fill, pressed_fill, scaled,
+    type_label, type_menu,
 };
-use rune::{Align, Cursor, El, Key, ScrollSpec, Side, Tx, Vec2, col, el, row, text};
+use rune::{
+    Align, Cursor, El, Key, Pixels, ScrollSpec, Side, SurfaceFit, Tx, Vec2, col, el, row, text,
+};
 use std::rc::Rc;
 
 pub type MenuAction<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
@@ -273,6 +277,15 @@ pub fn menu_section_label(title: impl Into<String>) -> El {
 }
 
 pub fn palette_frame(key: impl Into<String>, width: f32, query: El, body: El) -> El {
+    palette_surface(Material::Smoke.into(), key.into(), width, query, body)
+}
+
+pub fn palette_sheet(key: impl Into<String>, width: f32, query: El, body: El) -> El {
+    let still = Material::Dialog.shaped(Shape::Radius(RADIUS_FLOAT));
+    palette_surface(still, key.into(), width, query, body)
+}
+
+fn palette_surface(surface: Shaped, key: String, width: f32, query: El, body: El) -> El {
     material(
         col()
             .key(key)
@@ -282,7 +295,7 @@ pub fn palette_frame(key: impl Into<String>, width: f32, query: El, body: El) ->
             .min_h(0.0)
             .hit()
             .cursor(Cursor::Default),
-        Material::Smoke,
+        surface,
         Ground::Void,
     )
     .child(
@@ -306,14 +319,30 @@ pub fn palette_frame(key: impl Into<String>, width: f32, query: El, body: El) ->
     )
 }
 
+pub fn palette_tile(icon: El) -> El {
+    el().size(PALETTE_TILE, PALETTE_TILE)
+        .radius(RADIUS_PALETTE_TILE)
+        .fill(palette_tile_fill())
+        .center()
+        .child(icon)
+}
+
+pub fn palette_art(art: &Pixels) -> El {
+    el().size(PALETTE_TILE, PALETTE_TILE)
+        .radius(RADIUS_PALETTE_TILE)
+        .clip_rounded(RADIUS_PALETTE_TILE)
+        .pixels_fit(art, SurfaceFit::Fill)
+}
+
 pub fn palette_row(
     key: impl Into<String>,
     leading: El,
     label: impl Into<String>,
-    trailing: Option<String>,
+    detail: Option<String>,
     selected: bool,
 ) -> El {
     let label = label.into();
+    let detail_max = scaled(PALETTE_W) * PALETTE_DETAIL_SHARE;
     row()
         .key(key)
         .role("option")
@@ -331,7 +360,11 @@ pub fn palette_row(
         .cursor(Cursor::Pointer)
         .hover(if selected { TRANSPARENT } else { hover_fill() })
         .hover_motion(MOTION_IN, MOTION_OUT)
-        .child(el().size(24.0, 24.0).center().child(leading))
+        .child(
+            el().size(PALETTE_TILE, PALETTE_TILE)
+                .center()
+                .child(leading),
+        )
         .child(
             text(label)
                 .font(type_menu())
@@ -340,7 +373,8 @@ pub fn palette_row(
                 .min_w(0.0)
                 .truncate(),
         )
-        .children(trailing.map(menu_hint))
+        .children(detail.map(|d| menu_hint(d).max_w(detail_max).min_w(0.0).truncate()))
+        .children(selected.then(|| menu_hint("Enter")))
 }
 
 pub fn menu_rows<S: 'static>(
@@ -737,6 +771,7 @@ fn build_context_menu_layers<S: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tokens::PALETTE_W;
     use rune::{Cx, Env, Runtime};
 
     struct MenuDemo {
@@ -794,6 +829,44 @@ mod tests {
             (second_rect[0] - 980.0).abs() < 24.0 && (second_rect[1] - 460.0).abs() < 24.0,
             "relocated menu should anchor at (980, 460), not stick to old point: {second_rect:?}"
         );
+    }
+
+    fn palette_view(_: &(), _cx: &mut Cx<()>) -> El {
+        el().w_full().h_full().child(palette_sheet(
+            "test-palette",
+            PALETTE_W,
+            row().child(text("Search")),
+            col().w_full().child(palette_row(
+                "test-palette-row",
+                palette_tile(el().size(16.0, 16.0)),
+                "Open settings",
+                None,
+                false,
+            )),
+        ))
+    }
+
+    #[test]
+    fn palette_sheet_is_a_floating_dialog_with_square_leading_tiles() {
+        let mut rt = Runtime::new((), palette_view, (900.0, 600.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        let sheet = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("test-palette"))
+            .expect("palette sheet");
+        assert_eq!(sheet.role, "dialog");
+        assert_eq!(sheet.radius, RADIUS_FLOAT);
+        assert!((sheet.rect[2] - PALETTE_W).abs() < 0.5, "{:?}", sheet.rect);
+        let tile = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.radius == RADIUS_PALETTE_TILE)
+            .expect("leading tile");
+        assert_eq!([tile.rect[2], tile.rect[3]], [PALETTE_TILE, PALETTE_TILE]);
+        let (row, _) = rt.presented("test-palette-row").expect("row");
+        assert!((row[3] - MENU_ROW_H).abs() < 0.5, "{row:?}");
     }
 
     fn tall_view(_: &(), _cx: &mut Cx<()>) -> El {

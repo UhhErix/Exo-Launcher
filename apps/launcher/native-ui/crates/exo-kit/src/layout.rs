@@ -12,12 +12,12 @@ use crate::tokens::{
     MOTION_IN, MOTION_OUT, OPEN_LINE_HEIGHT, OPEN_ROW_BLEED, PAGE_BOTTOM, PAGE_SCROLL_FADE_BOTTOM,
     PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X, PANEL_PAD_BOTTOM, PANEL_PAD_TOP, PANEL_PAD_X,
     PENDING_BAR_H, RADIUS_FIELD, RADIUS_PILL, ROW_GAP, ROW_MIN_H, ROW_MIN_H_OPEN, ROW_PAD_Y_OPEN,
-    ROW_PRESS_SCALE, SECTION_HEAD_PAD, SECTION_HEAD_TO_ROWS, SECTION_STATUS_GAP, TOAST_H,
-    TOP_BAR_H, bad, fg_quiet, fg_secondary, fg_tertiary, focus_ring_color, good, hairline,
-    hairline_strong, hover_fill, pressed_fill, scaled, scrim_fill, selected_fill, type_body,
-    type_control, type_dialog_title, type_label, type_metric, type_metric_list,
-    type_metric_list_unit, type_metric_unit, type_page_title, type_page_title_compact,
-    type_panel_title, type_row_title, type_section, type_title, warn,
+    ROW_PRESS_SCALE, SECTION_HEAD_PAD, SECTION_HEAD_TO_ROWS, SECTION_STATUS_GAP, SHEET_HEAD_BOTTOM,
+    SHEET_HEAD_TOP, SHEET_HEAD_X, TOAST_H, TOP_BAR_H, bad, fg_quiet, fg_secondary, fg_tertiary,
+    focus_ring_color, good, hairline, hairline_strong, hover_fill, pressed_fill, scaled,
+    scrim_fill, selected_fill, type_body, type_control, type_dialog_title, type_label, type_metric,
+    type_metric_list, type_metric_list_unit, type_metric_unit, type_page_title,
+    type_page_title_compact, type_panel_title, type_row_title, type_section, type_title, warn,
 };
 use rune::{
     Align, Color, Cursor, El, Key, Live, LiveText, ScrollFade, ScrollPos, ScrollSpec, TextStyle,
@@ -315,6 +315,7 @@ pub struct ListRow {
     icon: Option<El>,
     control: Option<El>,
     ground: Ground,
+    option: Option<String>,
 }
 
 pub type SetRow = ListRow;
@@ -340,11 +341,17 @@ impl ListRow {
             icon: None,
             control: None,
             ground: Ground::Void,
+            option: None,
         }
     }
 
     pub fn ground(mut self, ground: Ground) -> Self {
         self.ground = ground;
+        self
+    }
+
+    pub fn option(mut self, name: impl Into<String>) -> Self {
+        self.option = Some(name.into());
         self
     }
 
@@ -560,9 +567,13 @@ impl ListRow {
             surface = surface.fill(selected_fill());
         }
         if interactive {
+            let (role, name) = match self.option {
+                Some(ref name) => ("option", name.clone()),
+                None => ("button", self.label.clone()),
+            };
             surface = surface
-                .role("button")
-                .label(self.label.clone())
+                .role(role)
+                .label(name)
                 .focusable(true)
                 .hit()
                 .cursor(Cursor::Pointer)
@@ -1871,6 +1882,52 @@ pub fn dialog_footer(buttons: Vec<El>) -> El {
         .children(buttons)
 }
 
+pub fn close_group<S: 'static>(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    on_close: impl Fn(&mut S) + 'static,
+) -> El {
+    close_button(key, label).on_press(on_close)
+}
+
+pub fn close_group_focused<S: 'static>(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    on_close: impl Fn(&mut S) + 'static,
+) -> El {
+    close_button(key, label).on_press(on_close).autofocus()
+}
+
+fn close_button(key: impl Into<String>, label: impl Into<String>) -> IconBtn {
+    IconBtn::quiet(key, label, icon_close(16.0, FG)).tip("Close (Esc)")
+}
+
+pub fn sheet_header(title: impl Into<String>, aside: Option<El>, actions: Vec<El>) -> El {
+    row()
+        .w_full()
+        .px(SHEET_HEAD_X)
+        .pt(SHEET_HEAD_TOP)
+        .pb(SHEET_HEAD_BOTTOM)
+        .gap(CONTROL_GAP)
+        .center_y()
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(LABEL_VALUE_GAP)
+                .center_y()
+                .child(
+                    text(title.into())
+                        .font(type_page_title())
+                        .color(FG)
+                        .role("heading")
+                        .truncate(),
+                )
+                .children(aside),
+        )
+        .children(actions)
+}
+
 pub struct ConfirmDialog<S: 'static> {
     key: String,
     title: String,
@@ -2110,6 +2167,12 @@ pub struct Toast {
     detail: Option<String>,
     icon: Option<El>,
     action: Option<El>,
+    body: Option<String>,
+    note: Option<String>,
+    trailing: Vec<El>,
+    below: Option<El>,
+    main: Option<Box<dyn FnOnce(El) -> El>>,
+    wrapping: bool,
 }
 
 impl Toast {
@@ -2120,7 +2183,43 @@ impl Toast {
             detail: None,
             icon: None,
             action: None,
+            body: None,
+            note: None,
+            trailing: Vec::new(),
+            below: None,
+            main: None,
+            wrapping: false,
         }
+    }
+
+    pub fn wrapping(mut self) -> Self {
+        self.wrapping = true;
+        self
+    }
+
+    pub fn body(mut self, body: impl Into<String>) -> Self {
+        self.body = Some(body.into()).filter(|s| !s.is_empty());
+        self
+    }
+
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into()).filter(|s| !s.is_empty());
+        self
+    }
+
+    pub fn trailing(mut self, trailing: El) -> Self {
+        self.trailing.push(trailing);
+        self
+    }
+
+    pub fn below(mut self, below: El) -> Self {
+        self.below = Some(below);
+        self
+    }
+
+    pub fn main(mut self, wire: impl FnOnce(El) -> El + 'static) -> Self {
+        self.main = Some(Box::new(wire));
+        self
     }
 
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
@@ -2139,14 +2238,15 @@ impl Toast {
     }
 
     pub fn build(self) -> El {
-        let mut words = row().grow(1.0).min_w(0.0).gap(0.0).center_y().child(
-            text(self.title.clone())
-                .font(type_control())
-                .color(FG)
-                .truncate(),
-        );
+        let title = text(self.title.clone()).font(type_control()).color(FG);
+        let title = if self.wrapping && self.body.is_none() && self.detail.is_none() {
+            title.w_full().wrap()
+        } else {
+            title.truncate()
+        };
+        let mut head = row().w_full().min_w(0.0).center_y().child(title);
         if let Some(d) = self.detail {
-            words = words.child(
+            head = head.child(
                 text(format!(" · {d}"))
                     .font(rune::TextStyle {
                         weight: 500.0,
@@ -2156,22 +2256,63 @@ impl Toast {
                     .truncate(),
             );
         }
+        if let Some(note) = self.note {
+            head = head.child(
+                text(note)
+                    .font(crate::tokens::type_detail())
+                    .color(fg_tertiary())
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .ml(CONTROL_GAP)
+                    .truncate(),
+            );
+        }
+        let has_body = self.body.is_some();
+        let words = col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(2.0)
+            .child(head)
+            .children(self.body.map(|body| {
+                text(body)
+                    .font(crate::tokens::type_detail())
+                    .color(fg_secondary())
+                    .w_full()
+                    .wrap()
+            }));
+        let two_lines = has_body || self.below.is_some() || self.main.is_some();
+        let mut main = row()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(11.0)
+            .center_y()
+            .children(self.icon)
+            .child(words);
+        if let Some(wire) = self.main {
+            main = wire(main);
+        }
+        let ends = self.action.is_some() || !self.trailing.is_empty();
+        let line = row()
+            .w_full()
+            .min_h(TOAST_H)
+            .pl(14.0)
+            .pr(if ends { 8.0 } else { 16.0 })
+            .py(if two_lines { 8.0 } else { 6.0 })
+            .gap(CONTROL_GAP)
+            .center_y()
+            .child(main)
+            .children(self.action)
+            .children(self.trailing);
         material(
-            row()
-                .key(self.key)
-                .role("status")
-                .label(self.title)
-                .min_h(TOAST_H)
-                .pl(14.0)
-                .pr(if self.action.is_some() { 8.0 } else { 16.0 })
-                .gap(11.0)
-                .center_y(),
+            col().key(self.key).role("status").label(self.title),
             Material::Smoke,
             Ground::Void,
         )
-        .children(self.icon)
-        .child(words)
-        .children(self.action)
+        .child(line)
+        .children(
+            self.below
+                .map(|below| el().w_full().px(14.0).pb(12.0).child(below)),
+        )
     }
 }
 
@@ -2290,4 +2431,127 @@ pub fn columns(left: El, right: El) -> El {
         .items_start()
         .child(left.grow(1.25).min_w(0.0))
         .child(right.grow(1.0).min_w(0.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::search_field;
+    use rune::{Cx, Env, Runtime, TextEdit};
+
+    #[derive(Default)]
+    struct Demo {
+        closed: u32,
+        opened: u32,
+        query: TextEdit,
+    }
+
+    const SEARCH_H: f32 = 40.0;
+
+    fn view(s: &Demo, _cx: &mut Cx<Demo>) -> El {
+        col()
+            .w(480.0)
+            .child(sheet_header(
+                "Downloads",
+                None,
+                vec![close_group("close", "Close downloads", |s: &mut Demo| {
+                    s.closed += 1;
+                })],
+            ))
+            .child(
+                Toast::new("toast", "Updating Control")
+                    .note("2 min left")
+                    .body(
+                        "Exo restarts the download if the connection drops, from where it stopped.",
+                    )
+                    .trailing(el().key("toast-end").size(24.0, 24.0))
+                    .below(el().key("toast-below").w_full().h(4.0))
+                    .main(|main| {
+                        main.key("toast-main")
+                            .role("button")
+                            .label("Updating Control, open downloads")
+                            .hit()
+                            .on_press(|s: &mut Demo| s.opened += 1)
+                    })
+                    .build(),
+            )
+            .child(
+                search_field("find", &s.query, "Search settings")
+                    .height(SEARCH_H)
+                    .build(),
+            )
+    }
+
+    fn rect(rt: &Runtime<Demo>, key: &str) -> [f32; 4] {
+        rt.presented(key).unwrap_or_else(|| panic!("{key}")).0
+    }
+
+    fn press(rt: &mut Runtime<Demo>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key}"));
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.2);
+    }
+
+    #[test]
+    fn sheet_header_toast_and_tall_search_hold_their_shape_and_act() {
+        let mut rt = Runtime::new(Demo::default(), view, (480.0, 600.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(0.1);
+
+        let elements = rt.elements();
+        let title = elements
+            .iter()
+            .find(|e| e.role == "heading")
+            .expect("sheet title");
+        assert!(
+            (title.rect[0] - SHEET_HEAD_X).abs() < 0.5,
+            "{:?}",
+            title.rect
+        );
+        let close = rect(&rt, "close");
+        assert!(
+            (480.0 - (close[0] + close[2]) - SHEET_HEAD_X).abs() < 0.5,
+            "{close:?}"
+        );
+        let button = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("close"))
+            .expect("close button");
+        assert_eq!(button.label.as_deref(), Some("Close downloads"));
+
+        let toast = rect(&rt, "toast");
+        for key in ["toast-end", "toast-below", "toast-main"] {
+            let part = rect(&rt, key);
+            assert!(
+                part[0] >= toast[0] - 0.5
+                    && part[0] + part[2] <= toast[0] + toast[2] + 0.5
+                    && part[1] >= toast[1] - 0.5
+                    && part[1] + part[3] <= toast[1] + toast[3] + 0.5,
+                "{key} {part:?} leaves {toast:?}"
+            );
+        }
+        assert!(
+            toast[3] > TOAST_H,
+            "a body makes the toast taller: {toast:?}"
+        );
+        let input = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("find"))
+            .expect("search input");
+        let pill = &elements[input.parent.expect("search pill")];
+        assert!((pill.rect[3] - SEARCH_H).abs() < 0.5, "{:?}", pill.rect);
+
+        assert_eq!(button.help.as_deref(), Some("Close (Esc)"));
+        assert!(
+            (close[2] - CONTROL_H).abs() < 0.5 && (close[3] - CONTROL_H).abs() < 0.5,
+            "close is an icon circle: {close:?}"
+        );
+
+        press(&mut rt, "close");
+        press(&mut rt, "toast-main");
+        assert_eq!((rt.state.closed, rt.state.opened), (1, 1));
+    }
 }

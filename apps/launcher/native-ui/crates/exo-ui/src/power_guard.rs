@@ -551,7 +551,6 @@ impl AppState {
                     sticky: Some(true),
                     action: Some(NoticeActionSpec {
                         label: "Cancel shutdown".into(),
-                        primary: false,
                         danger: true,
                         busy: false,
                         confirm: None,

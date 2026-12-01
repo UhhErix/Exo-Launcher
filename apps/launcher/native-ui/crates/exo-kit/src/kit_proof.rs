@@ -1297,6 +1297,7 @@ fn gallery_glass_stays_inside_the_blur_budget_and_off_void_controls() {
         "g-toast-dl",
         "g-toast-ok",
         "g-toast-err",
+        "g-toast-rich",
         "g-pending",
         "g-popover",
         "g-select-list",
@@ -1305,8 +1306,8 @@ fn gallery_glass_stays_inside_the_blur_budget_and_off_void_controls() {
     ];
     let near = |a: [f32; 4], b: [f32; 4]| (0..4).all(|i| (a[i] - b[i]).abs() <= 1.0);
     for ground in [GalleryGround::Void, GalleryGround::Art] {
-        let mut rt = gallery_runtime(ground, (1920, 1200));
-        proof.render(&mut rt, (1920, 1200));
+        let mut rt = gallery_runtime(ground, (1920, 1440));
+        proof.render(&mut rt, (1920, 1440));
         let stats = proof.glass_stats();
         assert!(
             stats.epochs <= EXO_MAX_BACKDROP_BLURS,

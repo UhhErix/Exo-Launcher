@@ -1,10 +1,10 @@
-use crate::settings_shell::{Group, SetRow, controls, divider, row_block, row_note, settings_card};
-use crate::settings_state::{BackupOp, backup_day_label, today_utc_ymd};
+use crate::settings_shell::{Group, SetRow, controls, group, row_note};
+use crate::settings_state::{BackupOp, PRIVACY_URL, backup_day_label, today_utc_ymd};
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, ExoScrollBar, FG, PAGE_SCROLL_FADE_BOTTOM, RADIUS_SMALL, fg_secondary, type_detail,
+    Btn, ExoScrollBar, FG, PAGE_SCROLL_FADE_BOTTOM, divider, fg_secondary, type_detail, type_mono,
 };
-use rune::{ScrollFade, ScrollSpec, col, text};
+use rune::{El, ScrollFade, ScrollSpec, col, text};
 
 pub fn backup_section(s: &AppState) -> Group {
     let today = today_utc_ymd();
@@ -44,54 +44,54 @@ pub fn backup_section(s: &AppState) -> Group {
         if busy == Some(BackupOp::Export) {
             "Exporting…"
         } else {
-            "Export backup"
+            "Export"
         },
     )
+    .aria_label(if busy == Some(BackupOp::Export) {
+        "Exporting backup"
+    } else {
+        "Export backup"
+    })
     .disabled(locked)
     .on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Export));
 
-    let import_ctrl = if s.wp4.backup_confirm_import {
-        controls(vec![
-            Btn::quiet("set-backup-import-cancel", "Cancel")
-                .on_press(|s: &mut AppState| s.wp4.backup_confirm_import = false),
-            Btn::destructive("set-backup-import-confirm", "Replace data and restart?")
-                .disabled(locked)
-                .on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Import)),
-        ])
+    let import_btn = Btn::quiet(
+        "set-backup-import",
+        if busy == Some(BackupOp::Import) {
+            "Importing…"
+        } else {
+            "Import"
+        },
+    )
+    .aria_label(if busy == Some(BackupOp::Import) {
+        "Importing backup"
     } else {
-        Btn::quiet(
-            "set-backup-import",
-            if busy == Some(BackupOp::Import) {
-                "Importing…"
-            } else {
-                "Import backup"
-            },
-        )
-        .disabled(locked)
-        .on_press(|s: &mut AppState| s.wp4.backup_confirm_import = true)
-    };
+        "Import backup"
+    })
+    .disabled(locked)
+    .on_press(|s: &mut AppState| s.wp4.backup_confirm_import = true);
 
-    let mut card = settings_card()
-        .child(
-            SetRow::new("Last backup")
-                .key("general-last-backup")
-                .error(failed(BackupOp::Now))
-                .highlight(hi("general-last-backup"))
-                .control(controls(vec![
-                    text(last_label).font(type_detail()).color(fg_secondary()),
-                    now_btn,
-                ]))
-                .build(),
-        )
-        .child(divider())
-        .child(
-            SetRow::new("Backup file")
-                .key("general-backup-file")
-                .error(failed(BackupOp::Export).or_else(|| failed(BackupOp::Import)))
-                .highlight(hi("general-backup-file"))
-                .control(controls(vec![export_btn, import_ctrl]))
-                .build(),
-        );
+    let waiting = busy.map(|_| "Wait for the current backup to finish");
+
+    let mut rows = vec![
+        SetRow::new("Last backup")
+            .key("general-last-backup")
+            .detail(Some("Settings, folders, covers, games and playtime"))
+            .error(failed(BackupOp::Now))
+            .highlight(hi("general-last-backup"))
+            .control(controls(vec![
+                text(last_label).font(type_detail()).color(fg_secondary()),
+                now_btn,
+            ]))
+            .build(),
+        SetRow::new("Backup file")
+            .key("general-backup-file")
+            .detail(waiting.or(Some("Sign-ins are never saved in a backup")))
+            .error(failed(BackupOp::Export).or_else(|| failed(BackupOp::Import)))
+            .highlight(hi("general-backup-file"))
+            .control(controls(vec![export_btn, import_btn]))
+            .build(),
+    ];
 
     let note = s
         .wp4
@@ -106,120 +106,132 @@ pub fn backup_section(s: &AppState) -> Group {
         .filter(|n| !n.is_empty());
 
     if let Some(line) = note {
-        card = card.child(divider()).child(row_note(line, FG));
+        rows.push(row_note(line, FG));
     }
     if let Some(line) = held {
-        card = card.child(divider()).child(row_note(line, FG));
+        rows.push(row_note(line, FG));
     } else if let Some(out) = s.wp4.backup_outcome.as_ref().filter(|o| o.ok) {
-        card = card
-            .child(divider())
-            .child(row_note(out.text.clone(), fg_secondary()));
+        rows.push(row_note(out.text.clone(), fg_secondary()));
     }
 
-    Group::card("Backups", None, card)
+    group("Backups", rows)
+}
+
+fn sent_list(s: &AppState) -> El {
+    let status = |words: &str| {
+        text(words.to_string())
+            .font(type_detail())
+            .color(fg_secondary())
+            .w_full()
+            .py(12.0)
+            .wrap()
+    };
+    if s.wp4.privacy_failed {
+        return col()
+            .w_full()
+            .child(status("Exo couldn’t read what was sent. Try again."))
+            .child(divider());
+    }
+    match s.wp4.privacy_payloads.as_ref() {
+        None => col()
+            .w_full()
+            .child(status("Reading what was sent…"))
+            .child(divider()),
+        Some(list) if list.is_empty() => col()
+            .w_full()
+            .child(status("Nothing has been sent from this PC."))
+            .child(divider()),
+        Some(list) => {
+            let mut items = col().w_full().min_w(0.0);
+            for (idx, payload) in list.iter().enumerate() {
+                items = items
+                    .child(
+                        col()
+                            .key(format!("privacy-payload-{idx}"))
+                            .w_full()
+                            .min_w(0.0)
+                            .py(10.0)
+                            .child(
+                                text(payload.clone())
+                                    .w_full()
+                                    .font(type_mono())
+                                    .color(fg_secondary())
+                                    .wrap_anywhere(),
+                            ),
+                    )
+                    .child(divider());
+            }
+            col()
+                .key("privacy-payloads-scroll")
+                .w_full()
+                .min_w(0.0)
+                .max_h(240.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .scroll_fade(
+                    ScrollFade::strength(0.0)
+                        .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
+                )
+                .child(items)
+                .exo_scroll_bar()
+        }
+    }
 }
 
 pub fn privacy_section(s: &AppState) -> Group {
     let hi = |id: &str| s.wp4.highlight_row.is_some_and(|(rid, _)| rid == id);
     let viewing = s.wp4.privacy_viewing;
 
-    let mut card = settings_card().child(
+    let mut rows = vec![
         SetRow::new("What's sent")
             .key("about-privacy-sent")
+            .detail(Some("Every report Exo has sent, exactly as it was sent"))
             .highlight(hi("about-privacy-sent"))
             .control(
-                Btn::quiet(
-                    "set-privacy-view",
-                    if viewing {
+                Btn::quiet("set-privacy-view", if viewing { "Hide" } else { "View" })
+                    .aria_label(if viewing {
                         "Hide what’s sent"
                     } else {
                         "View what’s sent"
-                    },
-                )
-                .on_press(|s: &mut AppState| s.wp4_toggle_privacy_sent()),
+                    })
+                    .expanded(viewing)
+                    .on_press(|s: &mut AppState| s.wp4_toggle_privacy_sent()),
+            )
+            .build(),
+    ];
+
+    if viewing {
+        rows.push(sent_list(s));
+    }
+
+    rows.push(
+        SetRow::new("Delete my data")
+            .key("about-privacy-delete")
+            .detail(
+                s.wp4
+                    .privacy_message
+                    .clone()
+                    .or_else(|| Some("Removes the anonymous app data this PC has sent".into())),
+            )
+            .highlight(hi("about-privacy-delete"))
+            .control(
+                Btn::destructive("set-privacy-delete", "Delete data…")
+                    .on_press(|s: &mut AppState| s.wp4.privacy_confirming = true),
             )
             .build(),
     );
 
-    if viewing {
-        let body = if s.wp4.privacy_failed {
-            text("Exo couldn’t read what was sent. Try again.")
-                .font(type_detail())
-                .color(fg_secondary())
-                .wrap()
-        } else {
-            match s.wp4.privacy_payloads.as_ref() {
-                None => text("Reading what was sent…")
-                    .font(type_detail())
-                    .color(fg_secondary()),
-                Some(list) if list.is_empty() => text("Nothing has been sent from this PC.")
-                    .font(type_detail())
-                    .color(fg_secondary()),
-                Some(list) => {
-                    let mut items = col().w_full().min_w(0.0).gap(8.0);
-                    for (idx, payload) in list.iter().enumerate() {
-                        items = items.child(
-                            col()
-                                .key(format!("privacy-payload-{idx}"))
-                                .w_full()
-                                .min_w(0.0)
-                                .padding(10.0)
-                                .radius(RADIUS_SMALL)
-                                .fill(BG)
-                                .child(
-                                    text(payload.clone())
-                                        .w_full()
-                                        .font(type_detail())
-                                        .color(fg_secondary())
-                                        .wrap_anywhere(),
-                                ),
-                        );
-                    }
-                    col()
-                        .key("privacy-payloads-scroll")
-                        .w_full()
-                        .min_w(0.0)
-                        .max_h(240.0)
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
-                        .scroll_fade(
-                            ScrollFade::strength(0.0)
-                                .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
-                        )
-                        .child(items)
-                        .exo_scroll_bar()
-                }
-            }
-        };
-        card = card.child(divider()).child(row_block(body));
-    }
-
-    let delete_ctrl = if s.wp4.privacy_confirming {
-        controls(vec![
-            Btn::quiet("set-privacy-cancel", "Cancel")
-                .on_press(|s: &mut AppState| s.wp4.privacy_confirming = false),
-            Btn::destructive("set-privacy-delete-go", "Delete data")
-                .on_press(|s: &mut AppState| s.wp4_delete_telemetry_data()),
-        ])
-    } else {
-        Btn::quiet("set-privacy-delete", "Delete data")
-            .on_press(|s: &mut AppState| s.wp4.privacy_confirming = true)
-    };
-
-    card = card.child(divider()).child(
-        SetRow::new("Delete data")
-            .key("about-privacy-delete")
-            .highlight(hi("about-privacy-delete"))
-            .control(delete_ctrl)
+    rows.push(
+        SetRow::new("Privacy policy")
+            .highlight(hi("about-privacy-policy"))
+            .control(
+                Btn::quiet("set-about-privacy", "Open")
+                    .aria_label("Open privacy policy")
+                    .on_press(|s: &mut AppState| s.wp4_open_url(PRIVACY_URL)),
+            )
             .build(),
     );
 
-    if let Some(ref msg) = s.wp4.privacy_message {
-        card = card
-            .child(divider())
-            .child(row_note(msg.clone(), fg_secondary()));
-    }
-
-    Group::card("Privacy", None, card)
+    group("Privacy", rows)
 }

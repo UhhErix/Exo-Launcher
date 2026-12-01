@@ -2109,6 +2109,13 @@ impl AppState {
         self.settings_open = false;
         self.open_dropdown = None;
         self.wp4.reveal = None;
+        self.wp4.reveal_focus = None;
+        self.dismiss_settings_dialog();
+        self.wp4.download_hours_open = false;
+        self.wp4.account_menu_store = None;
+        self.wp4.account_menu_confirm_id = None;
+        self.media.captures_ui.settings_open_choice = None;
+        self.wp4_clear_typed_passwords();
         self.pc.settings_section = self.pc.settings_section.tab();
         self.pc.settings_query.text.clear();
         self.pc.settings_query.sync_invariants();
@@ -4698,6 +4705,9 @@ impl AppState {
     }
 
     pub fn dismiss_settings_escape(&mut self) {
+        if self.dismiss_settings_dialog() {
+            return;
+        }
         if self.open_dropdown.is_some() {
             self.close_dropdown();
             return;
@@ -4807,7 +4817,6 @@ impl AppState {
                 (Some(label), Some(NoticeAction::DownloadNewerUpscalers)) => {
                     Some(NoticeActionSpec {
                         label,
-                        primary: false,
                         danger: false,
                         busy: false,
                         confirm: None,

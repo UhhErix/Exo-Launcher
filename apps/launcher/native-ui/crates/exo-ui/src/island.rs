@@ -1,13 +1,13 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::{AppState, Room};
 use exo_kit::{
-    FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, MENU_ROW_H, MOTION_IN, MOTION_OUT, Material,
-    PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT,
-    bad, fg_secondary, focus_ring_color, good, hairline, hover_fill, icon_headphones,
-    icon_headphones_off, icon_mic, icon_mic_off, icon_phone, icon_phone_off, material,
-    popover_transition_from, pressed_fill, scale_enter, scaled, selected_fill,
-    slider_drag_fraction, slider_range, slider_track, type_body, type_detail, type_label,
-    type_section, voice_speaking,
+    FG, IconBtn, MENU_PAD, MENU_ROW_GAP, MENU_ROW_H, MENU_ROW_PAD_X, MOTION_IN, MOTION_OUT,
+    Material, PERSON_MENU_W, PERSON_SLIDER_W, PRESS_SCALE, PRIMARY_FG, RADIUS_MENU_ROW,
+    RADIUS_PILL, ROW_PRESS_SCALE, TRANSPARENT, bad, fg_secondary, focus_rings, good, hover_fill,
+    icon_headphones, icon_headphones_off, icon_mic, icon_mic_off, icon_phone, icon_phone_off,
+    material, menu_hint, menu_section_label, menu_separator, popover_transition_from, pressed_fill,
+    scale_enter, scaled, selected_fill, slider_drag_fraction, slider_range, slider_track,
+    type_detail, type_label, type_menu, voice_speaking,
 };
 use exo_rpc::{DiscordChannels, DiscordHome, DiscordVoiceMember, HostEvent};
 use rune::{Cursor, El, Phase, SpringPair, SurfaceFit, Transition, Vec2, col, el, row, text};
@@ -358,7 +358,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             .child(island_btn(
                 "island-ring-answer",
                 "Answer call",
-                icon_phone(14.0, good()),
+                icon_phone(16.0, good()),
                 false,
                 false,
                 None,
@@ -367,7 +367,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             .child(island_btn(
                 "island-ring-decline",
                 "Decline call",
-                icon_phone_off(14.0, bad()),
+                icon_phone_off(16.0, bad()),
                 false,
                 true,
                 None,
@@ -463,30 +463,32 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         );
     }
 
-    let main_btn = row()
-        .key("exo-island-open")
-        .role("button")
-        .label("Open Discord call")
-        .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(30.0)
-        .pl(4.0)
-        .pr(8.0)
-        .gap(7.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(TRANSPARENT)
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .motion(MOTION_OUT)
-        .on_press(|s: &mut AppState| s.island_open_call())
-        .child(leading)
-        .child(label_col);
+    let main_btn = focus_rings(
+        row()
+            .key("exo-island-open")
+            .role("button")
+            .label("Open Discord call")
+            .focusable(true)
+            .hit()
+            .cursor(Cursor::Pointer)
+            .press_on_down()
+            .press_scale(PRESS_SCALE)
+            .h(30.0)
+            .pl(4.0)
+            .pr(8.0)
+            .gap(7.0)
+            .center_y()
+            .radius(RADIUS_PILL)
+            .fill(TRANSPARENT)
+            .hover(hover_fill())
+            .press(pressed_fill())
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
+            .on_press(|s: &mut AppState| s.island_open_call())
+            .child(leading)
+            .child(label_col),
+        RADIUS_PILL,
+    );
 
     let mut cap = row()
         .key("exo-island")
@@ -545,38 +547,39 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
                 .opacity(if is_speaking { 1.0 } else { 0.0 })
                 .opacity_motion(MOTION_OUT)
                 .inert();
-            let face = el()
-                .key(face_key)
-                .role("button")
-                .label(format!("Open {} options", member.name))
-                .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .hit()
-                .cursor(Cursor::Pointer)
-                .press_on_down()
-                .press_scale(PRESS_SCALE)
-                .size(26.0, 26.0)
-                .radius(RADIUS_PILL)
-                .fill(TRANSPARENT)
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .motion(MOTION_OUT)
-                .center()
-                .on_press(move |s: &mut AppState| {
-                    s.island_open_person_menu_anchored(
-                        uid_kb.clone(),
-                        uname_kb.clone(),
-                        0.0,
-                        0.0,
-                        Some(anchor_kb.clone()),
-                    );
-                })
-                .on_secondary_press(move |s: &mut AppState, p, _| {
-                    s.island_open_person_menu(uid.clone(), uname.clone(), p.x, p.y);
-                })
-                .child(art)
-                .child(speaking_ring);
+            let face = focus_rings(
+                el().key(face_key)
+                    .role("button")
+                    .label(format!("Open {} options", member.name))
+                    .focusable(true)
+                    .hit()
+                    .cursor(Cursor::Pointer)
+                    .press_on_down()
+                    .press_scale(PRESS_SCALE)
+                    .size(26.0, 26.0)
+                    .radius(RADIUS_PILL)
+                    .fill(TRANSPARENT)
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
+                    .center()
+                    .on_press(move |s: &mut AppState| {
+                        s.island_open_person_menu_anchored(
+                            uid_kb.clone(),
+                            uname_kb.clone(),
+                            0.0,
+                            0.0,
+                            Some(anchor_kb.clone()),
+                        );
+                    })
+                    .on_secondary_press(move |s: &mut AppState, p, _| {
+                        s.island_open_person_menu(uid.clone(), uname.clone(), p.x, p.y);
+                    })
+                    .child(art)
+                    .child(speaking_ring),
+                RADIUS_PILL,
+            );
             faces = faces.child(face);
         }
         if show_extra_faces && s.island.place_members.len() > max_faces {
@@ -627,9 +630,9 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
                 "Mute microphone"
             },
             if voice.muted {
-                icon_mic_off(15.0, bad())
+                icon_mic_off(16.0, bad())
             } else {
-                icon_mic(15.0, fg_secondary())
+                icon_mic(16.0, fg_secondary())
             },
             voice.muted,
             false,
@@ -640,9 +643,9 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             "island-deafen",
             if voice.deafened { "Undeafen" } else { "Deafen" },
             if voice.deafened {
-                icon_headphones_off(15.0, bad())
+                icon_headphones_off(16.0, bad())
             } else {
-                icon_headphones(15.0, fg_secondary())
+                icon_headphones(16.0, fg_secondary())
             },
             voice.deafened,
             false,
@@ -652,7 +655,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         .child(island_btn(
             "island-leave",
             "Leave call",
-            icon_phone_off(15.0, bad()),
+            icon_phone_off(16.0, bad()),
             false,
             true,
             None,
@@ -681,39 +684,36 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
     let vol_frac = (user_audio.volume / 200.0).clamp(0.0, 1.0);
     let vol_pct = user_audio.volume.round() as i32;
 
-    let mut body = col().w_full().px(10.0).py(10.0).gap(8.0).child(
-        text(menu.name.clone())
-            .font(type_section())
-            .color(FG)
-            .w_full()
-            .truncate(),
-    );
+    let mut body = col()
+        .w_full()
+        .padding(MENU_PAD)
+        .child(menu_section_label(menu.name.clone()));
 
     if !menu.is_me {
         let uid_mute = uid.clone();
         let next_muted = !user_audio.muted;
         let uid_vol = uid.clone();
+        let mute_words = if user_audio.muted {
+            "Unmute user"
+        } else {
+            "Mute user"
+        };
         let mute_row = row()
             .key("island-person-mute")
             .role("menuitem")
-            .label(if user_audio.muted {
-                "Unmute user"
-            } else {
-                "Mute user"
-            })
+            .label(mute_words)
             .autofocus()
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
             .press_scale(ROW_PRESS_SCALE)
             .w_full()
             .min_h(MENU_ROW_H)
-            .px(8.0)
+            .px(MENU_ROW_PAD_X)
+            .gap(MENU_ROW_GAP)
             .center_y()
-            .justify_between()
-            .radius(RADIUS_SMALL)
+            .radius(RADIUS_MENU_ROW)
             .fill(TRANSPARENT)
             .hover(hover_fill())
             .press(pressed_fill())
@@ -722,20 +722,17 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
             .on_press(move |s: &mut AppState| {
                 s.set_discord_user_mix(&uid_mute, None, Some(next_muted), None);
             })
-            .child(
-                text(if user_audio.muted {
-                    "Unmute user"
-                } else {
-                    "Mute user"
-                })
-                .font(type_body())
-                .color(if user_audio.muted { bad() } else { FG }),
-            );
+            .child(if user_audio.muted {
+                icon_mic(16.0, fg_secondary())
+            } else {
+                icon_mic_off(16.0, fg_secondary())
+            })
+            .child(text(mute_words).font(type_menu()).color(FG).grow(1.0));
 
         let vol_slider = slider_track(
             "island-person-vol",
             "User volume",
-            scaled(176.0),
+            scaled(PERSON_SLIDER_W),
             vol_frac,
             s.island.dragging_user_volume,
             false,
@@ -767,29 +764,23 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
         );
 
         body = body
-            .child(el().w_full().h(1.0).fill(hairline()))
             .child(
                 col()
                     .w_full()
+                    .px(MENU_ROW_PAD_X)
+                    .pb(4.0)
                     .gap(4.0)
                     .child(
                         row()
                             .w_full()
                             .justify_between()
-                            .child(
-                                text("User volume")
-                                    .font(type_detail())
-                                    .color(fg_secondary()),
-                            )
-                            .child(
-                                text(format!("{vol_pct}%"))
-                                    .font(type_detail().features("'tnum' 1"))
-                                    .color(fg_secondary()),
-                            ),
+                            .child(text("User volume").font(type_menu()).color(FG))
+                            .child(menu_hint(format!("{vol_pct}%"))),
                     )
                     .child(vol_slider),
             )
-            .child(mute_row);
+            .child(menu_separator())
+            .child(focus_rings(mute_row, RADIUS_MENU_ROW));
     }
 
     let return_key = format!("island-face-{}", menu.user_id);
@@ -811,11 +802,11 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
     let card = material(
         col()
             .key("island-person-menu")
-            .w(scaled(204.0))
+            .w(scaled(PERSON_MENU_W))
             .continuous_corners()
             .hit()
             .cursor(Cursor::Default),
-        Material::Smoke.shaped(exo_kit::Shape::Radius(RADIUS_COVER)),
+        Material::Smoke,
         crate::shell::top_bar_backdrop(s),
     )
     .raise()
