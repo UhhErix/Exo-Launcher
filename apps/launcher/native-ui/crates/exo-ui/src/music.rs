@@ -1,45 +1,80 @@
 use crate::media_state::{
-    CoverPalette, MUSIC_BAR_SEEK_W, MUSIC_LEVEL_BAR_COUNT, MUSIC_LEVEL_BAR_MAX_H,
-    MUSIC_LEVEL_BAR_W, MusicMenu, MusicNav, MusicPanel, MusicRoomState, MusicService,
-    format_remaining_clock, format_time_clock,
+    CoverPalette, MUSIC_LEVEL_BAR_COUNT, MUSIC_LEVEL_BAR_MAX_H, MUSIC_LEVEL_BAR_W, MusicMenu,
+    MusicNav, MusicPanel, MusicRoomState, MusicService, NowPlayingTab, format_remaining_clock,
+    format_time_clock,
 };
 use crate::music_pages::{
-    browse_page, discography_page, error_view, list_page, music_wait_room, playlist_sheet_overlay,
-    room_state_replaces_chrome, search_page, sign_in_view, songs_page, wait_view,
+    artist_page, browse_page, discography_page, error_view, item_page, library_page,
+    music_wait_room, playlist_sheet_overlay, room_state_replaces_chrome, search_page, sign_in_view,
+    songs_page, wait_view,
 };
 use crate::music_sound::{
     devices_panel, lyrics_view, music_menus_overlay, queue_panel, side_panel, song_artists_row,
 };
 use crate::state::{AppState, Room};
 use exo_kit::{
-    BG, Btn, CONTROL_H, DISABLED_ALPHA, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP,
-    Ground, IconBtn, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG,
-    RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, SLIDER_HIT,
-    SLIDER_THUMB, SLIDER_TRACK, SelectTrigger, TOP_BAR_H, TRANSPARENT, bad, bar_capsule,
-    fg_secondary, fg_tertiary, focus_ring_color, good, hover_fill, icon_back, icon_chevron_left,
-    icon_close, icon_compass, icon_disc, icon_folder, icon_four_point_sparkle, icon_heart_outline,
-    icon_home, icon_list_music, icon_maximize, icon_monitor, icon_more_horiz, icon_music,
-    icon_pause, icon_pin, icon_play, icon_plus, icon_queue, icon_radio, icon_repeat,
-    icon_repeat_one, icon_shuffle, icon_skip_back, icon_skip_forward, icon_thumbs_down,
-    icon_thumbs_down_filled, icon_video, icon_volume, icon_volume_low, icon_volume_off, material,
-    placeholder_fill, pressed_fill, scrim_fill, search_field, section_head, select_trigger,
-    selected_fill, slider_drag_fraction, slider_track, text_field, track_fill, type_body,
-    type_control, type_detail, type_label, type_page_title, type_title,
+    Ambient, AmbientLayer, BG, Btn, COLUMN_GAP, CONTROL_GAP, CONTROL_H, CONTROL_ICON_GAP,
+    CONTROL_PAD_X, DISABLED_ALPHA, ExoScrollBar, FG, Ground, GroundScope, IconBtn,
+    MEDIA_COLUMN_MIN_W, MEDIA_ROW_OPEN_H, MEDIA_ROW_PAD_X, MEDIA_ROW_TALL_H, MEDIA_THUMB,
+    MEDIA_THUMB_OPEN, MEDIA_TILE_GAP, MEDIA_TILE_PLAY, MOTION_FLIGHT, MOTION_IN, MOTION_OUT,
+    Material, MediaRow, MediaTile, PAGE_TOP, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER,
+    RADIUS_FLOAT, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SelectTrigger, Slider, TOP_BAR_H,
+    TRANSPARENT, Tabs, bad, bar_capsule, cover_min_w, divider_strong, fg_on_art, fg_secondary,
+    fg_tertiary, fill_columns, focus_rings, glass_under, glass_under_tracker, hover_fill,
+    icon_chevron_down, icon_chevron_left, icon_chevron_up, icon_folder, icon_fullscreen,
+    icon_heart_outline, icon_lyrics, icon_lyrics_filled, icon_monitor, icon_monitor_filled,
+    icon_more_horiz, icon_music, icon_pause, icon_pin, icon_play, icon_plus, icon_queue,
+    icon_queue_filled, icon_repeat, icon_repeat_filled, icon_repeat_one, icon_repeat_one_filled,
+    icon_search, icon_shuffle, icon_shuffle_filled, icon_skip_back, icon_skip_forward,
+    icon_thumbs_down, icon_thumbs_down_filled, icon_video, icon_video_filled, icon_volume,
+    icon_volume_low, icon_volume_mute_filled, icon_volume_off, material, media_detail,
+    placeholder_fill, playing_badge, playing_bars, pressed_fill, scrim_fill, search_field,
+    section_action, section_head, select_trigger, selected_fill, slider_drag_fraction, text_field,
+    track_fill, type_body, type_control, type_detail, type_label, type_page_title, type_row_title,
+    type_title,
 };
 use exo_rpc::{PlayerCard, PlayerLink, PlayerSection, PlayerTrack};
 use rune::{
-    Anim, Color, Cursor, El, GrowthSpec, Key, KeyEvent, Live, Phase, ScrollFade, ScrollSpec,
-    SpringPair, SurfaceFit, TextStyle, Transition, Tx, col, edit_access, el, oklch, row, text,
-    text_input,
+    Anim, Color, Cursor, El, Key, KeyEvent, Live, Phase, ScrollFade, ScrollSpec, SpringPair,
+    SurfaceFit, TextStyle, Transition, Tx, col, edit_access, el, oklch, row, text, text_input,
 };
 use serde_json::json;
-use std::borrow::Cow;
 use std::time::Duration;
 
-const SIDEBAR_W: f32 = 272.0;
-const TRANSPORT_BAR_CLEARANCE: f32 = 116.0;
+pub(crate) const TRANSPORT_CLEARANCE: f32 = 116.0;
+const TRANSPORT_H: f32 = 72.0;
+const TRANSPORT_ART_H: f32 = 80.0;
+const TRANSPORT_BOTTOM: f32 = 20.0;
+const TRANSPORT_INSET_ART: f32 = 28.0;
+const TRANSPORT_PAD: f32 = 16.0;
+const TRANSPORT_PAD_ART: f32 = 22.0;
+const TRANSPORT_GAP: f32 = 24.0;
+const TRANSPORT_ART: f32 = 48.0;
+const TRANSPORT_BTN: f32 = CONTROL_H;
+const TRANSPORT_PLAY: f32 = 40.0;
+const TRANSPORT_PLAY_ART: f32 = 44.0;
+const TRANSPORT_PLAY_STAGE: f32 = 48.0;
+const TRANSPORT_TIME_W: f32 = 40.0;
+const TRANSPORT_TIME_GAP: f32 = 10.0;
+const TRANSPORT_VOL_MIN: f32 = 56.0;
+const TRANSPORT_VOL_MAX: f32 = 96.0;
+const TRANSPORT_VOL_GAP: f32 = 4.0;
+const TRANSPORT_TOOL_GAP: f32 = 6.0;
+const TRANSPORT_LEFT_MIN: f32 = 260.0;
+const TRANSPORT_TOOLS_MIN: f32 = 390.0;
+pub(crate) const PANEL_W: f32 = 360.0;
+pub(crate) const PANEL_WIDE_W: f32 = 400.0;
+const PANEL_WIDE_FROM: f32 = 1380.0;
+const HEAD_TOP: f32 = PAGE_TOP - 8.0;
+const HEAD_H: f32 = 56.0;
+const HEAD_TAB_H: f32 = 46.0;
+const HEAD_GAP: f32 = 40.0;
+const HEAD_SEARCH_W: f32 = 260.0;
+const HEAD_SEARCH_MIN_W: f32 = 200.0;
+const SECTIONS_GAP: f32 = 24.0;
+const SHELF_HEAD_GAP: f32 = 12.0;
 const MINI_SEEK_HIT: f32 = 9.0;
-const MINI_SEEK_TRACK: f32 = 3.0;
+const MINI_SEEK_TRACK: f32 = 2.0;
 const MINI_SEEK_THUMB: f32 = 9.0;
 const MINI_MAX_W: f32 = 520.0;
 const MINI_FULL_MIN_W: f32 = 340.0;
@@ -49,9 +84,92 @@ const MINI_SMALL_MUTE_MIN_W: f32 = 92.0;
 const MINI_SMALL_MIN_W: f32 = 64.0;
 const MINI_TINY_MIN_W: f32 = 36.0;
 const MINI_ART_SIZE: f32 = 28.0;
+const MINI_BTN: f32 = 28.0;
+const GAP: f32 = exo_kit::GAP;
+const CORE_TABS: [(&str, &str); 3] = [
+    ("albums", "Albums"),
+    ("playlists", "Playlists"),
+    ("artists", "Artists"),
+];
 
-pub(crate) fn glass_secondary() -> Color {
-    FG.alpha(0.84)
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Frame {
+    pub vw: f32,
+    pub vh: f32,
+    pub panel_w: f32,
+    pub content_w: f32,
+    pub scale: f32,
+    pub ground: Ground,
+}
+
+impl Frame {
+    pub(crate) fn of(s: &AppState, scale: f32, ground: Ground) -> Self {
+        let (vw, vh) = viewport(s);
+        let panel_w = match s.media.music_panel {
+            Some(_) if vw < PANEL_WIDE_FROM => PANEL_W,
+            Some(_) => PANEL_WIDE_W,
+            None => 0.0,
+        };
+        Self {
+            vw,
+            vh,
+            panel_w,
+            content_w: (vw - panel_w - PAGE_X * 2.0).max(320.0),
+            scale,
+            ground,
+        }
+    }
+}
+
+pub(crate) fn viewport(s: &AppState) -> (f32, f32) {
+    let pick = |live: f32, fallback: f32| if live > 0.0 { live } else { fallback };
+    (
+        pick(s.chrome.top_bar_width, 1280.0),
+        pick(s.chrome.window_height, 800.0),
+    )
+}
+
+pub(crate) fn page_art(s: &AppState, scale: f32) -> Option<rune::Image> {
+    if s.media.music_room_state != MusicRoomState::Running
+        || !matches!(s.media.music_nav, MusicNav::Collection { .. })
+    {
+        return None;
+    }
+    let header = s.media.music_page_data.as_ref()?.header.as_ref()?;
+    let url = header
+        .banner
+        .as_deref()
+        .filter(|b| !b.is_empty())
+        .unwrap_or(&header.image);
+    if url.is_empty() {
+        return None;
+    }
+    s.remote_image_sized(url, 720.0, scale)
+        .filter(|img| img.is_ready() && img.error().is_none())
+}
+
+pub(crate) fn over_art(s: &AppState) -> bool {
+    s.media.music_room_state == MusicRoomState::Running
+        && (s.media.music_immersion || page_art(s, s.effective_scale()).is_some())
+}
+
+pub(crate) fn focus_search(s: &mut AppState, tx: &mut Tx) {
+    if s.media.music_immersion {
+        close_music_immersion(s, tx);
+    }
+    if is_detail_nav(&s.media.music_nav) {
+        s.music_open_nav(MusicNav::Search);
+    }
+    tx.focus("music-search-input", true);
+}
+
+pub(crate) fn is_detail_nav(nav: &MusicNav) -> bool {
+    matches!(
+        nav,
+        MusicNav::Collection { .. }
+            | MusicNav::Discography { .. }
+            | MusicNav::Browse { uri: Some(_), .. }
+    )
 }
 
 pub(crate) fn open_music_immersion(s: &mut AppState, tx: &mut Tx, return_key: &str) {
@@ -60,6 +178,7 @@ pub(crate) fn open_music_immersion(s: &mut AppState, tx: &mut Tx, return_key: &s
         s.media.music_immersion_return_focus = Some(return_key.to_string());
         s.media.music_immersion_drawer = None;
         s.media.music_lyrics_scrolled_idx = None;
+        s.media.music_menu = None;
         s.wake_immersion_controls(None);
         s.wake_top_bar_from_input();
         s.media.sync_live_music_progress();
@@ -101,10 +220,15 @@ pub(crate) fn primary_circle_play_btn(
     disabled: bool,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    let icon = if playing {
-        icon_pause(size * 0.45, PRIMARY_FG)
+    let glyph = if size >= TRANSPORT_PLAY_STAGE {
+        20.0
     } else {
-        el().pl(1.0).child(icon_play(size * 0.45, PRIMARY_FG))
+        16.0
+    };
+    let icon = if playing {
+        icon_pause(glyph, PRIMARY_FG)
+    } else {
+        el().pl(1.0).child(icon_play(glyph, PRIMARY_FG))
     };
     IconBtn::primary(key, label, icon)
         .size_px(size)
@@ -112,19 +236,65 @@ pub(crate) fn primary_circle_play_btn(
         .on_press(on_press)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Shortcut {
+    Play,
+    Next,
+    Previous,
+    Shuffle,
+    Repeat,
+    Like,
+    Dislike,
+    Queue,
+    Lyrics,
+    Search,
+    Create,
+    Back,
+    Immersive,
+    Close,
+}
+
+pub(crate) fn tip(s: &AppState, name: &str, act: Shortcut) -> String {
+    use MusicService::{Apple, Spotify, YouTube};
+    let keys = match (act, s.media.music_service) {
+        (Shortcut::Play, _) => "Space",
+        (Shortcut::Next, _) => "Ctrl+Right",
+        (Shortcut::Previous, _) => "Ctrl+Left",
+        (Shortcut::Immersive, _) => "F",
+        (Shortcut::Close, _) => "Esc",
+        (Shortcut::Shuffle, Spotify) => "Ctrl+S",
+        (Shortcut::Shuffle, YouTube) => "S",
+        (Shortcut::Repeat, Spotify) => "Ctrl+R",
+        (Shortcut::Repeat, YouTube) => "R",
+        (Shortcut::Like, Spotify) => "Alt+Shift+B",
+        (Shortcut::Like, YouTube) => "+",
+        (Shortcut::Dislike, YouTube) => "-",
+        (Shortcut::Queue, Spotify) => "Alt+Shift+Q",
+        (Shortcut::Lyrics, Spotify) => "Alt+Shift+J",
+        (Shortcut::Lyrics, Apple | YouTube) => "Ctrl+L",
+        (Shortcut::Search, Spotify) => "Ctrl+L",
+        (Shortcut::Search, Apple | YouTube) => "Ctrl+F",
+        (Shortcut::Create, Spotify) => "Ctrl+N",
+        (Shortcut::Back, Spotify) => "Alt+Left",
+        (Shortcut::Back, Apple | YouTube) => "Ctrl+[",
+        _ => return name.to_string(),
+    };
+    format!("{name} ({keys})")
+}
+
+fn control_ground(surface: Ground) -> Ground {
+    if surface.is_art() {
+        Ground::Glass
+    } else {
+        Ground::Raised
+    }
+}
+
 pub(crate) fn icon_heart(size: f32, color: Color, filled: bool) -> El {
     if filled {
         exo_kit::icon_heart(size, color)
     } else {
         icon_heart_outline(size, color)
-    }
-}
-
-fn thumbs_down(size: f32, color: Color, filled: bool) -> El {
-    if filled {
-        icon_thumbs_down_filled(size, color)
-    } else {
-        icon_thumbs_down(size, color)
     }
 }
 
@@ -156,56 +326,1012 @@ pub(crate) fn render_art_image(
     } else {
         box_el = box_el.w_full().aspect_ratio(1.0);
     }
+    let glyph = if size.is_none_or(|v| v >= MEDIA_THUMB_OPEN * 2.0) {
+        20.0
+    } else {
+        16.0
+    };
     if let Some(loaded) = img {
         box_el.pixels_fit(loaded.pixels(), SurfaceFit::Fill)
     } else if is_liked {
-        box_el.fill(selected_fill()).center().child(icon_heart(
-            size.map_or(28.0, |v| (v * 0.42).max(14.0)),
-            FG,
-            true,
-        ))
+        box_el
+            .fill(selected_fill())
+            .center()
+            .child(icon_heart(glyph, FG, true))
     } else {
-        box_el.fill(placeholder_fill()).center().child(icon_music(
-            size.map_or(20.0, |v| (v * 0.36).clamp(14.0, 22.0)),
-            fg_tertiary(),
-        ))
+        box_el
+            .fill(placeholder_fill())
+            .center()
+            .child(icon_music(glyph, fg_tertiary()))
     }
 }
 
-fn nav_row(key: &str, label: &str, icon: El, active: bool, target: MusicNav) -> El {
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .checked(active)
-        .focus_selected(active)
-        .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(ROW_PRESS_SCALE)
-        .w_full()
-        .min_h(44.0)
-        .px(8.0)
-        .py(4.0)
-        .gap(10.0)
-        .radius(RADIUS_SMALL)
-        .fill(if active { selected_fill() } else { TRANSPARENT })
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .motion(MOTION_OUT)
-        .center_y()
-        .on_press(move |s: &mut AppState| s.music_reset_nav(target.clone()))
-        .child(el().size(36.0, 36.0).center().child(icon))
-        .child(
-            col()
-                .key(format!("{key}-text"))
-                .grow(1.0)
-                .min_w(0.0)
-                .child(text(label).font(type_body()).color(FG).truncate()),
+pub(crate) fn is_liked_card(s: &AppState, card: &PlayerCard) -> bool {
+    card.kind == "collection" || card.title == s.media.music_service.liked_name()
+}
+
+pub(crate) fn card_art(s: &AppState, card: &PlayerCard, size: f32, radius: f32, scale: f32) -> El {
+    if card.kind == "folder" {
+        return el()
+            .size(size, size)
+            .radius(radius)
+            .fill(placeholder_fill())
+            .center()
+            .child(icon_folder(16.0, fg_secondary()));
+    }
+    render_art(
+        s,
+        &card.image,
+        Some(size),
+        radius,
+        is_liked_card(s, card),
+        scale,
+    )
+}
+
+pub(crate) fn card_is_playing(s: &AppState, card: &PlayerCard) -> bool {
+    let Some(pb) = s.media.playback.as_ref().filter(|p| p.is_playing()) else {
+        return false;
+    };
+    if card.uri.is_empty() {
+        return false;
+    }
+    card.uri == s.media.music_track_uri
+        || s.media.music_last_play_request.as_deref() == Some(card.uri.as_str())
+        || (card.kind == "album" && !pb.album.is_empty() && card.title == pb.album)
+}
+
+fn open_card_press(card: &PlayerCard) -> impl Fn(&mut AppState) + 'static + use<> {
+    let uri = card.uri.clone();
+    let kind = card.kind.clone();
+    let title = card.title.clone();
+    move |s: &mut AppState| s.music_open_card(uri.clone(), kind.clone(), title.clone())
+}
+
+pub(crate) fn card_tile(
+    s: &AppState,
+    f: Frame,
+    (key, play_key): (String, String),
+    card: &PlayerCard,
+    width: f32,
+    more: Option<El>,
+    on_secondary: Option<MusicMenu>,
+) -> El {
+    let round = card.kind == "artist";
+    let radius = if round { RADIUS_PILL } else { RADIUS_COVER };
+    let playing = card_is_playing(s, card);
+    let targeted = matches!(
+        s.media.music_menu,
+        Some(MusicMenu::CardMore { card: ref open, .. }) if open.uri == card.uri
+    );
+    let sub = if !card.subtitle.is_empty() {
+        card.subtitle.clone()
+    } else if round {
+        "Artist".to_string()
+    } else {
+        String::new()
+    };
+    let meta = match (playing, sub.is_empty()) {
+        (true, false) => format!("Playing · {sub}"),
+        (true, true) => "Playing".to_string(),
+        (false, _) => sub,
+    };
+    let art = card_art(s, card, width, radius, f.scale);
+    let mut tile = MediaTile::new(key.clone(), card.title.clone(), art, width)
+        .round(round)
+        .selected(targeted)
+        .meta(meta)
+        .meta_strong(playing)
+        .badge(playing.then(playing_badge))
+        .more(more);
+    if card.kind != "folder" && !card.uri.is_empty() {
+        let play = card.clone();
+        tile = tile.play(
+            IconBtn::primary(
+                play_key,
+                format!("Play {}", card.title),
+                el().pl(1.0).child(icon_play(16.0, PRIMARY_FG)),
+            )
+            .size_px(MEDIA_TILE_PLAY)
+            .on_press(move |s: &mut AppState| s.music_play_card(&play)),
+        );
+    }
+    let open_art = open_card_press(card);
+    let open_caption = open_card_press(card);
+    let menu_card = card.clone();
+    let secondary = move |menu: &Option<MusicMenu>, point: (f32, f32)| match menu {
+        Some(menu) => menu.clone(),
+        None => MusicMenu::CardMore {
+            card: menu_card.clone(),
+            point,
+        },
+    };
+    let secondary_caption = secondary.clone();
+    let art_menu = on_secondary.clone();
+    tile.build_with(
+        move |art| {
+            art.press_on_down()
+                .press_scale(PRESS_SCALE)
+                .on_press(open_art)
+                .on_secondary_press(move |s: &mut AppState, p, _| {
+                    s.media.music_menu = Some(secondary(&art_menu, (p.x, p.y)));
+                })
+        },
+        move |caption| {
+            caption
+                .hit()
+                .cursor(Cursor::Pointer)
+                .press_on_down()
+                .on_press(open_caption)
+                .on_secondary_press(move |s: &mut AppState, p, _| {
+                    s.media.music_menu = Some(secondary_caption(&on_secondary, (p.x, p.y)));
+                })
+        },
+    )
+}
+
+pub(crate) struct Shelf<'a> {
+    pub id: String,
+    pub key: String,
+    pub title: &'a str,
+    pub items: &'a [PlayerCard],
+    pub more: Option<&'a PlayerLink>,
+    pub whole: bool,
+}
+
+pub(crate) fn tile_columns(f: Frame) -> (usize, f32) {
+    let (count, width) = fill_columns(f.content_w, cover_min_w(f.vw), MEDIA_TILE_GAP);
+    (count, width.floor())
+}
+
+pub(crate) fn tile_rows(columns: usize, tiles: Vec<El>) -> El {
+    let mut rows = col().w_full().gap(24.0);
+    let mut line = Vec::with_capacity(columns);
+    for tile in tiles {
+        line.push(tile);
+        if line.len() == columns {
+            rows = rows.child(
+                row()
+                    .w_full()
+                    .gap(MEDIA_TILE_GAP)
+                    .items_start()
+                    .children(std::mem::take(&mut line)),
+            );
+        }
+    }
+    if !line.is_empty() {
+        rows = rows.child(
+            row()
+                .w_full()
+                .gap(MEDIA_TILE_GAP)
+                .items_start()
+                .children(line),
+        );
+    }
+    rows
+}
+
+pub(crate) fn shelf(s: &AppState, f: Frame, spec: Shelf<'_>) -> El {
+    let (columns, width) = tile_columns(f);
+    let overflow = spec.items.len() > columns;
+    let expanded = spec.whole || s.media.music_open_shelves.contains(&spec.id);
+    let action = if let Some(more) = spec.more {
+        let uri = more.uri.clone();
+        let kind = more.kind.clone();
+        let title = spec.title.to_string();
+        Some(
+            section_action(
+                format!("{}-more", spec.id),
+                "See all",
+                format!("See all, {}", spec.title),
+            )
+            .on_press(move |s: &mut AppState| {
+                s.music_open_card(uri.clone(), kind.clone(), title.clone());
+            }),
         )
+    } else if overflow && !spec.whole {
+        let id = spec.id.clone();
+        let chevron = if expanded {
+            icon_chevron_up(16.0, FG)
+        } else {
+            icon_chevron_down(16.0, FG)
+        };
+        Some(
+            IconBtn::quiet(
+                format!("{}-expand", spec.id),
+                format!("Show all, {}", spec.title),
+                chevron,
+            )
+            .compact()
+            .expanded(expanded)
+            .on_press(move |s: &mut AppState| {
+                let open = &mut s.media.music_open_shelves;
+                match open.iter().position(|o| o == &id) {
+                    Some(at) => {
+                        open.remove(at);
+                    }
+                    None => open.push(id.clone()),
+                }
+            }),
+        )
+    } else {
+        None
+    };
+    let shown = if expanded {
+        spec.items.len()
+    } else {
+        spec.items.len().min(columns)
+    };
+    let tiles = spec
+        .items
+        .iter()
+        .take(shown)
+        .enumerate()
+        .map(|(j, card)| {
+            card_tile(
+                s,
+                f,
+                (
+                    format!("{}-{j}", spec.key),
+                    format!("{}-play-{j}", spec.key),
+                ),
+                card,
+                width,
+                None,
+                None,
+            )
+        })
+        .collect();
+    let mut section = col().key(spec.id.clone()).w_full();
+    if !spec.title.is_empty() {
+        section = section
+            .child(section_head(spec.title, action))
+            .child(el().h(SHELF_HEAD_GAP));
+    }
+    section.child(tile_rows(columns, tiles))
+}
+
+pub(crate) fn shelf_section(s: &AppState, f: Frame, idx: usize, section: &PlayerSection) -> El {
+    shelf(
+        s,
+        f,
+        Shelf {
+            id: format!("music-shelf-{idx}"),
+            key: format!("music-card-{idx}"),
+            title: &section.title,
+            items: &section.items,
+            more: section.more.as_ref(),
+            whole: false,
+        },
+    )
+}
+
+pub(crate) fn list_columns(width: f32) -> usize {
+    (((width + COLUMN_GAP) / (MEDIA_COLUMN_MIN_W + COLUMN_GAP)).floor() as usize).max(1)
+}
+
+pub(crate) fn list_rows(columns: usize, rows: Vec<El>) -> El {
+    let gap = COLUMN_GAP - MEDIA_ROW_PAD_X * 2.0;
+    let mut grid = col().mx(-MEDIA_ROW_PAD_X);
+    let mut line = Vec::with_capacity(columns);
+    let cell = |node: El| el().grow(1.0).w(0.0).min_w(0.0).child(node);
+    for node in rows {
+        line.push(cell(node));
+        if line.len() == columns {
+            grid = grid.child(row().gap(gap).children(std::mem::take(&mut line)));
+        }
+    }
+    if !line.is_empty() {
+        while line.len() < columns {
+            line.push(cell(el()));
+        }
+        grid = grid.child(row().gap(gap).children(line));
+    }
+    grid
+}
+
+pub(crate) fn row_play_button(key: String, card: &PlayerCard) -> El {
+    let play = card.clone();
+    IconBtn::plain(key, format!("Play {}", card.title), icon_play(16.0, FG))
+        .size_px(TRANSPORT_BTN)
+        .on_press(move |s: &mut AppState| s.music_play_card(&play))
+}
+
+pub(crate) fn library_row(s: &AppState, i: usize, card: &PlayerCard, home: bool, scale: f32) -> El {
+    let prefix = if home { "music-home-lib" } else { "music-lib" };
+    if !home && s.media.music_folder_naming.as_deref() == Some(card.uri.as_str()) {
+        return folder_name_row(s, &format!("music-folder-rename-{i}"));
+    }
+    let artist = card.kind == "artist";
+    let radius = if artist { RADIUS_PILL } else { RADIUS_SMALL };
+    let key = format!("{prefix}-{i}");
+    let more_key = format!("{prefix}-{i}-more");
+    let folders = s.media.music_service.has_folders();
+    let in_folder = !s.media.music_folder_stack.is_empty();
+    let more_open = matches!(
+        s.media.music_menu,
+        Some(MusicMenu::LibraryRow { ref anchor_key, .. }) if anchor_key == &more_key
+    );
+    let playing = card_is_playing(s, card);
+    let sub = if card.subtitle.is_empty() && artist {
+        "Artist".to_string()
+    } else {
+        card.subtitle.clone()
+    };
+    let mut art = el()
+        .size(MEDIA_THUMB_OPEN, MEDIA_THUMB_OPEN)
+        .child(card_art(s, card, MEDIA_THUMB_OPEN, radius, scale));
+    if playing {
+        art = art.child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(radius)
+                .fill(scrim_fill())
+                .center()
+                .role("img")
+                .label("Playing")
+                .child(playing_bars(FG)),
+        );
+    }
+    let pinned = card.pinned.then(|| {
+        el().size(16.0, 16.0)
+            .role("img")
+            .label("Pinned")
+            .center()
+            .child(icon_pin(12.0, fg_secondary()))
+    });
+    let mut line = MediaRow::new(key, card.title.clone())
+        .height(MEDIA_ROW_OPEN_H)
+        .tag(pinned)
+        .lead(art)
+        .sub_text(sub);
+    if card.kind != "folder" {
+        line = line.trailing(el().group_opacity(0.0, 1.0).child(row_play_button(
+            if home {
+                format!("music-home-lib-play-{i}")
+            } else {
+                format!("music-lib-play-{i}")
+            },
+            card,
+        )));
+    }
+    let menu_for = {
+        let card = card.clone();
+        let anchor = more_key.clone();
+        move || MusicMenu::LibraryRow {
+            card: card.clone(),
+            in_folder,
+            anchor_key: anchor.clone(),
+        }
+    };
+    if folders {
+        let open = menu_for.clone();
+        let more = IconBtn::plain(
+            more_key,
+            format!("More for {}", card.title),
+            icon_more_horiz(16.0, fg_secondary()),
+        )
+        .size_px(TRANSPORT_BTN)
+        .expanded(more_open)
+        .on_press(move |s: &mut AppState| s.media.music_menu = Some(open()));
+        line = line.trailing(
+            el().group_opacity(if more_open { 1.0 } else { 0.0 }, 1.0)
+                .child(more),
+        );
+    }
+    let open = open_card_press(card);
+    let menu_card = card.clone();
+    line.build_with(move |node| {
+        node.on_press(open)
+            .on_secondary_press(move |s: &mut AppState, p, _| {
+                s.media.music_menu = Some(if folders {
+                    menu_for()
+                } else {
+                    MusicMenu::CardMore {
+                        card: menu_card.clone(),
+                        point: (p.x, p.y),
+                    }
+                });
+            })
+    })
+}
+
+pub(crate) fn folder_name_row(s: &AppState, key: &str) -> El {
+    row()
+        .w_full()
+        .h(MEDIA_ROW_OPEN_H)
+        .px(MEDIA_ROW_PAD_X)
+        .gap(14.0)
+        .center_y()
+        .child(
+            el().size(MEDIA_THUMB_OPEN, MEDIA_THUMB_OPEN)
+                .radius(RADIUS_SMALL)
+                .fill(placeholder_fill())
+                .center()
+                .child(icon_folder(16.0, fg_secondary())),
+        )
+        .child(
+            el().grow(1.0).min_w(0.0).child(text_field(
+                text_input(&s.media.music_folder_name_edit, type_body())
+                    .key(key)
+                    .label("Folder name")
+                    .autofocus()
+                    .single_line()
+                    .on_edit(edit_access(|s: &mut AppState| {
+                        &mut s.media.music_folder_name_edit
+                    }))
+                    .on_submit(|s: &mut AppState, _| s.music_commit_folder_name()),
+            )),
+        )
+}
+
+fn recent_section(s: &AppState, f: Frame) -> El {
+    shelf(
+        s,
+        f,
+        Shelf {
+            id: "music-recent-shelf".into(),
+            key: "music-recent".into(),
+            title: "Recently played",
+            items: &s.media.music_recent,
+            more: None,
+            whole: false,
+        },
+    )
+}
+
+fn home_library_section(s: &AppState, f: Frame) -> Option<El> {
+    if s.media.music_library.is_empty() {
+        return None;
+    }
+    let lists: Vec<usize> = s
+        .media
+        .music_library
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            matches!(
+                c.kind.as_str(),
+                "playlist" | "collection" | "folder" | "episodes"
+            )
+        })
+        .map(|(i, _)| i)
+        .collect();
+    let (title, shown, tab) = if lists.is_empty() {
+        (
+            "Your library",
+            (0..s.media.music_library.len()).collect::<Vec<_>>(),
+            None,
+        )
+    } else {
+        ("Your playlists", lists, core_filter(s, "playlists"))
+    };
+    let columns = list_columns(f.content_w);
+    let rows = shown
+        .into_iter()
+        .take(columns * 3)
+        .filter_map(|i| {
+            let card = s.media.music_library.get(i)?;
+            Some(library_row(s, i, card, true, f.scale))
+        })
+        .collect();
+    let target = tab.unwrap_or_default();
+    let action = section_action(
+        "music-home-library-all",
+        "See all",
+        format!("See all, {title}"),
+    )
+    .on_press(move |s: &mut AppState| s.music_show_library(Some(target.clone())));
+    Some(
+        col()
+            .key("music-home-library")
+            .w_full()
+            .child(section_head(title, Some(action)))
+            .child(list_rows(columns, rows)),
+    )
+}
+
+pub(crate) fn library_notices(s: &AppState) -> Option<El> {
+    if let Some(ref err) = s.media.music_library_error {
+        return Some(
+            row()
+                .w_full()
+                .gap(CONTROL_GAP * 1.5)
+                .center_y()
+                .child(
+                    text(err.clone())
+                        .font(type_detail())
+                        .color(bad())
+                        .min_w(0.0)
+                        .wrap(),
+                )
+                .child(
+                    Btn::quiet("music-lib-retry", "Try again")
+                        .compact()
+                        .on_press(|s: &mut AppState| s.load_music_library()),
+                ),
+        );
+    }
+    if let Some(ref fail) = s.media.music_library_failed {
+        return Some(text(fail.clone()).font(type_detail()).color(bad()).wrap());
+    }
+    s.media.music_library_said.as_ref().map(|(said, _)| {
+        text(said.clone())
+            .font(type_detail())
+            .color(fg_secondary())
+            .role("status")
+    })
+}
+
+fn home_body(s: &AppState, f: Frame) -> El {
+    if s.media.music_home_loading
+        && s.media.music_home_sections.is_empty()
+        && s.media.music_recent.is_empty()
+    {
+        return wait_view(s, f);
+    }
+    let mut body = col().w_full().gap(SECTIONS_GAP);
+    body = body.children(library_notices(s));
+    let mut has_content = false;
+    if !s.media.music_recent.is_empty() {
+        has_content = true;
+        body = body.child(recent_section(s, f));
+    }
+    for (idx, section) in s.media.music_home_sections.iter().enumerate() {
+        if !section.items.is_empty() {
+            has_content = true;
+            body = body.child(shelf_section(s, f, idx, section));
+        }
+    }
+    if !has_content {
+        let failed = s
+            .media
+            .music_home_error
+            .as_deref()
+            .filter(|m| !m.trim().is_empty());
+        body = body.child(
+            col()
+                .key("music-home-empty-state")
+                .w_full()
+                .py(40.0)
+                .gap(CONTROL_GAP * 2.0)
+                .items_center()
+                .child(
+                    text(failed.unwrap_or("Nothing on Home yet.").to_string())
+                        .font(type_body())
+                        .color(if failed.is_some() {
+                            bad()
+                        } else {
+                            fg_secondary()
+                        })
+                        .wrap(),
+                )
+                .child(
+                    Btn::quiet("music-home-retry", "Try again")
+                        .on_press(|s: &mut AppState| s.refresh_music_home()),
+                ),
+        );
+    }
+    body.children(home_library_section(s, f))
+}
+
+pub(crate) fn core_filter(s: &AppState, tab: &str) -> Option<String> {
+    let options = if s.media.music_library_top_filters.is_empty() {
+        &s.media.music_library_filters
+    } else {
+        &s.media.music_library_top_filters
+    };
+    let label = CORE_TABS.iter().find(|(id, _)| *id == tab)?.1;
+    options
+        .iter()
+        .find(|o| o.name.eq_ignore_ascii_case(label) || o.id.eq_ignore_ascii_case(tab))
+        .map(|o| o.id.clone())
+}
+
+pub(crate) fn songs_label(s: &AppState) -> &'static str {
+    if s.media.music_songs_liked || s.media.music_service == MusicService::Spotify {
+        s.media.music_service.liked_name()
+    } else {
+        "Songs"
+    }
+}
+
+fn nav_tabs(s: &AppState) -> Vec<(&'static str, &'static str)> {
+    let svc = s.media.music_service;
+    let mut tabs = vec![("home", "Home")];
+    if svc.has_explore() {
+        tabs.push(("explore", "Explore"));
+    }
+    if svc.has_browse() {
+        tabs.push(("new", "New"));
+    }
+    if svc.has_radio() {
+        tabs.push(("radio", "Radio"));
+    }
+    let core: Vec<_> = CORE_TABS
+        .iter()
+        .copied()
+        .filter(|(id, _)| core_filter(s, id).is_some())
+        .collect();
+    if core.is_empty() || svc == MusicService::Spotify {
+        tabs.push(("library", "Library"));
+    }
+    tabs.extend(core);
+    tabs.push(("songs", songs_label(s)));
+    tabs
+}
+
+fn selected_tab(s: &AppState, tabs: &[(&'static str, &'static str)]) -> &'static str {
+    let has = |id: &str| tabs.iter().find(|(t, _)| *t == id).map(|(t, _)| *t);
+    let wanted = match &s.media.music_nav {
+        MusicNav::Home => Some("home"),
+        MusicNav::Songs => Some("songs"),
+        MusicNav::Explore => Some("explore"),
+        MusicNav::Browse { uri: None, .. } => Some("new"),
+        MusicNav::Radio => Some("radio"),
+        MusicNav::Library => {
+            let filter = s.media.music_library_filter.as_str();
+            let core = CORE_TABS
+                .iter()
+                .map(|(id, _)| *id)
+                .find(|id| core_filter(s, id).as_deref() == Some(filter));
+            core.or_else(|| {
+                if !filter.is_empty() {
+                    None
+                } else if s.media.music_service != MusicService::Spotify
+                    && has("playlists").is_some()
+                {
+                    Some("playlists")
+                } else {
+                    Some("library")
+                }
+            })
+        }
+        MusicNav::Search
+        | MusicNav::Browse { .. }
+        | MusicNav::Discography { .. }
+        | MusicNav::Collection { .. } => None,
+    };
+    wanted.and_then(has).unwrap_or("")
+}
+
+fn pick_tab(s: &mut AppState, tab: &str) {
+    match tab {
+        "home" => s.music_reset_nav(MusicNav::Home),
+        "songs" => s.music_reset_nav(MusicNav::Songs),
+        "explore" => s.music_reset_nav(MusicNav::Explore),
+        "new" => s.music_reset_nav(MusicNav::Browse {
+            uri: None,
+            title: None,
+        }),
+        "radio" => s.music_reset_nav(MusicNav::Radio),
+        "library" => s.music_show_library(Some(String::new())),
+        other => {
+            let filter = core_filter(s, other);
+            s.music_show_library(filter);
+        }
+    }
+}
+
+fn service_select(s: &AppState) -> El {
+    let label = s.media.music_service.label();
+    let open = matches!(s.media.music_menu, Some(MusicMenu::Service));
+    select_trigger(
+        SelectTrigger::new("music-service", format!("{label}, music service"), label).open(open),
+        |s: &mut AppState, _| {
+            s.media.music_menu = match s.media.music_menu {
+                Some(MusicMenu::Service) => None,
+                _ => Some(MusicMenu::Service),
+            };
+        },
+    )
+}
+
+pub(crate) fn search_box(s: &AppState, width: f32) -> El {
+    search_field(
+        "music-search-input",
+        &s.media.music_search_edit,
+        "Search music",
+    )
+    .placeholder("Songs, albums, artists")
+    .clear_key("music-search-clear")
+    .width(width)
+    .on_submit(|s: &mut AppState| s.music_submit_search())
+    .on_edit_with_clear(
+        |s: &mut AppState| &mut s.media.music_search_edit,
+        |s: &mut AppState| {
+            s.media.music_search_edit.text.clear();
+            s.media.music_search_edit.sync_invariants();
+            s.media.music_search_only.clear();
+            if matches!(s.media.music_nav, MusicNav::Search) {
+                s.media.music_page_data = None;
+                s.media.music_page_error = None;
+            }
+        },
+    )
+    .key("music-search-box")
+}
+
+fn create_label(s: &AppState) -> &'static str {
+    if s.media.music_service.has_folders() {
+        "Create"
+    } else {
+        "New playlist"
+    }
+}
+
+fn create_button(s: &AppState) -> El {
+    let folders = s.media.music_service.has_folders();
+    let open = matches!(s.media.music_menu, Some(MusicMenu::LibraryCreate));
+    let label = create_label(s);
+    let mut button = IconBtn::quiet("music-lib-create", label, icon_plus(16.0, FG));
+    if folders {
+        button = button.expanded(open);
+    }
+    button
+        .on_press(|s: &mut AppState| {
+            if s.media.music_service.has_folders() {
+                s.media.music_menu = match s.media.music_menu {
+                    Some(MusicMenu::LibraryCreate) => None,
+                    _ => Some(MusicMenu::LibraryCreate),
+                };
+            } else {
+                s.music_start_new_playlist(None);
+            }
+        })
+        .help(tip(s, label, Shortcut::Create))
+}
+
+fn page_head(s: &AppState, f: Frame) -> El {
+    let tabs = nav_tabs(s);
+    let selected = selected_tab(s, &tabs);
+    let label_w = |words: &str, style: TextStyle| rune::text::advance(words, style);
+    let tabs_w: f32 = tabs
+        .iter()
+        .map(|(_, label)| label_w(label, type_row_title()))
+        .sum::<f32>()
+        + exo_kit::TAB_GAP * tabs.len().saturating_sub(1) as f32;
+    let title_w = label_w("Music", type_page_title())
+        + 12.0
+        + label_w(s.media.music_service.label(), type_control())
+        + 31.0
+        + 16.0;
+    let create_w = CONTROL_H;
+    let fixed = title_w + HEAD_GAP + tabs_w + HEAD_GAP + CONTROL_GAP + create_w;
+    let one_row = fixed + HEAD_SEARCH_MIN_W <= f.content_w;
+    let search_w = if one_row {
+        (f.content_w - fixed).clamp(HEAD_SEARCH_MIN_W, HEAD_SEARCH_W)
+    } else {
+        (f.content_w - title_w - HEAD_GAP - CONTROL_GAP - create_w).clamp(140.0, HEAD_SEARCH_W)
+    }
+    .floor();
+    let mut strip = Tabs::new(
+        "music-nav",
+        "Music sections",
+        selected,
+        |s: &mut AppState, tab: &str, _| pick_tab(s, tab),
+    )
+    .hairline(false)
+    .height(HEAD_TAB_H);
+    for (id, label) in tabs {
+        strip = strip.tab(id, label);
+    }
+    let title = row()
+        .h(HEAD_H)
+        .gap(12.0)
+        .items_end()
+        .pb(9.0)
+        .child(
+            text("Music")
+                .key("music-section-title")
+                .font(type_page_title())
+                .color(FG)
+                .role("heading")
+                .mb(-2.0),
+        )
+        .child(service_select(s));
+    let tools = row()
+        .h(HEAD_H)
+        .items_end()
+        .pb(9.0)
+        .gap(CONTROL_GAP)
+        .child(search_box(s, search_w))
+        .child(create_button(s));
+    let head = if one_row {
+        col().w_full().child(
+            row()
+                .w_full()
+                .items_end()
+                .child(title.mr(HEAD_GAP))
+                .child(strip.build())
+                .child(el().grow(1.0))
+                .child(tools),
+        )
+    } else {
+        col()
+            .w_full()
+            .child(
+                row()
+                    .w_full()
+                    .items_end()
+                    .child(title)
+                    .child(el().grow(1.0))
+                    .child(tools),
+            )
+            .child(strip.build())
+    };
+    el().key("music-head")
+        .w_full()
+        .sticky_top(TOP_BAR_H)
+        .child(glass_under("music-head", true))
+        .child(head.child(divider_strong()))
+}
+
+fn scroll_page(content: El) -> El {
+    col()
+        .key("music-main-scroll")
+        .w_full()
+        .h_full()
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .on_scroll_offset(glass_under_tracker("music-head"))
+        .scroll_fade(ScrollFade::strength(0.0).with_end(ScrollFade::strength(28.0)))
+        .child(content)
+        .exo_page_scroll_bar()
+}
+
+pub(crate) fn detail_message(words: String, ink: Color) -> El {
+    text(words).font(type_body()).color(ink).py(24.0).wrap()
+}
+
+fn room_page(s: &AppState, f: Frame) -> El {
+    let body = match &s.media.music_nav {
+        MusicNav::Home => home_body(s, f),
+        MusicNav::Library => library_page(s, f),
+        MusicNav::Songs => songs_page(s, f),
+        MusicNav::Search => {
+            if let Some(ref err) = s.media.music_page_error {
+                detail_message(err.clone(), bad())
+            } else if let Some(ref data) = s.media.music_page_data {
+                search_page(s, f, data)
+            } else if s.media.music_search_edit.text.trim().is_empty() {
+                detail_message(
+                    format!("Search {}", s.media.music_service.label()),
+                    fg_secondary(),
+                )
+            } else {
+                crate::music_pages::rows_skeleton("music-search-wait", 6)
+            }
+        }
+        MusicNav::Explore | MusicNav::Browse { .. } | MusicNav::Radio => {
+            if let Some(ref err) = s.media.music_page_error {
+                detail_message(err.clone(), bad())
+            } else if let Some(ref data) = s.media.music_page_data {
+                browse_page(s, f, data)
+            } else {
+                crate::music_pages::shelves_skeleton(f)
+            }
+        }
+        MusicNav::Discography { .. } | MusicNav::Collection { .. } => el(),
+    };
+    let back = (!s.media.music_history.is_empty()).then(|| row().w_full().child(back_button(s)));
+    scroll_page(
+        col()
+            .w_full()
+            .pt(HEAD_TOP)
+            .px(PAGE_X)
+            .pb(TRANSPORT_CLEARANCE)
+            .child(page_head(s, f))
+            .child(
+                col()
+                    .w_full()
+                    .pt(SECTIONS_GAP)
+                    .gap(CONTROL_GAP * 2.0)
+                    .children(back)
+                    .child(body),
+            ),
+    )
+}
+
+pub(crate) fn back_label(s: &AppState) -> String {
+    let words = match s.media.music_history.last() {
+        None | Some(MusicNav::Home) => "Music".to_string(),
+        Some(MusicNav::Library) => "Library".to_string(),
+        Some(MusicNav::Songs) => songs_label(s).to_string(),
+        Some(MusicNav::Search) => "Search".to_string(),
+        Some(MusicNav::Radio) => "Radio".to_string(),
+        Some(MusicNav::Explore) => "Explore".to_string(),
+        Some(MusicNav::Browse { title, .. }) => title.clone().unwrap_or_else(|| "New".into()),
+        Some(MusicNav::Discography { .. }) => "Discography".to_string(),
+        Some(MusicNav::Collection { title, .. }) => title.clone(),
+    };
+    if words.chars().count() > 28 {
+        let mut short: String = words.chars().take(27).collect();
+        short.push('…');
+        short
+    } else {
+        words
+    }
+}
+
+pub(crate) fn go_back(s: &mut AppState) {
+    if s.media.music_history.is_empty() {
+        s.music_reset_nav(MusicNav::Home);
+    } else {
+        s.music_go_back();
+    }
+}
+
+fn back_button(s: &AppState) -> El {
+    let name = format!("Back to {}", back_label(s));
+    IconBtn::quiet("music-back-btn", name.clone(), icon_chevron_left(16.0, FG))
+        .on_press(|s: &mut AppState| go_back(s))
+        .help(tip(s, &name, Shortcut::Back))
+}
+
+pub(crate) fn back_row(s: &AppState) -> El {
+    row()
+        .key("music-back-row")
+        .w_full()
+        .h(CONTROL_H)
+        .center_y()
+        .justify_between()
+        .child(back_button(s))
+        .child(
+            IconBtn::quiet("music-search-open", "Search", icon_search(16.0, FG))
+                .on_press_tx(|s: &mut AppState, tx| focus_search(s, tx))
+                .help(tip(s, "Search", Shortcut::Search)),
+        )
+}
+
+fn main_panel(s: &AppState, f: Frame) -> El {
+    let content = match &s.media.music_nav {
+        MusicNav::Collection { kind, .. } => match s.media.music_page_data.as_ref() {
+            _ if s.media.music_page_error.is_some() => crate::music_pages::detail_shell(
+                s,
+                f,
+                detail_message(s.media.music_page_error.clone().unwrap_or_default(), bad()),
+            ),
+            Some(data) if kind == "artist" => artist_page(s, f, data),
+            Some(data) => item_page(s, f, data),
+            None => crate::music_pages::item_skeleton(s, f),
+        },
+        MusicNav::Discography { .. } | MusicNav::Browse { uri: Some(_), .. } => {
+            let body = match (&s.media.music_page_error, &s.media.music_page_data) {
+                (Some(err), _) => detail_message(err.clone(), bad()),
+                (None, Some(data)) => {
+                    if matches!(s.media.music_nav, MusicNav::Discography { .. }) {
+                        discography_page(s, f, data)
+                    } else {
+                        browse_page(s, f, data)
+                    }
+                }
+                (None, None) => crate::music_pages::shelves_skeleton(f),
+            };
+            crate::music_pages::detail_shell(s, f, body)
+        }
+        _ if s.media.music_room_state == MusicRoomState::Loading
+            && s.media.music_home_sections.is_empty()
+            && s.media.music_recent.is_empty() =>
+        {
+            scroll_page(
+                col()
+                    .w_full()
+                    .pt(HEAD_TOP)
+                    .px(PAGE_X)
+                    .pb(TRANSPORT_CLEARANCE)
+                    .child(page_head(s, f))
+                    .child(el().w_full().pt(SECTIONS_GAP).child(wait_view(s, f))),
+            )
+        }
+        _ => room_page(s, f),
+    };
+    el().key("music-main-panel")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .child(content)
 }
 
 thread_local! {
@@ -322,7 +1448,8 @@ fn mini_seek_track(
         .group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0)
         .live_scale(growth.smooth_with(Anim::INSTANT).rest(MOTION_IN));
 
-    root.hover_group()
+    focus_rings(root, RADIUS_PILL)
+        .hover_group()
         .hover_motion(MOTION_IN, MOTION_OUT)
         .on_hover_change_any(move |inside, tx| {
             if inside && !reduced_motion {
@@ -330,1101 +1457,16 @@ fn mini_seek_track(
             }
             tx.live_only();
         })
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(bar)
         .child(thumb)
 }
 
-fn library_item_row(s: &AppState, i: usize, scale: f32) -> El {
-    let Some(card) = s.media.music_library.get(i) else {
-        return col();
-    };
-    let svc = s.media.music_service;
-    let active_uri = match &s.media.music_nav {
-        MusicNav::Collection { uri, .. } => Some(uri.as_str()),
-        _ => None,
-    };
-    let in_folder = !s.media.music_folder_stack.is_empty();
-    let is_folder = card.kind == "folder";
-    if s.media.music_folder_naming.as_deref() == Some(card.uri.as_str()) {
-        return folder_name_row(s, &format!("music-folder-rename-{i}"));
-    }
-    let is_artist = card.kind == "artist";
-    let is_liked = card.kind == "collection" || card.title == svc.liked_name();
-    let selected = active_uri == Some(card.uri.as_str());
-    let art_r = if is_artist { RADIUS_PILL } else { RADIUS_SMALL };
-    let uri = card.uri.clone();
-    let kind = card.kind.clone();
-    let title = card.title.clone();
-    let card_menu = card.clone();
-    let more_key = format!("music-lib-{i}-more");
-    let more_key_r = more_key.clone();
-    let card_play = card.clone();
-
-    let art_el = if is_folder {
-        el().size(36.0, 36.0)
-            .radius(RADIUS_SMALL)
-            .fill(placeholder_fill())
-            .center()
-            .child(icon_folder(16.0, fg_secondary()))
-    } else {
-        el().size(36.0, 36.0)
-            .radius(art_r)
-            .clip_rounded(art_r)
-            .child(render_art(
-                s,
-                &card.image,
-                Some(36.0),
-                art_r,
-                is_liked,
-                scale,
-            ))
-            .child(
-                el().key(format!("music-lib-play-{i}"))
-                    .role("button")
-                    .label(format!("Play {}", card.title))
-                    .focusable(true)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                    .hit()
-                    .cursor(Cursor::Pointer)
-                    .press_on_down()
-                    .press_scale(PRESS_SCALE)
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .radius(art_r)
-                    .fill(scrim_fill())
-                    .hover(hover_fill())
-                    .press(pressed_fill())
-                    .center()
-                    .group_opacity(0.0, 1.0)
-                    .hover_motion(MOTION_IN, MOTION_OUT)
-                    .motion(MOTION_OUT)
-                    .on_press(move |s: &mut AppState| s.music_play_card(&card_play))
-                    .child(icon_play(13.0, FG)),
-            )
-    };
-
-    let mut text_col = col()
-        .key(format!("music-lib-{i}-text"))
-        .grow(1.0)
-        .min_w(0.0)
-        .child(
-            text(card.title.clone())
-                .font(type_body())
-                .color(FG)
-                .truncate(),
-        );
-    if !is_artist && !card.subtitle.is_empty() {
-        text_col = text_col.child(
-            text(card.subtitle.clone())
-                .font(type_detail())
-                .color(fg_secondary())
-                .truncate(),
-        );
-    }
-
-    let mut item_row = row()
-        .key(format!("music-lib-{i}"))
-        .hover_group()
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .role("button")
-        .label(card.title.clone())
-        .checked(selected)
-        .focus_selected(selected)
-        .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(ROW_PRESS_SCALE)
-        .w_full()
-        .min_h(44.0)
-        .px(8.0)
-        .py(4.0)
-        .gap(10.0)
-        .radius(RADIUS_SMALL)
-        .fill(if selected {
-            selected_fill()
-        } else {
-            TRANSPARENT
-        })
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .center_y()
-        .motion(MOTION_OUT)
-        .on_press(move |s: &mut AppState| {
-            s.music_open_card(uri.clone(), kind.clone(), title.clone());
-        })
-        .child(art_el)
-        .child(text_col);
-
-    if card.pinned {
-        item_row = item_row.child(icon_pin(12.0, fg_secondary()));
-    }
-
-    if svc.has_folders() {
-        let cm1 = card_menu.clone();
-        let cm2 = card_menu;
-        let more_open = matches!(
-            s.media.music_menu,
-            Some(MusicMenu::LibraryRow { ref anchor_key, .. }) if anchor_key == &more_key
-        );
-        item_row = item_row
-            .on_secondary_press(move |s: &mut AppState, _, _| {
-                s.media.music_menu = Some(MusicMenu::LibraryRow {
-                    card: cm1.clone(),
-                    in_folder,
-                    anchor_key: more_key_r.clone(),
-                });
-            })
-            .child(
-                IconBtn::plain(
-                    more_key.clone(),
-                    format!("Open options for {}", card.title),
-                    icon_more_horiz(14.0, fg_secondary()),
-                )
-                .compact()
-                .expanded(more_open)
-                .on_press(move |s: &mut AppState| {
-                    s.media.music_menu = Some(MusicMenu::LibraryRow {
-                        card: cm2.clone(),
-                        in_folder,
-                        anchor_key: more_key.clone(),
-                    });
-                }),
-            );
-    }
-
-    item_row
-}
-
-fn library_sidebar(s: &AppState, scale: f32) -> El {
-    let svc = s.media.music_service;
-    let mut nav = col().w_full().gap(4.0).child(nav_row(
-        "music-nav-home",
-        "Home",
-        icon_home(16.0, FG),
-        s.media.music_nav == MusicNav::Home,
-        MusicNav::Home,
-    ));
-    nav = nav.child(nav_row(
-        "music-nav-songs",
-        "Songs",
-        icon_list_music(16.0, FG),
-        s.media.music_nav == MusicNav::Songs,
-        MusicNav::Songs,
-    ));
-    if svc.has_explore() {
-        nav = nav.child(nav_row(
-            "music-nav-explore",
-            "Explore",
-            icon_compass(16.0, FG),
-            s.media.music_nav == MusicNav::Explore,
-            MusicNav::Explore,
-        ));
-    }
-    if svc.has_browse() {
-        nav = nav.child(nav_row(
-            "music-nav-new",
-            "New",
-            icon_four_point_sparkle(16.0, FG),
-            matches!(s.media.music_nav, MusicNav::Browse { uri: None, .. }),
-            MusicNav::Browse {
-                uri: None,
-                title: None,
-            },
-        ));
-    }
-    if svc.has_radio() {
-        nav = nav.child(nav_row(
-            "music-nav-radio",
-            "Radio",
-            icon_radio(16.0, FG),
-            s.media.music_nav == MusicNav::Radio,
-            MusicNav::Radio,
-        ));
-    }
-
-    let filters = if s.media.music_library_top_filters.is_empty() {
-        &s.media.music_library_filters
-    } else {
-        &s.media.music_library_top_filters
-    };
-    let shown = filters
-        .iter()
-        .find(|f| f.id == s.media.music_library_filter)
-        .map(|f| f.name.as_str());
-    let order = s
-        .media
-        .music_library_sorts
-        .iter()
-        .find(|so| so.id == s.media.music_library_sort)
-        .map(|so| so.name.as_str());
-    let filter_label = match (shown, order) {
-        (Some(a), Some(b)) => format!("{a} · {b}"),
-        (Some(a), None) => a.to_string(),
-        (None, Some(b)) => b.to_string(),
-        (None, None) => "All".to_string(),
-    };
-
-    let filter_open = matches!(s.media.music_menu, Some(MusicMenu::LibraryShowSort));
-    let filter_btn = select_trigger(
-        SelectTrigger::new(
-            "music-lib-filter",
-            "Show and sort your library",
-            filter_label,
-        )
-        .open(filter_open),
-        |s: &mut AppState, _| {
-            s.media.music_menu = if matches!(s.media.music_menu, Some(MusicMenu::LibraryShowSort)) {
-                None
-            } else {
-                Some(MusicMenu::LibraryShowSort)
-            };
-        },
+fn seek_value_text(pos_ms: Option<f64>, dur_ms: Option<i64>) -> String {
+    format!(
+        "{} of {}",
+        format_time_clock(pos_ms),
+        format_time_clock(dur_ms.map(|d| d as f64))
     )
-    .max_w(204.0);
-
-    let create_open = matches!(s.media.music_menu, Some(MusicMenu::LibraryCreate));
-    let mut plus_btn = IconBtn::quiet(
-        "music-lib-create",
-        if svc.has_folders() {
-            "Create"
-        } else {
-            "New playlist"
-        },
-        icon_plus(14.0, FG),
-    )
-    .compact();
-    if svc.has_folders() {
-        plus_btn = plus_btn.expanded(create_open);
-    }
-    let plus_btn = plus_btn.on_press(|s: &mut AppState| {
-        if s.media.music_service.has_folders() {
-            s.media.music_menu = if matches!(s.media.music_menu, Some(MusicMenu::LibraryCreate)) {
-                None
-            } else {
-                Some(MusicMenu::LibraryCreate)
-            };
-        } else {
-            s.music_start_new_playlist(None);
-        }
-    });
-
-    let side_head = row()
-        .w_full()
-        .mt(12.0)
-        .px(8.0)
-        .justify_between()
-        .center_y()
-        .gap(8.0)
-        .child(filter_btn)
-        .child(plus_btn);
-
-    let mut lib_top: Vec<El> = Vec::new();
-    if let Some(ref err) = s.media.music_library_error {
-        lib_top.push(
-            col()
-                .w_full()
-                .px(8.0)
-                .py(6.0)
-                .gap(6.0)
-                .child(text(err.clone()).font(type_detail()).color(bad()).wrap())
-                .child(
-                    Btn::quiet("music-lib-retry", "Try again")
-                        .compact()
-                        .on_press(|s: &mut AppState| s.load_music_library()),
-                ),
-        );
-    } else if let Some(ref fail) = s.media.music_library_failed {
-        lib_top.push(
-            text(fail.clone())
-                .font(type_detail())
-                .color(bad())
-                .px(8.0)
-                .py(4.0)
-                .wrap(),
-        );
-    } else if let Some((ref said, _)) = s.media.music_library_said {
-        lib_top.push(
-            text(said.clone())
-                .font(type_detail())
-                .color(good())
-                .px(8.0)
-                .py(4.0),
-        );
-    }
-
-    if let Some(top_folder) = s.media.music_folder_stack.last() {
-        let folder_title = s
-            .media
-            .music_folder_ref
-            .as_ref()
-            .map(|f| f.title.as_str())
-            .filter(|t| !t.is_empty())
-            .unwrap_or(top_folder.title.as_str())
-            .to_string();
-        lib_top.push(
-            row()
-                .key("music-folder-back")
-                .role("button")
-                .label(folder_title.clone())
-                .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .hit()
-                .cursor(Cursor::Pointer)
-                .press_on_down()
-                .press_scale(ROW_PRESS_SCALE)
-                .w_full()
-                .min_h(40.0)
-                .px(8.0)
-                .gap(8.0)
-                .radius(RADIUS_SMALL)
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .motion(MOTION_OUT)
-                .center_y()
-                .on_press(|s: &mut AppState| s.music_folder_back())
-                .child(icon_chevron_left(16.0, FG))
-                .child(text(folder_title).font(type_body()).color(FG).truncate()),
-        );
-    }
-
-    if s.media.music_folder_naming.as_deref() == Some("new") {
-        lib_top.push(folder_name_row(s, "music-folder-new-input"));
-    }
-
-    let lib_count = s.media.music_library.len();
-    let mut scroll_inner = col().w_full().pb(TRANSPORT_BAR_CLEARANCE).children(lib_top);
-    if lib_count > 0 {
-        scroll_inner = scroll_inner.child(
-            col()
-                .key("music-library-rows")
-                .w_full()
-                .growth(GrowthSpec::default())
-                .virtual_rows(
-                    lib_count,
-                    44.0,
-                    |_s: &AppState, i| Cow::Owned(format!("music-lib-{i}")),
-                    move |s: &AppState, i| library_item_row(s, i, scale),
-                ),
-        );
-    }
-
-    let lib_list = col()
-        .key("music-library-scroll")
-        .grow(1.0)
-        .w_full()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
-        .child(scroll_inner)
-        .exo_scroll_bar();
-
-    col()
-        .key("music-sidebar")
-        .w(SIDEBAR_W)
-        .h_full()
-        .min_h(0.0)
-        .radius(RADIUS_RAISED)
-        .continuous_corners()
-        .clip_rounded(RADIUS_RAISED)
-        .px(8.0)
-        .pt(12.0)
-        .gap(8.0)
-        .child(nav)
-        .child(side_head)
-        .child(lib_list)
-}
-
-fn folder_name_row(s: &AppState, key: &str) -> El {
-    row()
-        .w_full()
-        .min_h(44.0)
-        .px(8.0)
-        .py(4.0)
-        .gap(10.0)
-        .center_y()
-        .child(
-            el().size(36.0, 36.0)
-                .radius(RADIUS_SMALL)
-                .fill(placeholder_fill())
-                .center()
-                .child(icon_folder(16.0, fg_secondary())),
-        )
-        .child(
-            el().grow(1.0).min_w(0.0).child(text_field(
-                text_input(&s.media.music_folder_name_edit, type_body())
-                    .key(key)
-                    .label("Folder name")
-                    .autofocus()
-                    .single_line()
-                    .on_edit(edit_access(|s: &mut AppState| {
-                        &mut s.media.music_folder_name_edit
-                    }))
-                    .on_submit(|s: &mut AppState, _| s.music_commit_folder_name()),
-            )),
-        )
-}
-
-fn card_play_button(key: String, card: &PlayerCard) -> El {
-    let play = card.clone();
-    IconBtn::quiet(key, format!("Play {}", card.title), icon_play(13.0, FG))
-        .on_press(move |s: &mut AppState| s.music_play_card(&play))
-}
-
-fn recent_grid(s: &AppState, scale: f32) -> El {
-    let svc = s.media.music_service;
-    let items: Vec<&PlayerCard> = s.media.music_recent.iter().take(8).collect();
-    let side_w = if s.media.music_panel.is_some() {
-        if s.chrome.top_bar_width > 0.0 && s.chrome.top_bar_width < 1380.0 {
-            360.0 + GAP
-        } else {
-            400.0 + GAP
-        }
-    } else {
-        0.0
-    };
-    let cols = if s.chrome.top_bar_width > 0.0
-        && (s.chrome.top_bar_width - SIDEBAR_W - side_w - GAP * 3.0 - 52.0) < 740.0
-    {
-        2
-    } else {
-        4
-    };
-    el().w_full()
-        .mb(28.0)
-        .equal_columns(cols)
-        .gap(12.0)
-        .children(items.into_iter().enumerate().map(|(i, card)| {
-            let is_artist = card.kind == "artist";
-            let is_liked = card.kind == "collection" || card.title == svc.liked_name();
-            let art_r = if is_artist { RADIUS_PILL } else { RADIUS_SMALL };
-            let uri = card.uri.clone();
-            let kind = card.kind.clone();
-            let title = card.title.clone();
-            let card_menu = card.clone();
-            el().hover_group()
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .w_full()
-                .min_w(0.0)
-                .h(56.0)
-                .child(
-                    row()
-                        .key(format!("music-recent-{i}"))
-                        .role("button")
-                        .label(card.title.clone())
-                        .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                        .hit()
-                        .cursor(Cursor::Pointer)
-                        .press_on_down()
-                        .press_scale(ROW_PRESS_SCALE)
-                        .w_full()
-                        .min_w(0.0)
-                        .h(56.0)
-                        .pl(6.0)
-                        .pr(50.0)
-                        .py(6.0)
-                        .gap(12.0)
-                        .radius(RADIUS_COVER)
-                        .continuous_corners()
-                        .hover(hover_fill())
-                        .press(pressed_fill())
-                        .hover_motion(MOTION_IN, MOTION_OUT)
-                        .center_y()
-                        .motion(MOTION_OUT)
-                        .on_press(move |s: &mut AppState| {
-                            s.music_open_card(uri.clone(), kind.clone(), title.clone());
-                        })
-                        .on_secondary_press(move |s: &mut AppState, p, _| {
-                            s.media.music_menu = Some(MusicMenu::CardMore {
-                                card: card_menu.clone(),
-                                point: (p.x, p.y),
-                            });
-                        })
-                        .child(render_art(
-                            s,
-                            &card.image,
-                            Some(44.0),
-                            art_r,
-                            is_liked,
-                            scale,
-                        ))
-                        .child(
-                            text(card.title.clone())
-                                .font(type_body())
-                                .color(FG)
-                                .truncate()
-                                .grow(1.0)
-                                .min_w(0.0),
-                        ),
-                )
-                .child(
-                    el().pin(None, Some(12.0), Some(10.0), None)
-                        .child(card_play_button(format!("music-recent-play-{i}"), card)),
-                )
-        }))
-}
-
-pub(crate) fn shelf_section(s: &AppState, idx: usize, section: &PlayerSection, scale: f32) -> El {
-    let more_btn = section.more.as_ref().map(|more| {
-        let uri = more.uri.clone();
-        let kind = more.kind.clone();
-        let title = section.title.clone();
-        Btn::plain(format!("music-shelf-more-{idx}"), "Show all")
-            .compact()
-            .on_press(move |s: &mut AppState| {
-                s.music_open_card(uri.clone(), kind.clone(), title.clone());
-            })
-    });
-    let head = el()
-        .w_full()
-        .mb(12.0)
-        .child(section_head(&section.title, more_btn));
-
-    let cols = if section.items.len() >= 6 { 6 } else { 5 };
-    let mut cards: Vec<El> = section
-        .items
-        .iter()
-        .take(cols)
-        .enumerate()
-        .map(|(j, card)| shelf_card(s, idx, j, card, scale))
-        .collect();
-
-    while cards.len() < cols {
-        cards.push(el().w_full().min_w(0.0));
-    }
-
-    col().w_full().mb(28.0).child(head).child(
-        el().w_full()
-            .pt(4.0)
-            .pb(6.0)
-            .equal_columns(cols)
-            .gap(20.0)
-            .children(cards),
-    )
-}
-
-pub(crate) fn shelf_grid(
-    s: &AppState,
-    idx: usize,
-    title: &str,
-    items: &[PlayerCard],
-    more: Option<&PlayerLink>,
-    scale: f32,
-) -> El {
-    let mut container = col().w_full().mb(28.0);
-    if !title.is_empty() {
-        let more_btn = more.map(|m| {
-            let uri = m.uri.clone();
-            let kind = m.kind.clone();
-            let t = title.to_string();
-            Btn::plain(format!("music-grid-more-{idx}"), "Show all")
-                .compact()
-                .on_press(move |s: &mut AppState| {
-                    s.music_open_card(uri.clone(), kind.clone(), t.clone());
-                })
-        });
-        container = container.child(el().w_full().mb(12.0).child(section_head(title, more_btn)));
-    }
-    let cards: Vec<El> = items
-        .iter()
-        .enumerate()
-        .map(|(j, card)| shelf_card(s, idx, j, card, scale))
-        .collect();
-    container.child(el().w_full().equal_columns(6).gap(24.0).children(cards))
-}
-
-fn shelf_card(s: &AppState, idx: usize, j: usize, card: &PlayerCard, scale: f32) -> El {
-    let is_artist = card.kind == "artist";
-    let is_liked = card.kind == "collection" || card.title == s.media.music_service.liked_name();
-    let art_r = if is_artist { RADIUS_PILL } else { RADIUS_COVER };
-    let uri = card.uri.clone();
-    let kind = card.kind.clone();
-    let title = card.title.clone();
-    let uri_meta = card.uri.clone();
-    let kind_meta = card.kind.clone();
-    let title_meta = card.title.clone();
-    let card_menu_art = card.clone();
-    let card_menu_meta = card.clone();
-    let sub = if !card.subtitle.is_empty() {
-        card.subtitle.as_str()
-    } else if is_artist {
-        "Artist"
-    } else {
-        ""
-    };
-    let mut meta = col()
-        .a11y_hidden()
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .w_full()
-        .min_w(0.0)
-        .min_h(24.0)
-        .gap(4.0)
-        .on_press(move |s: &mut AppState| {
-            s.music_open_card(uri_meta.clone(), kind_meta.clone(), title_meta.clone());
-        })
-        .on_secondary_press(move |s: &mut AppState, p, _| {
-            s.media.music_menu = Some(MusicMenu::CardMore {
-                card: card_menu_meta.clone(),
-                point: (p.x, p.y),
-            });
-        })
-        .child(
-            text(card.title.clone())
-                .font(type_body())
-                .color(FG)
-                .truncate(),
-        );
-    if !sub.is_empty() {
-        meta = meta.child(
-            text(sub)
-                .font(type_detail())
-                .color(fg_secondary())
-                .truncate(),
-        );
-    }
-    col()
-        .key(format!("music-card-{idx}-{j}"))
-        .hover_group()
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
-        .radius(RADIUS_COVER)
-        .child(
-            el().w_full()
-                .child(
-                    el().role("button")
-                        .label(card.title.clone())
-                        .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                        .hit()
-                        .cursor(Cursor::Pointer)
-                        .press_on_down()
-                        .press_scale(PRESS_SCALE)
-                        .w_full()
-                        .radius(art_r)
-                        .press(pressed_fill())
-                        .motion(MOTION_OUT)
-                        .on_press(move |s: &mut AppState| {
-                            s.music_open_card(uri.clone(), kind.clone(), title.clone());
-                        })
-                        .on_secondary_press(move |s: &mut AppState, p, _| {
-                            s.media.music_menu = Some(MusicMenu::CardMore {
-                                card: card_menu_art.clone(),
-                                point: (p.x, p.y),
-                            });
-                        })
-                        .child(render_art(s, &card.image, None, art_r, is_liked, scale))
-                        .child(
-                            el().key(format!("music-card-hover-{idx}-{j}"))
-                                .a11y_hidden()
-                                .inert()
-                                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                                .radius(art_r)
-                                .fill(hover_fill())
-                                .group_opacity(0.0, 1.0)
-                                .hover_motion(MOTION_IN, MOTION_OUT),
-                        ),
-                )
-                .child(
-                    el().pin(None, None, Some(10.0), Some(10.0))
-                        .child(card_play_button(format!("music-card-play-{idx}-{j}"), card)),
-                ),
-        )
-        .child(meta)
-}
-
-fn main_panel_body(s: &AppState, scale: f32) -> El {
-    if s.media.music_room_state == MusicRoomState::Loading
-        && s.media.music_home_sections.is_empty()
-        && s.media.music_recent.is_empty()
-    {
-        return wait_view(s);
-    }
-
-    match &s.media.music_nav {
-        MusicNav::Home => {
-            if s.media.music_home_loading
-                && s.media.music_home_sections.is_empty()
-                && s.media.music_recent.is_empty()
-            {
-                return wait_view(s);
-            }
-            let mut body = col().w_full();
-            let mut has_content = false;
-            if !s.media.music_recent.is_empty() {
-                has_content = true;
-                body = body.child(recent_grid(s, scale));
-            }
-            for (idx, section) in s.media.music_home_sections.iter().enumerate() {
-                if !section.items.is_empty() {
-                    has_content = true;
-                    body = body.child(shelf_section(s, idx, section, scale));
-                }
-            }
-            if !has_content {
-                let empty_msg = s
-                    .media
-                    .music_home_error
-                    .as_deref()
-                    .filter(|m| !m.trim().is_empty())
-                    .unwrap_or("Nothing on Home yet.");
-                body = body.child(
-                    row()
-                        .key("music-home-empty-state")
-                        .w_full()
-                        .py(24.0)
-                        .gap(12.0)
-                        .center_y()
-                        .child(
-                            text(empty_msg.to_string())
-                                .font(type_body())
-                                .color(fg_secondary()),
-                        )
-                        .child(
-                            Btn::quiet("music-home-retry", "Try again")
-                                .compact()
-                                .on_press(|s: &mut AppState| s.refresh_music_home()),
-                        ),
-                );
-            }
-            body
-        }
-        MusicNav::Songs => songs_page(s, scale),
-        MusicNav::Search => {
-            if let Some(ref err) = s.media.music_page_error {
-                return text(err.clone()).font(type_detail()).color(bad()).py(16.0);
-            }
-            if let Some(ref data) = s.media.music_page_data {
-                search_page(s, data, scale)
-            } else if s.media.music_search_edit.text.trim().is_empty() {
-                text(format!("Search {}", s.media.music_service.label()))
-                    .font(type_body())
-                    .color(fg_secondary())
-                    .py(24.0)
-            } else {
-                text("Searching…")
-                    .font(type_body())
-                    .color(fg_secondary())
-                    .py(24.0)
-            }
-        }
-        MusicNav::Explore | MusicNav::Browse { .. } | MusicNav::Radio => {
-            if let Some(ref err) = s.media.music_page_error {
-                return text(err.clone()).font(type_detail()).color(bad()).py(16.0);
-            }
-            if let Some(ref data) = s.media.music_page_data {
-                browse_page(s, data, scale)
-            } else {
-                text("Loading…")
-                    .font(type_body())
-                    .color(fg_secondary())
-                    .py(24.0)
-            }
-        }
-        MusicNav::Discography { .. } => {
-            if let Some(ref err) = s.media.music_page_error {
-                return text(err.clone()).font(type_detail()).color(bad()).py(16.0);
-            }
-            if let Some(ref data) = s.media.music_page_data {
-                discography_page(s, data, scale)
-            } else {
-                text("Loading…")
-                    .font(type_body())
-                    .color(fg_secondary())
-                    .py(24.0)
-            }
-        }
-        MusicNav::Collection { .. } => {
-            if let Some(ref err) = s.media.music_page_error {
-                return text(err.clone()).font(type_detail()).color(bad()).py(16.0);
-            }
-            if let Some(ref data) = s.media.music_page_data {
-                list_page(s, data, scale)
-            } else {
-                text("Loading…")
-                    .font(type_body())
-                    .color(fg_secondary())
-                    .py(24.0)
-            }
-        }
-    }
-}
-
-fn section_title(s: &AppState) -> Option<&str> {
-    match &s.media.music_nav {
-        MusicNav::Home => Some("Home"),
-        MusicNav::Songs => None,
-        MusicNav::Browse { uri: None, .. } => Some("New"),
-        MusicNav::Browse { uri: Some(_), .. } => None,
-        MusicNav::Radio => Some("Radio"),
-        MusicNav::Explore => Some("Explore"),
-        MusicNav::Search => Some("Search"),
-        MusicNav::Discography { .. } => None,
-        MusicNav::Collection { .. } => None,
-    }
-}
-
-fn main_panel(s: &AppState, scale: f32) -> El {
-    let search_box = search_field(
-        "music-search-input",
-        &s.media.music_search_edit,
-        "Search music",
-    )
-    .placeholder("Search")
-    .clear_key("music-search-clear")
-    .width(260.0)
-    .on_submit(|s: &mut AppState| s.music_submit_search())
-    .on_edit_with_clear(
-        |s: &mut AppState| &mut s.media.music_search_edit,
-        |s: &mut AppState| {
-            s.media.music_search_edit.text.clear();
-            s.media.music_search_edit.sync_invariants();
-            s.media.music_search_only.clear();
-            if matches!(s.media.music_nav, MusicNav::Search) {
-                s.media.music_page_data = None;
-                s.media.music_page_error = None;
-            }
-        },
-    )
-    .key("music-search-box");
-
-    let mut head = row().w_full().h(CONTROL_H).mb(18.0).gap(12.0).center_y();
-    if !s.media.music_history.is_empty() {
-        head = head.child(
-            IconBtn::quiet("music-back-btn", "Go back", icon_back(16.0, FG))
-                .on_press(|s: &mut AppState| s.music_go_back()),
-        );
-    }
-    if let Some(title) = section_title(s) {
-        head = head.child(
-            text(title)
-                .key("music-section-title")
-                .font(type_title())
-                .color(FG)
-                .truncate(),
-        );
-    }
-    head = head.child(el().grow(1.0)).child(search_box);
-
-    el().key("music-main-panel")
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .min_h(0.0)
-        .radius(RADIUS_RAISED)
-        .continuous_corners()
-        .clip_rounded(RADIUS_RAISED)
-        .child(
-            col()
-                .key("music-main-scroll")
-                .w_full()
-                .h_full()
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .scroll_fade(
-                    ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_TOP)
-                        .with_end(ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_BOTTOM)),
-                )
-                .child(
-                    col()
-                        .w_full()
-                        .pt(22.0)
-                        .px(26.0)
-                        .pb(TRANSPORT_BAR_CLEARANCE)
-                        .child(head)
-                        .child(main_panel_body(s, scale)),
-                )
-                .exo_scroll_bar(),
-        )
-}
-
-fn bar_icon_btn(
-    key: &str,
-    label: &str,
-    icon: El,
-    compact: bool,
-    checked: Option<bool>,
-    disabled: bool,
-    on_press: impl Fn(&mut AppState) + 'static,
-) -> El {
-    let mut b = IconBtn::plain(key, label, icon).disabled(disabled);
-    if compact {
-        b = b.compact();
-    }
-    if let Some(on) = checked {
-        b = b.checked(on);
-    }
-    let node = b.on_press(on_press);
-    if checked == Some(true) && !disabled {
-        node.fill(selected_fill())
-    } else {
-        node
-    }
-}
-
-fn bar_icon_btn_tx(
-    key: &str,
-    label: &str,
-    icon: El,
-    compact: bool,
-    checked: Option<bool>,
-    disabled: bool,
-    on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
-) -> El {
-    let mut b = IconBtn::plain(key, label, icon).disabled(disabled);
-    if compact {
-        b = b.compact();
-    }
-    if let Some(on) = checked {
-        b = b.checked(on);
-    }
-    let node = b.on_press_tx(on_press);
-    if checked == Some(true) && !disabled {
-        node.fill(selected_fill())
-    } else {
-        node
-    }
-}
-
-fn bar_menu_btn(
-    key: &str,
-    label: &str,
-    icon: El,
-    active: bool,
-    expanded: bool,
-    on_press: impl Fn(&mut AppState) + 'static,
-) -> El {
-    let node = IconBtn::plain(key, label, icon)
-        .expanded(expanded)
-        .on_press(on_press);
-    if active || expanded {
-        node.fill(selected_fill())
-    } else {
-        node
-    }
-}
-
-fn volume_slider(s: &AppState, key_prefix: &str, width: f32) -> El {
-    let pct = if s.media.music_muted {
-        0.0
-    } else {
-        s.media.music_volume.clamp(0.0, 1.0) as f32
-    };
-    let slider = slider_track(
-        format!("{key_prefix}-vol-slider"),
-        "Music volume",
-        width,
-        pct,
-        s.media.music_volume_dragging,
-        false,
-    )
-    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-    .on_drag(move |s: &mut AppState, d, _| {
-        let frac = f64::from(slider_drag_fraction(d, pct));
-        s.media.music_volume_dragging = d.phase != Phase::Up;
-        if !d.cancelled() {
-            s.music_set_volume(frac, None);
-        }
-    })
-    .on_wheel(|s: &mut AppState, w, _| {
-        if w.dy.abs() > 0.01 && !w.mods.ctrl {
-            s.music_step_volume_pct(if w.dy > 0.0 { 2 } else { -2 });
-            return true;
-        }
-        false
-    });
-    exo_kit::slider_range(
-        slider,
-        f64::from(pct),
-        0.0,
-        1.0,
-        0.05,
-        true,
-        |s: &mut AppState, v| s.music_set_volume(v, None),
-    )
-}
-
-fn live_seek_track(
-    key: &str,
-    width: f32,
-    fraction: f32,
-    dragging: bool,
-    disabled: bool,
-    live_fill: &Live<[f32; 4]>,
-    live_thumb: &Live<[f32; 2]>,
-) -> El {
-    let frac = if fraction.is_finite() {
-        fraction.clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let len = width.max(SLIDER_THUMB);
-    let filled = len * frac;
-    let bar_at = (SLIDER_HIT - SLIDER_TRACK) * 0.5;
-
-    let fill = el()
-        .absolute(0.0, 0.0)
-        .w(filled)
-        .h(SLIDER_TRACK)
-        .radius(RADIUS_PILL)
-        .fill(FG)
-        .live_rect(live_fill);
-    let bar = el()
-        .key("bar")
-        .a11y_hidden()
-        .absolute(0.0, bar_at)
-        .w(len)
-        .h(SLIDER_TRACK)
-        .radius(RADIUS_PILL)
-        .clip_rounded(RADIUS_PILL)
-        .fill(track_fill())
-        .child(fill);
-
-    let root = el()
-        .key(key)
-        .role("slider")
-        .label("Seek")
-        .focusable(!disabled)
-        .disabled(disabled)
-        .hit()
-        .radius(RADIUS_PILL)
-        .cursor(if disabled {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        })
-        .w(len)
-        .h(SLIDER_HIT);
-
-    if disabled {
-        return root.child(bar.dim(DISABLED_ALPHA));
-    }
-
-    let thumb = el()
-        .key("thumb")
-        .a11y_hidden()
-        .absolute(0.0, 0.0)
-        .live_offset(live_thumb)
-        .size(SLIDER_THUMB, SLIDER_THUMB)
-        .radius(RADIUS_PILL)
-        .fill(FG)
-        .motion(MOTION_OUT)
-        .group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0);
-
-    root.hover_group()
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .child(bar)
-        .child(thumb)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1436,9 +1478,12 @@ fn seek_slider(
     dur_ms: Option<i64>,
     enabled: bool,
     is_immersion: bool,
+    ground: Ground,
 ) -> El {
     if is_immersion {
         s.media.music_live_imm_width.set(width);
+    } else {
+        s.media.music_live_bar_width.set(width);
     }
     s.media.sync_live_music_progress();
     let frac = match (pos_ms, dur_ms) {
@@ -1451,17 +1496,16 @@ fn seek_slider(
     } else {
         (&s.media.music_live_bar_fill, &s.media.music_live_bar_thumb)
     };
-    let mut s_el = live_seek_track(
-        key,
-        width,
-        frac,
-        s.media.music_seek_dragging,
-        seekable.is_none(),
-        live_fill,
-        live_thumb,
-    );
+    let mut track = Slider::new(key, "Seek", width, frac)
+        .live(live_fill, live_thumb)
+        .reveal_thumb()
+        .ground(track_ground(ground))
+        .dragging(s.media.music_seek_dragging)
+        .disabled(seekable.is_none())
+        .build()
+        .a11y_value(seek_value_text(pos_ms, dur_ms));
     if let Some(dur) = seekable {
-        s_el = s_el.on_drag(move |s: &mut AppState, d, tx| {
+        track = track.on_drag(move |s: &mut AppState, d, tx| {
             let target = f64::from(slider_drag_fraction(d, frac)) * dur as f64;
             match d.phase {
                 Phase::Down => {
@@ -1486,8 +1530,8 @@ fn seek_slider(
                 }
             }
         });
-        s_el = exo_kit::slider_range(
-            s_el,
+        track = exo_kit::slider_range(
+            track,
             pos_ms.unwrap_or(0.0).clamp(0.0, dur as f64),
             0.0,
             dur as f64,
@@ -1495,45 +1539,137 @@ fn seek_slider(
             true,
             |s: &mut AppState, v| s.music_seek_ms(v),
         );
+    } else {
+        track = track.help(if dur_ms.is_none() {
+            "Nothing playing"
+        } else {
+            "This song can’t be sought"
+        });
     }
-    s_el
+    track
 }
 
-fn verdict_controls(s: &AppState, prefix: &str) -> El {
-    let mut r = row().gap(4.0).center_y();
+fn track_ground(surface: Ground) -> Ground {
+    if surface.is_art() {
+        Ground::Glass
+    } else {
+        surface
+    }
+}
+
+fn volume_percent(s: &AppState) -> Option<i32> {
+    if !s.media.music_volume_known && s.status != crate::state::HostStatus::Standalone {
+        return None;
+    }
+    Some(if s.media.music_muted {
+        0
+    } else {
+        (s.media.music_volume.clamp(0.0, 1.0) * 100.0).round() as i32
+    })
+}
+
+fn volume_slider(s: &AppState, key_prefix: &str, width: f32, reveal: bool, ground: Ground) -> El {
+    let pct = if s.media.music_muted {
+        0.0
+    } else {
+        s.media.music_volume.clamp(0.0, 1.0) as f32
+    };
+    let words = volume_percent(s).map_or_else(|| "Unknown".to_string(), |v| format!("{v}%"));
+    let mut slider = Slider::new(
+        format!("{key_prefix}-vol-slider"),
+        "Music volume",
+        width,
+        pct,
+    )
+    .ground(track_ground(ground))
+    .dragging(s.media.music_volume_dragging);
+    if reveal {
+        slider = slider.reveal_thumb();
+    }
+    let slider = slider
+        .build()
+        .a11y_value(words.clone())
+        .help(format!("Volume {words}"))
+        .on_drag(move |s: &mut AppState, d, _| {
+            let frac = f64::from(slider_drag_fraction(d, pct));
+            s.media.music_volume_dragging = d.phase != Phase::Up;
+            if !d.cancelled() {
+                s.music_set_volume(frac, None);
+            }
+        })
+        .on_wheel(|s: &mut AppState, w, _| {
+            if w.dy.abs() > 0.01 && !w.mods.ctrl {
+                s.music_step_volume_pct(if w.dy > 0.0 { 2 } else { -2 });
+                return true;
+            }
+            false
+        });
+    exo_kit::slider_range(
+        slider,
+        f64::from(pct),
+        0.0,
+        1.0,
+        0.05,
+        true,
+        |s: &mut AppState, v| s.music_set_volume(v, None),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn transport_button(
+    key: String,
+    name: &str,
+    help: String,
+    icons: (El, El),
+    reason: Option<&str>,
+    checked: Option<bool>,
+    ground: Ground,
+    on_press: impl Fn(&mut AppState) + 'static,
+) -> El {
+    let mut button = IconBtn::quiet(key, name, icons.0)
+        .checked_icon(icons.1)
+        .ground(control_ground(ground))
+        .disabled(reason.is_some());
+    if let Some(on) = checked {
+        button = button.selected_look().checked(on);
+    }
+    let node = button.on_press(on_press);
+    match reason {
+        Some(reason) => node.help(format!("{name}. {reason}")),
+        None => node.help(help),
+    }
+}
+
+pub(crate) fn like_label(s: &AppState) -> String {
+    format!("Save to {}", s.media.music_service.liked_name())
+}
+
+fn verdict_controls(s: &AppState, prefix: &str, ground: Ground) -> El {
+    let mut r = row().gap(CONTROL_GAP).center_y();
     if !s.media.music_track_uri.is_empty() {
-        let liked = s.media.music_liked;
-        let lbl = if liked {
-            format!("Remove from {}", s.media.music_service.liked_name())
-        } else {
-            format!("Save to {}", s.media.music_service.liked_name())
-        };
-        r = r.child(bar_icon_btn(
-            &format!("{prefix}-like"),
-            &lbl,
-            icon_heart(15.0, if liked { FG } else { glass_secondary() }, liked),
-            true,
-            Some(liked),
-            false,
+        let name = like_label(s);
+        r = r.child(transport_button(
+            format!("{prefix}-like"),
+            &name,
+            tip(s, &name, Shortcut::Like),
+            (icon_heart_outline(16.0, FG), exo_kit::icon_heart(16.0, FG)),
+            None,
+            Some(s.media.music_liked),
+            ground,
             |s: &mut AppState| s.music_toggle_like(),
         ));
         if s.media.music_service.has_dislike() {
-            let disliked = s.media.music_disliked;
-            r = r.child(bar_icon_btn(
-                &format!("{prefix}-dislike"),
-                if disliked {
-                    "Remove dislike"
-                } else {
-                    "Dislike"
-                },
-                thumbs_down(
-                    15.0,
-                    if disliked { FG } else { glass_secondary() },
-                    disliked,
+            r = r.child(transport_button(
+                format!("{prefix}-dislike"),
+                "Dislike",
+                tip(s, "Dislike", Shortcut::Dislike),
+                (
+                    icon_thumbs_down(16.0, FG),
+                    icon_thumbs_down_filled(16.0, FG),
                 ),
-                true,
-                Some(disliked),
-                false,
+                None,
+                Some(s.media.music_disliked),
+                ground,
                 |s: &mut AppState| s.music_toggle_dislike(),
             ));
         }
@@ -1541,45 +1677,34 @@ fn verdict_controls(s: &AppState, prefix: &str) -> El {
     r
 }
 
-fn playback_controls(s: &AppState, prefix: &str) -> El {
+fn playback_controls(s: &AppState, prefix: &str, play_size: f32, ground: Ground) -> El {
     let pb = s.media.playback.as_ref().filter(|p| p.has_track());
     let has_track = pb.is_some();
     let playing = pb.is_some_and(|p| p.is_playing());
     let can_shuffle = s.media.music_can_shuffle || has_track;
     let can_repeat = s.media.music_can_repeat || has_track;
+    let idle = (!has_track).then_some("Nothing playing");
 
-    let shuffle_btn = bar_icon_btn(
-        &format!("{prefix}-shuffle"),
+    let shuffle = transport_button(
+        format!("{prefix}-shuffle"),
         "Shuffle",
-        icon_shuffle(
-            16.0,
-            if s.media.music_shuffle {
-                FG
-            } else {
-                glass_secondary()
-            },
-        ),
-        false,
+        tip(s, "Shuffle", Shortcut::Shuffle),
+        (icon_shuffle(16.0, FG), icon_shuffle_filled(16.0, FG)),
+        (!can_shuffle).then_some("Nothing to shuffle"),
         Some(s.media.music_shuffle),
-        !can_shuffle,
+        ground,
         |s: &mut AppState| s.music_toggle_shuffle(),
     );
-
-    let prev_btn = bar_icon_btn(
-        &format!("{prefix}-prev"),
+    let previous = transport_button(
+        format!("{prefix}-prev"),
         "Previous",
-        icon_skip_back(18.0, FG),
-        false,
+        tip(s, "Previous", Shortcut::Previous),
+        (icon_skip_back(16.0, FG), icon_skip_back(16.0, FG)),
+        idle,
         None,
-        !has_track,
+        ground,
         |s: &mut AppState| s.music_control("previous"),
     );
-
-    let play_size = if prefix == "music-immersion" {
-        44.0
-    } else {
-        40.0
-    };
     let can_play_now =
         has_track || (prefix != "music-immersion" && s.music_fallback_play_target().is_some());
     let play_label = if playing {
@@ -1589,7 +1714,7 @@ fn playback_controls(s: &AppState, prefix: &str) -> El {
     } else {
         "Nothing to play"
     };
-    let play_btn = primary_circle_play_btn(
+    let mut play = primary_circle_play_btn(
         format!("{prefix}-toggle"),
         play_label,
         play_size,
@@ -1597,329 +1722,546 @@ fn playback_controls(s: &AppState, prefix: &str) -> El {
         !can_play_now,
         |s: &mut AppState| s.music_transport_toggle(),
     );
-
-    let next_btn = bar_icon_btn(
-        &format!("{prefix}-next"),
+    play = if can_play_now {
+        play.help(tip(s, play_label, Shortcut::Play))
+    } else {
+        play.help("Nothing to play. Choose something first")
+    };
+    let next = transport_button(
+        format!("{prefix}-next"),
         "Next",
-        icon_skip_forward(18.0, FG),
-        false,
+        tip(s, "Next", Shortcut::Next),
+        (icon_skip_forward(16.0, FG), icon_skip_forward(16.0, FG)),
+        idle,
         None,
-        !has_track,
+        ground,
         |s: &mut AppState| s.music_control("next"),
     );
-
     let repeat = s.media.music_repeat;
-    let repeat_on = repeat > 0;
-    let repeat_btn = bar_icon_btn(
-        &format!("{prefix}-repeat"),
-        if repeat == 2 {
-            "Repeat this song"
-        } else if repeat == 1 {
-            "Repeat"
-        } else {
-            "Repeat off"
-        },
-        if repeat == 2 {
-            icon_repeat_one(16.0, FG)
-        } else {
-            icon_repeat(16.0, if repeat_on { FG } else { glass_secondary() })
-        },
-        false,
-        Some(repeat_on),
-        !can_repeat,
+    let (plain, filled, state) = match repeat {
+        2 => (
+            icon_repeat_one(16.0, FG),
+            icon_repeat_one_filled(16.0, FG),
+            "This song",
+        ),
+        1 => (
+            icon_repeat(16.0, FG),
+            icon_repeat_filled(16.0, FG),
+            "All songs",
+        ),
+        _ => (icon_repeat(16.0, FG), icon_repeat_filled(16.0, FG), "Off"),
+    };
+    let repeat_button = transport_button(
+        format!("{prefix}-repeat"),
+        "Repeat",
+        tip(s, "Repeat", Shortcut::Repeat),
+        (plain, filled),
+        (!can_repeat).then_some("Nothing to repeat"),
+        Some(repeat > 0),
+        ground,
         |s: &mut AppState| s.music_cycle_repeat(),
-    );
+    )
+    .a11y_value(state);
 
     let mut center = row()
-        .gap(8.0)
+        .gap(CONTROL_GAP)
         .center_y()
-        .child(shuffle_btn)
-        .child(prev_btn)
-        .child(play_btn)
-        .child(next_btn)
-        .child(repeat_btn);
+        .child(shuffle)
+        .child(previous)
+        .child(play)
+        .child(next)
+        .child(repeat_button);
 
-    if let Some(ref dev_id) = s.media.music_elsewhere_device_id {
-        let id = dev_id.clone();
+    if let Some(ref device) = s.media.music_elsewhere_device_id {
+        let id = device.clone();
         center = center.child(
             Btn::quiet(format!("{prefix}-play-here"), "Play here")
-                .on_art(s.media.music_immersion && !crate::shell::modal_scrim_active(s))
+                .ground(control_ground(ground))
                 .on_press(move |s: &mut AppState| s.music_transfer_device(&id)),
         );
     }
     center
 }
 
-fn transport_bar(s: &AppState, scale: f32) -> El {
+fn page_shows_playing_art(s: &AppState) -> bool {
+    if !matches!(s.media.music_nav, MusicNav::Collection { .. }) {
+        return false;
+    }
+    let Some(data) = s.media.music_page_data.as_ref() else {
+        return false;
+    };
+    let header_image = data.header.as_ref().map(|h| h.image.as_str()).unwrap_or("");
+    let playing_image = s
+        .media
+        .music_player_image
+        .as_deref()
+        .or_else(|| {
+            s.media
+                .playback
+                .as_ref()
+                .and_then(|p| p.artwork_url.as_deref())
+        })
+        .unwrap_or("");
+    !header_image.is_empty() && header_image == playing_image
+}
+
+fn playing_place(s: &AppState) -> Option<(usize, usize)> {
+    let MusicNav::Collection { kind, .. } = &s.media.music_nav else {
+        return None;
+    };
+    if kind == "artist" || s.media.music_track_uri.is_empty() {
+        return None;
+    }
+    let data = s.media.music_page_data.as_ref()?;
+    let at = data
+        .tracks
+        .iter()
+        .position(|t| t.uri == s.media.music_track_uri)?;
+    let total = (data.total.unwrap_or(0) as usize).max(data.tracks.len());
+    Some((at + 1, total))
+}
+
+pub(crate) fn device_label(s: &AppState) -> String {
+    let named = match s.media.music_elsewhere_device_id.as_deref() {
+        Some(id) => s.media.music_devices.iter().find(|d| d.id == id),
+        None => s.media.music_devices.iter().find(|d| d.active),
+    };
+    match named {
+        Some(d) if !d.local && !d.name.is_empty() => {
+            if d.name.chars().count() > 18 {
+                let mut short: String = d.name.chars().take(17).collect();
+                short.push('…');
+                short
+            } else {
+                d.name.clone()
+            }
+        }
+        None if s.media.music_elsewhere_device_id.is_some() => "Another device".into(),
+        _ => "This PC".into(),
+    }
+}
+
+fn bar_word(
+    key: &'static str,
+    label: &str,
+    icons: (El, El),
+    checked: bool,
+    ground: Ground,
+    on_press: impl Fn(&mut AppState) + 'static,
+) -> El {
+    Btn::quiet(key, label)
+        .icon(icons.0)
+        .checked_icon(icons.1)
+        .selected_look()
+        .checked(checked)
+        .ground(control_ground(ground))
+        .on_press(on_press)
+}
+
+fn bar_pill_width(label: &str) -> f32 {
+    rune::text::advance(label, type_control()) + 16.0 + CONTROL_ICON_GAP + CONTROL_PAD_X * 2.0
+}
+
+fn mute_button(s: &AppState, key: String, ground: Ground) -> El {
+    let icon = if s.media.music_volume < 0.5 {
+        icon_volume_low(16.0, FG)
+    } else {
+        icon_volume(16.0, FG)
+    };
+    transport_button(
+        key,
+        "Mute music",
+        "Mute music".into(),
+        (icon, icon_volume_mute_filled(16.0, FG)),
+        None,
+        Some(s.media.music_muted),
+        ground,
+        |s: &mut AppState| {
+            s.wake_immersion_controls(None);
+            s.music_toggle_mute();
+        },
+    )
+}
+
+pub(crate) struct BarTools {
+    pub device: bool,
+    pub immersive: bool,
+    pub video: bool,
+    pub volume_w: f32,
+    pub width: f32,
+}
+
+pub(crate) fn bar_tools(s: &AppState, vw: f32, room: f32) -> BarTools {
+    let wants_video = s.media.music_can_video && s.media.music_service.has_video();
+    let wants_device = s.media.music_service.has_devices();
+    let volume_w = (vw * 0.05)
+        .clamp(TRANSPORT_VOL_MIN, TRANSPORT_VOL_MAX)
+        .round();
+    let volume = TRANSPORT_BTN + TRANSPORT_VOL_GAP + volume_w;
+    let mut width = TRANSPORT_BTN * 3.0 + volume + TRANSPORT_TOOL_GAP * 3.0;
+    let mut take = |wanted: bool, extra: f32| {
+        let fits = wanted && width + extra + TRANSPORT_TOOL_GAP <= room;
+        if fits {
+            width += extra + TRANSPORT_TOOL_GAP;
+        }
+        fits
+    };
+    let device = take(wants_device, bar_pill_width(&device_label(s)));
+    let immersive = take(true, TRANSPORT_BTN);
+    let video = take(wants_video, bar_pill_width("Video"));
+    BarTools {
+        device,
+        immersive,
+        video,
+        volume_w,
+        width,
+    }
+}
+
+struct BarSizes {
+    inset: f32,
+    pad: f32,
+    left_w: f32,
+    center_w: f32,
+    right_w: f32,
+    tools: BarTools,
+}
+
+fn bar_sizes(s: &AppState, vw: f32, over_art: bool) -> BarSizes {
+    let (inset, pad, share, center_max) = if over_art {
+        (TRANSPORT_INSET_ART, TRANSPORT_PAD_ART, 0.33, 600.0)
+    } else {
+        (PAGE_X, TRANSPORT_PAD, 0.31, 560.0)
+    };
+    let inner = (vw - inset * 2.0 - pad * 2.0).max(480.0);
+    let gaps = TRANSPORT_GAP * 2.0;
+    let center_w = (vw * share)
+        .clamp(300.0, center_max)
+        .min(inner - gaps - TRANSPORT_LEFT_MIN - TRANSPORT_TOOLS_MIN)
+        .max(240.0)
+        .floor();
+    let sides = (inner - center_w - gaps).max(240.0);
+    let tools = bar_tools(s, vw, sides - TRANSPORT_LEFT_MIN);
+    let right_w = (sides * 0.5).max(tools.width).ceil();
+    BarSizes {
+        inset,
+        pad,
+        left_w: (sides - right_w).max(120.0).floor(),
+        center_w,
+        right_w,
+        tools,
+    }
+}
+
+pub(crate) fn bar_tools_now(s: &AppState) -> BarTools {
+    bar_sizes(s, viewport(s).0, over_art(s)).tools
+}
+
+fn transport_bar(s: &AppState, f: Frame) -> El {
+    let art_ground = f.ground.is_art();
+    let ground = if art_ground {
+        Ground::Art
+    } else {
+        Ground::Void
+    };
+    let BarSizes {
+        inset,
+        pad,
+        left_w,
+        center_w,
+        right_w,
+        tools,
+    } = bar_sizes(s, f.vw, art_ground);
+
     let pb = s.media.playback.as_ref().filter(|p| p.has_track());
     let title = pb
         .map(|p| p.title.as_str())
         .or(s.media.music_player_title.as_deref())
         .unwrap_or("Nothing playing");
     let artist = pb.map(|p| p.artist.as_str()).unwrap_or("");
+    let album = pb.map(|p| p.album.as_str()).unwrap_or("");
+    let quiet = ground.muted_ink();
+    let secondary = if art_ground {
+        fg_on_art()
+    } else {
+        fg_secondary()
+    };
 
-    let mut song_text = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .child(text(title).font(type_control()).color(FG).truncate());
-    if let Some((ref err, _)) = s.media.music_bar_failed {
-        song_text = song_text.child(
-            text(err.clone())
-                .font(type_detail())
-                .color(bad())
-                .truncate(),
-        );
-    } else if !artist.is_empty() {
-        song_text = song_text.child(
-            text(artist)
-                .font(type_detail())
-                .color(glass_secondary())
-                .truncate(),
-        );
-    }
+    let detail = if let Some((ref err, _)) = s.media.music_bar_failed {
+        Some((err.clone(), bad()))
+    } else if s.media.music_elsewhere_device_id.is_some() {
+        Some((format!("Playing on {}", device_label(s)), FG))
+    } else {
+        let second = match playing_place(s) {
+            Some((at, total)) => format!("track {at} of {total}"),
+            None => album.to_string(),
+        };
+        let words = [artist, second.as_str()]
+            .into_iter()
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        (!words.is_empty()).then_some((words, secondary))
+    };
 
-    let bar_track_key = if !s.media.music_track_uri.is_empty() {
+    let show_art = !page_shows_playing_art(s);
+    let like_w = if s.media.music_track_uri.is_empty() {
+        0.0
+    } else if s.media.music_service.has_dislike() {
+        TRANSPORT_BTN * 2.0 + CONTROL_GAP + 12.0
+    } else {
+        TRANSPORT_BTN + 12.0
+    };
+    let art_w = if show_art { TRANSPORT_ART + 12.0 } else { 0.0 };
+    let words_w = (left_w - art_w - like_w).max(60.0);
+    let title_w = rune::text::advance(title, type_row_title())
+        .ceil()
+        .min(words_w);
+
+    let track_key = if !s.media.music_track_uri.is_empty() {
         s.media.music_track_uri.as_str()
     } else {
         title
     };
 
-    let left = row()
-        .grow(1.0)
+    let words = col()
         .min_w(0.0)
-        .gap(12.0)
-        .center_y()
+        .max_w(words_w)
+        .gap(2.0)
         .child(
-            el().key("music-bar-art")
-                .size(48.0, 48.0)
-                .radius(RADIUS_SMALL)
-                .continuous_corners()
-                .clip_rounded(RADIUS_SMALL)
-                .matched(format!("music-now-playing-art-{bar_track_key}"))
-                .motion(MOTION_FLIGHT)
-                .child(render_art_image(
-                    s.current_playback_art(scale),
-                    Some(48.0),
-                    RADIUS_SMALL,
-                    false,
-                )),
+            text(title.to_string())
+                .font(type_row_title())
+                .color(FG)
+                .w(title_w)
+                .truncate(),
         )
-        .child(song_text)
-        .child(verdict_controls(s, "music-bar"));
+        .children(detail.map(|(line, ink)| {
+            text(line)
+                .key("music-bar-detail")
+                .font(type_detail())
+                .color(ink)
+                .max_w(words_w)
+                .truncate()
+        }));
+
+    let mut left = row().w(left_w).min_w(0.0).gap(12.0).center_y();
+    if show_art {
+        let mut art = el()
+            .key("music-bar-art")
+            .size(TRANSPORT_ART, TRANSPORT_ART)
+            .radius(RADIUS_SMALL)
+            .matched(format!("music-now-playing-art-{track_key}"))
+            .motion(MOTION_FLIGHT)
+            .child(render_art_image(
+                s.current_playback_art(f.scale),
+                Some(TRANSPORT_ART),
+                RADIUS_SMALL,
+                false,
+            ));
+        if pb.is_some() {
+            let name = format!("{title}, open immersive view");
+            art = focus_rings(
+                art.role("button")
+                    .label(name.clone())
+                    .focusable(true)
+                    .hit()
+                    .cursor(Cursor::Pointer)
+                    .press_on_down()
+                    .press_scale(PRESS_SCALE)
+                    .hover(hover_fill())
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .help(name)
+                    .on_press_tx(|s: &mut AppState, tx| {
+                        open_music_immersion(s, tx, "music-bar-art")
+                    }),
+                RADIUS_SMALL,
+            );
+        }
+        left = left.child(art);
+    }
+    let left = left
+        .child(words)
+        .child(verdict_controls(s, "music-bar", ground));
 
     let pos_ms = s.media.current_position_ms();
     let dur_ms = pb.and_then(|p| p.duration_ms);
     let can_seek = pb.is_some_and(|p| p.can_seek);
     let time_font = type_detail().features("'tnum' 1");
-    let bar_progress = row()
-        .gap(8.0)
+    let seek_w = center_w - (TRANSPORT_TIME_W + TRANSPORT_TIME_GAP) * 2.0;
+    let progress = row()
+        .gap(TRANSPORT_TIME_GAP)
         .center_y()
         .child(
-            text(format_time_clock(pos_ms))
-                .live_text(&s.media.music_live_pos_text)
-                .font(time_font)
-                .color(glass_secondary())
-                .w(36.0),
+            row().w(TRANSPORT_TIME_W).justify_end().child(
+                text(format_time_clock(pos_ms))
+                    .live_text(&s.media.music_live_pos_text)
+                    .font(time_font)
+                    .color(quiet),
+            ),
         )
         .child(seek_slider(
             s,
             "music-bar-seek",
-            MUSIC_BAR_SEEK_W,
+            seek_w,
             pos_ms,
             dur_ms,
             can_seek,
             false,
+            ground,
         ))
         .child(
             text(format_time_clock(dur_ms.map(|d| d as f64)))
                 .font(time_font)
-                .color(glass_secondary())
-                .w(36.0),
+                .color(quiet)
+                .w(TRANSPORT_TIME_W),
         );
-    let center = col()
-        .items_center()
-        .gap(3.0)
-        .child(playback_controls(s, "music"))
-        .child(bar_progress);
-
-    let muted = s.media.music_muted;
-    let mute_btn = bar_icon_btn(
-        "music-mute",
-        if muted { "Unmute music" } else { "Mute music" },
-        if muted {
-            icon_volume_off(16.0, glass_secondary())
-        } else {
-            icon_volume(16.0, glass_secondary())
-        },
-        true,
-        Some(muted),
-        false,
-        |s: &mut AppState| s.music_toggle_mute(),
-    );
-
-    let vol_pct = if !s.media.music_volume_known && s.status != crate::state::HostStatus::Standalone
-    {
-        "—".to_string()
+    let play_size = if art_ground {
+        TRANSPORT_PLAY_ART
     } else {
-        format!(
-            "{}%",
-            if muted {
-                0
-            } else {
-                (s.media.music_volume * 100.0).round() as i32
-            }
-        )
+        TRANSPORT_PLAY
     };
-    let vol_group = row()
-        .gap(4.0)
-        .center_y()
-        .child(mute_btn)
-        .child(volume_slider(s, "music-bar", 88.0))
-        .child(
-            text(vol_pct)
-                .font(time_font)
-                .color(glass_secondary())
-                .w(36.0),
-        );
+    let center = col()
+        .w(center_w)
+        .items_center()
+        .child(playback_controls(s, "music", play_size, ground))
+        .child(progress);
 
-    let np_on = s.media.music_panel == Some(MusicPanel::NowPlaying);
-    let np_btn = bar_icon_btn(
-        "music-panel-np",
-        "Now playing",
-        icon_disc(16.0, if np_on { good() } else { glass_secondary() }),
-        false,
-        Some(np_on),
-        false,
-        |s: &mut AppState| s.music_toggle_panel(MusicPanel::NowPlaying),
-    );
-
+    let lyrics_on = s.media.music_panel == Some(MusicPanel::NowPlaying)
+        && s.media.music_now_tab == NowPlayingTab::Lyrics;
     let queue_on = s.media.music_panel == Some(MusicPanel::Queue);
-    let queue_btn = bar_icon_btn(
-        "music-panel-queue",
-        "Queue",
-        icon_queue(16.0, if queue_on { good() } else { glass_secondary() }),
-        false,
-        Some(queue_on),
-        false,
-        |s: &mut AppState| s.music_toggle_panel(MusicPanel::Queue),
-    );
-
-    let immerse_btn = bar_icon_btn_tx(
-        "music-immersion",
-        "Immersive",
-        icon_maximize(
-            16.0,
-            if s.media.music_immersion {
-                good()
-            } else {
-                glass_secondary()
-            },
-        ),
-        false,
-        Some(s.media.music_immersion),
-        false,
-        |s: &mut AppState, tx| {
-            if s.media.music_immersion {
-                close_music_immersion(s, tx);
-            } else {
-                open_music_immersion(s, tx, "music-immersion");
-            }
-        },
-    );
-
-    let more_active = matches!(
-        s.media.music_panel,
-        Some(
-            MusicPanel::Jam
-                | MusicPanel::Friends
-                | MusicPanel::Devices
-                | MusicPanel::Sound
-                | MusicPanel::Credits
-        )
-    );
-    let more_open = matches!(s.media.music_menu, Some(MusicMenu::MorePanels));
-    let more_btn = bar_menu_btn(
-        "music-more",
-        "More panels",
-        icon_more_horiz(
-            16.0,
-            if more_active {
-                good()
-            } else {
-                glass_secondary()
-            },
-        ),
-        more_active,
-        more_open,
-        |s: &mut AppState| {
-            s.media.music_menu = if matches!(s.media.music_menu, Some(MusicMenu::MorePanels)) {
-                None
-            } else {
-                Some(MusicMenu::MorePanels)
-            };
-        },
-    );
-
+    let devices_on = s.media.music_panel == Some(MusicPanel::Devices);
     let mut right = row()
-        .grow(1.0)
+        .w(right_w)
         .min_w(0.0)
         .justify_end()
-        .gap(6.0)
+        .gap(TRANSPORT_TOOL_GAP)
         .center_y()
-        .child(vol_group);
-
-    if s.media.music_can_video && s.media.music_service.has_video() {
-        let on = s.media.music_video;
-        right = right.child(bar_icon_btn(
-            "music-video-toggle",
-            if on { "Play song" } else { "Play music video" },
-            icon_video(15.0, if on { good() } else { glass_secondary() }),
-            false,
-            Some(on),
-            false,
-            |s: &mut AppState| s.music_toggle_video(),
+        .child(transport_button(
+            "music-panel-np".into(),
+            "Lyrics",
+            tip(s, "Lyrics", Shortcut::Lyrics),
+            (icon_lyrics(16.0, FG), icon_lyrics_filled(16.0, FG)),
+            None,
+            Some(lyrics_on),
+            ground,
+            move |s: &mut AppState| {
+                if lyrics_on {
+                    s.music_toggle_panel(MusicPanel::NowPlaying);
+                } else {
+                    s.media.music_now_tab = NowPlayingTab::Lyrics;
+                    s.music_open_panel(MusicPanel::NowPlaying);
+                }
+            },
+        ))
+        .child(transport_button(
+            "music-panel-queue".into(),
+            "Queue",
+            tip(s, "Queue", Shortcut::Queue),
+            (icon_queue(16.0, FG), icon_queue_filled(16.0, FG)),
+            None,
+            Some(queue_on),
+            ground,
+            |s: &mut AppState| s.music_toggle_panel(MusicPanel::Queue),
+        ));
+    if tools.device {
+        right = right.child(bar_word(
+            "music-panel-devices",
+            &device_label(s),
+            (icon_monitor(16.0, FG), icon_monitor_filled(16.0, FG)),
+            devices_on,
+            ground,
+            |s: &mut AppState| s.music_toggle_panel(MusicPanel::Devices),
         ));
     }
+    if tools.video {
+        right = right.child(
+            bar_word(
+                "music-video-toggle",
+                "Video",
+                (icon_video(16.0, FG), icon_video_filled(16.0, FG)),
+                s.media.music_video,
+                ground,
+                |s: &mut AppState| s.music_toggle_video(),
+            )
+            .help("Play music video"),
+        );
+    }
+    let more_active = matches!(
+        s.media.music_panel,
+        Some(MusicPanel::Jam | MusicPanel::Friends | MusicPanel::Sound | MusicPanel::Credits)
+    ) || (devices_on && !tools.device);
+    let more_open = matches!(s.media.music_menu, Some(MusicMenu::MorePanels));
+    let mut more = IconBtn::quiet("music-more", "More panels", icon_more_horiz(16.0, FG))
+        .ground(control_ground(ground))
+        .expanded(more_open);
+    if more_active {
+        more = more.selected_look().checked(true);
+    }
+    right = right.child(more.on_press(|s: &mut AppState| {
+        s.media.music_menu = match s.media.music_menu {
+            Some(MusicMenu::MorePanels) => None,
+            _ => Some(MusicMenu::MorePanels),
+        };
+    }));
+    if tools.immersive {
+        right = right.child(
+            IconBtn::quiet(
+                "music-immersion",
+                "Immersive view",
+                icon_fullscreen(16.0, FG),
+            )
+            .ground(control_ground(ground))
+            .selected_look()
+            .checked(s.media.music_immersion)
+            .on_press_tx(|s: &mut AppState, tx| open_music_immersion(s, tx, "music-immersion"))
+            .help(tip(s, "Immersive view", Shortcut::Immersive)),
+        );
+    }
+    right = right.child(
+        row()
+            .gap(TRANSPORT_VOL_GAP)
+            .center_y()
+            .child(mute_button(s, "music-mute".into(), ground))
+            .child(volume_slider(s, "music-bar", tools.volume_w, true, ground)),
+    );
 
-    right = right
-        .child(np_btn)
-        .child(queue_btn)
-        .child(immerse_btn)
-        .child(more_btn);
-
-    let pill = material(
+    let bar = material(
         row()
             .key("music-transport-bar")
             .w_full()
-            .max_w(1080.0)
-            .h(76.0)
-            .pl(14.0)
-            .pr(16.0)
-            .gap(18.0)
-            .continuous_corners()
+            .h(if art_ground {
+                TRANSPORT_ART_H
+            } else {
+                TRANSPORT_H
+            })
+            .px(pad)
+            .gap(TRANSPORT_GAP)
             .center_y()
+            .justify_between()
+            .hit()
+            .cursor(Cursor::Default)
             .child(left)
             .child(center)
             .child(right),
-        Material::Bar.shaped(exo_kit::Shape::Radius(RADIUS_RAISED)),
-        Ground::Void,
+        if art_ground {
+            Material::Panel.shaped(Material::Panel.shape())
+        } else {
+            Material::Bar.shaped(exo_kit::Shape::Radius(RADIUS_FLOAT))
+        },
+        ground,
     );
 
     row()
-        .pin(Some(SIDEBAR_W + 2.0 * GAP), None, Some(GAP), Some(18.0))
-        .justify_center()
-        .px(14.0)
-        .child(pill)
+        .key("music-transport")
+        .pin(Some(inset), None, Some(inset), Some(TRANSPORT_BOTTOM))
+        .child(bar)
 }
 
 fn fallback_cover_palette(title: &str) -> CoverPalette {
     let hue = crate::state::title_hue(title);
     CoverPalette {
         primary: oklch(0.24, 0.08, hue),
-        secondary: oklch(0.14, 0.048, (hue + 28.0) % 360.0),
         accent: oklch(0.76, 0.11, hue),
-        ambient: oklch(0.11, 0.042, (hue + 320.0) % 360.0),
-        blurred: None,
     }
 }
 
@@ -1946,84 +2288,52 @@ fn immersion_level_bars(s: &AppState, accent: Color) -> El {
 }
 
 fn immersion_up_next_strip(s: &AppState, tracks: &[&PlayerTrack], scale: f32) -> El {
-    let mut cards = row().w_full().gap(10.0).justify_center();
+    let mut cards = row().w_full().gap(CONTROL_GAP).justify_center();
     for (i, track) in tracks.iter().enumerate() {
         let uri = track.uri.clone();
         let uid = track.uid.clone();
         let can_skip = !uri.is_empty() || !uid.is_empty();
-        let mut card = row()
-            .key(format!("music-immersion-next-{i}"))
-            .grow(1.0)
-            .min_w(0.0)
-            .max_w(244.0)
-            .h(54.0)
-            .px(10.0)
-            .gap(10.0)
-            .radius(RADIUS_COVER)
-            .continuous_corners()
-            .fill(BG.alpha(0.34))
-            .center_y()
-            .child(render_art(
+        let item = MediaRow::new(format!("music-immersion-next-{i}"), track.title.clone())
+            .label(format!(
+                "{} by {}, play now",
+                track.title,
+                track.artist_line()
+            ))
+            .height(MEDIA_ROW_TALL_H)
+            .divider(false)
+            .lead(render_art(
                 s,
                 &track.image,
-                Some(36.0),
+                Some(MEDIA_THUMB),
                 RADIUS_SMALL,
                 false,
                 scale,
             ))
-            .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(1.0)
-                    .child(
-                        text(track.title.clone())
-                            .font(type_control())
-                            .color(FG)
-                            .w_full()
-                            .truncate(),
-                    )
-                    .child(
-                        text(track.artist_line())
-                            .font(type_detail())
-                            .color(glass_secondary())
-                            .w_full()
-                            .truncate(),
-                    ),
-            );
-        if can_skip {
-            card = card
-                .role("button")
-                .label(format!("Play next: {}", track.title))
-                .focusable(true)
-                .hit()
-                .cursor(Cursor::Pointer)
-                .press_on_down()
-                .press_scale(ROW_PRESS_SCALE)
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .motion(MOTION_OUT)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .on_press(move |s: &mut AppState| {
+            .sub_text(track.artist_line());
+        let node = if can_skip {
+            item.build_with(move |node| {
+                node.on_press(move |s: &mut AppState| {
                     s.wake_immersion_controls(None);
                     if !uid.is_empty() {
                         s.music_queue_edit("skipTo", json!({ "uri": uri, "uid": uid }));
                     } else {
                         s.music_play_uri(&uri, None, None);
                     }
-                });
-        }
-        cards = cards.child(card);
+                })
+            })
+        } else {
+            item.passive()
+        };
+        cards = cards.child(el().grow(1.0).w(0.0).min_w(0.0).max_w(248.0).child(node));
     }
 
     col()
         .key("music-immersion-up-next")
         .w_full()
         .max_w(756.0)
-        .gap(8.0)
+        .gap(CONTROL_GAP)
         .items_center()
-        .child(text("Up next").font(type_label()).color(FG.alpha(0.72)))
+        .child(text("Up next").font(type_label()).color(fg_on_art()))
         .child(cards)
 }
 
@@ -2033,21 +2343,22 @@ fn immersion_drawer_panel(s: &AppState, panel: MusicPanel, avail_h: f32, scale: 
         MusicPanel::Devices => "Play on",
         _ => panel.label(),
     };
+    let ground = Ground::Glass;
+    let _scope = GroundScope::enter(ground);
     let body = match panel {
         MusicPanel::Queue => queue_panel(s, scale),
         MusicPanel::Devices => devices_panel(s),
         _ => col(),
     };
-    let drawer_h = (avail_h - 24.0).clamp(240.0, 420.0);
+    let drawer_h = (avail_h - 24.0).clamp(240.0, 480.0);
 
     material(
         col()
             .key("music-immersion-drawer")
-            .w(360.0)
+            .w(PANEL_W)
             .h(drawer_h)
             .padding(14.0)
             .gap(10.0)
-            .continuous_corners()
             .child(
                 row()
                     .w_full()
@@ -2058,13 +2369,13 @@ fn immersion_drawer_panel(s: &AppState, panel: MusicPanel, avail_h: f32, scale: 
                         IconBtn::plain(
                             "music-immersion-drawer-close",
                             "Close panel",
-                            icon_close(14.0, FG.alpha(0.86)),
+                            exo_kit::icon_close(16.0, FG),
                         )
-                        .compact()
                         .on_press(|s: &mut AppState| {
                             s.media.music_immersion_drawer = None;
                             s.wake_immersion_controls(None);
-                        }),
+                        })
+                        .help(tip(s, "Close panel", Shortcut::Close)),
                     ),
             )
             .child(
@@ -2080,10 +2391,8 @@ fn immersion_drawer_panel(s: &AppState, panel: MusicPanel, avail_h: f32, scale: 
                     .child(body)
                     .exo_scroll_bar(),
             ),
-        Material::Control
-            .shaped(exo_kit::Shape::Radius(RADIUS_RAISED))
-            .clipped(),
-        Ground::from_media(!crate::shell::modal_scrim_active(s)),
+        Material::Smoke,
+        Ground::Art,
     )
     .transition(
         Transition::offset(0.0, 16.0)
@@ -2094,6 +2403,7 @@ fn immersion_drawer_panel(s: &AppState, panel: MusicPanel, avail_h: f32, scale: 
 
 fn immersion_view(s: &AppState, scale: f32) -> El {
     s.sync_music_level_watch();
+    let _scope = GroundScope::enter(Ground::Art);
     let pb = s.media.playback.as_ref().filter(|p| p.has_track());
     let playing = pb.is_some_and(|p| p.is_playing());
     let focused = s.chrome.window_focused;
@@ -2127,22 +2437,13 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
         .ensure_immersion_palette(track_key, art_img.as_ref())
         .unwrap_or_else(|| fallback_cover_palette(title));
 
-    let vp_w = if s.chrome.top_bar_width > 0.0 {
-        s.chrome.top_bar_width
-    } else {
-        1280.0
-    };
-    let vp_h = if s.chrome.window_height > 0.0 {
-        s.chrome.window_height
-    } else {
-        720.0
-    };
+    let (vp_w, vp_h) = viewport(s);
     let stacked = has_lyrics && vp_w < 900.0;
     let stage_px = if vp_w < 1100.0 { 28.0 } else { 56.0 };
-    let stage_gap = if vp_w < 1100.0 { 32.0 } else { 64.0 };
+    let stage_gap = if vp_w < 1100.0 { 32.0 } else { 72.0 };
     let stage_pt = TOP_BAR_H + 16.0;
     let dock_h = 104.0;
-    let dock_bottom = 20.0;
+    let dock_bottom = TRANSPORT_BOTTOM;
     let stage_pb = dock_h + dock_bottom + 24.0;
     let avail_h = (vp_h - stage_pt - stage_pb).max(320.0);
 
@@ -2159,11 +2460,12 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
     let art_size: f32 = if stacked {
         (avail_h * 0.30).clamp(140.0, 210.0)
     } else if has_lyrics {
-        (avail_h - 144.0).min(vp_w * 0.25).clamp(190.0, 360.0)
+        (avail_h - 144.0).min(vp_w * 0.28).clamp(190.0, 440.0)
     } else {
         let reserve = if up_next.is_empty() { 156.0 } else { 246.0 };
-        (avail_h - reserve).min(vp_w * 0.28).clamp(176.0, 380.0)
-    };
+        (avail_h - reserve).min(vp_w * 0.28).clamp(176.0, 440.0)
+    }
+    .round();
     let left_col_w = if stacked {
         (vp_w - stage_px * 2.0).clamp(320.0, 460.0)
     } else {
@@ -2178,88 +2480,50 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
     };
     let time_font = type_detail().features("'tnum' 1");
 
-    let mut bg_field = el()
+    let mut backdrop = el()
+        .key(format!("music-immerse-bg-{track_key}"))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(BG);
-    if let Some(ref blurred) = palette.blurred {
-        bg_field = bg_field.child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .opacity(0.42)
-                .pixels_fit(blurred, SurfaceFit::Fill),
-        );
-    }
-    bg_field = bg_field
+        .inert()
+        .a11y_hidden()
+        .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_IN)))
         .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .linear_gradient(
-                    std::f32::consts::PI * 0.72,
-                    [
-                        (0.0, palette.primary.alpha(0.78)),
-                        (0.42, palette.secondary.alpha(0.56)),
-                        (0.76, palette.ambient.alpha(0.44)),
-                        (1.0, BG.alpha(0.92)),
-                    ],
-                ),
-        )
-        .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .linear_gradient(
-                    std::f32::consts::PI * 1.18,
-                    [
-                        (0.0, palette.ambient.alpha(0.36)),
-                        (0.48, TRANSPARENT),
-                        (1.0, palette.secondary.alpha(0.48)),
-                    ],
-                ),
+            Ambient::new(
+                format!("music-immersion-{track_key}"),
+                art_img.as_ref().map(|img| img.pixels()),
+            )
+            .layer(AmbientLayer::Haze)
+            .darken(0.56)
+            .left_shade(0.0)
+            .top_shade(0.3)
+            .bottom_shade(0.4)
+            .build(vp_h),
         );
     if level_live {
-        bg_field = bg_field.child(
+        backdrop = backdrop.child(
             el().key("music-immerse-bg-bloom")
                 .a11y_hidden()
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .linear_gradient(
                     std::f32::consts::PI * 0.85,
                     [
-                        (0.0, palette.accent.alpha(0.45)),
-                        (0.46, palette.primary.alpha(0.28)),
+                        (0.0, palette.accent.alpha(0.24)),
+                        (0.46, palette.primary.alpha(0.14)),
                         (1.0, TRANSPARENT),
                     ],
                 )
                 .live_opacity(&s.media.music_live_bg_glow),
         );
     }
-    bg_field = bg_field.child(
-        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .linear_gradient(
-                std::f32::consts::PI,
-                [
-                    (0.0, BG.alpha(0.18)),
-                    (0.55, BG.alpha(0.26)),
-                    (1.0, BG.alpha(0.82)),
-                ],
-            ),
-    );
 
-    let backdrop = el()
-        .key(format!("music-immerse-bg-{track_key}"))
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .clip_rounded(0.0)
-        .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_IN)))
-        .child(bg_field);
-
-    let art_radius = RADIUS_RAISED;
+    let art_radius = RADIUS_COVER;
     let art_content = if art_img.is_some() {
         render_art_image(art_img, Some(art_size), art_radius, false)
     } else {
         el().size(art_size, art_size)
             .radius(art_radius)
-            .continuous_corners()
-            .linear_gradient(
-                std::f32::consts::PI * 0.85,
-                [(0.0, palette.primary), (0.65, palette.secondary), (1.0, BG)],
-            )
+            .fill(placeholder_fill())
             .center()
-            .child(icon_music(56.0, FG.alpha(0.42)))
+            .child(icon_music(20.0, fg_on_art()))
     };
 
     let cover_transition = if reduced {
@@ -2280,7 +2544,6 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
         .key(format!("music-immerse-art-{track_key}"))
         .size(art_size, art_size)
         .radius(art_radius)
-        .continuous_corners()
         .clip_rounded(art_radius)
         .matched(format!("music-now-playing-art-{track_key}"))
         .motion(MOTION_FLIGHT)
@@ -2305,7 +2568,6 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
                 .absolute(0.0, 0.0)
                 .size(art_frame_size, art_frame_size)
                 .radius(art_radius + 5.0)
-                .continuous_corners()
                 .fill(palette.accent.alpha(0.18))
                 .shadow(0.0, 44.0, palette.accent.alpha(0.72))
                 .origin(0.5, 0.5)
@@ -2321,15 +2583,9 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
             .min_w(0.0)
             .gap(4.0)
             .child(text(title).font(title_font).color(FG).w_full().truncate())
-            .child(song_artists_row(s, pb, false, true));
+            .child(song_artists_row(s, pb, true, true));
         if !album.is_empty() {
-            meta_col = meta_col.child(
-                text(album)
-                    .font(type_detail())
-                    .color(FG.alpha(0.68))
-                    .w_full()
-                    .truncate(),
-            );
+            meta_col = meta_col.child(media_detail(album));
         }
         let mut left_col = col()
             .w(left_col_w)
@@ -2346,7 +2602,7 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
             .key("music-immersion-lyrics")
             .grow(1.0)
             .min_w(0.0)
-            .max_w(720.0)
+            .max_w(760.0)
             .h_full()
             .min_h(0.0)
             .clip_fade(
@@ -2391,19 +2647,14 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
         }
     } else {
         let mut sub_row = row()
-            .gap(8.0)
+            .gap(CONTROL_GAP)
             .center_y()
             .justify_center()
-            .child(song_artists_row(s, pb, false, true));
+            .child(song_artists_row(s, pb, true, true));
         if !album.is_empty() {
             sub_row = sub_row
-                .child(text("·").font(type_body()).color(FG.alpha(0.55)))
-                .child(
-                    text(album)
-                        .font(type_body())
-                        .color(FG.alpha(0.76))
-                        .truncate(),
-                );
+                .child(text("·").font(type_body()).color(fg_on_art()))
+                .child(text(album).font(type_body()).color(fg_on_art()).truncate());
         }
         let mut center_col = col()
             .w_full()
@@ -2432,17 +2683,19 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
         center_col
     };
 
-    let seek_w = (dock_w - 40.0 - 118.0).max(200.0);
+    let imm_ground = Ground::from_media(!crate::shell::modal_scrim_active(s));
+    let seek_w = (dock_w - 40.0 - 120.0).max(200.0);
     let progress = row()
         .w_full()
         .gap(12.0)
         .center_y()
         .child(
-            text(format_time_clock(pos_ms))
-                .live_text(&s.media.music_live_pos_text)
-                .font(time_font)
-                .color(FG.alpha(0.92))
-                .w(42.0),
+            row().w(48.0).child(
+                text(format_time_clock(pos_ms))
+                    .live_text(&s.media.music_live_pos_text)
+                    .font(time_font)
+                    .color(FG),
+            ),
         )
         .child(seek_slider(
             s,
@@ -2452,27 +2705,29 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
             dur_ms,
             can_seek,
             true,
+            imm_ground,
         ))
         .child(
             row().w(48.0).justify_end().child(
                 text(format_remaining_clock(pos_ms, dur_ms))
                     .live_text(&s.media.music_live_rem_text)
                     .font(time_font)
-                    .color(FG.alpha(0.92)),
+                    .color(FG),
             ),
         );
 
-    let muted = s.media.music_muted;
     let queue_open = s.media.music_immersion_drawer == Some(MusicPanel::Queue);
     let devices_open = s.media.music_immersion_drawer == Some(MusicPanel::Devices);
+    let words = dock_w >= 900.0;
 
-    let queue_btn = bar_icon_btn(
-        "music-immersion-queue",
+    let queue_btn = transport_button(
+        "music-immersion-queue".into(),
         "Queue",
-        icon_queue(16.0, if queue_open { good() } else { FG.alpha(0.88) }),
-        false,
+        "Queue".into(),
+        (icon_queue(16.0, FG), icon_queue_filled(16.0, FG)),
+        None,
         Some(queue_open),
-        false,
+        imm_ground,
         |s: &mut AppState| {
             s.wake_immersion_controls(None);
             if s.media.music_immersion_drawer == Some(MusicPanel::Queue) {
@@ -2484,53 +2739,43 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
         },
     );
 
-    let leave_btn = bar_icon_btn_tx(
+    let leave_btn = IconBtn::quiet(
         "music-immersion-close",
         "Exit immersive view",
-        icon_maximize(16.0, FG.alpha(0.92)),
-        false,
-        None,
-        false,
-        |s: &mut AppState, tx| close_music_immersion(s, tx),
-    );
+        icon_chevron_down(16.0, FG),
+    )
+    .ground(control_ground(imm_ground))
+    .on_press_tx(|s: &mut AppState, tx| close_music_immersion(s, tx))
+    .help(tip(s, "Exit immersive view", Shortcut::Close));
 
     let volume_group = row()
         .key("music-immersion-volume")
         .gap(4.0)
         .center_y()
-        .child(bar_icon_btn(
-            "music-immersion-mute",
-            if muted { "Unmute music" } else { "Mute music" },
-            if muted {
-                icon_volume_off(15.0, glass_secondary())
-            } else {
-                icon_volume(15.0, FG.alpha(0.90))
-            },
-            true,
-            Some(muted),
+        .child(mute_button(s, "music-immersion-mute".into(), imm_ground))
+        .child(volume_slider(
+            s,
+            "music-immersion",
+            if words { 84.0 } else { 64.0 },
             false,
-            |s: &mut AppState| {
-                s.wake_immersion_controls(None);
-                s.music_toggle_mute();
-            },
-        ))
-        .child(volume_slider(s, "music-immersion", 84.0));
+            imm_ground,
+        ));
 
     let mut right_tools = row()
         .grow(1.0)
+        .w(0.0)
         .min_w(0.0)
         .justify_end()
-        .gap(6.0)
+        .gap(4.0)
         .center_y()
         .child(queue_btn);
     if s.media.music_service.has_devices() {
-        right_tools = right_tools.child(bar_icon_btn(
+        right_tools = right_tools.child(bar_word(
             "music-immersion-devices",
-            "Play on",
-            icon_monitor(16.0, if devices_open { good() } else { FG.alpha(0.88) }),
-            false,
-            Some(devices_open),
-            false,
+            &device_label(s),
+            (icon_monitor(16.0, FG), icon_monitor_filled(16.0, FG)),
+            devices_open,
+            imm_ground,
             |s: &mut AppState| {
                 s.wake_immersion_controls(None);
                 if s.media.music_immersion_drawer == Some(MusicPanel::Devices) {
@@ -2553,18 +2798,24 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
         .child(
             row()
                 .grow(1.0)
+                .w(0.0)
                 .min_w(0.0)
                 .center_y()
-                .child(verdict_controls(s, "music-immersion")),
+                .child(verdict_controls(s, "music-immersion", imm_ground)),
         )
-        .child(playback_controls(s, "music-immersion"))
+        .child(playback_controls(
+            s,
+            "music-immersion",
+            TRANSPORT_PLAY_STAGE,
+            imm_ground,
+        ))
         .child(right_tools);
 
-    let imm_backdrop = Ground::from_media(!crate::shell::modal_scrim_active(s));
     let transport_dock = material(
         col()
             .key("music-immersion-dock")
             .hit()
+            .cursor(Cursor::Default)
             .on_pointer_move_local(|s: &mut AppState, _, tx| {
                 s.wake_immersion_controls(Some(tx));
             })
@@ -2573,20 +2824,17 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
             .px(20.0)
             .py(10.0)
             .gap(6.0)
-            .continuous_corners()
             .justify_center()
             .child(progress)
             .child(controls_row),
-        Material::Control
-            .shaped(exo_kit::Shape::Radius(RADIUS_RAISED))
-            .clipped(),
-        imm_backdrop,
+        Material::Panel,
+        imm_ground,
     );
 
     let mut dock_layer = row()
         .pin(Some(stage_px), None, Some(stage_px), Some(dock_bottom))
         .justify_center();
-    if imm_backdrop.is_art() {
+    if imm_ground.is_art() {
         dock_layer = dock_layer.glass_group();
     }
     let dock_layer = dock_layer
@@ -2638,13 +2886,15 @@ pub fn view(s: &AppState, scale: f32) -> El {
             MusicRoomState::Error(msg) => error_view(s, msg),
             _ => el(),
         };
-        return el()
+        let mut root = el()
             .key("music-room")
             .w_full()
             .h_full()
             .pt(TOP_BAR_H)
             .fill(BG)
             .child(screen);
+        root = root.children(music_menus_overlay(s));
+        return root;
     }
 
     if s.media.music_room_state == MusicRoomState::Loading
@@ -2654,41 +2904,42 @@ pub fn view(s: &AppState, scale: f32) -> El {
         && s.media.music_library.is_empty()
         && s.media.music_home_sections.is_empty()
     {
-        return music_wait_room();
+        return music_wait_room(s, Frame::of(s, scale, Ground::Void));
     }
 
     if s.media.music_immersion {
-        return immersion_view(s, scale);
+        return immersion_view(s, scale).children(music_menus_overlay(s));
     }
 
-    let mut columns = row()
-        .w_full()
-        .h_full()
-        .pt(TOP_BAR_H)
-        .px(GAP)
-        .pb(GAP)
-        .gap(GAP)
-        .child(library_sidebar(s, scale))
-        .child(main_panel(s, scale));
-
-    if let Some(panel) = s.media.music_panel {
-        columns = columns.child(side_panel(s, panel, scale));
+    let art = page_art(s, scale);
+    let ground = Ground::from_media(art.is_some() && !crate::shell::modal_scrim_active(s));
+    let f = Frame::of(s, scale, ground);
+    let mut root = el().key("music-room").w_full().h_full().fill(BG);
+    if let Some(ref art) = art {
+        root = root.child(
+            Ambient::new("music-page", Some(art.pixels()))
+                .layer(AmbientLayer::Haze)
+                .darken(0.6)
+                .left_shade(0.0)
+                .top_shade(0.3)
+                .bottom_shade(0.45)
+                .build(f.vh),
+        );
     }
-
-    let mut root = el()
-        .key("music-room")
-        .w_full()
-        .h_full()
-        .fill(BG)
-        .child(columns)
-        .child(transport_bar(s, scale));
+    {
+        let _scope = GroundScope::enter(ground);
+        let mut columns = row().w_full().h_full().child(main_panel(s, f));
+        if let Some(panel) = s.media.music_panel {
+            columns = columns.child(side_panel(s, panel, f));
+        }
+        root = root.child(columns).child(transport_bar(s, f));
+    }
 
     if let Some(ref sheet) = s.media.music_playlist_sheet {
         root = root.child(playlist_sheet_overlay(s, sheet, scale));
     }
 
-    root = root.children(music_menus_overlay(s));
-    root
+    root.children(music_menus_overlay(s))
 }
 
 pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
@@ -2705,6 +2956,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     }
 
     let step = MiniStep::from_available(available_w);
+    let top_bar_ground = crate::shell::top_bar_backdrop(s);
     if step == MiniStep::Hidden {
         return None;
     }
@@ -2735,16 +2987,16 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         MiniStep::Hidden => "mini-toggle",
     };
     let toggle_icon = if playing {
-        icon_pause(14.0, FG)
+        icon_pause(16.0, FG)
     } else {
-        icon_play(14.0, FG)
+        icon_play(16.0, FG)
     };
     let mut toggle_btn = IconBtn::plain(
         toggle_key,
         if playing { "Pause music" } else { "Play music" },
         toggle_icon,
     )
-    .compact()
+    .size_px(MINI_BTN)
     .disabled(!can_toggle)
     .on_press(|s: &mut AppState| s.music_transport_toggle());
     if can_toggle {
@@ -2753,7 +3005,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
 
     if step == MiniStep::Tiny {
         return Some(
-            bar_capsule("music-mini-player", crate::shell::top_bar_backdrop(s))
+            bar_capsule("music-mini-player", top_bar_ground)
                 .w(MINI_TINY_MIN_W)
                 .px(4.0)
                 .gap(0.0)
@@ -2778,13 +3030,13 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             .radius(RADIUS_SMALL)
             .fill(placeholder_fill())
             .center()
-            .child(icon_music(14.0, fg_secondary()))
+            .child(icon_music(16.0, fg_secondary()))
     };
 
     let open_label = if !track.artist.is_empty() {
-        format!("Open Music: {} by {}", track.title, track.artist)
+        format!("{} by {}, open Music", track.title, track.artist)
     } else {
-        format!("Open Music: {}", track.title)
+        format!("{}, open Music", track.title)
     };
 
     let muted = s.media.music_muted || s.media.music_volume <= 0.001;
@@ -2794,22 +3046,19 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         (s.media.music_volume.clamp(0.0, 1.0) * 100.0).round() as i32
     };
     let vol_icon = if muted {
-        icon_volume_off(15.0, glass_secondary())
+        icon_volume_off(16.0, FG)
     } else if vol_pct < 50 {
-        icon_volume_low(15.0, glass_secondary())
+        icon_volume_low(16.0, FG)
     } else {
-        icon_volume(15.0, glass_secondary())
+        icon_volume(16.0, FG)
     };
 
     let full = step == MiniStep::Full;
-    let mut mute_btn = IconBtn::plain(
-        "mini-mute",
-        if muted { "Unmute music" } else { "Mute music" },
-        vol_icon,
-    )
-    .compact();
+    let mut mute_btn = IconBtn::plain("mini-mute", "Mute music", vol_icon)
+        .checked_icon(icon_volume_mute_filled(16.0, FG))
+        .size_px(MINI_BTN);
     if full {
-        mute_btn = mute_btn.checked(muted);
+        mute_btn = mute_btn.selected_look().checked(muted);
     } else {
         mute_btn = mute_btn.expanded(s.chrome.mini_volume_open);
     }
@@ -2822,13 +3071,9 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             }
         })
         .help(if full {
-            if muted {
-                "Unmute music".to_string()
-            } else {
-                format!("Mute music ({vol_pct}%)")
-            }
+            format!("Mute music ({vol_pct}%)")
         } else {
-            format!("Volume {vol_pct}%")
+            format!("Mute music. Volume {vol_pct}%")
         });
 
     if step == MiniStep::Small {
@@ -2838,12 +3083,12 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         } else {
             MINI_SMALL_MIN_W
         };
-        let open_btn = el()
+        let open_btn = focus_rings(el(), RADIUS_SMALL)
             .key("mini-open-music")
             .role("button")
-            .label(open_label)
+            .label(open_label.clone())
+            .help(open_label)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -2862,7 +3107,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             .child(thumb);
 
         return Some(
-            bar_capsule("music-mini-player", crate::shell::top_bar_backdrop(s))
+            bar_capsule("music-mini-player", top_bar_ground)
                 .w(pill_w)
                 .px(3.0)
                 .gap(if show_mute { 1.0 } else { 2.0 })
@@ -2903,15 +3148,21 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     let seek_w = (text_w - 8.0).max(MINI_SEEK_THUMB);
 
     let controls = if show_skip {
-        let prev_btn = IconBtn::plain("mini-prev", "Previous song", icon_skip_back(14.0, FG))
-            .compact()
+        let mut prev_btn = IconBtn::plain("mini-prev", "Previous song", icon_skip_back(16.0, FG))
+            .size_px(MINI_BTN)
             .disabled(!can_prev)
             .on_press(|s: &mut AppState| s.music_control("previous"));
+        if !can_prev {
+            prev_btn = prev_btn.help("Previous song. Not available");
+        }
 
-        let next_btn = IconBtn::plain("mini-next", "Next song", icon_skip_forward(14.0, FG))
-            .compact()
+        let mut next_btn = IconBtn::plain("mini-next", "Next song", icon_skip_forward(16.0, FG))
+            .size_px(MINI_BTN)
             .disabled(!can_next)
             .on_press(|s: &mut AppState| s.music_control("next"));
+        if !can_next {
+            next_btn = next_btn.help("Next song. Not available");
+        }
 
         row()
             .gap(2.0)
@@ -2960,27 +3211,26 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     }
 
     let title_style = TextStyle {
-        weight: 500.0,
-        ..type_detail().lh(12.5)
+        weight: 600.0,
+        ..type_detail().lh(13.0)
     };
     let single_title_style = TextStyle {
-        weight: 500.0,
-        ..type_detail().lh(15.0)
+        weight: 600.0,
+        ..type_detail().lh(16.0)
     };
-    let artist_style = type_label().lh(10.5);
+    let artist_style = type_detail().lh(12.0);
 
-    let mut title_btn = col()
+    let mut title_btn = focus_rings(col(), RADIUS_SMALL)
         .key("mini-open-music")
         .role("button")
         .label(open_label)
         .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
         .press_scale(ROW_PRESS_SCALE)
         .w(text_w)
-        .h(23.0)
+        .h(26.0)
         .px(4.0)
         .justify_center()
         .radius(RADIUS_SMALL)
@@ -3032,7 +3282,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
 
     let text_and_seek = col()
         .w(text_w)
-        .h(32.0)
+        .h(34.0)
         .gap(0.0)
         .child(title_btn)
         .child(el().w(text_w).h(MINI_SEEK_HIT).px(4.0).child(seek_bar));
@@ -3045,7 +3295,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     };
 
     Some(
-        bar_capsule("music-mini-player", crate::shell::top_bar_backdrop(s))
+        bar_capsule("music-mini-player", top_bar_ground)
             .w(pill_w)
             .pl(pad_l)
             .pr(pad_r)
@@ -3153,7 +3403,7 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     if !ctrl && !alt && !shift && text_char == Some(' ') {
-        s.music_control("toggle");
+        s.music_transport_toggle();
         return true;
     }
 
@@ -3206,7 +3456,7 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                         return true;
                     }
                     Some('L') => {
-                        tx.focus("music-search-input", true);
+                        focus_search(s, tx);
                         return true;
                     }
                     _ => {}
@@ -3254,7 +3504,7 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             if ctrl && !alt && !shift {
                 match upper {
                     Some('F') => {
-                        tx.focus("music-search-input", true);
+                        focus_search(s, tx);
                         return true;
                     }
                     Some('L') => {
@@ -3273,7 +3523,7 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             if ctrl && !alt && !shift {
                 match upper {
                     Some('F') => {
-                        tx.focus("music-search-input", true);
+                        focus_search(s, tx);
                         return true;
                     }
                     Some('L') => {
@@ -3298,7 +3548,7 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                         return true;
                     }
                     Some('/') => {
-                        tx.focus("music-search-input", true);
+                        focus_search(s, tx);
                         return true;
                     }
                     _ => {}
@@ -3337,13 +3587,21 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 #[cfg(test)]
+#[path = "music_stage_proof.rs"]
+pub(crate) mod stage_proof;
+
+#[cfg(all(test, windows))]
+#[path = "music_host_tests.rs"]
+mod host_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::shell;
     use rune::{Env, Mods, Runtime};
 
     #[test]
-    fn music_home_pills_equal_width_and_shelf_cadence() {
+    fn music_home_tiles_equal_width_and_shelf_cadence() {
         let mut state = AppState::default();
         state.room = Room::Music;
         state.settings.text_size = Some("small".into());
@@ -3368,57 +3626,87 @@ mod tests {
 
         let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
         rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
 
-        let p0 = rt.find("music-recent-0").expect("pill 0");
-        let p1 = rt.find("music-recent-1").expect("pill 1");
-        let p2 = rt.find("music-recent-2").expect("pill 2");
-        let p3 = rt.find("music-recent-3").expect("pill 3");
-        let pitch_01 = p1.0 - p0.0;
-        let pitch_12 = p2.0 - p1.0;
-        let pitch_23 = p3.0 - p2.0;
-        assert!(
-            (p0.0 - 508.5).abs() <= 1.5
-                && (pitch_01 - 395.0).abs() <= 1.5
-                && (pitch_12 - 395.0).abs() <= 1.5
-                && (pitch_23 - 395.0).abs() <= 1.5,
-            "pills drifted horizontally: p0={p0:?} p1={p1:?} p2={p2:?} p3={p3:?}"
-        );
+        let rect = |rt: &Runtime<AppState>, key: String| {
+            rt.presented(&key)
+                .unwrap_or_else(|| panic!("missing {key}"))
+                .0
+        };
+        let tiles: Vec<[f32; 4]> = (0..6)
+            .map(|i| rect(&rt, format!("music-recent-{i}")))
+            .collect();
+        let pitch = tiles[1][0] - tiles[0][0];
+        assert!((tiles[0][0] - exo_kit::PAGE_X).abs() <= 1.0, "{tiles:?}");
+        for pair in tiles.windows(2) {
+            assert!(
+                (pair[1][2] - pair[0][2]).abs() <= 0.5
+                    && (pair[1][3] - pair[0][3]).abs() <= 0.5
+                    && (pair[1][1] - pair[0][1]).abs() <= 0.5
+                    && (pair[1][0] - pair[0][0] - pitch).abs() <= 0.5,
+                "recent tiles drifted: {tiles:?}"
+            );
+        }
 
-        let c0 = rt.find("music-card-0-0").expect("shelf 0 card 0");
-        let c1 = rt.find("music-card-1-0").expect("shelf 1 card 0");
-        let c2 = rt.find("music-card-2-0").expect("shelf 2 card 0");
-        let shelf_01 = c1.1 - c0.1;
-        let shelf_12 = c2.1 - c1.1;
+        let c0 = rect(&rt, "music-card-0-0".into());
+        let c1 = rect(&rt, "music-card-1-0".into());
+        let c2 = rect(&rt, "music-card-2-0".into());
+        let shelf_01 = c1[1] - c0[1];
+        let shelf_12 = c2[1] - c1[1];
         assert!(
-            (c0.0 - c1.0).abs() <= 1.0
-                && (c1.0 - c2.0).abs() <= 1.0
-                && shelf_01 > 200.0
+            [c0, c1, c2].iter().all(|c| {
+                (c[0] - tiles[0][0]).abs() <= 0.5 && (c[2] - tiles[0][2]).abs() <= 0.5
+            }) && shelf_01 > 200.0
                 && (shelf_12 - shelf_01).abs() <= 1.0,
-            "shelf vertical alignment drifted: c0={c0:?} c1={c1:?} c2={c2:?} d01={shelf_01} d12={shelf_12}"
+            "shelf alignment drifted: c0={c0:?} c1={c1:?} c2={c2:?} d01={shelf_01} d12={shelf_12}"
         );
     }
 
     #[test]
-    fn music_sidebar_labels_align_and_toolbar_shows_section_title() {
-        let mut state = AppState::default();
-        state.room = Room::Music;
+    fn music_header_aligns_title_service_tabs_search_and_page_edges() {
+        for size in [(1280.0, 800.0), (1920.0, 1080.0)] {
+            let mut state = AppState::default();
+            state.room = Room::Music;
 
-        let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
-        rt.frame(0.0);
+            let mut rt = Runtime::new(state, shell::view, size, Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
 
-        let nav_text = rt.find("music-nav-home-text").expect("nav home text");
-        let lib_text = rt.find("music-lib-0-text").expect("library item 0 text");
-        assert!(
-            (nav_text.0 - lib_text.0).abs() <= 0.5,
-            "sidebar text column jumped: nav={nav_text:?} lib={lib_text:?}"
-        );
-
-        let title = rt.find("music-section-title").expect("section title");
-        let search = rt.find("music-search-box").expect("search box");
-        assert!(
-            title.0 < search.0 && (title.1 - search.1).abs() <= 4.0,
-            "toolbar title not aligned with search: title={title:?} search={search:?}"
-        );
+            let rect = |key: &str| {
+                rt.presented(key)
+                    .unwrap_or_else(|| panic!("missing {key}"))
+                    .0
+            };
+            let order = [
+                rect("music-section-title"),
+                rect("music-service"),
+                rect("music-nav"),
+                rect("music-search-box"),
+                rect("music-lib-create"),
+            ];
+            for pair in order.windows(2) {
+                assert!(
+                    pair[0][0] + pair[0][2] <= pair[1][0] + 0.5,
+                    "header pieces overlap at {size:?}: {order:?}"
+                );
+            }
+            let mid = |r: [f32; 4]| r[1] + r[3] * 0.5;
+            assert!(
+                (mid(order[1]) - mid(order[3])).abs() <= 1.0
+                    && (mid(order[3]) - mid(order[4])).abs() <= 1.0
+                    && (mid(order[0]) - mid(order[3])).abs() <= 4.0,
+                "header controls must share one line at {size:?}: {order:?}"
+            );
+            let first = rect("music-recent-0");
+            assert!(
+                (order[0][0] - exo_kit::PAGE_X).abs() <= 1.0
+                    && (first[0] - order[0][0]).abs() <= 1.0
+                    && (order[4][0] + order[4][2] - (size.0 - exo_kit::PAGE_X)).abs() <= 1.0,
+                "page edges drifted at {size:?}: {order:?} first={first:?}"
+            );
+        }
     }
 
     #[test]
@@ -3603,24 +3891,6 @@ mod tests {
             "last main row {last_track:?} covered by transport bar {bar:?}"
         );
 
-        let (lib_scroll, _) = rt.presented("music-library-scroll").expect("lib scroll");
-        for _ in 0..30 {
-            rt.wheel_xy(
-                lib_scroll[0] + lib_scroll[2] * 0.5,
-                lib_scroll[1] + lib_scroll[3] * 0.5,
-                0.0,
-                -400.0,
-            );
-            rt.frame(1.0 / 60.0);
-        }
-        rt.settle_all();
-        rt.frame(3.0);
-        let (last_lib, _) = rt.presented("music-lib-24").expect("last sidebar playlist");
-        assert!(
-            last_lib[1] + last_lib[3] <= bar[1] + 0.5,
-            "last sidebar row {last_lib:?} covered by transport bar height {bar:?}"
-        );
-
         let (side_panel, _) = rt.presented("music-side-panel").expect("side panel");
         assert!(
             side_panel[1] + side_panel[3] <= bar[1] + 0.5,
@@ -3643,6 +3913,28 @@ mod tests {
             last_q[1] + last_q[3] <= side_panel[1] + side_panel[3] + 0.5
                 && last_q[1] + last_q[3] <= bar[1] + 0.5,
             "last queue row {last_q:?} covered by side panel {side_panel:?} or bar {bar:?}"
+        );
+
+        rt.update(|st, _| st.music_open_nav(MusicNav::Library));
+        rt.frame(5.0);
+        rt.settle_all();
+        rt.frame(6.0);
+        let (lib_scroll, _) = rt.presented("music-main-scroll").expect("library scroll");
+        for _ in 0..30 {
+            rt.wheel_xy(
+                lib_scroll[0] + lib_scroll[2] * 0.5,
+                lib_scroll[1] + lib_scroll[3] * 0.5,
+                0.0,
+                -400.0,
+            );
+            rt.frame(6.0 + 1.0 / 60.0);
+        }
+        rt.settle_all();
+        rt.frame(7.0);
+        let (last_lib, _) = rt.presented("music-lib-24").expect("last library row");
+        assert!(
+            last_lib[1] + last_lib[3] <= bar[1] + 0.5,
+            "last library row {last_lib:?} covered by transport bar {bar:?}"
         );
     }
 
@@ -3885,8 +4177,8 @@ mod tests {
         );
 
         let (cx, cy) = rt
-            .find("music-card-play-0-0")
-            .expect("music-card-play-0-0 button");
+            .find("music-card-0-play-0")
+            .expect("music-card-0-play-0 button");
         rt.pointer_move(cx, cy);
         rt.pointer_down(cx, cy);
         rt.pointer_up(cx, cy);
@@ -3898,8 +4190,8 @@ mod tests {
         );
 
         let (sx, sy) = rt
-            .find("music-card-play-0-1")
-            .expect("music-card-play-0-1 button");
+            .find("music-card-0-play-1")
+            .expect("music-card-0-play-1 button");
         rt.pointer_move(sx, sy);
         rt.pointer_down(sx, sy);
         rt.pointer_up(sx, sy);
@@ -4428,16 +4720,10 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        let elems = rt.elements();
-        for key in [
-            "music-lib-play-0",
-            "music-lib-0-more",
-            "music-song-row-artist-0",
-            "music-song-row-album-0",
-            "music-lyric-0",
-        ] {
-            let info = elems
-                .iter()
+        let target = |rt: &Runtime<AppState>, key: &str| {
+            let info = rt
+                .elements()
+                .into_iter()
                 .find(|e| e.key.as_deref() == Some(key))
                 .unwrap_or_else(|| panic!("missing {key}"));
             assert!(info.focusable, "{key} must be keyboard focusable");
@@ -4446,8 +4732,27 @@ mod tests {
                 "{key} target too small: {:?}",
                 info.rect
             );
+        };
+        for key in [
+            "music-song-row-artist-0",
+            "music-song-row-album-0",
+            "music-lyric-0",
+        ] {
+            target(&rt, key);
         }
+        rt.update(|st, _| st.music_open_nav(MusicNav::Library));
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0);
+        for key in ["music-lib-0", "music-lib-play-0", "music-lib-0-more"] {
+            target(&rt, key);
+        }
+        rt.update(|st, _| st.media.music_nav = MusicNav::Songs);
+        rt.frame(1.0 + 1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(2.0);
 
+        let elems = rt.elements();
         let more_closed = elems
             .iter()
             .find(|e| e.key.as_deref() == Some("music-more"))
@@ -4690,7 +4995,7 @@ mod tests {
     }
 
     #[test]
-    fn music_sidebar_and_track_lists_are_virtualized() {
+    fn music_library_and_track_lists_are_virtualized() {
         let mut s = AppState::default();
         s.room = Room::Music;
         s.media.music_service = MusicService::Spotify;
@@ -4723,32 +5028,44 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        let elems = rt.elements();
-        let mounted_lib = elems
-            .iter()
+        let mounted = |rt: &Runtime<AppState>, prefix: &str| {
+            rt.elements()
+                .iter()
+                .filter(|e| {
+                    e.key.as_deref().is_some_and(|k| {
+                        k.strip_prefix(prefix)
+                            .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit()))
+                    })
+                })
+                .count()
+        };
+        let mounted_songs = mounted(&rt, "music-song-row-");
+        assert!(
+            mounted_songs > 0 && mounted_songs < 80,
+            "songs list should virtualize 200 items, mounted {mounted_songs}"
+        );
+
+        rt.update(|st, _| st.music_open_nav(MusicNav::Library));
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0);
+        let lib: Vec<[f32; 4]> = rt
+            .elements()
+            .into_iter()
             .filter(|e| {
                 e.key.as_deref().is_some_and(|k| {
                     k.strip_prefix("music-lib-")
                         .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit()))
                 })
             })
-            .count();
-        let mounted_songs = elems
-            .iter()
-            .filter(|e| {
-                e.key.as_deref().is_some_and(|k| {
-                    k.strip_prefix("music-song-row-")
-                        .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit()))
-                })
-            })
-            .count();
+            .map(|e| e.rect)
+            .collect();
+        let left = lib.iter().map(|r| r[0]).fold(f32::MAX, f32::min);
+        let lines = lib.iter().filter(|r| (r[0] - left).abs() < 1.0).count();
         assert!(
-            mounted_lib > 0 && mounted_lib < 80,
-            "sidebar should virtualize 500 items, mounted {mounted_lib}"
-        );
-        assert!(
-            mounted_songs > 0 && mounted_songs < 80,
-            "songs list should virtualize 200 items, mounted {mounted_songs}"
+            lines > 0 && lines < 80 && lib.len() <= 100,
+            "library should virtualize 500 items, mounted {} in {lines} lines",
+            lib.len()
         );
     }
 
@@ -5764,7 +6081,7 @@ mod tests {
     }
 
     #[test]
-    fn immersion_cover_palette_extracts_distinct_colours_and_static_blur() {
+    fn immersion_cover_palette_follows_the_cover_for_its_glow() {
         use crate::media_state::extract_cover_palette;
 
         let w = 64u32;
@@ -5786,22 +6103,26 @@ mod tests {
             }
         }
         let pal = extract_cover_palette(w, h, &vivid);
-        let diff = (pal.primary.r - pal.secondary.r).abs()
-            + (pal.primary.g - pal.secondary.g).abs()
-            + (pal.primary.b - pal.secondary.b).abs();
+        let flipped: Vec<u8> = vivid
+            .chunks_exact(4)
+            .flat_map(|px| [px[1], px[2], px[0], px[3]])
+            .collect();
+        let other = extract_cover_palette(w, h, &flipped);
+        let apart = |a: rune::Color, b: rune::Color| {
+            (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs()
+        };
         assert!(
-            diff > 0.15,
-            "distinct cover halves should yield distinct primary/secondary colours, got diff={diff}"
+            apart(pal.primary, other.primary) > 0.05,
+            "different covers must give different glow colours"
         );
-        let blurred = pal.blurred.expect("static pre-blurred Pixels");
-        let (bw, bh, brgba) = blurred.to_rgba8();
-        assert_eq!((bw, bh), (48, 48));
-        assert!(brgba.iter().any(|&v| v > 10));
+        assert!(apart(pal.primary, pal.accent) > 0.15);
 
         let mono = vec![128u8; (w * h * 4) as usize];
-        let mono_pal = extract_cover_palette(w, h, &mono);
-        assert!(mono_pal.blurred.is_some());
-        assert!(mono_pal.primary.r >= 0.0 && mono_pal.primary.r <= 1.0);
+        let grey = extract_cover_palette(w, h, &mono).primary;
+        assert!(
+            (grey.r - grey.g).abs() < 0.02 && (grey.g - grey.b).abs() < 0.02,
+            "{grey:?}"
+        );
     }
 
     #[test]
@@ -6769,7 +7090,7 @@ mod tests {
     }
 
     #[test]
-    fn shelf_card_hover_reveals_inert_sheen_without_size_change() {
+    fn shelf_card_hover_reveals_play_without_size_change() {
         let mut s = AppState::default();
         s.room = Room::Music;
         s.media.music_room_state = MusicRoomState::Running;
@@ -6790,39 +7111,43 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        let (card_before, _) = rt.presented("music-card-0-0").expect("music-card-0-0");
-        let (hover_rest, op_rest) = rt
-            .presented("music-card-hover-0-0")
-            .expect("music-card-hover-0-0");
+        let at = |rt: &Runtime<AppState>, key: &str| {
+            rt.presented(key).unwrap_or_else(|| panic!("missing {key}"))
+        };
+        let (card_before, _) = at(&rt, "music-card-0-0");
+        let (play_rest, op_rest) = at(&rt, "music-card-0-play-0");
         assert!(
             op_rest <= 0.01,
-            "shelf card hover sheen must be hidden at rest, got {op_rest}"
+            "shelf card play must be hidden at rest, got {op_rest}"
         );
 
-        let cx = hover_rest[0] + hover_rest[2] * 0.5;
-        let cy = hover_rest[1] + hover_rest[3] * 0.5;
+        let cx = card_before[0] + card_before[2] * 0.35;
+        let cy = card_before[1] + card_before[3] * 0.35;
         rt.pointer_move(cx, cy);
         for _ in 0..30 {
             rt.frame(1.0 / 60.0);
         }
 
-        let (card_after, _) = rt
-            .presented("music-card-0-0")
-            .expect("music-card-0-0 hovered");
-        let (hover_lit, op_lit) = rt
-            .presented("music-card-hover-0-0")
-            .expect("music-card-hover-0-0 hovered");
+        let (card_after, _) = at(&rt, "music-card-0-0");
+        let (play_lit, op_lit) = at(&rt, "music-card-0-play-0");
         assert!(
             op_lit >= 0.99,
-            "shelf card hover sheen must reach full opacity on hover, got {op_lit}"
+            "shelf card play must reach full opacity on hover, got {op_lit}"
         );
         assert_eq!(
             card_before, card_after,
             "hovering shelf card must not change card size or position"
         );
         assert_eq!(
-            hover_rest, hover_lit,
-            "hover sheen rect must match cover rect without resizing"
+            play_rest, play_lit,
+            "the revealed play button must not move"
+        );
+        assert!(
+            play_lit[0] >= card_after[0]
+                && play_lit[1] >= card_after[1]
+                && play_lit[0] + play_lit[2] <= card_after[0] + card_after[2]
+                && play_lit[1] + play_lit[3] <= card_after[1] + card_after[3],
+            "play must sit on the cover: {play_lit:?} {card_after:?}"
         );
 
         rt.pointer_down(cx, cy);
@@ -6834,7 +7159,7 @@ mod tests {
                 rt.state.media.music_nav,
                 MusicNav::Collection { ref uri, .. } if uri == "spotify:album:hover-0"
             ),
-            "inert hover sheen must not block pressing the shelf card"
+            "the hover reveal must not block pressing the shelf card"
         );
     }
 
@@ -7567,6 +7892,324 @@ mod tests {
     }
 
     #[test]
+    fn music_header_turns_to_glass_when_the_page_scrolls_under_it() {
+        let mut s = AppState::default();
+        s.room = Room::Music;
+        let card = |i: usize| PlayerCard {
+            uri: format!("spotify:playlist:{i}"),
+            title: format!("Playlist {i}"),
+            kind: "playlist".into(),
+            ..Default::default()
+        };
+        s.media.music_home_sections = (0..6)
+            .map(|n| PlayerSection {
+                title: format!("Shelf {n}"),
+                items: (0..4).map(card).collect(),
+                ..Default::default()
+            })
+            .collect();
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let glass = |rt: &Runtime<AppState>| rt.presented("music-head-glass").map_or(0.0, |g| g.1);
+        assert!(glass(&rt) <= 0.01, "no glass over plain Void at rest");
+        let (before, _) = rt.presented("music-head").expect("header");
+        for _ in 0..20 {
+            rt.wheel_xy(640.0, 500.0, 0.0, -200.0);
+            rt.frame(1.0 / 60.0);
+        }
+        rt.settle_all();
+        rt.frame(2.0);
+        assert!(glass(&rt) >= 0.99, "scrolled header must be glass");
+        let (after, _) = rt.presented("music-head").expect("stuck header");
+        assert!(
+            after[1] <= before[1] && after[1] >= 0.0,
+            "{before:?} {after:?}"
+        );
+    }
+
+    #[test]
+    fn every_music_control_has_a_name_and_icon_buttons_have_a_tooltip() {
+        type Setup = fn(&mut AppState);
+        let cases: [(&str, Setup); 9] = [
+            ("home", |_| {}),
+            ("library", |s| {
+                s.media.music_nav = MusicNav::Library;
+                s.media.music_panel = Some(MusicPanel::Queue);
+            }),
+            ("songs", |s| {
+                s.media.music_nav = MusicNav::Songs;
+                s.media.music_panel = Some(MusicPanel::Sound);
+            }),
+            ("search", |s| {
+                s.media.music_nav = MusicNav::Search;
+                s.media.music_panel = Some(MusicPanel::NowPlaying);
+            }),
+            ("album", |s| {
+                s.media.music_panel = Some(MusicPanel::Devices);
+                s.media.music_history = vec![MusicNav::Home];
+                s.media.music_nav = MusicNav::Collection {
+                    uri: "spotify:album:1".into(),
+                    kind: "album".into(),
+                    title: "Album".into(),
+                    edit: false,
+                };
+                s.media.music_page_data = Some(exo_rpc::PlayerViewData {
+                    header: Some(exo_rpc::PlayerHeader {
+                        uri: "spotify:album:1".into(),
+                        title: "Album".into(),
+                        ..Default::default()
+                    }),
+                    tracks: vec![exo_rpc::PlayerTrack {
+                        uri: "spotify:track:1".into(),
+                        title: "Track".into(),
+                        playable: true,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                });
+            }),
+            ("jam", |s| s.media.music_panel = Some(MusicPanel::Jam)),
+            ("immersive", |s| s.media.music_immersion = true),
+            ("mini player", |s| s.room = Room::Library),
+            ("nothing playing", |s| s.media.playback = None),
+        ];
+        for (name, setup) in cases {
+            for width in [1296.0, 1920.0] {
+                let mut s = sample_playing_state();
+                s.room = Room::Music;
+                s.media.music_room_state = MusicRoomState::Running;
+                s.media.music_track_uri = "spotify:track:1".into();
+                setup(&mut s);
+                s.chrome.top_bar_width = width;
+                s.mini_bar_slot = crate::state::MiniBarSlot::from_width(width);
+                let mut rt = Runtime::new(s, shell::view, (width, 900.0), Env::new(true, 1.0));
+                rt.frame(0.0);
+                rt.settle_all();
+                rt.frame(1.0 / 60.0);
+
+                let elements = rt.elements();
+                let mine = |key: &str| key.starts_with("music-") || key.starts_with("mini-");
+                let mut worded = vec![false; elements.len()];
+                for e in &elements {
+                    if e.text.as_deref().is_some_and(|t| !t.trim().is_empty()) {
+                        let mut up = e.parent;
+                        while let Some(at) = up {
+                            worded[at] = true;
+                            up = elements[at].parent;
+                        }
+                    }
+                }
+                let mut icons = 0;
+                for (at, e) in elements.iter().enumerate() {
+                    if (!e.focusable && e.help.is_none()) || e.inert || e.exiting {
+                        continue;
+                    }
+                    let label = e.label.as_deref().unwrap_or_default().trim().to_string();
+                    assert!(!label.is_empty(), "{name} {width}: nameless {}", e.path);
+                    let key = e.key.as_deref().unwrap_or_default();
+                    let icon_only = e.role == "button"
+                        && mine(key)
+                        && !worded[at]
+                        && e.rect[2].max(e.rect[3]) <= 48.5;
+                    if icon_only {
+                        icons += 1;
+                        assert!(
+                            e.help.as_deref().is_some_and(|h| h.starts_with(&label)),
+                            "{name} {width}: {key} named {label:?} has tooltip {:?}",
+                            e.help
+                        );
+                    }
+                }
+                assert!(icons >= 1, "{name} {width}: no icon buttons were checked");
+            }
+        }
+    }
+
+    #[test]
+    fn music_tools_are_icons_and_the_primary_action_keeps_its_word() {
+        let mut s = sample_playing_state();
+        s.room = Room::Music;
+        s.media.music_room_state = MusicRoomState::Running;
+        s.media.music_track_uri = "spotify:track:1".into();
+        s.media.music_shuffle = true;
+        s.media.music_history = vec![MusicNav::Home];
+        s.media.music_nav = MusicNav::Collection {
+            uri: "spotify:album:1".into(),
+            kind: "album".into(),
+            title: "Album".into(),
+            edit: false,
+        };
+        s.media.music_page_data = Some(exo_rpc::PlayerViewData {
+            header: Some(exo_rpc::PlayerHeader {
+                uri: "spotify:album:1".into(),
+                title: "Album".into(),
+                saved: Some(true),
+                ..Default::default()
+            }),
+            tracks: vec![exo_rpc::PlayerTrack {
+                uri: "spotify:track:1".into(),
+                title: "Track".into(),
+                playable: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let words_in = |rt: &Runtime<AppState>, key: &str| {
+            let elements = rt.elements();
+            let at = elements
+                .iter()
+                .position(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key}"));
+            elements
+                .iter()
+                .filter(|e| {
+                    let mut up = e.parent;
+                    while let Some(p) = up {
+                        if p == at {
+                            return true;
+                        }
+                        up = elements[p].parent;
+                    }
+                    false
+                })
+                .filter_map(|e| e.text.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(words_in(&rt, "music-page-play"), ["Play"]);
+        for key in [
+            "music-back-btn",
+            "music-search-open",
+            "music-page-shuffle-btn",
+            "music-page-save",
+            "music-page-more-btn",
+            "music-shuffle",
+            "music-prev",
+            "music-toggle",
+            "music-next",
+            "music-repeat",
+            "music-bar-like",
+            "music-panel-np",
+            "music-panel-queue",
+            "music-more",
+            "music-mute",
+        ] {
+            assert_eq!(words_in(&rt, key), Vec::<String>::new(), "{key}");
+            let (rect, _) = rt.presented(key).unwrap_or_else(|| panic!("{key}"));
+            assert!(rect[2] >= 34.0 && rect[3] >= 34.0, "{key} {rect:?}");
+        }
+        let elements = rt.elements();
+        let fill = |key: &str| {
+            elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key}"))
+                .fill
+        };
+        for key in ["music-shuffle", "music-page-save"] {
+            assert_eq!(fill(key), exo_kit::FG, "{key} is on, so it is filled white");
+        }
+        assert_ne!(fill("music-repeat"), exo_kit::FG);
+    }
+
+    #[test]
+    fn item_page_actions_stay_above_the_player_on_short_windows_and_large_text() {
+        for (size, text_size, panel) in [
+            ((1280.0, 800.0), None, None),
+            ((1280.0, 800.0), Some("large"), None),
+            ((1280.0, 800.0), None, Some(MusicPanel::Queue)),
+            ((1024.0, 640.0), None, None),
+            ((1920.0, 1080.0), None, None),
+        ] {
+            let mut s = sample_playing_state();
+            s.room = Room::Music;
+            s.settings.text_size = text_size.map(str::to_string);
+            s.media.music_service = MusicService::Spotify;
+            s.media.music_room_state = MusicRoomState::Running;
+            s.media.music_panel = panel;
+            let uri = "spotify:album:1".to_string();
+            s.media.music_nav = MusicNav::Collection {
+                uri: uri.clone(),
+                kind: "album".into(),
+                title: "Underworld Sessions".into(),
+                edit: false,
+            };
+            s.media.music_page_data = Some(exo_rpc::PlayerViewData {
+                header: Some(exo_rpc::PlayerHeader {
+                    uri,
+                    title: "Underworld Sessions".into(),
+                    artists: vec![exo_rpc::PlayerArtist {
+                        uri: "spotify:artist:1".into(),
+                        name: "Ember Foundry".into(),
+                    }],
+                    saved: Some(true),
+                    ..Default::default()
+                }),
+                tracks: (0..18)
+                    .map(|i| exo_rpc::PlayerTrack {
+                        uri: format!("spotify:track:{i}"),
+                        title: format!("Track {i}"),
+                        playable: true,
+                        duration_ms: 200_000.0,
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            });
+
+            let mut rt = Runtime::new(s, shell::view, size, Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+
+            let rect = |key: &str| {
+                rt.presented(key)
+                    .unwrap_or_else(|| panic!("missing {key} at {size:?} {text_size:?}"))
+                    .0
+            };
+            let bar = rect("music-transport-bar");
+            let hero = rect("music-item-hero");
+            for key in [
+                "music-page-play",
+                "music-page-shuffle-btn",
+                "music-page-save",
+                "music-page-more-btn",
+            ] {
+                let pill = rect(key);
+                assert!(
+                    pill[1] + pill[3] <= bar[1] + 0.5
+                        && pill[0] + pill[2] <= hero[0] + hero[2] + 0.5,
+                    "{key} {pill:?} is covered at {size:?} {text_size:?}: bar={bar:?} hero={hero:?}"
+                );
+            }
+            let words = rect("music-item-words");
+            assert!(
+                words[0] + words[2] <= rect("music-main-scroll")[0] + 0.5,
+                "words run into the track list at {size:?}: {words:?}"
+            );
+            let panel_w = if panel.is_some() {
+                rect("music-side-panel")[2]
+            } else {
+                0.0
+            };
+            let word =
+                rune::text::advance("Underworld", exo_kit::type_item_title(size.0 - panel_w));
+            assert!(
+                word <= words[2] + 0.5,
+                "title clips at {size:?}: {word} in {words:?}"
+            );
+        }
+        exo_kit::set_text_scale(1.0);
+    }
+
+    #[test]
     fn mini_player_mute_button_uses_mute_label_and_stays_visible_under_palette() {
         for (width, full) in [(1296.0_f32, false), (1920.0_f32, true)] {
             let mut s = sample_playing_state();
@@ -7608,12 +8251,21 @@ mod tests {
             rt.update(|st, _| st.media.music_muted = true);
             rt.frame(2.0 / 60.0);
             let muted_tree = rt.accessibility_tree();
-            assert!(
-                muted_tree.nodes.iter().any(|(_, n)| {
-                    n.role() == rune::accesskit::Role::Button && n.label() == Some("Unmute music")
-                }),
-                "muted mini-mute must be named Unmute music at width={width}"
-            );
+            let mute = muted_tree
+                .nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.role() == rune::accesskit::Role::Button && n.label() == Some("Mute music")
+                })
+                .map(|(_, n)| n.toggled())
+                .unwrap_or_else(|| panic!("muted mini-mute keeps its name at width={width}"));
+            if full {
+                assert_eq!(
+                    mute,
+                    Some(rune::accesskit::Toggled::True),
+                    "muted mini-mute must report pressed at width={width}"
+                );
+            }
 
             rt.update(|st, tx| st.open_palette(tx));
             rt.frame(3.0 / 60.0);

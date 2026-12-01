@@ -609,6 +609,7 @@ pub struct Tabs<S: 'static> {
     attention: Vec<String>,
     selected: String,
     hairline: bool,
+    height: f32,
     on_pick: PickCb<S>,
 }
 
@@ -626,8 +627,14 @@ impl<S: 'static> Tabs<S> {
             attention: Vec::new(),
             selected: selected.into(),
             hairline: true,
+            height: TAB_H,
             on_pick: Rc::new(on_pick),
         }
+    }
+
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height;
+        self
     }
 
     pub fn tab(mut self, value: impl Into<String>, label: impl Into<String>) -> Self {
@@ -671,6 +678,7 @@ impl<S: 'static> Tabs<S> {
     pub fn build(self) -> El {
         let key = self.key;
         let attention = self.attention;
+        let height = self.height;
         let tabs = self.items.into_iter().map(|(value, label, count)| {
             let on = value == self.selected;
             let pick = Rc::clone(&self.on_pick);
@@ -682,7 +690,7 @@ impl<S: 'static> Tabs<S> {
                 .label(label.clone())
                 .checked(on)
                 .focus_selected(on)
-                .h(TAB_H)
+                .h(height)
                 .gap(7.0)
                 .center_y()
                 .hit()

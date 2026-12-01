@@ -1117,7 +1117,7 @@ fn rubber_band_swipe_x(dx: f32) -> f32 {
 }
 
 pub fn view(s: &AppState, scale: f32) -> El {
-    let bottom_inset = if s.room == Room::Music { 88.0 } else { 20.0 };
+    let bottom_inset = if s.room == Room::Music { 112.0 } else { 20.0 };
     col()
         .key("notice-stack")
         .pin(None, None, Some(20.0), Some(bottom_inset))

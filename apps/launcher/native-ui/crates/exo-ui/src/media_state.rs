@@ -16,7 +16,7 @@ use exo_rpc::{
     PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply,
     SpotifyLinkReply,
 };
-use rune::{Color, Image, Live, LiveText, Pixels, Player, TextEdit};
+use rune::{Color, Image, Live, LiveText, Player, TextEdit};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -24,6 +24,52 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 pub const MUSIC_LIVE_WORD_CAP: usize = 48;
+
+#[cfg(test)]
+pub(crate) type MusicTestUpdate = Box<dyn FnOnce(&mut AppState, &mut rune::Tx) -> bool + Send>;
+
+#[cfg(test)]
+pub(crate) type MusicTestUpdates = std::sync::Arc<std::sync::Mutex<Vec<MusicTestUpdate>>>;
+
+#[cfg(windows)]
+#[derive(Clone)]
+pub(crate) enum UiHandle {
+    Live(rune::AppHandle<AppState>),
+    #[cfg(test)]
+    Test(MusicTestUpdates),
+}
+
+#[cfg(windows)]
+impl UiHandle {
+    pub(crate) fn update(&self, f: impl FnOnce(&mut AppState, &mut rune::Tx) + Send + 'static) {
+        self.update_if(move |s, tx| {
+            f(s, tx);
+            true
+        });
+    }
+
+    pub(crate) fn update_if(
+        &self,
+        f: impl FnOnce(&mut AppState, &mut rune::Tx) -> bool + Send + 'static,
+    ) {
+        match self {
+            Self::Live(handle) => handle.update_if(f),
+            #[cfg(test)]
+            Self::Test(queue) => {
+                if let Ok(mut guard) = queue.lock() {
+                    guard.push(Box::new(f));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn non_empty_msg(message: Option<String>, fallback: impl FnOnce() -> String) -> String {
+    message
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or_else(fallback)
+}
 
 pub fn lyric_word_color(w: &exo_rpc::LyricsWord, pos_ms: f64) -> Color {
     let fg = exo_kit::FG;
@@ -419,6 +465,7 @@ pub fn encode_act_params(service: MusicService, action: &str, mut body: Value) -
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MusicNav {
     Home,
+    Library,
     Songs,
     Browse {
         uri: Option<String>,
@@ -481,6 +528,7 @@ pub enum MusicRoomState {
 
 #[derive(Debug, Clone)]
 pub enum MusicMenu {
+    Service,
     LibraryShowSort,
     LibraryCreate,
     LibraryRow {
@@ -630,10 +678,7 @@ const COVER_PALETTE_CACHE_CAP: usize = 48;
 #[derive(Clone)]
 pub struct CoverPalette {
     pub primary: Color,
-    pub secondary: Color,
     pub accent: Color,
-    pub ambient: Color,
-    pub blurred: Option<Pixels>,
 }
 
 pub fn music_level_bar_rect(level: f32) -> [f32; 4] {
@@ -710,115 +755,10 @@ fn tune_palette_color(r: f32, g: f32, b: f32, min_v: f32, max_v: f32, sat_scale:
     srgb_color(rr, gg, bb)
 }
 
-fn box_blur_rgba(src: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8> {
-    let mut tmp = vec![0u8; src.len()];
-    let mut dst = vec![0u8; src.len()];
-    let span = (radius * 2 + 1) as u32;
-    for y in 0..h {
-        let row_off = y * w;
-        for x in 0..w {
-            let mut acc = [0u32; 4];
-            for dx in -(radius as isize)..=(radius as isize) {
-                let sx = (x as isize + dx).clamp(0, (w - 1) as isize) as usize;
-                let idx = (row_off + sx) * 4;
-                acc[0] += u32::from(src[idx]);
-                acc[1] += u32::from(src[idx + 1]);
-                acc[2] += u32::from(src[idx + 2]);
-                acc[3] += u32::from(src[idx + 3]);
-            }
-            let out = (row_off + x) * 4;
-            tmp[out] = (acc[0] / span) as u8;
-            tmp[out + 1] = (acc[1] / span) as u8;
-            tmp[out + 2] = (acc[2] / span) as u8;
-            tmp[out + 3] = (acc[3] / span) as u8;
-        }
-    }
-    for y in 0..h {
-        for x in 0..w {
-            let mut acc = [0u32; 4];
-            for dy in -(radius as isize)..=(radius as isize) {
-                let sy = (y as isize + dy).clamp(0, (h - 1) as isize) as usize;
-                let idx = (sy * w + x) * 4;
-                acc[0] += u32::from(tmp[idx]);
-                acc[1] += u32::from(tmp[idx + 1]);
-                acc[2] += u32::from(tmp[idx + 2]);
-                acc[3] += u32::from(tmp[idx + 3]);
-            }
-            let out = (y * w + x) * 4;
-            dst[out] = (acc[0] / span) as u8;
-            dst[out + 1] = (acc[1] / span) as u8;
-            dst[out + 2] = (acc[2] / span) as u8;
-            dst[out + 3] = (acc[3] / span) as u8;
-        }
-    }
-    dst
-}
-
-fn build_preblurred_cover(w: u32, h: u32, rgba: &[u8]) -> Option<Pixels> {
-    if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
-        return None;
-    }
-    const OUT_DIM: usize = 48;
-    let sw = w as usize;
-    let sh = h as usize;
-    let mut small = vec![0u8; OUT_DIM * OUT_DIM * 4];
-    for oy in 0..OUT_DIM {
-        let y0 = oy * sh / OUT_DIM;
-        let y1 = ((oy + 1) * sh / OUT_DIM).max(y0 + 1).min(sh);
-        for ox in 0..OUT_DIM {
-            let x0 = ox * sw / OUT_DIM;
-            let x1 = ((ox + 1) * sw / OUT_DIM).max(x0 + 1).min(sw);
-            let mut acc = [0u64; 3];
-            let mut count = 0u64;
-            let step_y = ((y1 - y0) / 4).max(1);
-            let step_x = ((x1 - x0) / 4).max(1);
-            let mut y = y0;
-            while y < y1 {
-                let mut x = x0;
-                while x < x1 {
-                    let idx = (y * sw + x) * 4;
-                    acc[0] += u64::from(rgba[idx]);
-                    acc[1] += u64::from(rgba[idx + 1]);
-                    acc[2] += u64::from(rgba[idx + 2]);
-                    count += 1;
-                    x += step_x;
-                }
-                y += step_y;
-            }
-            let n = count.max(1);
-            let out = (oy * OUT_DIM + ox) * 4;
-            small[out] = (acc[0] / n) as u8;
-            small[out + 1] = (acc[1] / n) as u8;
-            small[out + 2] = (acc[2] / n) as u8;
-            small[out + 3] = 255;
-        }
-    }
-    let b1 = box_blur_rgba(&small, OUT_DIM, OUT_DIM, 4);
-    let b2 = box_blur_rgba(&b1, OUT_DIM, OUT_DIM, 4);
-    let mut b3 = box_blur_rgba(&b2, OUT_DIM, OUT_DIM, 3);
-    for px in b3.as_chunks_mut::<4>().0 {
-        let r = f32::from(px[0]) / 255.0;
-        let g = f32::from(px[1]) / 255.0;
-        let b = f32::from(px[2]) / 255.0;
-        let (hh, ss, vv) = rgb_to_hsv(r, g, b);
-        let (rr, gg, bb) = hsv_to_rgb(hh, (ss * 1.15).min(0.92), (vv * 0.62).clamp(0.03, 0.42));
-        px[0] = (rr * 255.0).round() as u8;
-        px[1] = (gg * 255.0).round() as u8;
-        px[2] = (bb * 255.0).round() as u8;
-        px[3] = 255;
-    }
-    let pixels = Pixels::new();
-    pixels.set(OUT_DIM as u32, OUT_DIM as u32, b3);
-    Some(pixels)
-}
-
 pub fn extract_cover_palette(w: u32, h: u32, rgba: &[u8]) -> CoverPalette {
     let fallback = CoverPalette {
         primary: srgb_color(0.14, 0.16, 0.22),
-        secondary: srgb_color(0.08, 0.09, 0.14),
         accent: srgb_color(0.72, 0.76, 0.86),
-        ambient: srgb_color(0.10, 0.11, 0.16),
-        blurred: None,
     };
     if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
         return fallback;
@@ -859,7 +799,6 @@ pub fn extract_cover_palette(w: u32, h: u32, rgba: &[u8]) -> CoverPalette {
             }
         }
     }
-    let blurred = build_preblurred_cover(w, h, rgba);
     let mut ranked: Vec<(usize, f64)> = buckets
         .iter()
         .enumerate()
@@ -868,54 +807,28 @@ pub fn extract_cover_palette(w: u32, h: u32, rgba: &[u8]) -> CoverPalette {
         .collect();
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
 
-    let mut chosen: Vec<(usize, (f32, f32, f32))> = Vec::with_capacity(3);
-    for (bi, _) in ranked {
-        let far_enough = chosen.iter().all(|(prev, _)| {
-            let d = bi.abs_diff(*prev);
-            d.min(BUCKETS - d) >= 2
-        });
-        if far_enough {
-            let b = buckets[bi];
-            chosen.push((
-                bi,
-                ((b.0 / b.3) as f32, (b.1 / b.3) as f32, (b.2 / b.3) as f32),
-            ));
-            if chosen.len() == 3 {
-                break;
-            }
-        }
-    }
+    let chosen = ranked.first().map(|&(bi, _)| {
+        let b = buckets[bi];
+        ((b.0 / b.3) as f32, (b.1 / b.3) as f32, (b.2 / b.3) as f32)
+    });
 
-    if chosen.is_empty() {
+    let (r, g, b) = chosen.unwrap_or_else(|| {
         let n = avg[3].max(1.0);
-        let r = (avg[0] / n) as f32;
-        let g = (avg[1] / n) as f32;
-        let b = (avg[2] / n) as f32;
+        (
+            (avg[0] / n) as f32,
+            (avg[1] / n) as f32,
+            (avg[2] / n) as f32,
+        )
+    });
+    if chosen.is_none() {
         return CoverPalette {
             primary: tune_palette_color(r, g, b, 0.16, 0.26, 0.85),
-            secondary: tune_palette_color(r, g, b, 0.09, 0.17, 0.70),
             accent: tune_palette_color(r, g, b, 0.68, 0.84, 0.65),
-            ambient: tune_palette_color(r, g, b, 0.11, 0.19, 0.75),
-            blurred,
         };
     }
-
-    let c0 = chosen[0].1;
-    let c1 = chosen.get(1).map(|(_, c)| *c).unwrap_or_else(|| {
-        let (h, s, v) = rgb_to_hsv(c0.0, c0.1, c0.2);
-        hsv_to_rgb((h + 32.0) % 360.0, (s * 0.85).clamp(0.15, 0.85), v * 0.75)
-    });
-    let c2 = chosen.get(2).map(|(_, c)| *c).unwrap_or_else(|| {
-        let (h, s, v) = rgb_to_hsv(c0.0, c0.1, c0.2);
-        hsv_to_rgb((h + 325.0) % 360.0, (s * 0.75).clamp(0.12, 0.78), v * 0.65)
-    });
-
     CoverPalette {
-        primary: tune_palette_color(c0.0, c0.1, c0.2, 0.22, 0.36, 1.05),
-        secondary: tune_palette_color(c1.0, c1.1, c1.2, 0.13, 0.26, 0.95),
-        accent: tune_palette_color(c0.0, c0.1, c0.2, 0.66, 0.86, 0.88),
-        ambient: tune_palette_color(c2.0, c2.1, c2.2, 0.10, 0.20, 0.90),
-        blurred,
+        primary: tune_palette_color(r, g, b, 0.22, 0.36, 1.05),
+        accent: tune_palette_color(r, g, b, 0.66, 0.86, 0.88),
     }
 }
 
@@ -939,6 +852,8 @@ pub struct MediaStateInner {
     pub music_live_imm_fill: Live<[f32; 4]>,
     pub music_live_imm_thumb: Live<[f32; 2]>,
     pub music_live_imm_width: Cell<f32>,
+    pub music_live_bar_width: Cell<f32>,
+    pub music_open_shelves: Vec<String>,
     pub music_immersion_palettes: RefCell<HashMap<String, CoverPalette>>,
     pub music_immersion_palette_pending: RefCell<HashSet<String>>,
     pub music_level_watching: Cell<bool>,
@@ -1115,6 +1030,10 @@ pub struct MediaStateInner {
     pub music_restarts_s: Vec<f64>,
     pub music_signed_in_services: [bool; 3],
     pub music_start_time_s: f64,
+    #[cfg(windows)]
+    pub music_nav_req: Option<exo_rpc::RequestId>,
+    #[cfg(test)]
+    pub test_updates: Option<MusicTestUpdates>,
 
     pub captures_open: bool,
     pub capture_popover_open: bool,
@@ -1167,6 +1086,8 @@ impl MediaState {
                     (exo_kit::SLIDER_HIT - exo_kit::SLIDER_THUMB) * 0.5,
                 ]),
                 music_live_imm_width: Cell::new(264.0),
+                music_live_bar_width: Cell::new(MUSIC_BAR_SEEK_W),
+                music_open_shelves: Vec::new(),
                 music_immersion_palettes: RefCell::new(HashMap::new()),
                 music_immersion_palette_pending: RefCell::new(HashSet::new()),
                 music_level_watching: Cell::new(false),
@@ -1330,6 +1251,10 @@ impl MediaState {
                 music_restarts_s: Vec::new(),
                 music_signed_in_services: [false; 3],
                 music_start_time_s: 0.0,
+                #[cfg(windows)]
+                music_nav_req: None,
+                #[cfg(test)]
+                test_updates: None,
                 captures_open: false,
                 capture_popover_open: false,
                 capture_filter: CaptureFilter::All,
@@ -1686,7 +1611,7 @@ impl MediaState {
             self.music_live_rem_text.set(rem_str);
         }
         if !self.music_immersion {
-            let (bar_fill, bar_thumb) = slider_live_geometry(MUSIC_BAR_SEEK_W, frac);
+            let (bar_fill, bar_thumb) = slider_live_geometry(self.music_live_bar_width.get(), frac);
             if self.music_live_bar_fill.get() != bar_fill {
                 self.music_live_bar_fill.set(bar_fill);
             }
@@ -2033,6 +1958,15 @@ pub fn page_for_card(card: &PlayerCard) -> Option<MusicNav> {
 }
 
 impl AppState {
+    #[cfg(windows)]
+    pub(crate) fn music_handle(&self) -> Option<UiHandle> {
+        #[cfg(test)]
+        if let Some(ref queue) = self.media.test_updates {
+            return Some(UiHandle::Test(std::sync::Arc::clone(queue)));
+        }
+        self.handle.clone().map(UiHandle::Live)
+    }
+
     pub fn open_music_settings(&mut self) {
         self.pc.settings_section = SettingsSection::General;
         self.switch_room(Room::Settings);
@@ -2047,14 +1981,46 @@ impl AppState {
             .and_then(|v| v.as_str());
         let next = MusicService::from_pref(pref);
         if self.media.music_service != next {
+            #[cfg(windows)]
+            if let Some(prev) = self.media.music_nav_req.take()
+                && let Some(ref rpc) = self.rpc
+            {
+                rpc.cancel(&prev);
+            }
             self.media.music_service = next;
             self.media.music_room_state = MusicRoomState::Loading;
             self.media.music_room_message = None;
             self.media.music_nav = MusicNav::Home;
+            self.media.music_open_shelves.clear();
             self.media.music_history.clear();
             self.media.music_panel = None;
+            self.media.music_immersion = false;
+            self.media.music_immersion_drawer = None;
+            self.media.music_immersion_return_focus = None;
             self.media.music_menu = None;
             self.media.music_playlist_sheet = None;
+            self.media.music_delete_confirm_uri = None;
+            self.media.playback = None;
+            self.media.current_art_key = None;
+            self.media.current_art = None;
+            self.media.music_seek_dragging = false;
+            self.media.music_seek_preview_ms = None;
+            self.media.music_shuffle = false;
+            self.media.music_repeat = 0;
+            self.media.music_can_shuffle = false;
+            self.media.music_can_repeat = false;
+            self.media.music_liked = false;
+            self.media.music_disliked = false;
+            self.media.music_can_video = false;
+            self.media.music_video = false;
+            self.media.music_track_uri.clear();
+            self.media.music_player_title = None;
+            self.media.music_player_image = None;
+            self.media.music_player_artists.clear();
+            self.media.music_elsewhere_device_id = None;
+            self.media.music_bar_failed = None;
+            self.media.music_last_play_request = None;
+            self.chrome.mini_volume_open = false;
             self.media.music_library.clear();
             self.media.music_library_filters.clear();
             self.media.music_library_top_filters.clear();
@@ -2063,27 +2029,71 @@ impl AppState {
             self.media.music_library_sort.clear();
             self.media.music_library_loaded = false;
             self.media.music_library_error = None;
+            self.media.music_library_failed = None;
+            self.media.music_library_said = None;
             self.media.music_folder_stack.clear();
             self.media.music_folder_ref = None;
             self.media.music_folder_naming = None;
             self.media.music_recent.clear();
             self.media.music_home_sections.clear();
+            self.media.music_home_frozen = false;
+            self.media.music_home_pending = None;
+            self.media.music_recent_pending = None;
             self.media.music_page_data = None;
+            self.media.music_page_loading = false;
             self.media.music_page_error = None;
+            self.media.music_page_more_loading = false;
+            self.media.music_page_removed.clear();
+            self.media.music_page_saved = None;
+            self.media.music_page_status = None;
+            self.media.music_page_failed = None;
+            self.media.music_track_feedback = None;
+            self.media.music_track_likes.clear();
+            self.media.music_track_less.clear();
+            self.media.music_track_in_lib.clear();
             self.media.music_queue_data = None;
             self.media.music_queue_history.clear();
+            self.media.music_queue_error = None;
+            self.media.music_queue_failed = false;
             self.media.music_lyrics_uri.clear();
             self.media.music_lyrics_lines.clear();
+            self.media.music_lyrics_synced = false;
+            self.media.music_lyrics_loading = false;
+            self.media.music_lyrics_error = None;
+            self.media.music_lyrics_active_idx = None;
+            self.media.music_lyrics_scrolled_idx = None;
+            self.media.music_related_uri.clear();
+            self.media.music_related_sections.clear();
+            self.media.music_related_loading = false;
+            self.media.music_related_error = None;
             self.media.music_devices.clear();
             self.media.music_devices_loaded = false;
+            self.media.music_devices_error = None;
             self.media.music_friends.clear();
             self.media.music_friends_loaded = false;
+            self.media.music_friends_error = None;
             self.media.music_jam_session = None;
+            self.media.music_jam_experience = None;
             self.media.music_jam_loaded = false;
+            self.media.music_jam_busy = false;
+            self.media.music_jam_error = None;
+            self.media.music_credits_uri.clear();
+            self.media.music_credits_data = None;
+            self.media.music_credits_loading = false;
+            self.media.music_credits_error = None;
             self.media.music_sound_spotify = None;
             self.media.music_sound_qualities.clear();
+            self.media.music_sound_quality.clear();
+            self.media.music_sound_loading = false;
+            self.media.music_sound_error = None;
+            self.media.music_sound_failed = None;
             self.media.music_songs_tracks.clear();
+            self.media.music_songs_total = 0;
+            self.media.music_songs_context_uri.clear();
             self.media.music_songs_loaded = false;
+            self.media.music_songs_loading_more = false;
+            self.media.music_songs_error = None;
+            self.media.music_songs_removed.clear();
             self.media.music_user_playlists.clear();
             self.media.music_sign_in_pending = false;
             self.media.music_sign_in_busy = false;
@@ -2094,6 +2104,8 @@ impl AppState {
             self.media.music_home_error = None;
             self.media.music_start_gen = self.media.music_start_gen.wrapping_add(1);
             self.media.music_start_time_s = self.media.music_clock_s;
+            self.media.sync_live_music_progress();
+            self.sync_music_level_watch();
             self.stop_listen_along(None);
         }
     }
@@ -2339,7 +2351,7 @@ impl AppState {
             return;
         }
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, MusicPlaybackReply>(METHOD_MUSIC_PLAYBACK, &json!({}), move |res| {
                 if let Ok(reply) = res {
                     handle.update_if(move |s, _| {
@@ -2385,7 +2397,7 @@ impl AppState {
         let generation = self.media.music_start_gen;
         let service = self.media.music_service;
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             let h1 = handle.clone();
             rpc.call::<_, MusicPlaybackReply>(METHOD_MUSIC_PLAYBACK, &json!({}), move |res| {
                 if let Ok(reply) = res {
@@ -2948,7 +2960,7 @@ impl AppState {
         let Some(start_method) = service.start_method() else {
             return;
         };
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             let h = handle.clone();
             rpc.call::<_, PlayerStartReply>(start_method, &json!({}), move |res| {
                 let mapped = res.map_err(|e| e.to_string());
@@ -3015,7 +3027,7 @@ impl AppState {
         next_attempt: u32,
         delay_ms: u64,
     ) {
-        if let Some(handle) = self.handle.clone() {
+        if let Some(handle) = self.music_handle() {
             let _ = std::thread::Builder::new()
                 .name("exo-music-retry".into())
                 .spawn(move || {
@@ -3125,7 +3137,7 @@ impl AppState {
         self.load_music_library();
         self.load_music_player_state();
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             let h_home = handle.clone();
             rpc.call::<_, PlayerViewReply>(view_method, &json!({ "view": "home" }), move |res| {
                 let (sections, failed, err_msg) = match res {
@@ -3151,7 +3163,7 @@ impl AppState {
                         && s.room == Room::Music
                         && s.media.music_room_state == MusicRoomState::Running
                         && s.media.music_home_sections.is_empty()
-                        && let Some(retry_handle) = s.handle.clone()
+                        && let Some(retry_handle) = s.music_handle()
                     {
                         let next_retry = retry + 1;
                         let _ = std::thread::Builder::new()
@@ -3226,7 +3238,7 @@ impl AppState {
         }
         let unfiltered = filter.is_empty() && folder_uri.is_none();
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerViewReply>(view_method, &params, move |res| {
                 handle.update(move |s, _| {
                     if s.media.music_service != service {
@@ -3265,7 +3277,7 @@ impl AppState {
                         }
                         Ok(reply) => {
                             s.media.music_library_error =
-                                Some(reply.message.unwrap_or_else(|| {
+                                Some(non_empty_msg(reply.message, || {
                                     format!(
                                         "{} couldn’t load your library. Try again.",
                                         service.label()
@@ -3296,7 +3308,7 @@ impl AppState {
             return;
         };
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerStateReply>(
                 view_method,
                 &json!({ "view": "player" }),
@@ -3373,7 +3385,10 @@ impl AppState {
         self.media.music_revision = self.media.music_revision.wrapping_add(1);
         self.load_music_library();
         self.load_music_player_state();
-        if self.media.music_nav != MusicNav::Home && self.media.music_nav != MusicNav::Songs {
+        if !matches!(
+            self.media.music_nav,
+            MusicNav::Home | MusicNav::Library | MusicNav::Songs
+        ) {
             self.load_music_current_nav();
         }
     }
@@ -3406,7 +3421,37 @@ impl AppState {
         }
     }
 
+    pub fn music_show_library(&mut self, filter: Option<String>) {
+        if let Some(filter) = filter
+            && (filter != self.media.music_library_filter
+                || !self.media.music_folder_stack.is_empty())
+        {
+            self.media.music_folder_stack.clear();
+            self.media.music_folder_ref = None;
+            self.media.music_folder_naming = None;
+            self.media.music_library_filter = filter;
+            self.media.music_library_sort.clear();
+        }
+        self.music_reset_nav(MusicNav::Library);
+    }
+
+    pub fn music_switch_service(&mut self, id: &str) {
+        self.media.music_menu = None;
+        if MusicService::from_pref(Some(id)) == self.media.music_service {
+            return;
+        }
+        self.settings
+            .ui_prefs
+            .insert("exo.musicWebService".into(), json!(id));
+        self.sync_music_service_from_settings();
+        self.set_music_service(id);
+        self.load_music_room();
+    }
+
     pub fn music_start_create_folder(&mut self) {
+        if self.media.music_nav != MusicNav::Library {
+            self.music_open_nav(MusicNav::Library);
+        }
         self.media.music_menu = None;
         self.media.music_folder_naming = Some("new".into());
         self.media.music_folder_name_edit = TextEdit::new("New folder");
@@ -3446,18 +3491,23 @@ impl AppState {
         };
         let params = encode_act_params(service, action, body);
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerActReply>(act_method, &params, move |res| {
                 handle.update(move |s, _| {
-                    if let Ok(r) = res
-                        && r.ok
-                    {
-                        s.music_bump_revision();
-                    } else {
-                        s.media.music_library_failed = Some(format!(
-                            "{} couldn’t update your library. Try again.",
-                            service.label()
-                        ));
+                    if s.media.music_service != service {
+                        return;
+                    }
+                    match res {
+                        Ok(r) if r.ok => s.music_bump_revision(),
+                        other => {
+                            let msg = other.ok().and_then(|r| r.message);
+                            s.media.music_library_failed = Some(non_empty_msg(msg, || {
+                                format!(
+                                    "{} couldn’t update your library. Try again.",
+                                    service.label()
+                                )
+                            }));
+                        }
                     }
                 });
             });
@@ -3497,26 +3547,33 @@ impl AppState {
             let params = encode_act_params(service, "createPlaylist", body);
             let open_after = track_uri.is_none();
             #[cfg(windows)]
-            if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
                 rpc.call::<_, PlayerActReply>(act_method, &params, move |res| {
                     handle.update(move |s, _| {
-                        if let Ok(r) = res
-                            && r.ok
-                        {
-                            s.music_bump_revision();
-                            if open_after && let Some(uri) = r.uri.filter(|u| !u.is_empty()) {
-                                s.music_open_nav(MusicNav::Collection {
-                                    uri,
-                                    kind: "playlist".into(),
-                                    title: auto_name,
-                                    edit: true,
-                                });
+                        if s.media.music_service != service {
+                            return;
+                        }
+                        match res {
+                            Ok(r) if r.ok => {
+                                s.music_bump_revision();
+                                if open_after && let Some(uri) = r.uri.filter(|u| !u.is_empty()) {
+                                    s.music_open_nav(MusicNav::Collection {
+                                        uri,
+                                        kind: "playlist".into(),
+                                        title: auto_name,
+                                        edit: true,
+                                    });
+                                }
                             }
-                        } else {
-                            s.media.music_library_failed = Some(format!(
-                                "{} couldn’t create a playlist. Try again.",
-                                service.label()
-                            ));
+                            other => {
+                                let msg = other.ok().and_then(|r| r.message);
+                                s.media.music_library_failed = Some(non_empty_msg(msg, || {
+                                    format!(
+                                        "{} couldn’t create a playlist. Try again.",
+                                        service.label()
+                                    )
+                                }));
+                            }
                         }
                     });
                 });
@@ -3616,7 +3673,6 @@ impl AppState {
             || name != sheet.orig_title
             || desc != sheet.orig_desc
             || privacy != sheet.orig_privacy;
-        sheet.busy = true;
         sheet.error = None;
 
         let service = self.media.music_service;
@@ -3628,11 +3684,18 @@ impl AppState {
             self.media.music_playlist_sheet = None;
             return;
         }
+        if self.status == HostStatus::Standalone {
+            self.media.music_playlist_sheet = None;
+            return;
+        }
 
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
+            if let Some(sheet) = self.media.music_playlist_sheet.as_mut() {
+                sheet.busy = true;
+            }
             let finish_cover = move |rpc_c: std::sync::Arc<exo_rpc::RpcClient>,
-                                     handle_c: rune::AppHandle<AppState>,
+                                     handle_c: UiHandle,
                                      target_uri: Option<String>,
                                      cover_opt: Option<String>| {
                 if let (Some(u), Some(img)) = (target_uri, cover_opt) {
@@ -3651,7 +3714,7 @@ impl AppState {
                             } else if let Some(ref mut sh) = s.media.music_playlist_sheet {
                                 sh.busy = false;
                                 sh.error =
-                                    Some(res.ok().and_then(|r| r.message).unwrap_or_else(|| {
+                                    Some(non_empty_msg(res.ok().and_then(|r| r.message), || {
                                         format!(
                                             "{} couldn’t update the playlist picture. Try again.",
                                             service.label()
@@ -3700,7 +3763,7 @@ impl AppState {
                     finish_cover(rpc2, handle, target_uri, cover);
                 }
                 other => {
-                    let msg = other.ok().and_then(|r| r.message).unwrap_or_else(|| {
+                    let msg = non_empty_msg(other.ok().and_then(|r| r.message), || {
                         format!(
                             "{} couldn’t save playlist changes. Try again.",
                             service.label()
@@ -3807,7 +3870,7 @@ impl AppState {
             self.media.music_songs_loading_more = true;
         }
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerViewReply>(
                 view_method,
                 &json!({ "view": "songs", "query": query, "offset": offset }),
@@ -3848,7 +3911,7 @@ impl AppState {
                             }
                             Ok(reply) => {
                                 s.media.music_songs_error =
-                                    Some(reply.message.unwrap_or_else(|| {
+                                    Some(non_empty_msg(reply.message, || {
                                         format!(
                                             "{} couldn’t load your songs. Try again.",
                                             service.label()
@@ -3886,6 +3949,10 @@ impl AppState {
             }
             MusicNav::Songs => {
                 self.load_music_songs(false);
+                return;
+            }
+            MusicNav::Library => {
+                self.load_music_library();
                 return;
             }
             MusicNav::Browse { uri, .. } => {
@@ -3933,60 +4000,83 @@ impl AppState {
         self.media.music_page_loading = true;
         self.media.music_page_error = None;
         #[cfg(windows)]
-        self.call_host_replaceable(
-            "music.view",
-            view_method,
-            params,
-            move |s, res: Result<PlayerViewReply, String>| {
-                s.media.music_page_loading = false;
-                if s.media.music_service != service {
-                    return;
-                }
-                match res {
-                    Ok(reply) if reply.ok => {
-                        if let Some(data) = reply.data {
-                            let pending_ratings = data.rating.as_deref() == Some("pending");
-                            s.media.music_page_saved = data.header.as_ref().and_then(|h| h.saved);
-                            if auto_edit
-                                && let Some(ref hdr) = data.header
-                                && hdr.owned.unwrap_or(false)
-                            {
-                                s.music_open_edit_playlist_sheet(
-                                    hdr.uri.clone(),
-                                    hdr.title.clone(),
-                                    hdr.description.clone().unwrap_or_default(),
-                                    hdr.privacy.clone(),
-                                    hdr.image.clone(),
-                                );
-                                if let MusicNav::Collection { ref mut edit, .. } = s.media.music_nav
-                                {
-                                    *edit = false;
+        {
+            if let Some(prev) = self.media.music_nav_req.take()
+                && let Some(ref rpc) = self.rpc
+            {
+                rpc.cancel(&prev);
+            }
+            if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
+                let req_cell =
+                    std::sync::Arc::new(std::sync::Mutex::new(None::<exo_rpc::RequestId>));
+                let cell_cb = std::sync::Arc::clone(&req_cell);
+                let req_id = rpc.call::<_, PlayerViewReply>(view_method, &params, move |res| {
+                    let expected = cell_cb.lock().ok().and_then(|g| g.clone());
+                    handle.update(move |s, _| {
+                        if let Some(ref exp) = expected
+                            && s.media.music_nav_req.as_ref() != Some(exp)
+                        {
+                            return;
+                        }
+                        s.media.music_nav_req = None;
+                        s.media.music_page_loading = false;
+                        if s.media.music_service != service {
+                            return;
+                        }
+                        match res {
+                            Ok(reply) if reply.ok => {
+                                if let Some(data) = reply.data {
+                                    let pending_ratings = data.rating.as_deref() == Some("pending");
+                                    s.media.music_page_saved =
+                                        data.header.as_ref().and_then(|h| h.saved);
+                                    if auto_edit
+                                        && let Some(ref hdr) = data.header
+                                        && hdr.owned.unwrap_or(false)
+                                    {
+                                        s.music_open_edit_playlist_sheet(
+                                            hdr.uri.clone(),
+                                            hdr.title.clone(),
+                                            hdr.description.clone().unwrap_or_default(),
+                                            hdr.privacy.clone(),
+                                            hdr.image.clone(),
+                                        );
+                                        if let MusicNav::Collection { ref mut edit, .. } =
+                                            s.media.music_nav
+                                        {
+                                            *edit = false;
+                                        }
+                                    }
+                                    s.media.music_page_data = Some(data);
+                                    if pending_ratings && let Some(uri) = ratings_uri {
+                                        s.load_music_page_ratings(&uri);
+                                    }
                                 }
                             }
-                            s.media.music_page_data = Some(data);
-                            if pending_ratings && let Some(uri) = ratings_uri {
-                                s.load_music_page_ratings(&uri);
+                            Ok(reply) => {
+                                s.media.music_page_error =
+                                    Some(non_empty_msg(reply.message, || {
+                                        format!(
+                                            "{} couldn’t load this page. Go back and try again.",
+                                            service.label()
+                                        )
+                                    }));
+                            }
+                            Err(e) => {
+                                eprintln!("music page load failed: {e}");
+                                s.media.music_page_error = Some(format!(
+                                    "{} couldn’t load this page. Go back and try again.",
+                                    service.label()
+                                ));
                             }
                         }
-                    }
-                    Ok(reply) => {
-                        s.media.music_page_error = Some(reply.message.unwrap_or_else(|| {
-                            format!(
-                                "{} couldn’t load this page. Go back and try again.",
-                                service.label()
-                            )
-                        }));
-                    }
-                    Err(e) => {
-                        eprintln!("music page load failed: {e}");
-                        s.media.music_page_error = Some(format!(
-                            "{} couldn’t load this page. Go back and try again.",
-                            service.label()
-                        ));
-                    }
+                    });
+                });
+                if let Ok(mut g) = req_cell.lock() {
+                    *g = Some(req_id.clone());
                 }
-            },
-        );
+                self.media.music_nav_req = Some(req_id);
+            }
+        }
         #[cfg(not(windows))]
         let _ = (params, ratings_uri, auto_edit);
     }
@@ -4065,7 +4155,7 @@ impl AppState {
         };
         self.media.music_page_more_loading = true;
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerViewReply>(
                 view_method,
                 &json!({ "view": view_name, "uri": uri, "offset": offset }),
@@ -4075,20 +4165,24 @@ impl AppState {
                         if s.media.music_service != service {
                             return;
                         }
-                        if let Ok(reply) = res
-                            && reply.ok
-                            && let Some(more) = reply.data
-                        {
-                            if let Some(ref mut page) = s.media.music_page_data {
-                                if is_discog {
-                                    page.items.extend(more.items);
-                                } else {
-                                    page.tracks.extend(more.tracks);
+                        match res {
+                            Ok(reply) if reply.ok && reply.data.is_some() => {
+                                if let (Some(more), Some(page)) =
+                                    (reply.data, s.media.music_page_data.as_mut())
+                                {
+                                    if is_discog {
+                                        page.items.extend(more.items);
+                                    } else {
+                                        page.tracks.extend(more.tracks);
+                                    }
                                 }
                             }
-                        } else {
-                            s.media.music_page_failed =
-                                Some("Couldn’t load more items. Try again.".into());
+                            other => {
+                                let msg = other.ok().and_then(|r| r.message);
+                                s.media.music_page_failed = Some(non_empty_msg(msg, || {
+                                    "Couldn’t load more items. Try again.".into()
+                                }));
+                            }
                         }
                     });
                 },
@@ -4139,20 +4233,24 @@ impl AppState {
         };
         let body = json!({ "action": "play", "context": context });
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerActReply>(act_method, &body, move |res| {
                 handle.update(move |s, _| {
-                    if let Ok(r) = res
-                        && r.ok
-                    {
-                        s.media.music_bar_failed = None;
-                        s.load_music_player_state();
-                        s.load_music_playback();
-                    } else {
-                        s.media.music_bar_failed = Some((
-                            format!("{} couldn’t start playback. Try again.", service.label()),
-                            s.media.music_clock_s + 4.5,
-                        ));
+                    if s.media.music_service != service {
+                        return;
+                    }
+                    match res {
+                        Ok(r) if r.ok => {
+                            s.media.music_bar_failed = None;
+                            s.load_music_player_state();
+                            s.load_music_playback();
+                        }
+                        other => {
+                            let msg = non_empty_msg(other.ok().and_then(|r| r.message), || {
+                                format!("{} couldn’t start playback. Try again.", service.label())
+                            });
+                            s.media.music_bar_failed = Some((msg, s.media.music_clock_s + 4.5));
+                        }
                     }
                 });
             });
@@ -4201,20 +4299,24 @@ impl AppState {
             body["query"] = json!(q);
         }
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerActReply>(act_method, &body, move |res| {
                 handle.update(move |s, _| {
-                    if let Ok(r) = res
-                        && r.ok
-                    {
-                        s.media.music_bar_failed = None;
-                        s.load_music_player_state();
-                        s.load_music_playback();
-                    } else {
-                        s.media.music_bar_failed = Some((
-                            format!("{} couldn’t start playback. Try again.", service.label()),
-                            s.media.music_clock_s + 4.5,
-                        ));
+                    if s.media.music_service != service {
+                        return;
+                    }
+                    match res {
+                        Ok(r) if r.ok => {
+                            s.media.music_bar_failed = None;
+                            s.load_music_player_state();
+                            s.load_music_playback();
+                        }
+                        other => {
+                            let msg = non_empty_msg(other.ok().and_then(|r| r.message), || {
+                                format!("{} couldn’t start playback. Try again.", service.label())
+                            });
+                            s.media.music_bar_failed = Some((msg, s.media.music_clock_s + 4.5));
+                        }
                     }
                 });
             });
@@ -4248,25 +4350,30 @@ impl AppState {
                 | "deletePlaylist"
         );
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerActReply>(act_method, &params, move |res| {
                 handle.update(move |s, _| {
-                    if let Ok(r) = res
-                        && r.ok
-                    {
-                        if refreshes_lib {
-                            s.music_bump_revision();
-                        } else {
+                    if s.media.music_service != service {
+                        return;
+                    }
+                    match res {
+                        Ok(r) if r.ok => {
+                            if refreshes_lib {
+                                s.music_bump_revision();
+                            } else {
+                                s.load_music_player_state();
+                            }
+                        }
+                        other => {
+                            let msg = non_empty_msg(other.ok().and_then(|r| r.message), || {
+                                format!(
+                                    "{} couldn’t complete that action. Try again.",
+                                    service.label()
+                                )
+                            });
+                            s.media.music_bar_failed = Some((msg, s.media.music_clock_s + 4.5));
                             s.load_music_player_state();
                         }
-                    } else {
-                        s.media.music_bar_failed = Some((
-                            format!(
-                                "{} couldn’t complete that action. Try again.",
-                                service.label()
-                            ),
-                            s.media.music_clock_s + 4.5,
-                        ));
                     }
                 });
             });
@@ -4284,26 +4391,37 @@ impl AppState {
             return;
         };
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerViewReply>(
                 view_method,
                 &json!({ "view": "radio", "uri": uri }),
                 move |res| {
                     handle.update(move |s, _| {
-                        if let Ok(reply) = res
-                            && reply.ok
-                            && let Some(data) = reply.data
-                            && let Some(radio_uri) = data.uri.filter(|u| !u.is_empty())
-                        {
-                            s.music_open_nav(MusicNav::Collection {
-                                uri: radio_uri,
-                                kind: "playlist".into(),
-                                title,
-                                edit: false,
-                            });
-                        } else {
-                            s.media.music_page_failed =
-                                Some("Couldn’t start radio. Try again.".into());
+                        if s.media.music_service != service {
+                            return;
+                        }
+                        match res {
+                            Ok(reply) if reply.ok => {
+                                if let Some(radio_uri) =
+                                    reply.data.and_then(|d| d.uri).filter(|u| !u.is_empty())
+                                {
+                                    s.music_open_nav(MusicNav::Collection {
+                                        uri: radio_uri,
+                                        kind: "playlist".into(),
+                                        title,
+                                        edit: false,
+                                    });
+                                } else {
+                                    s.media.music_page_failed =
+                                        Some("Couldn’t start radio. Try again.".into());
+                                }
+                            }
+                            other => {
+                                let msg = other.ok().and_then(|r| r.message);
+                                s.media.music_page_failed = Some(non_empty_msg(msg, || {
+                                    "Couldn’t start radio. Try again.".into()
+                                }));
+                            }
                         }
                     });
                 },
@@ -4365,6 +4483,27 @@ impl AppState {
         let next = (self.media.music_repeat + 1) % 3;
         self.media.music_repeat = next;
         self.music_act_simple("repeat", json!({ "index": next }));
+    }
+
+    pub fn music_shuffle_page(&mut self, context: &str, uri: &str) {
+        let radio = self
+            .media
+            .music_page_data
+            .as_ref()
+            .and_then(|d| d.header.as_ref())
+            .and_then(|h| h.radio)
+            .unwrap_or(false);
+        let artist = matches!(
+            self.media.music_nav,
+            MusicNav::Collection { ref kind, .. } if kind == "artist"
+        );
+        if self.media.music_service.has_mix() && (radio || artist) && !uri.is_empty() {
+            self.music_act_simple("shufflePlay", json!({ "uri": uri }));
+            return;
+        }
+        self.media.music_shuffle = true;
+        self.music_act_simple("shuffle", json!({ "on": true }));
+        self.music_play_context(context);
     }
 
     pub fn music_toggle_like(&mut self) {
@@ -4471,7 +4610,7 @@ impl AppState {
         };
         self.media.music_queue_error = None;
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             let h1 = handle.clone();
             rpc.call::<_, PlayerViewReply>(view_method, &json!({ "view": "queue" }), move |res| {
                 h1.update(move |s, _| {
@@ -4484,7 +4623,7 @@ impl AppState {
                             s.media.music_queue_error = None;
                         }
                         Ok(reply) => {
-                            s.media.music_queue_error = Some(reply.message.unwrap_or_else(|| {
+                            s.media.music_queue_error = Some(non_empty_msg(reply.message, || {
                                 format!(
                                     "{} couldn’t load the queue. Close and reopen it to try again.",
                                     service.label()
@@ -4534,9 +4673,12 @@ impl AppState {
         };
         let params = encode_act_params(service, action, body);
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerActReply>(act_method, &params, move |res| {
                 handle.update(move |s, _| {
+                    if s.media.music_service != service {
+                        return;
+                    }
                     let ok = res.ok().is_some_and(|r| r.ok);
                     s.media.music_queue_failed = !ok;
                     s.load_music_queue();
@@ -4555,7 +4697,10 @@ impl AppState {
         let Some(view_method) = service.view_method() else {
             return;
         };
-        if self.media.music_lyrics_uri == uri && !self.media.music_lyrics_loading {
+        if self.media.music_lyrics_uri == uri
+            && !self.media.music_lyrics_loading
+            && self.media.music_lyrics_error.is_none()
+        {
             return;
         }
         self.media.music_lyrics_uri = uri.to_string();
@@ -4567,7 +4712,7 @@ impl AppState {
         self.media.music_lyrics_scrolled_idx = None;
         let target_uri = uri.to_string();
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerViewReply>(
                 view_method,
                 &json!({ "view": "lyrics", "uri": target_uri }),
@@ -4588,7 +4733,7 @@ impl AppState {
                             }
                             Ok(reply) => {
                                 s.media.music_lyrics_error =
-                                    Some(reply.message.unwrap_or_else(|| {
+                                    Some(non_empty_msg(reply.message, || {
                                         "Couldn’t load lyrics. Try again.".into()
                                     }));
                             }
@@ -4619,7 +4764,7 @@ impl AppState {
         self.media.music_related_error = None;
         let target_uri = uri.to_string();
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerViewReply>(
                 view_method,
                 &json!({ "view": "related", "uri": target_uri }),
@@ -4643,7 +4788,7 @@ impl AppState {
                             }
                             Ok(reply) => {
                                 s.media.music_related_error =
-                                    Some(reply.message.unwrap_or_else(|| {
+                                    Some(non_empty_msg(reply.message, || {
                                         "Couldn’t load related music. Try again.".into()
                                     }));
                             }
@@ -4671,7 +4816,7 @@ impl AppState {
         };
         self.media.music_devices_error = None;
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerViewReply>(
                 view_method,
                 &json!({ "view": "devices" }),
@@ -4687,9 +4832,10 @@ impl AppState {
                                     reply.data.map(|d| d.devices).unwrap_or_default();
                             }
                             Ok(reply) => {
-                                s.media.music_devices_error = Some(reply.message.unwrap_or_else(
-                                    || "Couldn’t load devices. Close and reopen Play on to try again.".into(),
-                                ));
+                                s.media.music_devices_error = Some(non_empty_msg(reply.message, || {
+                                    "Couldn’t load devices. Close and reopen Play on to try again."
+                                        .into()
+                                }));
                             }
                             Err(e) => {
                                 eprintln!("music devices load failed: {e}");
@@ -4714,26 +4860,39 @@ impl AppState {
             return;
         };
         self.media.music_devices_error = None;
-        self.media.music_elsewhere_device_id = None;
+        let prev_elsewhere = self.media.music_elsewhere_device_id.take();
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerActReply>(
                 act_method,
                 &json!({ "action": "transfer", "context": device_id }),
                 move |res| {
                     handle.update(move |s, _| {
-                        if !res.ok().is_some_and(|r| r.ok) {
-                            s.media.music_devices_error =
-                                Some("Couldn’t switch playback device. Try again.".into());
+                        if s.media.music_service != service {
+                            return;
                         }
-                        s.load_music_devices();
-                        s.load_music_player_state();
+                        match res {
+                            Ok(r) if r.ok => {
+                                s.load_music_devices();
+                                s.load_music_player_state();
+                            }
+                            other => {
+                                let msg = non_empty_msg(other.ok().and_then(|r| r.message), || {
+                                    "Couldn’t switch playback device. Try again.".into()
+                                });
+                                if s.media.music_elsewhere_device_id.is_none() {
+                                    s.media.music_elsewhere_device_id = prev_elsewhere;
+                                }
+                                s.media.music_devices_error = Some(msg.clone());
+                                s.media.music_bar_failed = Some((msg, s.media.music_clock_s + 4.5));
+                            }
+                        }
                     });
                 },
             );
         }
         #[cfg(not(windows))]
-        let _ = (act_method, device_id);
+        let _ = (act_method, device_id, prev_elsewhere);
     }
 
     pub fn load_music_friends(&mut self) {
@@ -4746,7 +4905,7 @@ impl AppState {
         };
         self.media.music_friends_error = None;
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerViewReply>(
                 view_method,
                 &json!({ "view": "friends" }),
@@ -4763,7 +4922,8 @@ impl AppState {
                                 s.media.music_friends = list;
                             }
                             Ok(reply) => {
-                                s.media.music_friends_error = Some(reply.message.unwrap_or_else(
+                                s.media.music_friends_error = Some(non_empty_msg(
+                                    reply.message,
                                     || "Couldn’t load friend activity. Close and reopen it to try again.".into(),
                                 ));
                             }
@@ -4791,7 +4951,7 @@ impl AppState {
         };
         self.media.music_jam_error = None;
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerViewReply>(view_method, &json!({ "view": "jam" }), move |res| {
                 handle.update(move |s, _| {
                     if s.media.music_service != service {
@@ -4806,7 +4966,7 @@ impl AppState {
                             }
                         }
                         Ok(reply) => {
-                            s.media.music_jam_error = Some(reply.message.unwrap_or_else(|| {
+                            s.media.music_jam_error = Some(non_empty_msg(reply.message, || {
                                 "Couldn’t load Jam. Close and reopen it to try again.".into()
                             }));
                         }
@@ -4835,21 +4995,29 @@ impl AppState {
         let params = encode_act_params(service, action, body);
         let action_owned = action.to_string();
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerActReply>(act_method, &params, move |res| {
                 handle.update(move |s, _| {
-                    s.media.music_jam_busy = false;
-                    if !res.ok().is_some_and(|r| r.ok) {
-                        s.media.music_jam_error = Some(match action_owned.as_str() {
-                            "jamStart" => "Spotify couldn’t start a Jam. Try again.".into(),
-                            "jamJoin" => {
-                                "Spotify couldn’t join that Jam. Check the link and try again."
-                                    .into()
-                            }
-                            _ => "Spotify couldn’t update the Jam. Try again.".into(),
-                        });
+                    if s.media.music_service != service {
+                        return;
                     }
-                    s.load_music_jam();
+                    s.media.music_jam_busy = false;
+                    match res {
+                        Ok(r) if r.ok => s.load_music_jam(),
+                        other => {
+                            let msg = other.ok().and_then(|r| r.message);
+                            s.media.music_jam_error = Some(non_empty_msg(msg, || {
+                                match action_owned.as_str() {
+                                    "jamStart" => "Spotify couldn’t start a Jam. Try again.".into(),
+                                    "jamJoin" => {
+                                        "Spotify couldn’t join that Jam. Check the link and try again."
+                                            .into()
+                                    }
+                                    _ => "Spotify couldn’t update the Jam. Try again.".into(),
+                                }
+                            }));
+                        }
+                    }
                 });
             });
         }
@@ -4869,7 +5037,7 @@ impl AppState {
         }
         self.media.music_jam_busy = true;
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, SpotifyLinkReply>(
                 METHOD_SPOTIFY_LINK,
                 &json!({ "url": raw }),
@@ -4903,7 +5071,7 @@ impl AppState {
         self.media.music_credits_error = None;
         self.media.music_credits_data = None;
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerViewReply>(
                 view_method,
                 &json!({ "view": "credits", "uri": uri }),
@@ -4919,7 +5087,7 @@ impl AppState {
                             }
                             Ok(reply) => {
                                 s.media.music_credits_error =
-                                    Some(reply.message.unwrap_or_else(|| {
+                                    Some(non_empty_msg(reply.message, || {
                                         "Couldn’t load credits. Try again.".into()
                                     }));
                             }
@@ -4948,7 +5116,7 @@ impl AppState {
         self.media.music_sound_loading = true;
         self.media.music_sound_error = None;
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             if service.has_audio() {
                 rpc.call::<_, SpotifyAudioReply>(
                     view_method,
@@ -4964,7 +5132,8 @@ impl AppState {
                                     s.media.music_sound_spotify = reply.data;
                                 }
                                 Ok(reply) => {
-                                    s.media.music_sound_error = Some(reply.message.unwrap_or_else(
+                                    s.media.music_sound_error = Some(non_empty_msg(
+                                        reply.message,
                                         || "Couldn’t load sound settings. Close and reopen Sound to try again.".into(),
                                     ));
                                 }
@@ -4998,7 +5167,8 @@ impl AppState {
                                     }
                                 }
                                 Ok(reply) => {
-                                    s.media.music_sound_error = Some(reply.message.unwrap_or_else(
+                                    s.media.music_sound_error = Some(non_empty_msg(
+                                        reply.message,
                                         || "Couldn’t load sound settings. Close and reopen Sound to try again.".into(),
                                     ));
                                 }
@@ -5034,12 +5204,17 @@ impl AppState {
         params["action"] = json!("audio");
         params["context"] = json!(setting);
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerActReply>(act_method, &params, move |res| {
                 handle.update(move |s, _| {
-                    if !res.ok().is_some_and(|r| r.ok) {
-                        s.media.music_sound_failed =
-                            Some("Spotify couldn’t update sound settings. Try again.".into());
+                    if s.media.music_service != service {
+                        return;
+                    }
+                    if !res.as_ref().ok().is_some_and(|r| r.ok) {
+                        let msg = res.ok().and_then(|r| r.message);
+                        s.media.music_sound_failed = Some(non_empty_msg(msg, || {
+                            "Spotify couldn’t update sound settings. Try again.".into()
+                        }));
                     }
                     s.load_music_sound();
                 });
@@ -5059,17 +5234,23 @@ impl AppState {
         };
         let idx: i64 = quality_id.parse().unwrap_or(0);
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerActReply>(
                 act_method,
                 &json!({ "action": "audio", "index": idx }),
                 move |res| {
                     handle.update(move |s, _| {
-                        if !res.ok().is_some_and(|r| r.ok) {
-                            s.media.music_sound_failed = Some(format!(
-                                "{} couldn’t update audio quality. Try again.",
-                                service.label()
-                            ));
+                        if s.media.music_service != service {
+                            return;
+                        }
+                        if !res.as_ref().ok().is_some_and(|r| r.ok) {
+                            let msg = res.ok().and_then(|r| r.message);
+                            s.media.music_sound_failed = Some(non_empty_msg(msg, || {
+                                format!(
+                                    "{} couldn’t update audio quality. Try again.",
+                                    service.label()
+                                )
+                            }));
                         }
                         s.load_music_sound();
                     });
@@ -5089,17 +5270,23 @@ impl AppState {
             return;
         };
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, PlayerActReply>(
                 act_method,
                 &json!({ "action": "speed", "index": speed_tenths }),
                 move |res| {
                     handle.update(move |s, _| {
-                        if !res.ok().is_some_and(|r| r.ok) {
-                            s.media.music_sound_failed = Some(format!(
-                                "{} couldn’t change playback speed. Try again.",
-                                service.label()
-                            ));
+                        if s.media.music_service != service {
+                            return;
+                        }
+                        if !res.as_ref().ok().is_some_and(|r| r.ok) {
+                            let msg = res.ok().and_then(|r| r.message);
+                            s.media.music_sound_failed = Some(non_empty_msg(msg, || {
+                                format!(
+                                    "{} couldn’t change playback speed. Try again.",
+                                    service.label()
+                                )
+                            }));
                             s.load_music_player_state();
                         }
                     });
@@ -5585,7 +5772,7 @@ impl AppState {
             return;
         }
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, MusicPlaybackReply>(METHOD_MUSIC_PLAYBACK, &json!({}), move |res| {
                 if let Ok(reply) = res {
                     handle.update_if(move |s, _| {
@@ -5607,23 +5794,28 @@ impl AppState {
         self.media.music_seek_preview_ms = None;
         self.media.sync_live_music_progress();
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             let sent_ms = now_epoch_ms();
             rpc.call::<_, MusicControlReply>(
                 METHOD_MUSIC_CONTROL,
                 &json!({ "action": "seek", "positionMs": clamped }),
                 move |res| {
                     let elapsed = (now_epoch_ms() - sent_ms).max(0) as f64;
-                    handle.update(move |s, _| {
-                        if let Ok(r) = res {
-                            if r.ok {
-                                s.media.music_listen_along.seek_latency_ms = next_seek_latency_ms(
-                                    s.media.music_listen_along.seek_latency_ms,
-                                    elapsed,
-                                );
-                            } else if let Some(msg) = r.message {
-                                s.media.music_bar_failed = Some((msg, s.media.music_clock_s + 4.5));
-                            }
+                    handle.update(move |s, _| match res {
+                        Ok(r) if r.ok => {
+                            s.media.music_bar_failed = None;
+                            s.media.music_listen_along.seek_latency_ms = next_seek_latency_ms(
+                                s.media.music_listen_along.seek_latency_ms,
+                                elapsed,
+                            );
+                        }
+                        other => {
+                            let msg = non_empty_msg(other.ok().and_then(|r| r.message), || {
+                                "This song can’t play from that position. Try another position."
+                                    .into()
+                            });
+                            s.media.music_bar_failed = Some((msg, s.media.music_clock_s + 4.5));
+                            s.refresh_music_playback();
                         }
                     });
                 },
@@ -5876,27 +6068,39 @@ impl AppState {
         }
         self.sync_music_level_watch();
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, MusicControlReply>(
                 METHOD_MUSIC_CONTROL,
                 &json!({ "action": wire_action }),
                 move |res| {
                     handle.update(move |s, _| {
-                        let control_ok = match res {
-                            Ok(r) if r.ok => true,
+                        let (control_ok, fail_msg) = match res {
+                            Ok(r) if r.ok => (true, None),
                             Ok(r) => {
-                                if r.cause.as_deref() == Some("another-device") {
+                                let another_device = r.cause.as_deref() == Some("another-device");
+                                if another_device {
                                     s.media.music_elsewhere_device_id = r.device_id;
                                 }
-                                if let Some(msg) = r.message {
-                                    s.media.music_bar_failed =
-                                        Some((msg.clone(), s.media.music_clock_s + 4.5));
-                                    s.notice = Some(msg);
-                                }
-                                false
+                                let msg =
+                                    r.message.filter(|m| !m.trim().is_empty()).or_else(|| {
+                                        if another_device {
+                                            (s.room != Room::Music)
+                                                .then(|| "Playing on another device.".into())
+                                        } else {
+                                            Some("Couldn’t control playback. Try again.".into())
+                                        }
+                                    });
+                                (false, msg)
                             }
-                            Err(_) => false,
+                            Err(_) => (false, Some("Couldn’t control playback. Try again.".into())),
                         };
+                        if let Some(msg) = fail_msg {
+                            s.media.music_bar_failed =
+                                Some((msg.clone(), s.media.music_clock_s + 4.5));
+                            if s.room != Room::Music {
+                                s.push_notice(msg, crate::state::NoticeTone::Bad);
+                            }
+                        }
                         if needs_music_playback_refresh(control_ok, s.media.playback.as_ref()) {
                             s.refresh_music_playback();
                         }
@@ -5907,6 +6111,8 @@ impl AppState {
     }
 
     pub fn music_set_volume(&mut self, level: f64, muted: Option<bool>) {
+        let prev_volume = self.media.music_volume;
+        let prev_muted = self.media.music_muted;
         let clamped = level.clamp(0.0, 1.0);
         self.media.music_volume = clamped;
         self.media.music_volume_known = true;
@@ -5919,15 +6125,46 @@ impl AppState {
             self.media.music_muted = clamped <= 0.0;
         }
         #[cfg(windows)]
-        if let Some(rpc) = self.rpc.clone() {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             let wire_level = if self.media.music_muted { 0.0 } else { clamped };
             let params = match muted {
                 Some(true) => json!({ "level": 0.0 }),
                 Some(false) => json!({ "level": wire_level }),
                 None => json!({ "level": clamped }),
             };
-            rpc.call_raw(METHOD_MUSIC_VOLUME, &params, |_| {});
+            rpc.call::<_, MusicVolumeReply>(METHOD_MUSIC_VOLUME, &params, move |res| {
+                handle.update(move |s, _| match res {
+                    Ok(v) if v.ok => {
+                        if !s.media.music_volume_dragging
+                            && !s.chrome.mini_dragging_vol
+                            && let Some(lvl) = v.level
+                        {
+                            s.media.music_volume = lvl;
+                            s.media.music_volume_known = true;
+                            s.media.music_muted = v.muted;
+                            if lvl > 0.0 {
+                                s.media.music_last_audible_volume = lvl;
+                            }
+                        }
+                    }
+                    other => {
+                        let msg = non_empty_msg(other.ok().and_then(|v| v.message), || {
+                            "Couldn’t change music volume. Try again.".into()
+                        });
+                        if !s.media.music_volume_dragging && !s.chrome.mini_dragging_vol {
+                            s.media.music_volume = prev_volume;
+                            s.media.music_muted = prev_muted;
+                        }
+                        s.media.music_bar_failed = Some((msg.clone(), s.media.music_clock_s + 4.5));
+                        if s.room != Room::Music && !s.chrome.mini_dragging_vol {
+                            s.push_notice(msg, crate::state::NoticeTone::Bad);
+                        }
+                    }
+                });
+            });
         }
+        #[cfg(not(windows))]
+        let _ = (prev_volume, prev_muted);
     }
 
     pub fn music_step_volume_pct(&mut self, step_pct: i32) {
@@ -5969,7 +6206,7 @@ impl AppState {
             MusicService::YouTube => {}
         }
         #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
             rpc.call::<_, ActionResult>(
                 METHOD_MUSIC_SIGN_IN,
                 &json!({ "service": svc }),
@@ -5979,7 +6216,7 @@ impl AppState {
                         match res {
                             Ok(r) if r.ok => {
                                 s.media.music_sign_in_status =
-                                    Some(r.message.unwrap_or_else(|| {
+                                    Some(non_empty_msg(r.message, || {
                                         format!(
                                             "Finish signing in to {} in the window that opened.",
                                             service.label()
@@ -6000,7 +6237,7 @@ impl AppState {
                             Ok(r) => {
                                 s.media.music_sign_in_pending = false;
                                 s.media.music_sign_in_message =
-                                    Some(r.message.unwrap_or_else(|| {
+                                    Some(non_empty_msg(r.message, || {
                                         format!(
                                             "{} could not start sign-in. Try again.",
                                             service.label()
@@ -6465,6 +6702,7 @@ mod tests {
         assert!(s.media.music_home_sections.is_empty());
         assert!(s.media.music_recent.is_empty());
         assert!(s.media.music_library.is_empty());
+        assert!(s.media.playback.is_none());
         assert_ne!(s.media.music_start_gen, before_gen);
     }
 

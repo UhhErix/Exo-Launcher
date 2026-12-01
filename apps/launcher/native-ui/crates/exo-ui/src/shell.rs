@@ -701,25 +701,37 @@ impl AppState {
         let clamped = position_ms.max(0);
         if let Some(ref mut pb) = self.media.playback {
             pb.position_ms = Some(clamped);
+            self.media.music_playback_anchor_s = self.media.music_clock_s;
         }
         #[cfg(windows)]
-        self.call_host_async(
-            "music.control",
-            json!({ "action": "seek", "positionMs": clamped }),
-            |s, res: Result<exo_rpc::ActionResult, String>| {
-                if let Ok(r) = res
-                    && !r.ok
-                {
-                    let msg = r
-                        .message
-                        .filter(|m| !m.trim().is_empty())
-                        .unwrap_or_else(|| {
-                            "This song can’t play from that position. Try another position.".into()
-                        });
-                    s.push_notice(msg, crate::state::NoticeTone::Bad);
-                }
-            },
-        );
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
+            rpc.call::<_, exo_rpc::ActionResult>(
+                "music.control",
+                &json!({ "action": "seek", "positionMs": clamped }),
+                move |res| {
+                    handle.update(move |s, _| {
+                        let failed = match res {
+                            Ok(r) if r.ok => None,
+                            Ok(r) => Some(
+                                r.message
+                                    .filter(|m| !m.trim().is_empty())
+                                    .unwrap_or_else(|| {
+                                        "This song can’t play from that position. Try another position.".into()
+                                    }),
+                            ),
+                            Err(_) => Some(
+                                "This song can’t play from that position. Try another position."
+                                    .into(),
+                            ),
+                        };
+                        if let Some(msg) = failed {
+                            s.push_notice(msg, crate::state::NoticeTone::Bad);
+                            s.refresh_music_playback();
+                        }
+                    });
+                },
+            );
+        }
     }
 
     pub fn toggle_mini_mute(&mut self) {
@@ -782,9 +794,9 @@ pub(crate) fn top_bar_over_media(s: &AppState) -> bool {
         && !s.library_all_games
         && !s.games.is_empty();
     let game_hero = s.room == Room::Library && s.open_game_id.is_some();
-    let music_immersion = s.room == Room::Music && s.media.music_immersion;
+    let music_art = s.room == Room::Music && (s.media.music_immersion || crate::music::over_art(s));
     let store_lightbox = s.store_ext.lightbox_index.is_some();
-    full_bleed_home || game_hero || music_immersion || store_lightbox || store_art(s)
+    full_bleed_home || game_hero || music_art || store_lightbox || store_art(s)
 }
 
 fn store_art(s: &AppState) -> bool {
@@ -890,7 +902,7 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
 
     let mute_icon_btn = exo_kit::IconBtn::plain(
         "mini-vol-pop-mute",
-        if muted { "Unmute music" } else { "Mute music" },
+        "Mute music",
         if muted {
             icon_volume_off(16.0, FG)
         } else if vol_pct < 50 {
@@ -901,6 +913,8 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
     )
     .ground(Ground::Glass)
     .size_px(28.0)
+    .checked(muted)
+    .checked_icon(exo_kit::icon_volume_mute_filled(16.0, FG))
     .build()
     .autofocus()
     .on_press(|s: &mut AppState| s.toggle_mini_mute());
@@ -1575,7 +1589,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         s.room == Room::Library && s.open_game_id.is_none() && !s.library_all_games;
     let hero_bleeds_top = full_bleed_home
         || (s.room == Room::Library && s.open_game_id.is_some())
-        || (s.room == Room::Music && s.media.music_immersion)
+        || (s.room == Room::Music && (s.media.music_immersion || crate::music::over_art(s)))
         || store_art(s);
 
     let content = boot::render_room_guarded(s, s.room.label(), || {
