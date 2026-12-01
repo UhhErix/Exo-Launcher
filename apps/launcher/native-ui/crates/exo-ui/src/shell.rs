@@ -1678,7 +1678,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .child(content);
     let top_fade = top_fade.transition(bar_tr);
 
-    let mut root = el()
+    let root = el()
         .w_full()
         .h_full()
         .fill(BG)
@@ -1760,7 +1760,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         over.extend(menus::dropdown_overlay(s));
     }
     if s.context_menu.is_some() {
-        root = root.children(menus::context_menu_overlay(s, cx));
+        over.extend(menus::context_menu_overlay(s, cx));
     }
     if s.gamepad_connected {
         over.push(gamepad::bar_view(s));
