@@ -585,7 +585,7 @@
     "ExoLauncher/Helpers/FailureReportRules.cs": 29,
     "ExoLauncher/Helpers/FailureStreak.cs": 7,
     "ExoLauncher/Helpers/FinalPath.cs": 3,
-    "ExoLauncher/Helpers/FluidMotionFrames.cs": 71,
+    "ExoLauncher/Helpers/FluidMotionFrames.cs": 69,
     "ExoLauncher/Helpers/ForegroundWatcher.cs": 53,
     "ExoLauncher/Helpers/FpsWindow.cs": 40,
     "ExoLauncher/Helpers/GpuDriver.cs": 9,
