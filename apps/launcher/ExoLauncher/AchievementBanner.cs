@@ -18,8 +18,9 @@ namespace ExoLauncher;
 /// </summary>
 internal static class AchievementBanner
 {
-    /// <summary>The window, in the page's pixels: the card (banner.html) and the room above it for its entrance.</summary>
+    /// <summary>The window's smallest size, in the page's pixels; it grows with a taller card (banner.html reports its height).</summary>
     private const int Width = 480, Height = 176;
+    private const int RoomAroundCard = 48, TallestCard = 4096;
     private static Overlay? _overlay;
     private static Task<Overlay>? _creating;
     private static Timer? _close, _wait;
@@ -39,6 +40,19 @@ internal static class AchievementBanner
         bannersEnabled && gameRunning && !hasOverlay;
 
     internal static bool ShouldDisposeOnIdle(bool gameRunning) => !gameRunning;
+
+    internal static IntPtr ScreenFor(bool gameKnown, Func<IntPtr> gameScreen, Func<IntPtr> frontScreen) => gameKnown ? gameScreen() : frontScreen();
+
+    internal static int WindowHeight(double cardHeight) => Math.Max(Height, (int)Math.Ceiling(Math.Clamp(cardHeight, 0, TallestCard)) + RoomAroundCard);
+
+    internal static (int X, int Y, int Width, int Height) Bounds(double cardHeight, double scale, GameScreen.Rect area, GameScreen.Rect monitor)
+    {
+        var width = Math.Min((int)Math.Ceiling(Width * scale), monitor.Right - monitor.Left);
+        var height = Math.Min((int)Math.Ceiling(WindowHeight(cardHeight) * scale), monitor.Bottom - monitor.Top);
+        var over = area.Right - area.Left >= width ? area : monitor;
+        return (Math.Clamp(over.Left + (over.Right - over.Left - width) / 2, monitor.Left, monitor.Right - width),
+            Math.Clamp(over.Top, monitor.Top, monitor.Bottom - height), width, height);
+    }
 
     private static bool IsGameRunning() =>
         Services.GameRunningSignal.Running || Services.LeanSignal.Active || App.Services.Launcher.AnyGameRunning;
@@ -143,7 +157,7 @@ internal static class AchievementBanner
             var settings = App.Services.Settings.Current;
             var overlay = await EnsureOverlayAsync(startHidden: false).ConfigureAwait(true);
             if (overlay is null) return;
-            overlay.ResumeAndPlace();
+            overlay.ResumeAndPlace(unlocks[0].GameId);
             foreach (var unlock in unlocks)
             {
                 AppLog.Info($"Achievements: banner for {unlock.Name} ({unlock.Rarity}).");
@@ -215,6 +229,8 @@ internal static class AchievementBanner
         private static WndProc? _proc;
         private static bool _registered;
         private readonly int _width, _height;
+        private GameScreen.Rect _area, _monitor;
+        private double _scale, _cardHeight;
         private bool _loaded;
         private bool _suspendWhenReady;
         private Timer? _readyFallback;
@@ -267,7 +283,7 @@ internal static class AchievementBanner
             }
         }
 
-        internal void ResumeAndPlace()
+        internal void ResumeAndPlace(string gameId)
         {
             _suspendWhenReady = false;
             if (_controller is not null)
@@ -275,7 +291,7 @@ internal static class AchievementBanner
                 try { if (_controller.CoreWebView2 is { IsSuspended: true } core) core.Resume(); } catch { }
                 _controller.IsVisible = true;
             }
-            Place();
+            Place(gameId);
         }
 
         internal void HideAndSuspend()
@@ -294,24 +310,37 @@ internal static class AchievementBanner
         }
 
         /// <summary>
-        /// On the game: the top centre of the game's own window (the one in front while it plays; a windowed game's
-        /// frame, a full-screen one's whole screen), kept inside its screen, at that screen's scale, shown without activating.
+        /// On the game's screen, whatever is in front (<see cref="GameScreen"/>): top centre of its window, kept inside that
+        /// screen, at its scale, shown without activating. With no game (Settings' Preview), over the window in front.
         /// </summary>
-        internal void Place()
+        internal void Place(string gameId)
         {
-            var game = GetForegroundWindow();
-            var monitor = MonitorFromWindow(game, 2);
+            var front = GetForegroundWindow();
+            var game = App.Services.Library.Find(gameId);
+            var window = game is null ? null : GameScreen.Find(App.Services.Launcher.GameProcesses(game), front);
+            var monitor = ScreenFor(game is not null, () => GameScreen.Of(game!.Id, window), () => MonitorFromWindow(front, 2));
             var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
             if (!GetMonitorInfo(monitor, ref info)) return;
-            var scale = GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1.0;
-            int width = (int)Math.Ceiling(_width * scale), height = (int)Math.Ceiling(_height * scale);
-            var area = GetWindowRect(game, out var frame) && frame.Right - frame.Left >= width ? frame : info.Monitor;
-            var x = Math.Clamp(area.Left + (area.Right - area.Left - width) / 2, info.Monitor.Left, info.Monitor.Right - width);
-            var y = Math.Clamp(area.Top, info.Monitor.Top, info.Monitor.Bottom - height);
+            _scale = GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1.0;
+            _monitor = info.Monitor;
+            _area = window?.Frame ?? (game is null && GetWindowRect(front, out var frame) ? frame : info.Monitor);
+            Apply();
+        }
+
+        private void Fit(double cardHeight)
+        {
+            _cardHeight = cardHeight;
+            Apply();
+        }
+
+        private void Apply()
+        {
+            if (_scale <= 0) return;
+            var (x, y, width, height) = Bounds(_cardHeight, _scale, _area, _monitor);
             SetWindowPos(_hwnd, new IntPtr(-1), x, y, width, height, 0x0010 | 0x0040);
             if (_root is not null) _root.Size = new System.Numerics.Vector2(width, height);
             if (_controller is null) return;
-            _controller.RasterizationScale = scale;
+            _controller.RasterizationScale = _scale;
             _controller.Bounds = new Windows.Foundation.Rect(0, 0, width, height);
         }
 
@@ -323,6 +352,11 @@ internal static class AchievementBanner
                 if (doc.RootElement.TryGetProperty("type", out var type) && type.GetString() == "banner.ready")
                 {
                     MarkReady();
+                    return;
+                }
+                if (doc.RootElement.TryGetProperty("height", out var height))
+                {
+                    Fit(height.GetDouble());
                     return;
                 }
             }
@@ -468,8 +502,7 @@ internal static class AchievementBanner
             public IntPtr Icon; public IntPtr Cursor; public IntPtr Background; public string? MenuName; public string ClassName; public IntPtr IconSmall;
         }
 
-        [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
-        [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size; public Rect Monitor; public Rect Work; public uint Flags; }
+        [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size; public GameScreen.Rect Monitor; public GameScreen.Rect Work; public uint Flags; }
 
         [DllImport("CoreMessaging.dll")] private static extern int CreateDispatcherQueueController(DispatcherQueueOptions options, out IntPtr controller);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern ushort RegisterClassEx(ref WndClassEx cls);
@@ -479,7 +512,7 @@ internal static class AchievementBanner
         [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int command);
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out GameScreen.Rect rect);
         [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
         [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
         [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);

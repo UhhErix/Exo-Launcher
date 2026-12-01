@@ -48,8 +48,9 @@
   .words { position: relative; flex: 1; min-width: 0; }
   .head { display: flex; align-items: baseline; gap: 8px; }
   .tier { flex: none; font-size: 12px; line-height: 20px; font-weight: 600; color: var(--fill); }
-  .name { font-size: 15px; line-height: 20px; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-  .line { font-size: 12px; line-height: 16px; color: #b4b4b4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .name { min-width: 0; font-size: 15px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
+  .line { font-size: 12px; line-height: 16px; color: #b4b4b4; overflow-wrap: anywhere; }
+  .line.game { margin-top: 2px; color: #8f8f8f; }
   .bar { height: 2px; margin-top: 8px; background: #262626; overflow: hidden; border-radius: 1px; }
   .bar i { display: block; height: 100%; background: var(--fill); transform-origin: left; transform: scaleX(var(--to)); }
   .nums { display: flex; justify-content: space-between; gap: 12px; margin-top: 5px; font-size: 12px; line-height: 14px; color: #b4b4b4; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -108,7 +109,7 @@
   @keyframes fill { from { transform: scaleX(var(--from)); } to { transform: scaleX(var(--to)); } }
   @keyframes sweep { 0% { opacity: 0; transform: translateX(-100%); } 15%, 80% { opacity: 1; } 100% { opacity: 0; transform: translateX(222%); } }
   @keyframes sweep-back { 0% { opacity: 0; transform: translateX(222%); } 15%, 80% { opacity: 1; } 100% { opacity: 0; transform: translateX(-100%); } }
-  @keyframes ring { 0% { opacity: 0.8; transform: scale(1); } 100% { opacity: 0; transform: scale(1.05, 1.16); } }
+  @keyframes ring { 0% { opacity: 0.8; transform: scale(1); } 100% { opacity: 0; transform: scale(1.05, var(--rise, 1.16)); } }
   @keyframes leave { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-10px) scale(0.99); } }
   @keyframes gone { from { opacity: 1; } to { opacity: 0; } }
 
@@ -161,8 +162,9 @@
     head.append(el('name', a.name || 'Achievement unlocked'))
     if (WORD[tier]) head.append(el('tier', WORD[tier]))
     words.append(head)
-    const line = tier === 'completion' ? `Every achievement in ${a.game}` : a.description || a.game
-    if (line) words.append(el('line', line))
+    if (a.description) words.append(el('line', a.description))
+    const from = tier === 'completion' ? `Every achievement in ${a.game}` : a.game
+    if (from) words.append(el(a.description ? 'line game' : 'line', from))
     const count = a.total > 0 ? `${a.unlocked} of ${a.total}` : ''
     const share = typeof a.percent === 'number' ? `${a.percent < 1 ? a.percent.toFixed(1) : Math.round(a.percent)}% of players` : ''
     if (count) {
@@ -212,9 +214,11 @@
       document.fonts.load('600 15px Geist').catch(() => {}),
     ])])
     // Where the closed card starts: a tile of its own height around the picture, in the middle.
-    const w = root.offsetWidth, h = root.offsetHeight
-    root.style.setProperty('--d', `${(w - h) / 2}px`)
-    root.style.setProperty('--s', (h - 32) / (w - 32))
+    const w = root.offsetWidth, h = root.offsetHeight, closed = Math.min(w, h)
+    if (!source) window.chrome?.webview?.postMessage({ height: h })
+    root.style.setProperty('--rise', Math.min(1.16, 1 + 28 / h))
+    root.style.setProperty('--d', `${(w - closed) / 2}px`)
+    root.style.setProperty('--s', (closed - 32) / (w - 32))
     root.style.setProperty('--a', `${(w - 64) / 2 - 12}px`)
     await Promise.race([wait(100), new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))])
   }
