@@ -24,6 +24,11 @@
       },
       {
         "icon": "Mouse",
+        "title": "Mouse profiles follow the game",
+        "detail": "A linked mouse profile switches on when that game starts and back when it closes, even if Devices is closed."
+      },
+      {
+        "icon": "Mouse",
         "title": "More mice show up",
         "detail": "Devices lists mice from the vendors the bundled drivers already support."
       },

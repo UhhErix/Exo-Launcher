@@ -17,6 +17,7 @@ internal sealed class MousePanelWindow
     private const uint WmSize = 0x0005;
     private const int SwHide = 0;
     private const int SwShowNoActivate = 4;
+    private const int GwlpHwndParent = -8;
     private const int BlackBrush = 4;
     private const int IdcArrow = 32512;
     private const uint SwpNoZOrder = 0x0004;
@@ -135,6 +136,22 @@ internal sealed class MousePanelWindow
         SyncPositionAndVisibility(force: true);
     }
 
+    internal void AdoptOwner(nint ownerHwnd)
+    {
+        if (_closed || _hwnd == 0 || ownerHwnd == 0 || ownerHwnd == _ownerHwnd) return;
+        UnhookOwnerEvents();
+        _ownerHwnd = ownerHwnd;
+        try { SetWindowLongPtrW(_hwnd, GwlpHwndParent, ownerHwnd); } catch { }
+        HookOwnerEvents();
+    }
+
+    internal void Hide()
+    {
+        if (_closed || _hwnd == 0) return;
+        _requestedVisible = false;
+        SyncPositionAndVisibility(force: true);
+    }
+
     internal void UpdateBounds(double x, double y, double width, double height, bool visible)
     {
         if (_closed || _hwnd == 0) return;
@@ -181,12 +198,6 @@ internal sealed class MousePanelWindow
                 else
                 {
                     try { controller.IsVisible = false; } catch { }
-                    try
-                    {
-                        if (_core is { IsSuspended: false } core)
-                            _ = core.TrySuspendAsync().AsTask().ContinueWith(_ => { }, TaskScheduler.Default);
-                    }
-                    catch { }
                 }
             }
             if (changed)
@@ -447,6 +458,9 @@ internal sealed class MousePanelWindow
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ClientToScreen(nint hwnd, ref PointStruct point);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    private static extern nint SetWindowLongPtrW(nint hWnd, int nIndex, nint dwNewLong);
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint hwnd);
