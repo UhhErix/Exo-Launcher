@@ -1056,7 +1056,7 @@ internal static partial class GameGraphicsFeatures
                 new FeatureRow(FeatureHiddenSettings, "Hidden settings", isOn ? StateOn : StateOff, "Ultra decals, 16x AF & crowd (UserSettings.json)", RouteConfig, allowed, false),
 
             _ when isNvidia && d.ProgramPath is not null && allowed =>
-                new FeatureRow(FeatureHiddenSettings, "Hidden settings", (isOn || HasNvidiaHiddenOverride(record)) ? StateOn : StateOff, "16x AF, max refresh & ReBAR (NVIDIA DRS)", RouteDriver, true, false),
+                new FeatureRow(FeatureHiddenSettings, "Hidden settings", (isOn || HasNvidiaHiddenOverride(record)) ? StateOn : StateOff, HiddenSettingsDriverRoute(d.Engine), RouteDriver, true, false),
 
             _ =>
                 new FeatureRow(FeatureHiddenSettings, "Hidden settings", StateInGame, "Managed in game", RouteInGame, false, false),

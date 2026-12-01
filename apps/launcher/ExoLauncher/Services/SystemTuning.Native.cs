@@ -135,6 +135,8 @@ internal sealed partial class SystemTuning
 
         public IReadOnlyList<string> NvidiaDisplayClassKeys() => DisplayClassKeys("NVIDIA", null, "VEN_10DE");
 
+        public bool VrrStaysOn() => GpuProfileService.VrrStaysOn();
+
         public IReadOnlyList<string> AmdDisplayClassKeys() => DisplayClassKeys("AMD", "Advanced Micro Devices", "VEN_1002");
 
         private IReadOnlyList<string> DisplayClassKeys(string providerA, string? providerB, string vendorToken)

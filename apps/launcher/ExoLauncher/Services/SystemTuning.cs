@@ -205,6 +205,7 @@ internal sealed partial class SystemTuning(SystemTuning.ISystem system, string p
         int[]? MouseParams() => null;
         bool SetMouseParams(int[] values) => false;
         IReadOnlyList<string> NvidiaDisplayClassKeys() => [];
+        bool VrrStaysOn() => false;
         int? UserDword(string key, string name) => null;
         bool SetUserDword(string key, string name, int? value) => false;
         /// <summary>Installed library games that require Memory Integrity (HVCI), empty in isolated tests unless set.</summary>
@@ -409,7 +410,7 @@ internal sealed partial class SystemTuning(SystemTuning.ISystem system, string p
 
         var nvidiaAdapters = system.NvidiaDisplayClassKeys().Where(k => NvidiaClassKeyPattern().IsMatch(k)).ToList();
         var vrrLfcKept = saved.Kept.ContainsKey(VrrLfcKey);
-        if (nvidiaAdapters.Count > 0 || vrrLfcKept || Pending(VrrLfcKey))
+        if ((nvidiaAdapters.Count > 0 && system.VrrStaysOn()) || vrrLfcKept || Pending(VrrLfcKey))
         {
             var vrrLfcOn = nvidiaAdapters.Count > 0 && nvidiaAdapters.All(k => system.Dword(k, VrrFrameSplitBehavior) == VrrLfcLowestMultiplier);
             var detail = Tell(VrrLfcKey, vrrLfcOn
@@ -641,6 +642,7 @@ internal sealed partial class SystemTuning(SystemTuning.ISystem system, string p
             if (only is not null) return installedRefusal!;
             wanted = wanted.Where(k => !gated.Contains(k)).ToList();
         }
+        if (wanted.Contains(VrrLfcKey) && !system.VrrStaysOn()) wanted.Remove(VrrLfcKey);
         if (wanted.Count == 0) return null;
 
         var lines = new List<string>();

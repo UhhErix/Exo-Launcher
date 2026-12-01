@@ -270,4 +270,11 @@ public sealed class GpuProfileTests
         Assert.Equal(current, power.Current);
         Assert.Equal(state, power.State);
     }
+
+    [Fact]
+    public void Nvidia_profile_turns_vrr_off_whatever_the_variant()
+    {
+        Assert.False(GpuProfile.VrrStaysOn(new GpuProfile.Variant(30, Vrr: true)));
+        Assert.False(GpuProfile.VrrStaysOn(new GpuProfile.Variant(30, Vrr: false)));
+    }
 }
