@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Competitive games keep V-Sync unless they are on the no-limit list.** Forza Horizon 5, Destiny 2, Rust, Dead by Daylight, Roblox, NBA 2K, and a game whose anti-cheat cannot be named stay capped. A V-Sync setting or frame limit you set on the old profile stays. An Intel per-game limit turns off only while it still matches the limit Exo saved. CONTROL Resonant treats Dynamic frame generation as an RTX 50 feature. Exo waits to write game settings while a protected game is running, and skips a game that is already open. _Checked in code only._
+- **First-party labels say and.** Setup, boot, Discord settings, and emoji categories use and instead of an ampersand. All games More and Add a game are icon buttons, with the name kept for the tooltip and screen reader. _Checked in code only._
 - **The quiet Exo look is back.** Exo's monochrome look is back on a near-black “Void” background, with the new Katagami typeface and original icons. Settings is one roomy column again, Devices cards are bigger, PC spec popovers and Discord menus are fixed so menus no longer appear behind chats, the opening animation plays again, and concentric corners and balanced pill buttons complete the look. _Checked in code only._
 - **Version numbers are back.** Exo shows its real version (4.x) in Settings › About, What's New, Setup and Windows' Installed apps. _Checked in code only._
 
