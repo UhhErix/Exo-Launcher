@@ -55,13 +55,13 @@ As Exo starts (`Services/SyncMigration.cs`), each step once, retried at the next
 | What an earlier Exo left | What happens |
 | --- | --- |
 | G-SYNC off in the global profile | On a variable refresh screen, the new values are written if all four still hold Exo's 0; otherwise they stay. Once (`policy` in `gpu-profile.json`). A player who turned G-SYNC off with the same values Exo wrote cannot be told apart. |
-| The older G-SYNC profile's V-Sync and cap | Back to the driver's own |
+| The older G-SYNC profile's V-Sync and cap | Left as the driver has them when a value is set. Only an empty value is cleared. |
 | FreeSync or Adaptive Sync off | On again where still off, once |
 | Frame cap lines in game files | Back to what the line held |
 | Wuthering Waves' 120 fps lines | Back to what Exo's backup holds |
 | Ultra low latency from Graphics features | The game's values from before |
 | A driver cap copied into OptiScaler | The game's profile value from before; the ini to `auto` |
-| Radeon Chill caps, Intel per-game frame limits | Forgotten; the Intel limit is set back to the recorded value, else off, and logged |
+| Radeon Chill caps, Intel per-game frame limits | Forgotten. An Intel limit is turned off only while a live read still matches the cap Exo saved. A changed or unreadable limit stays, and an unreadable one stays in the record. |
 
 | Series | DLSS SR preset | DLSS RR preset | DLSS FG preset | Overrides (newest DLL) | Model preset profile |
 | --- | --- | --- | --- | --- | --- |
