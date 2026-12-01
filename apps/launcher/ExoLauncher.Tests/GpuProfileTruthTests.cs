@@ -61,7 +61,7 @@ public sealed class GpuProfileTruthTests
         known.Remove(GpuProfile.FrameRateLimit);
         known.Remove(GpuProfile.ShaderCacheSize);
         known.Remove(0x10E41DF1);
-        var plan = Plan(40, known);
+        var plan = GpuProfile.NvidiaPlan(new GpuProfile.Variant(40, Vrr: true), 500, known);
 
         Assert.All(plan.Writes.Keys, id => Assert.Contains(id, known));
         Assert.Contains(GpuProfile.FrameRateLimit, plan.Skipped);

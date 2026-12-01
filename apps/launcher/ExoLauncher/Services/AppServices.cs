@@ -254,9 +254,11 @@ public sealed class AppServices
         });
         RadeonProfileService.Shared.Start(Launcher, () => GpuProfileService.MainScreen("amd"));
         IntelProfileService.Shared.Start(Launcher);
+        Launcher.GameLaunching += GpuProfileService.SyncAtLaunch;
         // Properties › Anti-cheat: a Steam game the player starts from Steam's entry without its anti-cheat.
         AntiCheatCheck.ChoseWithoutAntiCheat = game => Settings.SteamWithoutAntiCheat(game.Id);
         DlssSwapService.FrameGenConsentLookup = id => Settings.GraphicsModConsent(id);
+        GameSettings.FrameGenLookup = game => Settings.SmoothMotionEnabled(game.Id) ? FrameGenKind.Other : new DlssSwapService().FrameGenKindOf(game.Id);
         // Its shader recorder goes in only for a session Exo starts, through Exo Shaders' engine (DlssSwapService.SessionMods.cs).
         DlssSwapService.RecorderSwitch = (id, on, ct) => ShadersHost.RecorderSetAsync(id, on, ct);
         // Frame generation Exo put into a game: checked as each game starts and ends, and kept on the mod's newest release.
@@ -286,6 +288,9 @@ public sealed class AppServices
             {
                 await RunOneTimeStartupMigrationsAsync(_lifetime.Token).ConfigureAwait(false);
             }
+            try { await SyncMigration.RunAsync(Library, _lifetime.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+            catch (Exception ex) { AppLog.Warn("Sync migration: " + ex.GetType().Name); }
         }, _lifetime.Token);
         _ = Task.Run(async () =>
         {
@@ -390,7 +395,7 @@ public sealed class AppServices
         Helpers.Telemetry.Exit(clean: true);
     }
 
-    private const int CurrentStartupMigrationVersion = 2;
+    private const int CurrentStartupMigrationVersion = 3;
 
     private async Task RunOneTimeStartupMigrationsAsync(CancellationToken ct)
     {
@@ -398,14 +403,12 @@ public sealed class AppServices
         try { CompetitiveSync.RestoreLeftovers(); }
         catch (Exception ex) { completedCleanly = false; AppLog.Warn("G-SYNC competitive sync restore failed: " + ex.GetType().Name); }
         if (File.Exists(CompetitiveSync.StatePath)) completedCleanly = false;
-        try { GpuProfileService.RetireGsync(); }
-        catch (Exception ex) { completedCleanly = false; AppLog.Warn("GPU G-SYNC retire failed: " + ex.GetType().Name); }
         try { GameGraphicsFeatures.RetireFrameCapOverrides(); }
         catch (Exception ex) { completedCleanly = false; AppLog.Warn("Graphics features frame cap retire failed: " + ex.GetType().Name); }
         try
         {
-            if (Settings.Current.FrameCap.Count > 0 || Settings.Current.NvidiaGsync == true)
-                Settings.UpdateProfile(s => { s.FrameCap = new(StringComparer.OrdinalIgnoreCase); s.NvidiaGsync = false; });
+            if (Settings.Current.FrameCap.Count > 0 || Settings.Current.NvidiaGsync == false)
+                Settings.UpdateProfile(s => { s.FrameCap = new(StringComparer.OrdinalIgnoreCase); s.NvidiaGsync = null; });
         }
         catch (Exception ex) { completedCleanly = false; AppLog.Warn("Frame cap / G-SYNC settings cleanup failed: " + ex.GetType().Name); }
         try { LegacyProfileDataCleanup.Run(); }

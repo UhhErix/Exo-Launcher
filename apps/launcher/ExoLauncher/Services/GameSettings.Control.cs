@@ -24,9 +24,8 @@ namespace ExoLauncher.Services;
 /// this PC: the card and its series, its
 /// video memory, and the resolution and refresh the file already has. A 20 or 30 series card gets
 /// DLSS at 2x (4x and a target past the panel are what ghost). A 40 or 50 gets Dynamic aimed at the
-/// screen. The NVIDIA profile is the fixed-refresh one: G-SYNC off, no driver frame cap, and V-Sync left
-/// to the game, so Optimize does not turn V-Sync off or add a cap. The window mode is the one chosen on the line, Borderless
-/// by default. On an ultrawide screen, cutscenes
+/// screen. With frame generation on, the game's NVIDIA profile gets no driver frame cap and no forced V-Sync, except
+/// Dynamic on a driver that takes both (<see cref="SyncPolicy"/>). The window mode is the one chosen on the line, Borderless by default. On an ultrawide screen, cutscenes
 /// use the whole width. Ray tracing and path tracing go off under 12 GB; on a card with room they stay as you have them
 /// (he says only with the performance and memory to spare).
 /// </summary>
@@ -104,7 +103,8 @@ internal static partial class GameSettings
     internal static SettingsFile ParseControl(byte[] bytes) => ParseJson(bytes, ControlKeys);
 
     internal static Profile ControlResonant(Pc pc) =>
-        new("control-resonant", "CONTROL Resonant", ControlResonantConfig, file => ControlGroups(pc, file), ["CONTROLResonant"], Format: ParseControl, WindowMode: pc.Fullscreen ? Fullscreen : Borderless, WindowLines: ["m_eWindowMode"]);
+        new("control-resonant", "CONTROL Resonant", ControlResonantConfig, file => ControlGroups(pc, file), ["CONTROLResonant"], Format: ParseControl, WindowMode: pc.Fullscreen ? Fullscreen : Borderless, WindowLines: ["m_eWindowMode"],
+            FrameGen: pc.Vendor != "nvidia" ? FrameGenKind.None : GpuProfile.NvidiaSeries(pc.Gpu ?? "") >= 50 ? FrameGenKind.DynamicMfg : FrameGenKind.Other);
 
     /// <summary>Output height the file already has, else 1080.</summary>
     private static int ControlHeight(SettingsFile file) =>

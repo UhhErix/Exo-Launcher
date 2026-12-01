@@ -4,7 +4,7 @@ namespace ExoLauncher.Helpers;
 
 /// <summary>
 /// Exo's NVIDIA global profile: every driver setting it writes, per GeForce
-/// series and per sync choice (G-SYNC or No G-SYNC). Pure: no driver calls,
+/// series, with G-SYNC on for a screen that can run it. Pure: no driver calls,
 /// so every value is tested. docs/architecture/gpu-profiles.md has the full table with
 /// the reason and source for each value, and the settings Exo leaves alone.
 ///
@@ -29,7 +29,7 @@ namespace ExoLauncher.Helpers;
 internal static partial class GpuProfile
 {
     /// <summary>The main screen: its name, current refresh rate, and whether the driver says it can run variable refresh.</summary>
-    internal sealed record Screen(string? Name, int RefreshHz, bool Vrr);
+    internal sealed record Screen(string? Name, int RefreshHz, bool Vrr, string? GdiName = null);
 
     /// <summary>
     /// One AMD or Intel setting, in plain words, next to what their driver holds
@@ -73,6 +73,7 @@ internal static partial class GpuProfile
 
     private static Rule Set(uint id, uint? value) => new(id, _ => value);
     private static Rule Default(uint id) => new(id, _ => null);
+    private static Rule Sync(uint id, uint? value) => new(id, _ => value, v => v.Vrr);
     // Never written nor reset: the value stays the player's (or what NVIDIA's app set).
     private static Rule Leave(uint id) => new(id, _ => null, _ => false);
 
@@ -85,19 +86,18 @@ internal static partial class GpuProfile
         new(GraphicsCatalog.PreRenderedFrames, v => v.LowLatency == LowLatencyOff ? null : 1u),
         Default(0x10111133),                                       // VR pre-rendered frames
 
-        // G-SYNC / variable refresh: always off for lowest input latency and zero VRR flicker.
-        Set(GsyncFeature, 0),
-        Set(GsyncGlobalMode, 0),
-        Set(GsyncAppMode, 0),
-        Set(VrrControl, 0),
-        Default(GsyncAppState), Default(GsyncAppRequest),
+        Sync(GsyncFeature, 1),
+        Sync(GsyncGlobalMode, 1),
+        Sync(GsyncAppMode, null),
+        Sync(VrrControl, 1),
+        Sync(GsyncAppState, null), Sync(GsyncAppRequest, null),
         Set(0x1095F16F, 0),                                        // VRR overlay indicator off
 
         // V-Sync and the frame cap.
-        Default(VSync),
+        Sync(VSync, null),
         Default(0x005A375C), Default(0x101AE763),                  // tear control Standard, SLI smooth AFR
-        Default(FrameRateLimit), Default(FrameRateLimitSlider),
-        Default(0x10835005), Default(0x10835006), Default(0x1083502F),
+        Sync(FrameRateLimit, null), Sync(FrameRateLimitSlider, null),
+        Sync(0x10835005, null), Sync(0x10835006, null), Sync(0x1083502F, null),
         Set(0x0064B541, 1),                                        // preferred refresh rate: highest available
         Default(0x00666634), Default(0x201F619F), Default(0x20D690F8), Default(0x20FDD1F9),
         Default(0x10D91A4C), Default(0x10115C89), Default(0x10834FFE),
@@ -208,7 +208,7 @@ internal static partial class GpuProfile
         return values.GetValueOrDefault(GsyncFeature) == 1u
             && values.GetValueOrDefault(VrrControl) == 1u
             && values.GetValueOrDefault(GsyncGlobalMode) is 1u or 2u
-            && values.GetValueOrDefault(GsyncAppMode) is 1u or 2u;
+            && values.GetValueOrDefault(GsyncAppMode) is null or 1u or 2u;
     }
 
     /// <summary>
@@ -310,7 +310,7 @@ internal static partial class GpuProfile
                 values.TryGetValue(ShaderCacheSize, out var sc) ? (sc == CacheUnlimited ? "Unlimited" : sc is null ? "Driver default" : GraphicsCatalog.ValueOf(ShaderCacheSize, sc.Value)) : null,
                 StateOf(ShaderCacheSize),
                 limitedCache ? $"Less than {UnlimitedMinFreeGb} GB free on cache drive ({cacheDriveFreeGb} GB free); left at driver default" : null),
-            new("gsync", "G-SYNC / VRR", "Off",
+            new("gsync", "G-SYNC / VRR", variant.Vrr ? "On" : "Left as it is",
                 values.TryGetValue(GsyncFeature, out var gs) ? (gs == 1 ? "On" : gs == 0 ? "Off" : null) : null,
                 StateOf(GsyncFeature, GsyncGlobalMode, GsyncAppMode, VrrControl)),
             new("dlss", "DLSS overrides", variant.Rtx ? (variant.Fp8 ? "Latest · Recommended" : "Latest · Preset K / F / A") : "Driver default (GTX)", null,
@@ -343,7 +343,7 @@ internal static partial class GpuProfile
         return
         [
             new("antiLag", "Anti-Lag", "On", "The CPU waits for the GPU instead of queueing frames: less input lag in every game, however it starts. Games with Anti-Lag 2 use their own.", Now("Anti-Lag")),
-            new("freeSync", "FreeSync", "Off", "Variable refresh adds input latency and can cause VRR flicker. Set it in AMD Software > Display."),
+            new("freeSync", "FreeSync", "On", "Variable refresh removes tearing and stutter inside your screen's range. Set it in AMD Software > Display."),
             new("chill", "Radeon Chill", "Off", "Chill lowers the frame rate to save power, which costs frames and responsiveness.", Now("Radeon Chill")),
             new("boost", "Radeon Boost", "Off", "Boost drops the resolution while you move, which blurs motion.", Now("Radeon Boost")),
             new("enhancedSync", "Enhanced Sync", "Off", "Known to stutter."),
@@ -358,7 +358,7 @@ internal static partial class GpuProfile
     internal static IReadOnlyList<Item> Intel() =>
         [
             new("lowLatency", "Low latency mode", "On", "Fewer frames wait for the GPU: less input lag. On with boost also keeps the GPU's clock up, which costs power."),
-            new("vrr", "Adaptive Sync", "Off", "Variable refresh adds input latency and can cause VRR flicker."),
+            new("vrr", "Adaptive Sync", "On", "Variable refresh removes tearing and stutter inside your screen's range."),
             new("endurance", "Endurance Gaming", "Off", "Caps frames on battery to save power, which costs frames and responsiveness."),
             new("sharpening", "Sharpening filter", "Off", "Sharpens every game on top of its own sharpening, which adds halos."),
             new("shaders", "Download prebuilt shaders", "On", "The driver fetches Intel's compiled shaders, so games don't compile them while you play."),

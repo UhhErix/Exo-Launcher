@@ -114,6 +114,7 @@ internal static partial class GameGraphicsFeatures
         public Dictionary<uint, uint> NvidiaSet { get; set; } = [];
         public string? NvidiaProgramExe { get; set; }
         public string? NvidiaTitle { get; set; }
+        public bool FrameCapRetired { get; set; }
     }
 
     internal sealed record FileBackupRecord(
@@ -250,8 +251,8 @@ internal static partial class GameGraphicsFeatures
             BuildReflexRow(game, detected, ctx, enabled, record),
             BuildRayTracingRow(game, detected, ctx, enabled),
             BuildPathTracingRow(game, detected, ctx, enabled),
-            BuildHiddenSettingsRow(game, detected, ctx, enabled, record),
         };
+        if (BuildHiddenSettingsRow(game, detected, ctx, enabled, record) is { } hidden) rows.Add(hidden);
 
         return new Snapshot(
             true,
@@ -889,7 +890,7 @@ internal static partial class GameGraphicsFeatures
         if (d.Engine is EngineKind.Unreal4 or EngineKind.Unreal5 or EngineKind.WutheringWaves && d.HasReflex && AllowsConfigOrDriver(game, ctx.AntiCheat))
         {
             var route = isNvidia
-                ? "NVIDIA Reflex (config + driver Low Latency Ultra)"
+                ? "NVIDIA Reflex (config + driver Low Latency On)"
                 : isAmd ? "In-game Reflex + AMD Anti-Lag" : "Reflex / XeLL config";
             return new FeatureRow(FeatureReflex, "Reflex & low latency", isOn ? StateOn : StateInGame, route, RouteConfig, true, false);
         }
@@ -903,8 +904,8 @@ internal static partial class GameGraphicsFeatures
         {
             var drsOn = isOn || HasNvidiaLowLatencyOverride(record);
             var route = d.HasReflex
-                ? "NVIDIA Reflex + driver Low Latency Mode Ultra"
-                : "NVIDIA driver Low Latency Mode Ultra";
+                ? "NVIDIA Reflex + driver Low Latency Mode On"
+                : "NVIDIA driver Low Latency Mode On";
             return new FeatureRow(FeatureReflex, "Reflex & low latency", drsOn ? StateOn : StateOff, route, RouteDriver, true, false);
         }
 
@@ -921,7 +922,7 @@ internal static partial class GameGraphicsFeatures
             return new FeatureRow(FeatureReflex, "Reflex & low latency", StateInGame, $"{tech} built into game", RouteInGame, false, false);
         }
 
-        return new FeatureRow(FeatureReflex, "Reflex & low latency", StateOff, "Frame rate limiter (last resort)", RouteInfo, false, false, null, "Cap frame rate slightly below refresh to keep GPU queue empty");
+        return new FeatureRow(FeatureReflex, "Reflex & low latency", StateOff, "No low latency setting for this game", RouteInfo, false, false);
     }
 
     private static FeatureRow BuildRayTracingRow(
@@ -1027,7 +1028,7 @@ internal static partial class GameGraphicsFeatures
         };
     }
 
-    private static FeatureRow BuildHiddenSettingsRow(
+    private static FeatureRow? BuildHiddenSettingsRow(
         GameEntry game,
         DetectedHardwareAndFiles d,
         RuntimeContext ctx,
@@ -1041,7 +1042,7 @@ internal static partial class GameGraphicsFeatures
         return d.Engine switch
         {
             EngineKind.WutheringWaves when d.WuWaLocalStoragePath is not null =>
-                new FeatureRow(FeatureHiddenSettings, "Hidden settings", (isOn || IsWuWa120FpsEnabledOnDisk(d.WuWaLocalStoragePath)) ? StateOn : StateOff, "120 FPS unlock + Aniso/LOD (LocalStorage & INI)", RouteConfig, allowed, false),
+                new FeatureRow(FeatureHiddenSettings, "Hidden settings", isOn ? StateOn : StateOff, "Aniso/LOD (LocalStorage & INI)", RouteConfig, allowed, false),
 
             EngineKind.Unreal5 or EngineKind.Unreal4 when d.UnrealEngineIniPath is not null || d.UnrealGameUserSettingsPath is not null =>
                 new FeatureRow(FeatureHiddenSettings, "Hidden settings", isOn ? StateOn : StateOff, "FPS uncap + above-Ultra LOD/AF (UE config)", RouteConfig, allowed, false),
@@ -1056,7 +1057,9 @@ internal static partial class GameGraphicsFeatures
                 new FeatureRow(FeatureHiddenSettings, "Hidden settings", isOn ? StateOn : StateOff, "Ultra decals, 16x AF & crowd (UserSettings.json)", RouteConfig, allowed, false),
 
             _ when isNvidia && d.ProgramPath is not null && allowed =>
-                new FeatureRow(FeatureHiddenSettings, "Hidden settings", (isOn || HasNvidiaHiddenOverride(record)) ? StateOn : StateOff, HiddenSettingsDriverRoute(d.Engine), RouteDriver, true, false),
+                HiddenSettingsDriverRoute(d.Engine) is { } driverRoute
+                    ? new FeatureRow(FeatureHiddenSettings, "Hidden settings", (isOn || HasNvidiaHiddenOverride(record)) ? StateOn : StateOff, driverRoute, RouteDriver, true, false)
+                    : null,
 
             _ =>
                 new FeatureRow(FeatureHiddenSettings, "Hidden settings", StateInGame, "Managed in game", RouteInGame, false, false),
@@ -1075,6 +1078,7 @@ internal static partial class GameGraphicsFeatures
 
         var nvidiaRestoreErr = RestoreNvidiaOverrides(record);
         if (nvidiaRestoreErr is not null) return nvidiaRestoreErr;
+        record.FrameCapRetired = true;
 
         if (targetFeatures.Count == 0)
             return null;

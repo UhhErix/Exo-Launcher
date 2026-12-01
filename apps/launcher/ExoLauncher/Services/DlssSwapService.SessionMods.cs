@@ -356,9 +356,7 @@ public sealed partial class DlssSwapService
             if (mod.Folder is { } own && Path.Combine(folder, own) is var modFolder && Directory.Exists(modFolder) && (File.GetAttributes(modFolder) & FileAttributes.ReparsePoint) == 0)
                 ClearModFolder(modFolder, mod, logs: !over, folder, left);
             if (!over) foreach (var leftover in FrameGenLeftovers(folder, mod).ToList()) TryDelete(leftover);
-            // The driver's frame cap Exo moved into OptiScaler goes back for the game's other starts; the record keeps it,
-            // so the next session moves it again (FollowDriverCap) and a let-go record has nothing left to undo.
-            if (install.Cap is { } cap && FrameGenDriver is { } driver && !driver.SetGameCap(game, Path.Combine(folder, install.Exe), cap.Before, out _, out _))
+            if (install.Cap is { } cap && !RestoreDriverCap(game, Path.Combine(folder, install.Exe), cap))
                 AppLog.Warn($"Frame generation in {game.Title}: the driver didn't take back its frame cap for the game.");
             Hold(Path.Combine(folder, FrameGenManifestName), Path.Combine(into, FrameGenManifestName));
         }

@@ -25,14 +25,15 @@ internal sealed class RadeonProfileService(IGpuDriver driver, string folder, Fun
         bool FreeSync, string Summary);
 
     /// <param name="AntiLag">Only in a backup from before 3.17.2, when Anti-Lag was a choice ("games", "always" or "off").</param>
-    private sealed record Backup(string? Software, Dictionary<string, int?> Before, string? AntiLag = null);
+    private sealed record Backup(string? Software, Dictionary<string, int?> Before, string? AntiLag = null, bool Sync = false);
 
     private sealed class Games
     {
         /// <summary>Only in a file from before 3.17.2: the games the player switched Fluid Motion Frames on for, dropped at start now that Exo decides.</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public List<string>? Afmf { get; set; }
-        public Dictionary<string, int> ChillCaps { get; set; } = [];
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, int>? ChillCaps { get; set; }
         /// <summary>What a launch switched, and the value it had before.</summary>
         public Dictionary<string, int> Restore { get; set; } = [];
     }
@@ -96,10 +97,19 @@ internal sealed class RadeonProfileService(IGpuDriver driver, string folder, Fun
                 games.Afmf = null;
                 if (SaveGames(games)) AppLog.Info($"Fluid Motion Frames: the {chosen.Count} game(s) switched on by hand now follow Exo's choice.");
             }
+            if (LoadGames() is { ChillCaps: { } caps } capped)
+            {
+                capped.ChillCaps = null;
+                if (SaveGames(capped)) AppLog.Info($"Radeon: the {caps.Count} per-game Chill cap(s) from before are forgotten; Exo caps no game.");
+            }
         }
         if (!isAmd()) return;
         lock (_gate)
-            if (driver.Read() is { } held) RetireCap(held);
+            if (driver.Read() is { } held)
+            {
+                RetireCap(held);
+                TurnFreeSyncBackOn(held);
+            }
         if (LoadBackup() is { AntiLag: { } choice and not "always" })
             AppLog.Info($"Radeon profile: Anti-Lag {choice} becomes always on: {Apply(mainScreen())?.Status ?? "no answer"}.");
         else if (Read(mainScreen()) is { Status: "changed", DriverUpdated: true })
@@ -128,7 +138,7 @@ internal sealed class RadeonProfileService(IGpuDriver driver, string folder, Fun
             var games = LoadGames();
             var now = state.Values.ToDictionary(item => item.Key, item => (int?)(games.Restore.TryGetValue(item.Key, out var before) ? before : item.Value));
             var earlier = LoadBackup();
-            var backup = new Backup(state.Software, GpuProfile.MergeBackup(earlier?.Before, now, writes.Select(write => write.Key)));
+            var backup = new Backup(state.Software, GpuProfile.MergeBackup(earlier?.Before, now, writes.Select(write => write.Key)), Sync: true);
             if (!SaveBackup(backup)) return Describe(state, screen, earlier, "Exo could not save a backup, so it changed nothing.");
             // The profile's value wins over a launch's pending put-back.
             if (writes.Any(write => games.Restore.Remove(write.Key))) SaveGames(games);
@@ -157,6 +167,20 @@ internal sealed class RadeonProfileService(IGpuDriver driver, string folder, Fun
         foreach (var key in keys) backup.Before.Remove(key);
         SaveBackup(backup);
         AppLog.Info($"Radeon frame rate target back to what it held: {string.Join(", ", writes.Select(write => $"{write.Key}={write.Value}"))}.");
+    }
+
+    private void TurnFreeSyncBackOn(GpuDriverState state)
+    {
+        if (LoadBackup() is not { Sync: false } backup) return;
+        var writes = backup.Before.Keys.Where(key => key.StartsWith(Keys.FreeSync, StringComparison.Ordinal) && state.Values.TryGetValue(key, out var now) && now == 0)
+            .Select(key => new KeyValuePair<string, int>(key, 1)).ToList();
+        if (writes.Count > 0 && driver.Write(writes) is { } failed)
+        {
+            AppLog.Warn($"Radeon FreeSync back on: {failed}");
+            return;
+        }
+        SaveBackup(backup with { Sync = true });
+        foreach (var write in writes) AppLog.Info($"Radeon: {AmdAdlx.Label(write.Key)} is on again.");
     }
 
     /// <summary>Puts back every value the profile replaced and forgets the backup.</summary>
@@ -231,113 +255,6 @@ internal sealed class RadeonProfileService(IGpuDriver driver, string folder, Fun
                 AppLog.Info($"Fluid Motion Frames for {title}: AMD Software isn't running, so the driver won't add frames until it is.");
             _restoreTick ??= new Timer(_ => GameEnded(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         }
-    }
-
-    internal bool ChillCapSupported()
-    {
-        lock (_gate)
-        {
-            if (!isAmd()) return false;
-            return driver.Read() is { } state
-                && state.Values.ContainsKey(Keys.Chill)
-                && state.Values.ContainsKey(Keys.ChillMin)
-                && state.Values.ContainsKey(Keys.ChillMax);
-        }
-    }
-
-    internal int? ChillCap(string gameId)
-    {
-        lock (_gate)
-            return LoadGames().ChillCaps.TryGetValue(gameId, out var fps) && fps > 0 ? fps : null;
-    }
-
-    internal bool SetChillCap(string gameId, int? fps)
-    {
-        lock (_gate)
-        {
-            var games = LoadGames();
-            if (fps is > 0) games.ChillCaps[gameId] = fps.Value;
-            else games.ChillCaps.Remove(gameId);
-            return SaveGames(games);
-        }
-    }
-
-    internal string? ApplyChillCapNow(int? fps)
-    {
-        lock (_gate)
-        {
-            if (!isAmd()) return "AMD driver is not active on this PC.";
-            if (driver.Read() is not { } state) return "AMD's driver did not answer.";
-            if (!state.Values.ContainsKey(Keys.Chill) || !state.Values.ContainsKey(Keys.ChillMin) || !state.Values.ContainsKey(Keys.ChillMax))
-                return "AMD Radeon Chill is not supported by this GPU or driver.";
-            var games = LoadGames();
-            if (fps is > 0)
-            {
-                games.Restore.TryAdd(Keys.Chill, state.Values[Keys.Chill]);
-                games.Restore.TryAdd(Keys.ChillMin, state.Values[Keys.ChillMin]);
-                games.Restore.TryAdd(Keys.ChillMax, state.Values[Keys.ChillMax]);
-                if (!SaveGames(games)) return "Could not save Radeon Chill restore state.";
-                var writes = BuildChillWrites(state.Values[Keys.ChillMax], fps.Value);
-                var failed = driver.Write(writes);
-                if (failed is null)
-                    _restoreTick ??= new Timer(_ => GameEnded(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
-                return failed;
-            }
-            var restoreWrites = BuildChillRestoreWrites(state, games.Restore);
-            if (restoreWrites.Count == 0) return null;
-            var err = driver.Write(restoreWrites);
-            if (err is null)
-            {
-                games.Restore.Remove(Keys.Chill);
-                games.Restore.Remove(Keys.ChillMin);
-                games.Restore.Remove(Keys.ChillMax);
-                SaveGames(games);
-            }
-            return err;
-        }
-    }
-
-    private void ApplyLaunchChillCap(string gameId, string title)
-    {
-        lock (_gate)
-        {
-            if (!isAmd()) return;
-            var games = LoadGames();
-            if (!games.ChillCaps.TryGetValue(gameId, out var cap) || cap <= 0) return;
-            if (driver.Read() is not { } state)
-            {
-                AppLog.Warn($"Radeon Chill cap for {title}: AMD's driver did not answer.");
-                return;
-            }
-            if (!state.Values.ContainsKey(Keys.Chill) || !state.Values.ContainsKey(Keys.ChillMin) || !state.Values.ContainsKey(Keys.ChillMax))
-            {
-                AppLog.Info($"Radeon Chill cap for {title}: Radeon Chill is not available on this driver.");
-                return;
-            }
-            games.Restore.TryAdd(Keys.Chill, state.Values[Keys.Chill]);
-            games.Restore.TryAdd(Keys.ChillMin, state.Values[Keys.ChillMin]);
-            games.Restore.TryAdd(Keys.ChillMax, state.Values[Keys.ChillMax]);
-            if (!SaveGames(games)) return;
-            var failed = driver.Write(BuildChillWrites(state.Values[Keys.ChillMax], cap));
-            AppLog.Info($"Radeon Chill cap for {title}: {cap} fps (Min=Max); {failed ?? "held"}.");
-            _restoreTick ??= new Timer(_ => GameEnded(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
-        }
-    }
-
-    internal static List<KeyValuePair<string, int>> BuildChillWrites(int currentMaxFps, int targetFps)
-    {
-        var writes = new List<KeyValuePair<string, int>>(3) { new(Keys.Chill, 1) };
-        if (targetFps > currentMaxFps)
-        {
-            writes.Add(new(Keys.ChillMax, targetFps));
-            writes.Add(new(Keys.ChillMin, targetFps));
-        }
-        else
-        {
-            writes.Add(new(Keys.ChillMin, targetFps));
-            writes.Add(new(Keys.ChillMax, targetFps));
-        }
-        return writes;
     }
 
     private static List<KeyValuePair<string, int>> BuildChillRestoreWrites(GpuDriverState state, Dictionary<string, int> restore)
@@ -438,7 +355,8 @@ internal sealed class RadeonProfileService(IGpuDriver driver, string folder, Fun
             var before = new Dictionary<string, int?>(StringComparer.Ordinal);
             foreach (var item in root.GetProperty("before").EnumerateObject())
                 before[item.Name] = item.Value.ValueKind == JsonValueKind.Number ? item.Value.GetInt32() : null;
-            return new Backup(software, before, antiLag);
+            var sync = root.TryGetProperty("sync", out var marked) && marked.ValueKind == JsonValueKind.True;
+            return new Backup(software, before, antiLag, sync);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
@@ -447,11 +365,17 @@ internal sealed class RadeonProfileService(IGpuDriver driver, string folder, Fun
         }
     }
 
-    private bool SaveBackup(Backup backup) => Save(BackupPath, new Dictionary<string, object?>
+    private bool SaveBackup(Backup backup)
     {
-        ["software"] = backup.Software,
-        ["before"] = backup.Before.OrderBy(item => item.Key, StringComparer.Ordinal).ToDictionary(),
-    });
+        var body = new Dictionary<string, object?>
+        {
+            ["software"] = backup.Software,
+            ["sync"] = backup.Sync,
+            ["before"] = backup.Before.OrderBy(item => item.Key, StringComparer.Ordinal).ToDictionary(),
+        };
+        if (backup.AntiLag is { } antiLag) body["antiLag"] = antiLag;
+        return Save(BackupPath, body);
+    }
 
     private void DeleteBackup()
     {

@@ -17,7 +17,7 @@ namespace ExoLauncher.Helpers;
 ///
 /// Off:
 /// - Competitive and esports games, where lag costs more than smoothness gives and fast flicks are where it pauses
-///   anyway: <see cref="Competitive"/> by title (Fortnite, VALORANT, Counter-Strike 2, Apex Legends, Overwatch 2,
+///   anyway: <see cref="UncappedGames"/> by title (Fortnite, VALORANT, Counter-Strike 2, Apex Legends, Overwatch 2,
 ///   Rainbow Six Siege, Call of Duty, Rocket League, League of Legends, Dota 2, Marvel Rivals, THE FINALS, Deadlock and
 ///   their like), Steam's own tags (<see cref="CompetitiveTags"/>: PvP, Competitive, eSports, Battle Royale, MOBA, Hero
 ///   Shooter, Arena Shooter, Fighting, Extraction Shooter) among a game's eight most voted, unless Singleplayer, Story
@@ -60,20 +60,6 @@ internal static partial class FluidMotionFrames
 
     /// <param name="Why">For app.log only; the sheet shows On or Off alone.</param>
     internal sealed record Decision(bool On, string Why);
-
-    /// <summary>Big competitive games by title key (<see cref="StoreService.TitleKey"/>), so a game off Steam or one whose tags undersell it (Call of Duty's lead with Singleplayer) is known.</summary>
-    internal static readonly HashSet<string> Competitive = new(StringComparer.Ordinal)
-    {
-        "fortnite", "valorant", "counterstrike2", "counterstrikeglobaloffensive", "apexlegends", "overwatch", "overwatch2",
-        "rocketleague", "leagueoflegends", "teamfighttactics", "2xko", "dota2", "marvelrivals", "thefinals", "deadlock",
-        "pubgbattlegrounds", "playerunknownsbattlegrounds", "haloinfinite", "teamfortress2", "warthunder", "worldoftanks",
-        "worldofwarships", "huntshowdown1896", "escapefromtarkov", "arenabreakoutinfinite", "deltaforce", "splitgate",
-        "splitgate2", "xdefiant", "smite", "smite2", "paladins", "brawlhalla", "streetfighter6", "tekken8", "mortalkombat1",
-        "hearthstone", "strinova", "spectredivide", "arcraiders", "naraka", "narakabladepoint",
-    };
-
-    /// <summary>Series that are played for their multiplayer, by the start of the title key.</summary>
-    private static readonly string[] CompetitiveSeries = ["callofduty", "battlefield", "tomclancysrainbowsixsiege", "rainbowsixsiege"];
 
     /// <summary>Steam tags that make a game competitive: PvP, Competitive, eSports, Battle Royale, MOBA, Hero Shooter, Arena Shooter, Fighting, 2D Fighter, 3D Fighter, Extraction Shooter.</summary>
     internal static readonly HashSet<int> CompetitiveTags = [1775, 3878, 5055, 176981, 1718, 620519, 5547, 1743, 4736, 6506, 1199779];
@@ -146,13 +132,16 @@ internal static partial class FluidMotionFrames
         return !Older().IsMatch(name);
     }
 
+    internal static bool CompetitiveByTags(IReadOnlyList<int> tags)
+    {
+        var top = tags.Take(TagsRead).ToList();
+        var first = top.FindIndex(CompetitiveTags.Contains);
+        return first >= 0 && !top.Take(first).Any(PlayedAlone.Contains);
+    }
+
     internal static bool IsCompetitive(Game game)
     {
-        var key = StoreService.TitleKey(game.Title);
-        if (Competitive.Contains(key) || CompetitiveSeries.Any(series => key.StartsWith(series, StringComparison.Ordinal))) return true;
-        var top = game.Tags.Take(TagsRead).ToList();
-        var first = top.FindIndex(CompetitiveTags.Contains);
-        if (first >= 0 && !top.Take(first).Any(PlayedAlone.Contains)) return true;
+        if (UncappedGames.ListsTitle(game.Title) || CompetitiveByTags(game.Tags)) return true;
         return game.Wiki is { } wiki && wiki.Modes.Contains("multiplayer") && !wiki.Modes.Contains("singleplayer")
             && wiki.Genres.Any(CompetitiveGenres.Contains);
     }

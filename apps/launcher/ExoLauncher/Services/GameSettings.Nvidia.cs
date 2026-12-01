@@ -72,8 +72,70 @@ internal static partial class GameSettings
     private static IReadOnlyList<NvidiaValue> EffectiveValues(Profile profile, SettingsFile file, bool includePerGamePower)
     {
         var baseValues = profile.Nvidia?.Values(file) ?? [];
-        if (!includePerGamePower || baseValues.Any(v => v.Id == GpuProfile.PowerManagement)) return baseValues;
-        return [.. baseValues, PerGamePowerPerformance];
+        if (includePerGamePower && baseValues.All(v => v.Id != GpuProfile.PowerManagement)) baseValues = [.. baseValues, PerGamePowerPerformance];
+        return profile.Sync is { Count: > 0 } sync ? [.. baseValues.Where(v => sync.All(s => s.Id != v.Id)), .. sync] : baseValues;
+    }
+
+    private static bool AsksNothingOfTheDriver(Profile profile, bool includePerGamePower) =>
+        !includePerGamePower && profile.Nvidia is null && profile.Sync is not { Count: > 0 };
+
+    internal static bool HandOverNvidiaBefore(string exe, uint id, uint set, uint? original)
+    {
+        var owned = false;
+        lock (Gate)
+        {
+            foreach (var (path, backup) in NvidiaRecords())
+            {
+                if (!backup.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase) || backup.Set.All(value => value.Id != id)) continue;
+                owned = true;
+                if (!backup.Before.TryGetValue(id, out var before) || before != set) continue;
+                backup.Before[id] = original;
+                try { AtomicFile.WriteAllText(path, JsonSerializer.Serialize(backup)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn($"Game settings: {backup.Title}'s NVIDIA backup couldn't be saved: {ex.Message}"); }
+            }
+        }
+        return owned;
+    }
+
+    internal static void ReleaseSyncForFrameGen(string folder, FrameGenKind frameGen)
+    {
+        if (frameGen == FrameGenKind.None || !NvidiaProfiles.GameProfilesUsable) return;
+        lock (Gate)
+        {
+            foreach (var (path, backup) in NvidiaRecords())
+            {
+                if (!string.Equals(Path.GetDirectoryName(backup.Exe), Path.TrimEndingDirectorySeparator(folder), StringComparison.OrdinalIgnoreCase)
+                    || !backup.Set.Any(value => value.Id == GpuProfile.VSync && value.Value == SyncPolicy.VSyncOn)) continue;
+                var wanted = SyncPolicy.NvidiaValues(SyncClass.Synced, true, 0, frameGen).Where(value => value.Id is GpuProfile.VSync or GpuProfile.FrameRateLimit).ToList();
+                var released = backup.Set.Where(value => value.Id is GpuProfile.VSync or GpuProfile.FrameRateLimit).ToList();
+                var writes = released.ToDictionary(value => value.Id, value => wanted.FirstOrDefault(w => w.Id == value.Id) is { } kept ? kept.Value : backup.Before.GetValueOrDefault(value.Id));
+                var program = new NvidiaProfiles.GameProgram(backup.Exe, backup.Title, backup.FileInFolder ?? "", (_, _) => true);
+                var state = NvidiaProfiles.ForGameLive(program, [.. writes.Keys], writes);
+                if (!state.Ok)
+                {
+                    AppLog.Warn($"Frame generation in {backup.Title}: the driver kept the synced V-Sync and cap: {state.Message}");
+                    continue;
+                }
+                List<NvidiaValue> set = [.. backup.Set.Where(value => released.All(r => r.Id != value.Id)), .. wanted.Where(w => released.Any(r => r.Id == w.Id))];
+                try { AtomicFile.WriteAllText(path, JsonSerializer.Serialize(backup with { Set = set })); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn($"Game settings: {backup.Title}'s NVIDIA backup couldn't be saved: {ex.Message}"); }
+                AppLog.Info($"Frame generation in {backup.Title}: Exo's forced V-Sync and frame cap are out of its NVIDIA profile.");
+            }
+        }
+    }
+
+    private static IReadOnlyList<(string Path, NvidiaBackup Backup)> NvidiaRecords()
+    {
+        try
+        {
+            if (!Directory.Exists(Folder)) return [];
+            return Directory.EnumerateFiles(Folder, "*.nvidia.json").Select(path =>
+            {
+                try { return (path, JsonSerializer.Deserialize<NvidiaBackup>(File.ReadAllText(path))); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return (path, null); }
+            }).Where(record => record.Item2 is not null).Select(record => (record.path, record.Item2!)).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
     }
 
     /// <summary>The group's words: "Its own NVIDIA profile: DLSS model the game's own, CNN".</summary>
@@ -83,7 +145,7 @@ internal static partial class GameSettings
     /// <summary>The game's NVIDIA group as Optimize shows it, or null when there's nothing for the driver here.</summary>
     internal static GroupState? NvidiaState(Models.GameEntry game, Profile profile, SettingsFile file, bool includePerGamePower = false)
     {
-        if (!NvidiaProfiles.GameProfilesUsable || (!includePerGamePower && profile.Nvidia is null) || Program(game, profile) is not { } program) return null;
+        if (!NvidiaProfiles.GameProfilesUsable || AsksNothingOfTheDriver(profile, includePerGamePower) || Program(game, profile) is not { } program) return null;
         var wanted = EffectiveValues(profile, file, includePerGamePower);
         var backup = LoadNvidia(profile);
         if (wanted.Count == 0) return null;
@@ -125,7 +187,8 @@ internal static partial class GameSettings
     /// </summary>
     internal static string? SetNvidia(Models.GameEntry game, Profile profile, SettingsFile file, bool on, bool includePerGamePower = false)
     {
-        if (!NvidiaProfiles.GameProfilesUsable || (!includePerGamePower && profile.Nvidia is null) || Program(game, profile) is not { } program) return null;
+        var recorded = LoadNvidia(profile) is not null;
+        if (!NvidiaProfiles.GameProfilesUsable || (!recorded && AsksNothingOfTheDriver(profile, includePerGamePower)) || Program(game, profile) is not { } program) return null;
         lock (Gate)
         {
             var backup = LoadNvidia(profile);
@@ -180,19 +243,8 @@ internal static partial class GameSettings
     }
 
     /// <summary>Every game with its own NVIDIA profile from Exo: its title, the driver's name for the profile, and what Exo set.</summary>
-    internal static IReadOnlyList<NvidiaBackup> NvidiaGames()
-    {
-        try
-        {
-            if (!Directory.Exists(Folder)) return [];
-            return Directory.EnumerateFiles(Folder, "*.nvidia.json").Select(path =>
-            {
-                try { return JsonSerializer.Deserialize<NvidiaBackup>(File.ReadAllText(path)); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
-            }).OfType<NvidiaBackup>().OrderBy(game => game.Title, StringComparer.OrdinalIgnoreCase).ToList();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
-    }
+    internal static IReadOnlyList<NvidiaBackup> NvidiaGames() =>
+        [.. NvidiaRecords().Select(record => record.Backup).OrderBy(game => game.Title, StringComparer.OrdinalIgnoreCase)];
 
     private static NvidiaBackup? LoadNvidia(Profile profile)
     {

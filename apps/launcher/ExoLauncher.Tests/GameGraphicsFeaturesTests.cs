@@ -95,7 +95,7 @@ public sealed class GameGraphicsFeaturesTests : IDisposable
     }
 
     [Fact]
-    public void HiddenSettingsDriverRowNamesNoDriverSettingsWhereTheDriverWritesNothing()
+    public void HiddenSettingsDriverRowHasNoRouteWhereTheDriverWritesNothing()
     {
         foreach (var engine in new[]
         {
@@ -104,7 +104,7 @@ public sealed class GameGraphicsFeaturesTests : IDisposable
             GameGraphicsFeatures.EngineKind.IdTech, GameGraphicsFeatures.EngineKind.ReEngine, GameGraphicsFeatures.EngineKind.Frostbite,
             GameGraphicsFeatures.EngineKind.FixedFunctionDx89,
         })
-            Assert.Equal("No NVIDIA driver settings for this engine", GameGraphicsFeatures.HiddenSettingsDriverRoute(engine));
+            Assert.Null(GameGraphicsFeatures.HiddenSettingsDriverRoute(engine));
     }
 
     [Fact]
@@ -114,8 +114,9 @@ public sealed class GameGraphicsFeaturesTests : IDisposable
         {
             var writes = GameGraphicsFeatures.HiddenSettingsDriverWrites(engine);
             var route = GameGraphicsFeatures.HiddenSettingsDriverRoute(engine);
+            Assert.Equal(writes.Count == 0, route is null);
+            if (route is null) continue;
             Assert.Equal(writes.Any(write => write.Id == GraphicsCatalog.ResizableBarMode), route.Contains("ReBAR", StringComparison.Ordinal));
-            Assert.Equal(writes.Count == 0, route.Contains("No NVIDIA driver settings", StringComparison.Ordinal));
             Assert.DoesNotContain("&", route, StringComparison.Ordinal);
             if (writes.Count > 0 && writes.All(write => write.Id != GraphicsCatalog.ResizableBarMode))
                 Assert.Equal("16x AF and max refresh (NVIDIA DRS)", route);
@@ -137,9 +138,9 @@ public sealed class GameGraphicsFeaturesTests : IDisposable
         var idTech = Path.Combine(_root, "idtech");
         Directory.CreateDirectory(Path.Combine(idTech, "base"));
         File.WriteAllBytes(Path.Combine(idTech, "DOOMEternalx64vk.exe"), [0x4D, 0x5A]);
-        var idTechRow = GameGraphicsFeatures.Inspect(new GameEntry { Id = "steam:999102", Title = "Doom Eternal", Store = StoreKind.Steam, Installed = true, Path = idTech }, ctx)
-            .Features.Single(f => f.Id == GameGraphicsFeatures.FeatureHiddenSettings);
-        Assert.Equal("No NVIDIA driver settings for this engine", idTechRow.Route);
+        var idTechRows = GameGraphicsFeatures.Inspect(new GameEntry { Id = "steam:999102", Title = "Doom Eternal", Store = StoreKind.Steam, Installed = true, Path = idTech }, ctx).Features;
+        Assert.DoesNotContain(idTechRows, f => f.Id == GameGraphicsFeatures.FeatureHiddenSettings);
+        Assert.Equal(4, idTechRows.Count);
     }
 
     [Fact]
@@ -250,8 +251,8 @@ public sealed class GameGraphicsFeaturesTests : IDisposable
 
         var hiddenOn = GameGraphicsFeatures.Set(game, GameGraphicsFeatures.FeatureHiddenSettings, true, false, null, ctx);
         Assert.True(hiddenOn.Ok);
-        Assert.Equal("3", GameGraphicsFeatures.ReadWuWaLocalStorageValue(dbPath, "CustomFrameRate"));
-        Assert.Contains("FrameRateLimit=120.000000", File.ReadAllText(gusPath));
+        Assert.Equal("2", GameGraphicsFeatures.ReadWuWaLocalStorageValue(dbPath, "CustomFrameRate"));
+        Assert.Contains("FrameRateLimit=60.000000", File.ReadAllText(gusPath));
         Assert.Contains("r.MaxAnisotropy=16", File.ReadAllText(enginePath));
 
         var rtOn = GameGraphicsFeatures.Set(game, GameGraphicsFeatures.FeatureRayTracing, true, false, null, ctx);

@@ -260,6 +260,7 @@ internal static class FrameGenService
             }
 
             settings.SetSmoothMotion(game.Id, on);
+            if (on) GameSettings.ReleaseSyncForFrameGen(Path.GetDirectoryName(exe)!, FrameGenKind.Other);
             return null;
         }, ct).ConfigureAwait(false);
     }

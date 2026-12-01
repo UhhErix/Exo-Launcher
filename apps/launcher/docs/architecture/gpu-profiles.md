@@ -1,19 +1,67 @@
 # Exo's NVIDIA global profiles
 
-System > Graphics > Driver and profile writes one global driver profile, the Exo Profile: the No G-SYNC column below, for this PC's GeForce series (GTX 10, GTX 16, RTX 20, RTX 30, RTX 40, RTX 50; workstation RTX cards take their generation's rules, a newer GeForce RTX 50's, anything else the GTX rules). G-SYNC is not offered. The G-SYNC column is what that variant would write; nothing in the app applies it. The data lives in `ExoLauncher/Helpers/GpuProfile.cs` (`Rules`, `LeftAlone`, `NvidiaSeries`), the writing in `ExoLauncher/Services/GpuProfileService.cs`; `ExoLauncher.Tests/GpuProfileTests.cs` checks that every id of the base profile below is decided.
+System > Graphics > Driver and profile writes one global driver profile, the Exo Profile, for this PC's GeForce series (GTX 10, GTX 16, RTX 20, RTX 30, RTX 40, RTX 50; workstation RTX cards take their generation's rules, a newer GeForce RTX 50's, anything else the GTX rules). G-SYNC is on whenever the driver says the main screen can run variable refresh; without such a screen, no G-SYNC, V-Sync or frame cap setting is written or reset. The profile never sets a frame cap and never forces V-Sync. The data lives in `ExoLauncher/Helpers/GpuProfile.cs` (`Rules`, `LeftAlone`, `NvidiaSeries`), the writing in `ExoLauncher/Services/GpuProfileService.cs`; `ExoLauncher.Tests/GpuProfileTests.cs` checks that every id of the base profile below is decided.
 
 Base: a real RTX 3070 global profile on driver 617.42 (Profile Inspector export, 96 settings). Every id was named with NVIDIA's `NvApiDriverSettings.h` (github.com/NVIDIA/nvapi, main, R615 SDK) and NVIDIA Profile Inspector 3.0.2.3 (pre-release, October 13, 2026) `CustomSettingNames.xml` / `Reference.xml`, read as data.
 
-How a value is written: a number is set in the global profile; **default** removes the user's value so NVIDIA's own (predefined or built-in) value applies; **left alone** is never touched. Exo writes only ids the installed driver lists (`EnumAvailableSettingIds`; the driver refuses any other: tested on 621.01, SetSetting answers -160 for an unlisted id and keeps nothing). On 617.42 and 621.01 it lists 128 ids, so 31 of the rules below are skipped there, among them the DLSS model preset profile (0x00634291), compile shaders while idle (0x00EAD189), the Resizable BAR switches, the low latency pair (0x0005F543, 0x10835000; max pre-rendered frames 1 is written and does the work) and the frame limiter slider (0x1083500A). Each is written as soon as a driver lists it. An unlisted id is recorded as skipped (`GpuProfile.NvidiaPlan`), an id the driver refuses at the write is recorded as refused, both in `GpuProfileService`'s state and in Keep's record (`KeepPc.DriverSkipped`, forgotten when the driver changes), and neither is ever shown as applied: a feature that needs one (`GpuProfile.Features`: low latency, the DLSS presets) reads `unavailable`, not `on` and not `off`, and the page's `gpu.profile` carries only a `skipped` boolean. A per-game profile skips a setting the driver answers -104 or -160 for (`NvidiaProfiles.Decide`) and writes the rest; any other failure fails it whole, and a game whose every setting is skipped says "This driver doesn't have these settings." Writes go in one session and one save, after backing up every value it replaces to `gpu-profile.json` (Undo restores exactly that, including "not set", even after a restart; a re-apply or a switch of variant keeps the first backup). Each read compares the driver with the applied variant, so a driver update or another tool shows as changed with Re-apply. With G-SYNC applied, the frame cap follows the main screen: when only the cap differs (a new refresh rate or main screen), it is written again (`GpuProfileService.FollowRefresh`).
+How a value is written: a number is set in the global profile; **default** removes the user's value so NVIDIA's own (predefined or built-in) value applies; **left alone** is never touched. Exo writes only ids the installed driver lists (`EnumAvailableSettingIds`; the driver refuses any other: tested on 621.01, SetSetting answers -160 for an unlisted id and keeps nothing). On 617.42 and 621.01 it lists 128 ids, so 31 of the rules below are skipped there, among them the DLSS model preset profile (0x00634291), compile shaders while idle (0x00EAD189), the Resizable BAR switches, the low latency pair (0x0005F543, 0x10835000; max pre-rendered frames 1 is written and does the work) and the frame limiter slider (0x1083500A). Each is written as soon as a driver lists it. An unlisted id is recorded as skipped (`GpuProfile.NvidiaPlan`), an id the driver refuses at the write is recorded as refused, both in `GpuProfileService`'s state and in Keep's record (`KeepPc.DriverSkipped`, forgotten when the driver changes), and neither is ever shown as applied: a feature that needs one (`GpuProfile.Features`: low latency, the DLSS presets) reads `unavailable`, not `on` and not `off`, and the page's `gpu.profile` carries only a `skipped` boolean. A per-game profile skips a setting the driver answers -104 or -160 for (`NvidiaProfiles.Decide`) and writes the rest; any other failure fails it whole, and a game whose every setting is skipped says "This driver doesn't have these settings." Writes go in one session and one save, after backing up every value it replaces to `gpu-profile.json` (Undo restores exactly that, including "not set", even after a restart; a re-apply or a switch of variant keeps the first backup). Each read compares the driver with the applied variant, so a driver update or another tool shows as changed with Re-apply.
 
-## Variants at a glance
+## At a glance
 
-| | G-SYNC | No G-SYNC |
+| Global profile | Variable refresh main screen | Any other screen |
 | --- | --- | --- |
-| G-SYNC | On, full screen only | Off |
-| V-Sync (driver) | On (turn it off in games) | Game decides |
-| Max frame rate | Reflex's cap: refresh x 3600 / (refresh + 3600), never closer than 3 below refresh (157 at 165 Hz, 138 at 144 Hz, 225 at 240 Hz, 57 at 60 Hz) | Off |
-| Low latency mode | On | On |
+| G-SYNC | On, full screen only | Left as it is |
+| V-Sync (driver) | Game decides | Left as it is |
+| Max frame rate | Driver default (no cap) | Left as it is |
+| Low latency mode | On (or the stored choice) | On (or the stored choice) |
+
+The stored choice `NvidiaGsync = false` (the bridge's `vrr` parameter) counts as no variable refresh screen: Exo then leaves G-SYNC as the driver has it. That holds for the global profile and the automatic writer; a game's Optimize asks only whether the screen can run variable refresh. The native UI does not send it. The low-frame-rate value in System tuning (`vrrFrameSplitBehavior`) is offered exactly when this profile leaves G-SYNC on (`GpuProfile.VrrStaysOn`). "Variable refresh" is the driver's own answer (`NvAPI_DISP_GetMonitorCapabilities`, `NvAPI_Disp_GetVRRInfo`); Exo reads no range in Hz.
+
+## Per-game display sync
+
+Each game has one class (`Services/SyncPolicy.cs`, a pure function):
+
+1. The player's choice for the game, where one is passed in (`uncapped`, `synced`, `leave alone`). No setting stores one today.
+2. Else uncapped when the title is on the uncapped list (`Services/UncappedGames.cs`: store ids, title keys, the Call of Duty, Battlefield and Rainbow Six series, and Steam's competitive tags unless Singleplayer, Story Rich or MMORPG is voted higher). Fluid Motion Frames reads the same list. The anti-cheat class does not uncap a game by itself: Forza Horizon 5, Destiny 2, Rust, Dead by Daylight, Roblox, NBA 2K and a game whose anti-cheat Exo cannot name stay off that list.
+3. Else synced when Exo has a researched Optimize profile for it (the generic Unreal HDR profile does not count).
+4. Else unclassified: no per-game sync value and no cap.
+
+R is the main screen's highest refresh rate, rounded down. The screen a game runs on is not read. Without a variable refresh screen no class writes anything. A game optimized by an earlier version can keep reading Applied without these values until Optimize is pressed again.
+
+| Per-game setting | Synced | Uncapped | Unclassified |
+| --- | --- | --- | --- |
+| Vertical sync 0x00A879CF | On (0x47814940) | Off (0x08416747) | not written |
+| Max frame rate 0x10835002 | min(floor(R x 3600 / (R + 3600)), R - 3): 57 at 60 Hz, 138 at 144, 156 at 164, 157 at 165, 225 at 240, 327 at 360; none under 50 Hz | 0 | not written |
+| Low latency mode 0x0005F543 | 1 | 1 | not written |
+| Ultra low latency 0x10835000 | 0 | 0 | not written |
+| Maximum pre-rendered frames 0x007BA09E | 1 | 1 | not written |
+
+NVIDIA says Reflex and Ultra cap the frame rate when V-Sync is on (System Latency Optimization Guide, nvidia.com/en-us/geforce/guides/system-latency-optimization-guide/), so the cap is the price of the synced recipe and uncapped games get V-Sync off. Ultra is never written per game. The cap formula is a community estimate of Reflex's value (BBF); NVIDIA publishes none. Above the screen's refresh an uncapped game tears.
+
+Who writes it:
+
+- A game with Optimize: the values are part of its NVIDIA group (`GameSettings.For`, `GameSettings.Nvidia.cs`), applied and put back with it.
+- Uncapped games, with or without Optimize: `Services/GameSyncProfiles.cs` writes their program's profile when the global profile is applied, at Exo's start for games installed since, and before a game Exo launches (only a game it has not written yet, so a change made in NVIDIA's own panel stays until the next Use). It keeps each value it replaced in `gpu-sync-games.json`; Undo of the global profile puts back what is still Exo's and hands the earliest value to a game's Optimize record where that owns the setting. A game whose anti-cheat cannot be read is written only if it is on the list.
+- VALORANT: only the five ids above, through the driver, for `VALORANT-Win64-Shipping.exe`. No file under Riot's folders is opened for writing and Vanguard is not touched. Other Riot games, and any other game with Vanguard, are not written. Optimize and Graphics features still refuse every Riot game.
+
+Frame generation changes the synced recipe (`FrameGenKind`): with FSR frame generation (OptiScaler) V-Sync is off and the cap 0, as AMD's frame-interpolation swapchain guide asks (V-Sync off, render rate slightly below half the output; its RX 9000 requirement applies to the 4.0.0 machine-learning swapchain only, not 3.1.7) and as AFMF asks; with a DLSS Frame Generation mod or Smooth Motion, Exo writes neither V-Sync nor a cap. A game profile that turns on Dynamic Multi Frame Generation (CONTROL Resonant on RTX 40 and 50) gets neither while the driver is older than 616.64 or unknown, and the normal class values from 616.64 on: NVIDIA's article says Dynamic mode was not compatible with frame rate limiters and V-Sync, and that driver 616.64 with Streamline 2.14 added both (nvidia.com/en-us/geforce/news/nba-2k27-dlss-5-3d-guided-neural-rendering-geforce-game-ready-driver/). Exo cannot read the game's Streamline version. Frame generation put into a game that already holds the synced values takes them out. Frame generation the player turns on in a game's own menu is not seen. OptiScaler gets no frame cap from Exo.
+
+AMD and Intel: the per-game classes write nothing there yet. Exo's ADLX calls set global values only, and its IGCL calls have no V-Sync setting, so FreeSync and Adaptive Sync stay on globally, AMD's Wait for Vertical Refresh stays "each game's own", and Exo writes no cap. Per-program V-Sync for synced and uncapped games on those cards is not built.
+
+## Moving from earlier versions
+
+As Exo starts (`Services/SyncMigration.cs`), each step once, retried at the next start while it fails, one log line per item. A value that is no longer what Exo wrote is the player's and stays.
+
+| What an earlier Exo left | What happens |
+| --- | --- |
+| G-SYNC off in the global profile | On a variable refresh screen, the new values are written if all four still hold Exo's 0; otherwise they stay. Once (`policy` in `gpu-profile.json`). A player who turned G-SYNC off with the same values Exo wrote cannot be told apart. |
+| The older G-SYNC profile's V-Sync and cap | Left as the driver has them when a value is set. Only an empty value is cleared. |
+| FreeSync or Adaptive Sync off | On again where still off, once |
+| Frame cap lines in game files | Back to what the line held |
+| Wuthering Waves' 120 fps lines | Back to what Exo's backup holds |
+| Ultra low latency from Graphics features | The game's values from before |
+| A driver cap copied into OptiScaler | The game's profile value from before; the ini to `auto` |
+| Radeon Chill caps, Intel per-game frame limits | Forgotten. An Intel limit is turned off only while a live read still matches the cap Exo saved. A changed or unreadable limit stays, and an unreadable one stays in the record. |
 
 | Series | DLSS SR preset | DLSS RR preset | DLSS FG preset | Overrides (newest DLL) | Model preset profile |
 | --- | --- | --- | --- | --- | --- |
@@ -30,7 +78,7 @@ Why per series (NVIDIA's DLSS SR guide 310.6 and DLSS-RR guide of June 2026, Per
 
 ## Every setting
 
-User = the RTX 3070 profile's value. "All" means every series and both variants.
+User = the RTX 3070 profile's value. "All" means every series. "VRR" means only with a variable refresh main screen; without one the setting is neither written nor reset.
 
 | Id (hex) | Setting | User | Exo | Why | Source |
 | --- | --- | --- | --- | --- | --- |
@@ -38,21 +86,21 @@ User = the RTX 3070 profile's value. "All" means every series and both variants.
 | 277041152 (0x10835000) | Ultra low latency | Off | **Off** (all) | Part of "On" (state 1, ULL 0, pre-rendered 1). | NPI, NV app values |
 | 8102046 (0x007BA09E) | Maximum pre-rendered frames | 1 | **1** (all) | Part of "On". | NV, BB14 |
 | 269553971 (0x10111133) | VR pre-rendered frames | 1 | default (1) | Same as NVIDIA's default. | NV |
-| 278196567 (0x1094F157) | G-SYNC global feature | Off | **On** G-SYNC / **Off** No G-SYNC | The switch the rest depend on. | NV, BB14 |
-| 278196727 (0x1094F1F7) | G-SYNC global mode | Off | **Full screen only** / **Off** | Borderless DX12 games and DX10/11 games under Windows 11's windowed-game optimizations already count as full screen; "and windowed" lets desktop apps start VRR (stutter, OLED/VA flicker). Blur Busters keeps Full screen globally and windowed per game. Changed from "full screen and windowed" after `display-best-settings.md`. | BB15, NV |
-| 294973784 (0x1194F158) | G-SYNC application mode | Off | **Full screen only** / **Off** | Kept in step with the global mode, as the control panel writes both. | NV |
-| 279476686 (0x10A879CE) | Variable refresh rate control | Disabled | **Enabled** / **Disabled** | The VRR path itself; disabled blocks G-SYNC even when the switches say on. | NV (default Enabled), NPI |
-| 279476687 (0x10A879CF) | G-SYNC application state | Force off | default (Allow) | Force off blocked G-SYNC in every game; Allow lets the global switch decide. | NV |
-| 279476652 (0x10A879AC) | G-SYNC application requested state | Force off | default (Allow) | Same as above. | NV |
+| 278196567 (0x1094F157) | G-SYNC global feature | Off | **On** (VRR) | The switch the rest depend on. | NV, BB14 |
+| 278196727 (0x1094F1F7) | G-SYNC global mode | Off | **Full screen only** (VRR) | Borderless DX12 games and DX10/11 games under Windows 11's windowed-game optimizations already count as full screen; "and windowed" lets desktop apps start VRR (stutter, OLED/VA flicker). Blur Busters keeps Full screen globally and windowed per game. | BB15, NV |
+| 294973784 (0x1194F158) | G-SYNC application mode | Off | default (VRR) | The driver's own value. | NV |
+| 279476686 (0x10A879CE) | Variable refresh rate control | Disabled | **Enabled** (VRR) | The VRR path itself; disabled blocks G-SYNC even when the switches say on. | NV (default Enabled), NPI |
+| 279476687 (0x10A879CF) | G-SYNC application state | Force off | default (Allow) (VRR) | Force off blocked G-SYNC in every game; Allow lets the global switch decide. | NV |
+| 279476652 (0x10A879AC) | G-SYNC application requested state | Force off | default (Allow) (VRR) | Same as above. | NV |
 | 278262127 (0x1095F16F) | VRR overlay indicator | Disabled | **Disabled** (all) | No on-screen G-SYNC badge. | NV |
-| 11041231 (0x00A879CF) | Vertical sync | Force off | **On** G-SYNC / default (game decides) No G-SYNC | With G-SYNC, driver V-Sync catches frame-time spikes over the top without added lag. Without, forcing it off made every game tear and broke pacing in games built around V-Sync; each game's own toggle now decides. | BB14 |
+| 11041231 (0x00A879CF) | Vertical sync | Force off | default (game decides) (VRR) | Forcing it on globally would cap every game at the screen; forcing it off globally would tear every game. Set per game by class (Per-game display sync). | NVIDIA latency guide |
 | 5912412 (0x005A375C) | V-Sync tear control | Standard | default (Standard) | Adaptive V-Sync tears below refresh; not wanted with either variant. | NV |
 | 270198627 (0x101AE763) | V-Sync smooth AFR | Off | default (Off) | SLI only. | NV |
-| 277041154 (0x10835002) | Max frame rate (FRL V3) | Off | **Reflex cap** G-SYNC / **Off** No G-SYNC | Keeps every frame inside the G-SYNC range; Reflex picks the same value in its games. It is the safety net: a game's own limiter or Reflex adds less lag than the driver's (up to about a frame). On a fixed screen a cap under refresh still tears and holds back frames. | BB5, BBF |
-| 277041162 (0x1083500A) | Max frame rate (control panel slider) | 0 | **Reflex cap** / default | Mirrors FRL so the control panel shows the same cap. | NPI |
-| 277041157 (0x10835005) | Background max frame rate | Off | default (Off) | Same as default. | NV |
-| 277041158 (0x10835006) | Background max frame rate (slider) | 0 | default | Same as default. | NPI |
-| 277041199 (0x1083502F) | Dynamic frame rate limiter mode | 0 | default | Same as default. | NPI |
+| 277041154 (0x10835002) | Max frame rate (FRL V3) | Off | default (no cap) (VRR) | No global cap: a competitive or unknown game must never be capped. The synced cap is per game. | BB5, BBF |
+| 277041162 (0x1083500A) | Max frame rate (control panel slider) | 0 | default (VRR) | Follows the limiter. | NPI |
+| 277041157 (0x10835005) | Background max frame rate | Off | default (Off) (VRR) | Same as default. | NV |
+| 277041158 (0x10835006) | Background max frame rate (slider) | 0 | default (VRR) | Same as default. | NPI |
+| 277041199 (0x1083502F) | Dynamic frame rate limiter mode | 0 | default (VRR) | Same as default. | NPI |
 | 6600001 (0x0064B541) | Preferred refresh rate | Highest available | **Highest available** (all) | Exclusive-full-screen games that ask for 60 Hz get the screen's real rate; no effect in borderless. | NV, NPI |
 | 6710836 (0x00666634) | Silk smoothness | Off | default (Off) | Same as default. | NPI |
 | 538927519 (0x201F619F) | OpenGL buffer-flipping mode | Disabled | default | Same as default. | NV |
@@ -169,10 +217,10 @@ While a library game runs, `MainWindow.Dlss.cs` asks the driver every 15 s (for 
 
 Exo's pick for each, and why. Revisit when new measurements appear.
 
-1. Frame cap under 100 Hz: never closer than 3 below refresh (57 at 60 Hz). Avoids V-Sync lag on frame-time spikes; nothing changes at 100 Hz and up.
+1. Synced cap: never closer than 3 below refresh (57 at 60 Hz). Avoids V-Sync lag on frame-time spikes; nothing changes at 100 Hz and up.
 2. G-SYNC full screen only (was full screen and windowed): flip-model borderless games already count as full screen, and windowed globally let desktop apps start VRR (`display-best-settings.md`). A legacy blt-model borderless game runs at fixed refresh.
-3. Low latency mode On (not Ultra) in No G-SYNC: Ultra can deliver frames late when the CPU limits; steady frames come first.
-4. V-Sync left to the game in No G-SYNC: forcing it off always tears and breaks pacing in some games.
+3. Low latency mode On, not Ultra: Ultra caps with V-Sync on, and can deliver frames late when the CPU limits.
+4. V-Sync left to the game globally: only a game Exo has classed gets it forced, on (synced) or off (uncapped).
 5. Resizable BAR: NVIDIA's per-game list; forced-on gains are synthetic and some games lose frames.
 6. DLSS presets per series, with the newest DLLs on every RTX card. Super Resolution: Recommended on RTX 40/50, K on RTX 20/30 (the user's decision; NVIDIA's timings agree). Ray Reconstruction: Recommended (F) on RTX 40/50 and F on RTX 20/30, replacing E: NVIDIA's own tables put F at the same speed or faster than E on RTX 20/30, and the 0.06-0.3 ms it adds on RTX 40/50 is within 1 fps in games for a clearly better image. Frame Generation: A everywhere (C ghosts).
 7. Smooth Motion and a forced multi-frame count are never touched: frame generation stays the player's.
@@ -196,7 +244,7 @@ ADLX settings are global per GPU (Fluid Motion Frames for every GPU), so the pro
 | Radeon Boost | Off | Lowers the resolution while you move: blurrier motion. |
 | Radeon Super Resolution | Off | Upscales every game; a game's own FSR, or the FSR override below, looks better. |
 | Radeon Image Sharpening | Off (after Super Resolution, which holds it on some GPUs) | Sharpens every game on top of the game's own sharpening, which adds halos; a game that wants more has its own slider. |
-| Enhanced Sync | Off | Long history of stutter and black screens; FreeSync with a cap is smoother. |
+| Enhanced Sync | Off | Long history of stutter and black screens. |
 | Wait for Vertical Refresh | Off, unless application specifies (AMD's default; after Enhanced Sync, which turns V-Sync off) | V-Sync stays each game's. Fluid Motion Frames needs V-Sync off. |
 | FreeSync | On, every screen whose driver reports it | No tearing and no V-Sync lag. |
 | Frame rate target | Never written | Exo sets no frame cap. One it wrote before goes back to what it held, as Exo starts or on the next apply. |
@@ -210,7 +258,7 @@ Sensors (`AmdAdlx.ReadSensors`; `NvidiaSensors.Read` on a GeForce): ADLX perform
 
 Smart Access Memory (AMD's Resizable BAR) is read only: `IADLXSystem.GetGPUTuningServices` (slot 8), `IADLXGPUTuningServices1.GetSmartAccessMemory` (18), `IADLXSmartAccessMemory.IsSupported`/`IsEnabled` (3, 4). Its `SetEnabled` is deprecated (ADLX_NOT_SUPPORTED: Resizable BAR is set in the BIOS). On a Radeon its answer decides System › This PC's Resizable BAR row, over Direct3D 12's upload heaps; when ADLX can't say, Direct3D 12's answer stays.
 
-To check on a Radeon: each `Set` returns ADLX_OK without admin rights and shows in AMD Software; the values survive an AMD Software restart; FreeSync's `SetEnabled` reads back at once (it may switch the screen's mode); the FSR override shows in AMD Software and in a signed FSR 3.1 game's FSR overlay; Anti-Lag is on in a game started outside Exo (Alt+R overlay); Fluid Motion Frames switched before launch generates frames with AMD Software running and none with it closed; the ADLX display names match Windows' names for the main screen (else the cap stays off); Image Sharpening and Wait for Vertical Refresh read back what was set and show in AMD Software; Smart Access Memory's IsEnabled matches AMD Software's and Direct3D 12's answer.
+To check on a Radeon: each `Set` returns ADLX_OK without admin rights and shows in AMD Software; the values survive an AMD Software restart; FreeSync's `SetEnabled` reads back at once (it may switch the screen's mode); the FSR override shows in AMD Software and in a signed FSR 3.1 game's FSR overlay; Anti-Lag is on in a game started outside Exo (Alt+R overlay); Fluid Motion Frames switched before launch generates frames with AMD Software running and none with it closed; the ADLX display names match Windows' names for the main screen (else the page shows no variable refresh); Image Sharpening and Wait for Vertical Refresh read back what was set and show in AMD Software; Smart Access Memory's IsEnabled matches AMD Software's and Direct3D 12's answer.
 
 ## Intel
 
@@ -230,4 +278,4 @@ The main Intel GPU is the first discrete one (`ctlGetDeviceProperties`, not CTL_
 
 Left alone: frame pacing, flip modes, anisotropic filtering, CMAA, MSAA and texture filtering (each game's own), Intel's game profiles, and `CTL_3D_FEATURE_FRAME_GENERATION_CONTROL` (20), whose value the header doesn't document.
 
-To check on an Intel GPU (Arc A and B, and an Iris Xe or Core Ultra iGPU): `ctlGetSupported3DCapabilities` lists the seven features with the value types Exo handles (Endurance Gaming and Adaptive Sync custom, low latency and frame generation enum, frame limit int, prebuilt shaders bool); each set returns CTL_RESULT_SUCCESS without admin rights and shows in Intel Graphics Software; the values survive a driver update; On with boost is offered on that GPU; the frame generation override switched before launch takes in an XeSS frame generation game and is put back after; the main screen's Windows target id matches IGCL's encoder id (else the cap stays off); on an Arc card beside Intel graphics, the Arc card is the one written.
+To check on an Intel GPU (Arc A and B, and an Iris Xe or Core Ultra iGPU): `ctlGetSupported3DCapabilities` lists the seven features with the value types Exo handles (Endurance Gaming and Adaptive Sync custom, low latency and frame generation enum, frame limit int, prebuilt shaders bool); each set returns CTL_RESULT_SUCCESS without admin rights and shows in Intel Graphics Software; the values survive a driver update; On with boost is offered on that GPU; the frame generation override switched before launch takes in an XeSS frame generation game and is put back after; the main screen's Windows target id matches IGCL's encoder id (else the page shows no variable refresh); on an Arc card beside Intel graphics, the Arc card is the one written.

@@ -76,7 +76,8 @@ internal static partial class GameSettings
         new(HellIsUsId, "Hell is Us", Path.Combine(HellIsUsConfig, "GameUserSettings.ini"), file => HellIsUsGroups(pc, frameGeneration, file),
             ["HellIsUs-Win64-Shipping", "HellIsUs"], Format: ParseHellIsUs,
             Program: game => string.IsNullOrEmpty(game.Path) ? null : Path.Combine(HellIsUsBinaries(game.Path), HellIsUsProgramName),
-            WindowMode: pc.Fullscreen ? Fullscreen : Borderless, WindowLines: UnrealWindowLines);
+            WindowMode: pc.Fullscreen ? Fullscreen : Borderless, WindowLines: UnrealWindowLines,
+            FrameGen: frameGeneration ? FrameGenKind.Other : FrameGenKind.None);
 
     internal static IReadOnlyList<Group> HellIsUsGroups(Pc pc, bool frameGeneration, SettingsFile file)
     {

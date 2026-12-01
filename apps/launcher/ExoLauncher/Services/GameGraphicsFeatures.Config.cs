@@ -177,10 +177,8 @@ internal static partial class GameGraphicsFeatures
 
         if (features.Contains(FeatureHiddenSettings))
         {
-            dbPairs["CustomFrameRate"] = "3";
             dbPairs["AnisoLevel"] = "4";
             dbPairs["ImageDetail"] = "3";
-            gusPairs["FrameRateLimit"] = "120.000000";
             gusPairs["FramePace"] = "0";
             gusPairs["sg.ResolutionQuality"] = "100.000000";
             engineVars.Add(("r.MaxAnisotropy", "16"));
@@ -273,9 +271,6 @@ internal static partial class GameGraphicsFeatures
             return null;
         }
     }
-
-    internal static bool IsWuWa120FpsEnabledOnDisk(string? dbPath) =>
-        ReadWuWaLocalStorageValue(dbPath, "CustomFrameRate") is "3" or "120";
 
     internal static bool IsWuWaRtEnabledOnDisk(string? dbPath) =>
         int.TryParse(ReadWuWaLocalStorageValue(dbPath, "RayTracing"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var rt) && rt > 0;

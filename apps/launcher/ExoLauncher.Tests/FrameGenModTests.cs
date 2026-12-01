@@ -239,10 +239,14 @@ public sealed partial class FrameGenModTests : IDisposable
     internal sealed class FakeDriver(uint? global, uint? gameOwn = null) : IFrameGenDriver
     {
         public uint? Global { get; set; } = global;
-        public uint? Game { get; private set; } = gameOwn;
+        public uint? Game { get; set; } = gameOwn;
         public List<uint?> Sets { get; } = [];
-        public uint? GlobalCap() => Global;
-        public uint? GameCap(GameEntry game, string exe) => Game;
+
+        public bool TryGameCap(GameEntry game, string exe, out uint? fps)
+        {
+            fps = Game;
+            return true;
+        }
 
         public bool SetGameCap(GameEntry game, string exe, uint? fps, out uint? before, out string? profile)
         {
@@ -1950,7 +1954,7 @@ public sealed partial class FrameGenModTests : IDisposable
     }
 
     [Fact]
-    public async Task TheDriversFrameCapMovesIntoOptiScalerAndBack()
+    public async Task TheDriversFrameCapStaysWhereItIsAndIsNeverCopiedIntoOptiScaler()
     {
         UnrealGame();
         var driver = new FakeDriver(global: 138, gameOwn: null);
@@ -1958,14 +1962,40 @@ public sealed partial class FrameGenModTests : IDisposable
 
         Assert.True((await On(service, "NVIDIA GeForce GTX 1660 SUPER")).Ok);
 
-        Assert.Contains("FramerateLimit=138", Text(UnrealProgram + @"\OptiScaler.ini"));
-        Assert.Equal(new uint?[] { 0 }, driver.Sets);
+        Assert.DoesNotContain("FramerateLimit", Text(UnrealProgram + @"\OptiScaler.ini"));
         driver.Global = 141;
         service.FrameGenAtLaunch(_game, "NVIDIA GeForce GTX 1660 SUPER");
-        Assert.Contains("FramerateLimit=141", Text(UnrealProgram + @"\OptiScaler.ini"));
+        Assert.DoesNotContain("FramerateLimit", Text(UnrealProgram + @"\OptiScaler.ini"));
         Assert.True(service.FrameGenOff(_game).Ok);
         Assert.Null(driver.Game);
-        Assert.Equal(new uint?[] { 0, null }, driver.Sets);
+        Assert.Empty(driver.Sets);
+    }
+
+    [Theory]
+    [InlineData(0u, "138")]
+    [InlineData(0u, "138.000000")]
+    [InlineData(90u, "90")]
+    public async Task ACopiedCapFromBeforeGoesBackOnceAndAChangedOneStays(uint held, string limit)
+    {
+        UnrealGame();
+        var driver = new FakeDriver(global: 138, gameOwn: held);
+        var service = Service(driver);
+        Assert.True((await On(service, "NVIDIA GeForce GTX 1660 SUPER")).Ok);
+        var program = Path.Combine(_root, UnrealProgram);
+        var ini = Path.Combine(program, "OptiScaler.ini");
+        File.WriteAllText(ini, SetIniValue(File.ReadAllText(ini), "Framerate", "FramerateLimit", limit));
+        var manifest = Path.Combine(program, FrameGenManifestName);
+        var record = JsonNode.Parse(File.ReadAllText(manifest))!;
+        record["Cap"] = new JsonObject { ["Fps"] = 138, ["Before"] = 120, ["Profile"] = "Game" };
+        File.WriteAllText(manifest, record.ToJsonString());
+
+        Assert.False(service.RetireDriverCaps([_game], _ => true));
+        Assert.True(service.RetireDriverCaps([_game], _ => false));
+        Assert.True(service.RetireDriverCaps([_game], _ => false));
+
+        Assert.Contains(held == 0 ? "FramerateLimit=auto" : "FramerateLimit=90", File.ReadAllText(ini));
+        Assert.Equal(held == 0 ? new uint?[] { 120 } : [], driver.Sets);
+        Assert.Null(ReadFrameGenManifest(program)!.Cap);
     }
 
     [Fact]
@@ -2163,7 +2193,7 @@ public sealed partial class FrameGenModTests : IDisposable
         Assert.Equal(
             "; -------\r\n[FrameGen]\r\n; Enables Frame Generation\r\nEnabled=auto\r\n\r\n; dlssg - DLSSG\r\nFGInput=dlssg\r\nFGOutput=fsrfg\r\n\r\n[Framerate]\r\n; float\r\nFramerateLimit=138\r\n\r\n[Libraries]\r\nOptiDllPath=OptiScaler\r\n",
             text);
-        Assert.Equal("[FrameGen]\r\nEnabled=true\r\nFGInput=nukems\r\nFGOutput=nukems\r\n\r\n[Libraries]\r\nOptiDllPath=OptiScaler\r\n\r\n[Log]\r\nLogToFile=true\r\nLogLevel=2\r\n", FrameGenIniText("nukems", null));
+        Assert.Equal("[FrameGen]\r\nEnabled=true\r\nFGInput=nukems\r\nFGOutput=nukems\r\n\r\n[Libraries]\r\nOptiDllPath=OptiScaler\r\n\r\n[Log]\r\nLogToFile=true\r\nLogLevel=2\r\n", FrameGenIniText("nukems"));
     }
 
     [Fact]

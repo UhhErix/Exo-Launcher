@@ -303,15 +303,6 @@ internal static unsafe partial class IntelIgcl
         return status == Success ? Get(session, device, feature, valueType, key) : null;
     }
 
-    internal static (bool Supported, bool PerApp, int Min, int Max) FrameLimitCapability() =>
-        WithSession<(bool, bool, int, int)>("frame limit cap", session =>
-        {
-            var (device, _, _) = session.Main();
-            if (Capabilities(session, device) is not { } features) return default;
-            if (!features.TryGetValue(FeatureFrameLimit, out var f)) return default;
-            return (true, f.PerApp, f.Min, f.Max);
-        });
-
     internal static int? ReadPerAppFrameLimit(string exeName)
     {
         if (string.IsNullOrWhiteSpace(exeName)) return null;
