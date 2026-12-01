@@ -55,6 +55,7 @@ pub enum NoticeActionKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoticeActionSpec {
     pub label: String,
+    pub primary: bool,
     pub danger: bool,
     pub busy: bool,
     pub confirm: Option<String>,
@@ -175,6 +176,7 @@ pub fn register_events(reg: &mut EventRegistry) {
             sticky: Some(true),
             action: Some(NoticeActionSpec {
                 label: "Repair anti-cheat".into(),
+                primary: false,
                 danger: false,
                 busy: false,
                 confirm: None,
@@ -467,6 +469,7 @@ impl AppState {
                 sticky: Some(true),
                 action: Some(NoticeActionSpec {
                     label: "Play offline".into(),
+                    primary: false,
                     danger: false,
                     busy: false,
                     confirm: Some("Restart Steam offline?".into()),

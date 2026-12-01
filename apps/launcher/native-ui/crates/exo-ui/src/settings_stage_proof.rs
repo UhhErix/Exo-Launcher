@@ -526,6 +526,7 @@ fn toasts() -> AppState {
         sticky: Some(true),
         action: Some(NoticeActionSpec {
             label: "Retry".into(),
+            primary: false,
             danger: false,
             busy: false,
             confirm: None,
@@ -560,6 +561,7 @@ fn long_notices() -> AppState {
         sticky: Some(true),
         action: Some(NoticeActionSpec {
             label: "Play offline".into(),
+            primary: false,
             danger: false,
             busy: false,
             confirm: Some("Restart Steam offline?".into()),
