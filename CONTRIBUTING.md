@@ -24,7 +24,7 @@ Everything is under [apps/launcher](apps/launcher).
 | `ExoLauncher.Tests/` | xUnit tests for the host's pure logic |
 | `cloud/`, `relay/` | Exo's own Cloudflare Workers: account, covers, reports, updates and the relay |
 | `setup/`, `voice/` | The installer and the voice libraries (C++) |
-| `tools/` | The end-to-end suite (`tools/e2e`), release and maintenance scripts |
+| `tools/` | The one-shot build (`tools/Build-Exo.ps1`), release and maintenance scripts |
 | `docs/` | Help pages for users; developer detail is in `docs/architecture/` |
 
 Read the page you need: [ARCHITECTURE.md](apps/launcher/ARCHITECTURE.md) for the shape, [CONTEXT.md](apps/launcher/CONTEXT.md) for the words Exo uses, [DESIGN.md](apps/launcher/DESIGN.md) for the look. The [Rooms roadmap](ROADMAP.md) says what each Room has today.
@@ -52,8 +52,7 @@ Launcher CI (`.github/workflows/launcher-ci.yml`) runs the UI check and the .NET
 | `mouse/` | `npm run check` and `npm run build`, in `mouse/` |
 | The host or `ExoLauncher.SteamIpc/` | `dotnet build ExoLauncher.sln -c Release -p:Platform=x64`, then `dotnet test --project ExoLauncher.Tests -c Release -p:Platform=x64` |
 | A Worker in `cloud/` or `relay/` | `npm ci`, then `npm test`, in that folder |
-| `tools/e2e/` | `node --test tools/e2e/lib/*.test.mjs` |
-| Anything you can see in the app | `node tools/e2e/run.mjs --changed` on the installed app ([tools/e2e/README.md](apps/launcher/tools/e2e/README.md)) |
+| Anything you can see in the app | `cargo test --workspace --locked` in `native-ui/` (rendered Runtime and proof tests), then `pwsh -File tools/Build-Exo.ps1 -Mode ship -Swap` to put the build into the installed app; look at the room on screen and read `%LOCALAPPDATA%\ExoLauncher\logs\app.log` (AGENTS.md › Ship) |
 
 When a check fails, fix the code, not the check. An exception goes in the check's own config, with the reason beside it. AGENTS.md lists every rule the checks enforce.
 

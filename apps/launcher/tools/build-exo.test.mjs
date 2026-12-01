@@ -54,10 +54,6 @@ test('rejects invalid flag combinations cleanly', () => {
   const noR2rRelease = runBuildExo(['-Mode', 'release', '-NoR2R', '-DryRun'])
   assert.notEqual(noR2rRelease.status, 0)
   assert.match(noR2rRelease.stderr + noR2rRelease.stdout, /-NoR2R cannot be used with -Mode release/)
-
-  const e2eNoSwap = runBuildExo(['-E2E', '-DryRun'])
-  assert.notEqual(e2eNoSwap.status, 0)
-  assert.match(e2eNoSwap.stderr + e2eNoSwap.stdout, /-E2E requires -Swap/)
 })
 
 test('setup/build.ps1 -JoinOnly concatenates shell + engine + trailer without rebuilding', () => {

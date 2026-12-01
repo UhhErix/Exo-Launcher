@@ -9,7 +9,6 @@ param(
     [switch]$AllGates,
     [switch]$Swap,
     [switch]$Smoke,
-    [switch]$E2E,
     [switch]$IncludeAddons,
     [switch]$Pr,
     [string]$PrTitle,
@@ -48,11 +47,8 @@ if ($Mode -eq 'release') {
     $Verify = $true
     $Smoke = $true
 }
-if ($Swap -or $E2E -or $Pr) {
+if ($Swap -or $Pr) {
     $Smoke = $true
-}
-if ($E2E -and -not $Swap) {
-    throw '-E2E requires -Swap so E2E tests the newly swapped installed app.'
 }
 
 if ([string]::IsNullOrWhiteSpace($CacheDir)) {
@@ -1188,9 +1184,6 @@ if ($Verify) {
         Env = @{}
     })
     $toolsTests = @('tools/exo.test.mjs')
-    if ([IO.File]::Exists((Join-Path $repo 'tools\e2e\lib\affected.test.mjs'))) {
-        $toolsTests += 'tools/e2e/lib/affected.test.mjs'
-    }
     if ([IO.File]::Exists((Join-Path $repo 'tools\build-exo.test.mjs'))) {
         $toolsTests += 'tools/build-exo.test.mjs'
     }
@@ -1307,17 +1300,6 @@ if ($Swap) {
     & $pwshExe -NoProfile -File (Join-Path $repo 'tools\swap-dev.ps1')
     if ($LASTEXITCODE) { throw "swap-dev.ps1 failed ($LASTEXITCODE)." }
     $report.swapped = $true
-}
-
-if ($E2E) {
-    Write-Host 'Running live E2E verification...' -ForegroundColor Cyan
-    Push-Location $repo
-    try {
-        & node tools\e2e\run.mjs
-        if ($LASTEXITCODE) { throw "E2E suite failed ($LASTEXITCODE)." }
-    } finally {
-        Pop-Location
-    }
 }
 
 if ($Pr) {

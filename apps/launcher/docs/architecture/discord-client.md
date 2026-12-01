@@ -41,7 +41,7 @@ Exo's own views on top of this client (Play: Games, Party, Clips; Home's Lobby) 
 
 ## Checked
 
-- The E2E `discord` suite (`tools/e2e/suites/discord.mjs`, test place only) checks sign-in, the test channel, a message sent, reacted to and deleted, invite links, server pages, settings and profiles. xUnit covers Party's `prep` section and a shared clip's rules (`FriendPrepTests`, `ClipShareTests`), the cache, notifications, gateway limits, voice and Go Live logic (`ExoLauncher.Tests/Discord*Tests.cs`, `GoLiveTests`, `Voice*Tests`). Calls are tried by hand in the test place.
+- xUnit covers Party's `prep` section and a shared clip's rules (`FriendPrepTests`, `ClipShareTests`), the cache, notifications, gateway limits, voice and Go Live logic (`ExoLauncher.Tests/Discord*Tests.cs`, `GoLiveTests`, `Voice*Tests`). Sign-in, the test channel, sending, reacting to and deleting a message, invite links, server pages, settings, profiles and calls are tried by hand in the test place.
 
 ## Not built yet
 
