@@ -15,7 +15,7 @@ How a value is written: a number is set in the global profile; **default** remov
 | Max frame rate | Driver default (no cap) | Left as it is |
 | Low latency mode | On (or the stored choice) | On (or the stored choice) |
 
-The stored choice `NvidiaGsync = false` (the bridge's `vrr` parameter) counts as no variable refresh screen: Exo then leaves G-SYNC as the driver has it. The native UI does not send it. The low-frame-rate value in System tuning (`vrrFrameSplitBehavior`) is offered exactly when this profile leaves G-SYNC on (`GpuProfile.VrrStaysOn`). "Variable refresh" is the driver's own answer (`NvAPI_DISP_GetMonitorCapabilities`, `NvAPI_Disp_GetVRRInfo`); Exo reads no range in Hz.
+The stored choice `NvidiaGsync = false` (the bridge's `vrr` parameter) counts as no variable refresh screen: Exo then leaves G-SYNC as the driver has it. That holds for the global profile and the automatic writer; a game's Optimize asks only whether the screen can run variable refresh. The native UI does not send it. The low-frame-rate value in System tuning (`vrrFrameSplitBehavior`) is offered exactly when this profile leaves G-SYNC on (`GpuProfile.VrrStaysOn`). "Variable refresh" is the driver's own answer (`NvAPI_DISP_GetMonitorCapabilities`, `NvAPI_Disp_GetVRRInfo`); Exo reads no range in Hz.
 
 ## Per-game display sync
 
@@ -27,7 +27,7 @@ Each game has one class (`Services/SyncPolicy.cs`, a pure function):
 4. Else synced when Exo has a researched Optimize profile for it (the generic Unreal HDR profile does not count).
 5. Else unclassified: no per-game sync value and no cap.
 
-R is the main screen's highest refresh rate, rounded down. Without a variable refresh screen no class writes anything.
+R is the main screen's highest refresh rate, rounded down, whichever screen the game runs on. Without a variable refresh screen no class writes anything. A game optimized by an earlier version can keep reading Applied without these values until Optimize is pressed again.
 
 | Per-game setting | Synced | Uncapped | Unclassified |
 | --- | --- | --- | --- |
