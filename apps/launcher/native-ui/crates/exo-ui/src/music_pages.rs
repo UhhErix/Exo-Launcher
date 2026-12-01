@@ -1743,6 +1743,7 @@ fn page_pills(
                 Btn::quiet("music-page-save", "Follow")
                     .icon(icon_heart_outline(16.0, FG))
                     .checked_icon(exo_kit::icon_heart(16.0, FG))
+                    .selected_look()
                     .checked(saved)
                     .on_press(toggle),
             );
@@ -1766,6 +1767,7 @@ fn page_pills(
             pills.push(
                 IconBtn::quiet("music-page-save", name, off)
                     .checked_icon(on)
+                    .selected_look()
                     .checked(saved)
                     .on_press(toggle),
             );
@@ -2891,6 +2893,7 @@ pub(crate) fn track_row_full(s: &AppState, a: TrackRowArgs<'_>) -> El {
             icon_heart_outline(16.0, quiet),
         )
         .checked_icon(exo_kit::icon_heart(16.0, quiet))
+        .selected_look()
         .checked(liked_now)
         .on_press(move |s: &mut AppState| {
             toggle_track_like(s, &like_uri, &like_uid, liked_now, liked_page)

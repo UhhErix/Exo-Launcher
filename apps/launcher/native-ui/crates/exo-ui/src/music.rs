@@ -1631,7 +1631,7 @@ fn transport_button(
         .ground(control_ground(ground))
         .disabled(reason.is_some());
     if let Some(on) = checked {
-        button = button.checked(on);
+        button = button.selected_look().checked(on);
     }
     let node = button.on_press(on_press);
     match reason {
@@ -1852,6 +1852,7 @@ fn bar_word(
     Btn::quiet(key, label)
         .icon(icons.0)
         .checked_icon(icons.1)
+        .selected_look()
         .checked(checked)
         .ground(control_ground(ground))
         .on_press(on_press)
@@ -2194,7 +2195,7 @@ fn transport_bar(s: &AppState, f: Frame) -> El {
         .ground(control_ground(ground))
         .expanded(more_open);
     if more_active {
-        more = more.checked(true);
+        more = more.selected_look().checked(true);
     }
     right = right.child(more.on_press(|s: &mut AppState| {
         s.media.music_menu = match s.media.music_menu {
@@ -2210,6 +2211,7 @@ fn transport_bar(s: &AppState, f: Frame) -> El {
                 icon_fullscreen(16.0, FG),
             )
             .ground(control_ground(ground))
+            .selected_look()
             .checked(s.media.music_immersion)
             .on_press_tx(|s: &mut AppState, tx| open_music_immersion(s, tx, "music-immersion"))
             .help(tip(s, "Immersive view", Shortcut::Immersive)),
@@ -3056,7 +3058,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         .checked_icon(icon_volume_mute_filled(16.0, FG))
         .size_px(MINI_BTN);
     if full {
-        mute_btn = mute_btn.checked(muted);
+        mute_btn = mute_btn.selected_look().checked(muted);
     } else {
         mute_btn = mute_btn.expanded(s.chrome.mini_volume_open);
     }
