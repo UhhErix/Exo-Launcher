@@ -146,8 +146,8 @@ internal sealed unsafe partial class PresentTrace : IDisposable, IFrameTrace
     internal const int ForOverlay = 1, ForRecorder = 2;
 
     /// <summary>
-    /// Starts or stops what is sent for one of the two things that read it: on while the game is in front, nothing at all
-    /// otherwise. What is sent runs while either wants it and stops when neither does. Called on every look; only a change costs.
+    /// Starts or stops what is sent for one of the two things that read it: on while the overlay follows a running game or the
+    /// recorder's game is in front, nothing at all otherwise. What is sent runs while either wants it and stops when neither does. Called on every look; only a change costs.
     /// </summary>
     public void Run(int who, bool on)
     {
@@ -156,6 +156,7 @@ internal sealed unsafe partial class PresentTrace : IDisposable, IFrameTrace
             var wanted = on ? _wanted | who : _wanted & ~who;
             if (wanted == _wanted || _session == 0) return;
             var was = _wanted != 0;
+            if (was && (wanted & ~_wanted & ForRecorder) != 0) _slots.SkipDrained();
             _wanted = wanted;
             if (wanted != 0 && !was)
             {
