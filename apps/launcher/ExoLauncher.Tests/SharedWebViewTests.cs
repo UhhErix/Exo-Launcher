@@ -20,6 +20,16 @@ public sealed class SharedWebViewTests
     }
 
     [Fact]
+    public void EdgeNeverListsExosPagesAsAltTabTabs()
+    {
+        var disabled = WebViewHostProfile.AdditionalBrowserArguments(null, null, null)
+            .Split(' ')
+            .Single(arg => arg.StartsWith("--disable-features=", StringComparison.Ordinal))["--disable-features=".Length..]
+            .Split(',');
+        Assert.Contains("msWindowTabManagerPublic", disabled);
+    }
+
+    [Fact]
     public void AJointTestRunPutsThePortFirstAndStillJoins()
     {
         var withPort = WebViewHostProfile.AdditionalBrowserArguments("--remote-debugging-port=9333", null, null);
