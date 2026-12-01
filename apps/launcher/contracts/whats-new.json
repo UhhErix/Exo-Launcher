@@ -38,7 +38,7 @@
         "detail": "The frame counter stays on the screen the game is using, and achievement banners show the whole message."
       },
       {
-        "icon": "Record",
+        "icon": "ThisPc",
         "title": "Alt+Tab stays clear",
         "detail": "Achievement pop-ups and Exo's other web pages no longer show up in Alt+Tab."
       },
