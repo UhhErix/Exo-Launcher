@@ -623,7 +623,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
             below,
         ]));
     }
-    if s.logo_image(&game, scale)
+    if s.logo_image(&game, scale, s.current_cache_room())
         .filter(|img| img.is_ready() && img.error().is_none())
         .is_none()
     {

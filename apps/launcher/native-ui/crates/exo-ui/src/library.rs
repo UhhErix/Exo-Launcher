@@ -968,7 +968,7 @@ fn home_readings(s: &AppState, game: &Game, scale: f32, bottom: f32) -> Vec<Read
     );
     let mut readings = vec![Reading::text([PAGE_X, meta_top, meta_width(&groups), line])];
     let logo = s
-        .logo_image(game, scale)
+        .logo_image(game, scale, s.current_cache_room())
         .filter(|img| img.is_ready() && img.error().is_none());
     if logo.is_none() {
         let (w, h) = rune::text::measure(&game.title, &[], type_display(), Some(TITLE_MAX_W));
