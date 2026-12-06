@@ -1183,10 +1183,11 @@ fn rail_slot(key: String, selected: bool, unread: bool, sc: f32, tile: El) -> El
     } else {
         0.0
     };
-    let slot = el().w(RAIL_PAD_X * sc).h(RAIL_FACE * sc).center_y();
+    let slot = el().w(RAIL_PAD_X * sc).h(RAIL_FACE * sc);
     let slot = if h > 0.0 {
         slot.child(
             el().key("rail-indicator")
+                .absolute(0.0, (RAIL_FACE - h) * 0.5 * sc)
                 .w(discord_look::RAIL_PILL_W)
                 .h(h * sc)
                 .radius(RADIUS_PILL)
@@ -5167,7 +5168,7 @@ fn member_row(s: &AppState, gid: &str, m: &exo_rpc::DiscordMember, sc: f32, scal
     )
 }
 
-fn compact_window(s: &AppState, _sc: f32) -> bool {
+pub(crate) fn compact_window(s: &AppState, _sc: f32) -> bool {
     if s.chrome.top_bar_width > 1.0 {
         return s.chrome.top_bar_width < discord_look::COMPACT_W;
     }
@@ -5178,6 +5179,10 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
     if !s.discord.show_members || compact_window(s, sc) {
         return None;
     }
+    members_panel(s, sc, scale)
+}
+
+fn members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
     let people_w = DM_PROFILE_W;
     match s.discord.place {
         DiscordPlace::Servers => {
@@ -5877,6 +5882,31 @@ fn main_frame(header: Option<El>, main: El, side: Option<El>) -> El {
         })
 }
 
+fn compact_members_overlay(s: &AppState, sc: f32, scale: f32) -> Option<El> {
+    if !compact_window(s, sc)
+        || !s.discord.members_overlay
+        || s.discord.inbox_open
+        || s.discord.place == DiscordPlace::Home
+        || crate::discord_chat::chat_drawer_panel(s, scale).is_some()
+    {
+        return None;
+    }
+    Some(
+        row()
+            .key("dc-members-overlay")
+            .pin(None, Some(0.0), Some(0.0), Some(0.0))
+            .w(MEMBERS_W + 1.0)
+            .fill(discord_look::page())
+            .child(
+                el().w(1.0)
+                    .h_full()
+                    .fill(discord_look::divider())
+                    .a11y_hidden(),
+            )
+            .child(members_panel(s, sc, scale)?.h_full()),
+    )
+}
+
 fn side_frame(panel: El, top: f32) -> El {
     row()
         .key("dc-side")
@@ -5931,17 +5961,21 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 Some(header),
                 pane,
                 side.map(|p| side_frame(p, 0.0)),
-            ));
+            ))
+            .children(compact_members_overlay(s, sc, scale));
     } else if s.discord.place == DiscordPlace::Messages {
         let (header, pane) = channel_or_dm_stage(s, sc, scale);
         let side = side.or_else(|| {
             discord_chat::chat_drawer_panel(s, scale).or_else(|| right_members_panel(s, sc, scale))
         });
-        body = body.child(dm_sidebar(s, sc, scale)).child(main_frame(
-            Some(header),
-            pane,
-            side.map(|p| side_frame(p, 0.0)),
-        ));
+        body = body
+            .child(dm_sidebar(s, sc, scale))
+            .child(main_frame(
+                Some(header),
+                pane,
+                side.map(|p| side_frame(p, 0.0)),
+            ))
+            .children(compact_members_overlay(s, sc, scale));
     } else {
         let side = side.or_else(|| (!compact_window(s, sc)).then(|| active_now_column(s, scale)));
         body = body.child(dm_sidebar(s, sc, scale)).child(main_frame(
@@ -5957,7 +5991,16 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .h_full()
         .pt(TOP_BAR_H)
         .fill(discord_look::page())
-        .on_key(|s: &mut AppState, ev, _| ev.key == Key::Escape && s.close_discord_server_hover());
+        .on_key(|s: &mut AppState, ev, _| {
+            if ev.key != Key::Escape {
+                return false;
+            }
+            if s.discord.members_overlay {
+                s.discord.members_overlay = false;
+                return true;
+            }
+            s.close_discord_server_hover()
+        });
     if s.discord.settings_ext.streamer_mode {
         room_col = room_col.child(
             row()
@@ -6817,7 +6860,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn a_nineteen_twenty_window_collapses_the_member_list_and_active_now() {
         for (size, members, active_now) in [
             ((2560.0, 1440.0), true, true),
@@ -6856,6 +6898,50 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_compact_window_opens_the_member_list_over_the_chat() {
+        let mut s = demo_discord_state(true);
+        s.open_discord_guild("g-exo");
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        for frame in 0..4 {
+            rt.frame(frame as f64 / 60.0);
+            rt.settle_all();
+        }
+        assert!(
+            rt.presented("dc-members-panel").is_none(),
+            "a compact window starts without the member list"
+        );
+        Run::tap(&mut rt, "dc-hdr-members");
+        rt.frame(1.0);
+        rt.settle_all();
+        rt.frame(1.1);
+        let (panel, _) = rt
+            .presented("dc-members-panel")
+            .expect("the header toggle shows the member list");
+        let (overlay, _) = rt.presented("dc-members-overlay").expect("overlay");
+        assert!(
+            (panel[2] - super::MEMBERS_W).abs() <= 0.5,
+            "the overlay member list is {} wide",
+            panel[2]
+        );
+        assert!(
+            panel[0] + panel[2] >= 1920.0 - 8.0 && overlay[0] + overlay[2] >= 1920.0 - 8.0,
+            "the overlay sits on the right edge: {panel:?} {overlay:?}"
+        );
+        assert!(
+            rt.presented("dc-active-now").is_none(),
+            "friends still hides Active now in a compact window"
+        );
+        Run::tap(&mut rt, "dc-hdr-members");
+        rt.frame(1.2);
+        rt.settle_all();
+        rt.frame(1.3);
+        assert!(
+            rt.presented("dc-members-panel").is_none(),
+            "the toggle closes the overlay"
+        );
     }
 
     #[test]
@@ -6941,7 +7027,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn the_voice_panel_leaves_when_the_call_ends() {
         let mut s = demo_discord_state(true);
         s.open_discord_guild("g-exo");
@@ -6963,7 +7048,6 @@ mod tests {
         );
     }
 
-    #[test]
     #[test]
     fn mic_and_headset_toggle_without_device_menus() {
         let mut rt = Runtime::new(
@@ -7364,19 +7448,30 @@ mod tests {
             );
         }
         let (rail, _) = rt.presented("dc-rail").expect("rail");
-        let pill = rt
-            .instances
-            .iter()
-            .filter(|i| {
-                (i.rect[2] - super::discord_look::RAIL_PILL_W).abs() <= 0.5
-                    && (i.rect[3] - super::discord_look::RAIL_INDICATOR_SELECTED_H).abs() <= 0.5
-                    && i.rect[0] >= rail[0]
-                    && i.rect[0] <= rail[0] + super::RAIL_PAD_X
-            })
-            .count();
+        let at_left = |w: f32, h: f32| {
+            rt.instances
+                .iter()
+                .filter(|i| {
+                    (i.rect[0] - rail[0]).abs() <= 0.5
+                        && (i.rect[2] - w).abs() <= 0.5
+                        && (i.rect[3] - h).abs() <= 0.5
+                })
+                .count()
+        };
+        assert_eq!(
+            at_left(
+                super::discord_look::RAIL_PILL_W,
+                super::discord_look::RAIL_INDICATOR_SELECTED_H
+            ),
+            1,
+            "the selected server paints one 4x40 white rect on the rail's edge"
+        );
         assert!(
-            pill >= 1,
-            "the selected server draws one white pill at the rail's left edge"
+            at_left(
+                super::discord_look::RAIL_PILL_W,
+                super::discord_look::RAIL_INDICATOR_UNREAD_H
+            ) >= 1,
+            "an unread server paints its 8 px pill on the rail's edge"
         );
         let rings = rt
             .instances
@@ -9596,7 +9691,7 @@ mod tests {
             rt.frame(4.0 / 60.0);
             rt.settle_all();
             rt.frame(5.0 / 60.0);
-            let tree = rt.accessibility_tree();
+            let _tree = rt.accessibility_tree();
         }
     }
 
