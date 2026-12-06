@@ -1438,6 +1438,39 @@ fn open_game_props_tab(s: &mut AppState, tab: usize) {
 
 type SceneSetter = fn(&mut AppState);
 
+const SNAP_SETTLE_FRAMES: usize = 12;
+
+const SQUARE_ICON_URL: &str = "https://cdn.discordapp.com/icons/900/square.png?size=128";
+
+fn add_square_icon_guild(s: &mut AppState) {
+    let cache = rune::ImageCache::new(std::sync::Arc::new(|| {}));
+    let img = cache.rgba(64, 64, [0x58u8, 0x65, 0xf2, 0xff].repeat(64 * 64));
+    let _ = img.wait();
+    let canonical = exo_rpc::remote_art::canonical_cache_key(SQUARE_ICON_URL);
+    s.images.borrow_mut().insert(
+        format!("rem:{canonical}@64"),
+        Some(img),
+        crate::image_cache::CacheRoom::Discord,
+        64.0,
+        1.0,
+    );
+    s.image_cache = Some(cache);
+    if s.discord.home.guilds.iter().all(|g| g.id != "g-square") {
+        s.discord.home.guilds.push(exo_rpc::DiscordGuild {
+            id: "g-square".into(),
+            name: "Square Art".into(),
+            icon: Some(SQUARE_ICON_URL.into()),
+            ..Default::default()
+        });
+        s.discord.home.rail.push(exo_rpc::DiscordRailItem {
+            id: None,
+            name: None,
+            color: None,
+            guild_ids: vec!["g-square".into()],
+        });
+    }
+}
+
 const PARITY_SCENES: &[(&str, SceneSetter)] = &[
     ("palette", |s: &mut AppState| {
         s.switch_room(state::Room::Library);
@@ -1985,6 +2018,7 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
         if let Some(gid) = gid {
             s.open_discord_guild(&gid);
         }
+        add_square_icon_guild(s);
     }),
     ("discord-long", |s: &mut AppState| {
         s.switch_room(state::Room::Discord);
@@ -2909,7 +2943,17 @@ fn main() {
     set_process_app_user_model_id();
     let cli = split_cli_args();
     let pipe_name = cli.pipe;
-    let rune_args = cli.passthrough;
+    let mut rune_args = cli.passthrough;
+    if rune_args.iter().any(|a| a == "--snap" || a == "--tree")
+        && !rune_args.iter().any(|a| {
+            ["--at", "--frames", "--script", "--duration", "--start"]
+                .iter()
+                .any(|f| a == f || a.starts_with(&format!("{f}=")))
+        })
+    {
+        rune_args.push("--frames".into());
+        rune_args.push(SNAP_SETTLE_FRAMES.to_string());
+    }
     let target_scene = rune_args
         .windows(2)
         .find(|w| w[0] == "--scene")

@@ -1633,20 +1633,27 @@ pub fn voice_stage_view(
                 .truncate(),
         );
 
-    let head_right = row().gap(8.0).center_y().child(
-        IconBtn::plain(
-            "dc-voice-chat-toggle",
-            if chat_open {
-                "Hide channel chat"
-            } else {
-                "Show channel chat"
-            },
-            icon_chat(16.0, FG),
-        )
-        .checked_icon(exo_kit::icon_chat_filled(16.0, FG))
-        .checked(chat_open)
-        .on_press(|s: &mut AppState| s.toggle_voice_chat()),
-    );
+    let head_right = row()
+        .gap(8.0)
+        .center_y()
+        .children(in_this_voice.then(|| {
+            IconBtn::plain("dc-voice-head-diag", "Audio mixer", icon_settings(16.0, FG))
+                .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Audio))
+        }))
+        .child(
+            IconBtn::plain(
+                "dc-voice-chat-toggle",
+                if chat_open {
+                    "Hide channel chat"
+                } else {
+                    "Show channel chat"
+                },
+                icon_chat(16.0, FG),
+            )
+            .checked_icon(exo_kit::icon_chat_filled(16.0, FG))
+            .checked(chat_open)
+            .on_press(|s: &mut AppState| s.toggle_voice_chat()),
+        );
 
     let voice_head = row()
         .w_full()

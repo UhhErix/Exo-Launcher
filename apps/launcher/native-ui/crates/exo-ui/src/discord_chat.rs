@@ -5855,7 +5855,12 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
     };
     let dm = s.discord.place == crate::discord_state::DiscordPlace::Messages;
     let inbox_open = s.discord.inbox_open;
-    let members_hidden = !s.discord.show_members;
+    let compact = crate::discord::compact_window(s, 1.0);
+    let members_hidden = if compact {
+        !s.discord.members_overlay
+    } else {
+        !s.discord.show_members
+    };
     let inbox = header_tool("dc-hdr-inbox", "Inbox", icon_inbox(16.0, FG))
         .checked_icon(exo_kit::icon_inbox_filled(16.0, FG))
         .checked(inbox_open)
@@ -5908,7 +5913,7 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
                         exo_kit::icon_users_filled(16.0, FG)
                     },
                 )
-                .on_press(|s: &mut AppState| s.discord.show_members = !s.discord.show_members),
+                .on_press(|s: &mut AppState| s.toggle_discord_members()),
             )
             .child(inbox);
     }

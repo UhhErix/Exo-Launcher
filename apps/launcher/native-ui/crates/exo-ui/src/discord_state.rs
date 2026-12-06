@@ -232,6 +232,7 @@ pub struct DiscordState {
     pub collapsed_categories: HashSet<String>,
     pub expanded_folders: HashSet<String>,
     pub show_members: bool,
+    pub members_overlay: bool,
     pub status_menu_open: bool,
     pub accounts_menu_open: bool,
     pub dm_search_open: bool,
@@ -320,6 +321,7 @@ impl DiscordState {
             collapsed_categories: HashSet::new(),
             expanded_folders: HashSet::new(),
             show_members: true,
+            members_overlay: false,
             status_menu_open: false,
             accounts_menu_open: false,
             dm_search_open: false,
@@ -2061,6 +2063,7 @@ impl AppState {
             self.discord.topic_expanded_channel = None;
         }
         self.discord.active_channel_id = Some(channel_id.to_string());
+        self.discord.members_overlay = false;
         self.switch_composer_draft(prev.as_deref(), Some(channel_id));
         self.discord.chat.editing = None;
         self.discord.chat.drawer = ChatDrawer::None;
@@ -2647,6 +2650,14 @@ impl AppState {
             return true;
         }
         false
+    }
+
+    pub fn toggle_discord_members(&mut self) {
+        if crate::discord::compact_window(self, 1.0) && self.discord.place != DiscordPlace::Home {
+            self.discord.members_overlay = !self.discord.members_overlay;
+        } else {
+            self.discord.show_members = !self.discord.show_members;
+        }
     }
 
     pub fn handle_discord_presence(&mut self, ev: DiscordPresenceEvent) -> bool {

@@ -3190,11 +3190,34 @@ impl AppState {
                         && let Some(mut page) = rep.messages
                     {
                         page.reverse();
-                        s.discord.chat.messages_by_channel.insert(cid.clone(), page);
-                        s.hydrate_message_cards(&cid);
+                        s.settle_discord_jump(&cid, &mid, page);
                     }
                 },
             );
+        }
+    }
+
+    fn settle_discord_jump(
+        &mut self,
+        channel_id: &str,
+        message_id: &str,
+        page: Vec<DiscordMessage>,
+    ) {
+        let target_present = page.iter().any(|m| m.id == message_id);
+        self.discord
+            .chat
+            .messages_by_channel
+            .insert(channel_id.to_string(), page);
+        self.hydrate_message_cards(channel_id);
+        if !target_present
+            && self
+                .discord
+                .chat
+                .jump_center
+                .as_ref()
+                .is_some_and(|(cid, mid)| cid == channel_id && mid == message_id)
+        {
+            self.discord.chat.jump_center = None;
         }
     }
 
@@ -7782,6 +7805,42 @@ mod tests {
         assert!(s.tick_discord_typing(2.1, &mut tx));
         assert_eq!(s.discord.chat.highlighted_message_id, None);
         assert_eq!(s.discord.chat.highlighted_until, None);
+    }
+
+    #[test]
+    fn a_jump_whose_target_is_gone_clears_the_centre_request() {
+        let mut s = AppState::default();
+        s.status = HostStatus::Standalone;
+        s.jump_to_discord_message(Some("g-exo"), "ch-general", "m-gone");
+        assert_eq!(
+            s.discord.chat.jump_center,
+            Some(("ch-general".to_string(), "m-gone".to_string()))
+        );
+        s.settle_discord_jump(
+            "ch-general",
+            "m-gone",
+            vec![DiscordMessage {
+                id: "m-other".into(),
+                channel_id: "ch-general".into(),
+                ..Default::default()
+            }],
+        );
+        assert_eq!(s.discord.chat.jump_center, None);
+
+        s.jump_to_discord_message(Some("g-exo"), "ch-general", "m-here");
+        s.settle_discord_jump(
+            "ch-general",
+            "m-here",
+            vec![DiscordMessage {
+                id: "m-here".into(),
+                channel_id: "ch-general".into(),
+                ..Default::default()
+            }],
+        );
+        assert_eq!(
+            s.discord.chat.jump_center,
+            Some(("ch-general".to_string(), "m-here".to_string()))
+        );
     }
 
     #[test]
