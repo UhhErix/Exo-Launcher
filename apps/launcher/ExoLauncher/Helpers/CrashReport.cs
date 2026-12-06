@@ -21,12 +21,10 @@ internal enum SendOutcome
 }
 
 /// <summary>
-/// Crash reports, sent by every install (owner, 2026-11-09: essential, no switch; PRIVACY.md; cloud/reports). A report is the
-/// <see cref="Payload"/> and nothing else: the app, its version, the Windows build, an error's type and a log excerpt.
-/// The excerpt is <see cref="AppLog.ReportFor"/>'s text with more taken out here, on this PC, before anything leaves it:
-/// file paths, URLs (their hosts and queries), host and machine names, IP addresses, emails, ids and tokens. A line that
-/// still looks personal after that is replaced whole. The service refuses what this lets through
-/// (cloud/reports/src/validate.js), so the two lists match.
+/// Crash reports, sent only when the player turned them on (Settings › About › Privacy; PRIVACY.md; cloud/reports): a
+/// <see cref="Payload"/> and nothing else, scrubbed on this PC before it leaves (paths, URLs, host and machine names, IP
+/// addresses, emails, ids and tokens; a line still personal is replaced whole), and with the diagnostic switch a log
+/// excerpt. The service refuses what this lets through (cloud/reports/src/validate.js), so the two lists match.
 /// </summary>
 public static partial class CrashReport
 {
@@ -34,6 +32,12 @@ public static partial class CrashReport
     internal const int MaxExcerpt = 8192;
     internal const int MaxScrubInput = MaxExcerpt * 8;
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(2);
+
+    /// <summary>Sent only when the player turned them on (Settings › About › Privacy, AppSettings.SendCrashReports); off until wired.</summary>
+    internal static Func<bool> Consent = static () => false;
+    /// <summary>Whether a report may carry the scrubbed log lines around the error (AppSettings.SendDiagnosticLogs); off until wired.</summary>
+    internal static Func<bool> DiagnosticLogsConsent = static () => false;
+    internal static Func<IEnumerable<string>> RecentLines = AppLog.RecentLines;
 
     /// <summary>What a report holds. Nothing else is ever put in one. <see cref="InstallId"/> rides along, so Delete my data removes it.</summary>
     public sealed record Payload(string App, string Version, string OsBuild, string ErrorType, string Excerpt, string? InstallId = null);
@@ -187,6 +191,7 @@ public static partial class CrashReport
 
     public static void Submit(string kind, string what, string area = "")
     {
+        if (!Consent()) return;
         try
         {
             if (Interlocked.Exchange(ref s_submitWorkerStarted, 1) == 0)
@@ -215,8 +220,8 @@ public static partial class CrashReport
             string built;
             try
             {
-                built = AppLog.ReportFor(what.Length > 2000 ? what[..2000] : what, area, AppLog.RecentLines(), DateTime.UtcNow,
-                    version, windows, Environment.UserName, profile);
+                built = AppLog.ReportFor(what.Length > 2000 ? what[..2000] : what, area, RecentLines(), DateTime.UtcNow,
+                    version, windows, Environment.UserName, profile, withLog: DiagnosticLogsConsent());
             }
             catch (RegexMatchTimeoutException)
             {
@@ -283,7 +288,11 @@ public static partial class CrashReport
         var reserved = false;
         try
         {
-
+            if (!Consent())
+            {
+                AppLog.Info("Crash report: not sent; reports are off in Settings.");
+                return SendOutcome.Blocked;
+            }
             if (!MayLeave(HostMode.IsDisposable, HostMode.TestRun, Poster != PostBodyAsync, SmokeAllowsSends, payload.ErrorType))
             {
                 AppLog.Info("Crash report: not sent by a test instance.");

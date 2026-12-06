@@ -9,12 +9,10 @@ using ExoLauncher.Services;
 namespace ExoLauncher.Helpers;
 
 /// <summary>
-/// App telemetry for the Launcher (misc/diagnostics/SPEC.md section 5), sent to reports.getexo.app by every install: the
-/// owner decided on 2026-11-09 that app data and crash reports are essential and have no switch (PRIVACY.md says so, Settings
-/// › Privacy shows what was sent and deletes it). Events are checked against their schema (section 8.1) and scrubbed
-/// (section 3) before they are queued; a queued event waits on this PC (<c>telemetry\queue.jsonl</c>) until a batch goes
-/// out, at most every five minutes, in requests of up to 64 KB. An event carries a random install ID, never an account,
-/// a hardware ID or a name.
+/// App telemetry for the Launcher (misc/diagnostics/SPEC.md section 5), sent to reports.getexo.app only when the player
+/// turned usage data on (Settings › About › Privacy, PRIVACY.md). Events are checked against their schema (section 8.1)
+/// and scrubbed (section 3) before they queue on this PC (<c>telemetry\queue.jsonl</c>) until a batch goes out, at most
+/// every five minutes, in requests of up to 64 KB; an event carries a random install ID, never an account or a hardware ID.
 /// </summary>
 internal static partial class Telemetry
 {
@@ -62,6 +60,10 @@ internal static partial class Telemetry
     private static readonly DateTime Started = DateTime.UtcNow;
     private static Timer? _ticks;
     private static bool _perfSampled;
+    /// <summary>Sent only when the player turned usage data on (Settings › About › Privacy, AppSettings.SendUsageData); off until wired.</summary>
+    internal static Func<bool> Consent = static () => false;
+    internal static bool Enabled => Consent();
+
     /// <summary>How a batch is posted (the URL and body). A test replaces it to make a send fail.</summary>
     internal static Func<string, CancellationToken, Task<int>> Poster = (body, ct) => PostAsync(Endpoint, body, ct);
 
@@ -118,6 +120,7 @@ internal static partial class Telemetry
     /// </summary>
     internal static void Track(string name, params (string Key, object Value)[] props)
     {
+        if (!Enabled) return;
         try
         {
             if (!Schema.TryGetValue(name, out var rules)) return;
@@ -293,6 +296,7 @@ internal static partial class Telemetry
     /// </summary>
     internal static void Start()
     {
+        if (!Enabled) return;
         try
         {
             lock (Gate)
@@ -303,12 +307,24 @@ internal static partial class Telemetry
                 _perfSampled = RandomNumberGenerator.GetInt32(10) == 0;
                 _nextPerfSample = DateTime.UtcNow + PerfEvery;
             }
-            _ticks = new Timer(_ => Tick(), null, MinGap, MinGap);
+            _ticks ??= new Timer(_ => Tick(), null, MinGap, MinGap);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             AppLog.Warn($"Telemetry not started ({ex.GetType().Name}).");
         }
+    }
+
+    /// <summary>The switch changed: start the sender when it is on; stop it and drop the queue when it is off.</summary>
+    internal static void ConsentChanged()
+    {
+        if (Enabled)
+        {
+            Start();
+            return;
+        }
+        Interlocked.Exchange(ref _ticks, null)?.Dispose();
+        lock (Gate) ClearQueueLocked();
     }
 
     /// <summary>The queue saved by the last run.</summary>
@@ -377,6 +393,11 @@ internal static partial class Telemetry
     /// </summary>
     internal static async Task FlushAsync(CancellationToken ct)
     {
+        if (!Enabled)
+        {
+            lock (Gate) ClearQueueLocked();
+            return;
+        }
         try
         {
             lock (Gate) { if (DateTime.UtcNow < _nextSend) return; }
@@ -492,6 +513,7 @@ internal static partial class Telemetry
     /// <summary>app.exit (each exit), then the flush before exit.</summary>
     internal static void Exit(bool clean)
     {
+        if (!Enabled) return;
         Track("app.exit", ("session_s", (long)(DateTime.UtcNow - Started).TotalSeconds), ("clean", clean));
         FlushAtExit();
     }

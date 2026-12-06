@@ -16,16 +16,22 @@ public sealed class CrashSendTests : IDisposable
     private readonly Func<string, CancellationToken, Task<int>> _poster = CrashReport.Poster;
     private readonly Telemetry.FillRandom _random = Telemetry.RandomFill;
     private readonly Action<CrashReport.Payload> _keep = CrashReport.KeepForLater;
+    private readonly Func<bool> _consent = CrashReport.Consent;
+    private readonly Func<bool> _logsConsent = CrashReport.DiagnosticLogsConsent;
 
     public CrashSendTests()
     {
         Directory.CreateDirectory(_dir);
         Environment.SetEnvironmentVariable(PathHelper.DataDirOverrideVariable, _dir);
+        CrashReport.Consent = static () => true;
+        CrashReport.DiagnosticLogsConsent = static () => true;
         Telemetry.ForgetQueuedForTests();
     }
 
     public void Dispose()
     {
+        CrashReport.Consent = _consent;
+        CrashReport.DiagnosticLogsConsent = _logsConsent;
         CrashReport.Poster = _poster;
         CrashReport.KeepForLater = _keep;
         Telemetry.RandomFill = _random;

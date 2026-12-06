@@ -188,7 +188,8 @@ internal sealed class PendingReports
         string report;
         try
         {
-            report = AppLog.ReportFor(what, "crash", _recentLines(), _clock(), id.Version, id.Windows, id.UserName, id.Profile);
+            report = AppLog.ReportFor(what, "crash", _recentLines(), _clock(), id.Version, id.Windows, id.UserName, id.Profile,
+                withLog: CrashReport.DiagnosticLogsConsent());
         }
         catch (RegexMatchTimeoutException)
         {

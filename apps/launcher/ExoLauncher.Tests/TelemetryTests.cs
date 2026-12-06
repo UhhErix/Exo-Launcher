@@ -17,11 +17,13 @@ public sealed class TelemetryTests : IDisposable
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "exo-telemetry-" + Guid.NewGuid().ToString("N"));
     private readonly Func<string, CancellationToken, Task<int>> _poster = Telemetry.Poster;
     private readonly Telemetry.FillRandom _random = Telemetry.RandomFill;
+    private readonly Func<bool> _consent = Telemetry.Consent;
 
     public TelemetryTests()
     {
         Directory.CreateDirectory(_dir);
         Environment.SetEnvironmentVariable(PathHelper.DataDirOverrideVariable, _dir);
+        Telemetry.Consent = static () => true;
         Telemetry.ForgetQueuedForTests();
     }
 
@@ -29,6 +31,7 @@ public sealed class TelemetryTests : IDisposable
     {
         Telemetry.Poster = _poster;
         Telemetry.RandomFill = _random;
+        Telemetry.Consent = _consent;
         Environment.SetEnvironmentVariable(PathHelper.DataDirOverrideVariable, _prior);
         try { DeletionGate.DeleteDirectory(_dir, true); } catch { }
     }
