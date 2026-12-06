@@ -2,8 +2,9 @@ use exo_delta::{decode_hex, encode_hex};
 use exo_installer::payload::{read_embedded_payload, write_self_contained_installer};
 use exo_installer::shell_reg::{register_install, uninstall_clean};
 use exo_installer::swap::{
-    HealthAction, InstallRoot, mark_healthy, rollback_now, stage_and_swap,
-    watch_launch_with_rollback,
+    HealthAction, InstallRoot, StagedSwapRequest, clean_leftovers, mark_healthy,
+    read_staged_manifest, rollback_now, stage_and_swap, swap_staged_dir, user_message,
+    wait_for_pid, watch_launch_with_rollback,
 };
 use exo_installer::ui_d2d::bench_d2d_first_paint;
 use std::env;
@@ -140,6 +141,57 @@ fn main() {
             return Ok(());
         }
 
+        if has_flag(&args, "--clean") {
+            let dir = arg_val(&args, "--clean").ok_or("--clean <install-root> required")?;
+            let removed = clean_leftovers(&PathBuf::from(dir)).map_err(|e| user_message(&e))?;
+            println!("cleaned leftovers={removed}");
+            return Ok(());
+        }
+
+        if has_flag(&args, "--swap-staged") {
+            let install_root =
+                arg_val(&args, "--swap-staged").ok_or("--swap-staged <install-root> required")?;
+            let incoming =
+                PathBuf::from(arg_val(&args, "--incoming").ok_or("--incoming required")?);
+            let manifest_path = arg_val(&args, "--manifest").ok_or("--manifest required")?;
+            let version = arg_val(&args, "--version").ok_or("--version required")?;
+            let updates = arg_val(&args, "--updates").map(PathBuf::from);
+            let setup = arg_val(&args, "--setup")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(format!("{}setup", incoming.to_string_lossy())));
+            let manifest =
+                read_staged_manifest(Path::new(&manifest_path)).map_err(|e| user_message(&e))?;
+            let root = InstallRoot::at(PathBuf::from(&install_root));
+            if let Some(pid) = arg_val(&args, "--wait-pid").and_then(|s| s.parse::<u32>().ok()) {
+                wait_for_pid(pid, 60_000);
+            }
+            let wait_ms = arg_val(&args, "--wait-ms")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(180_000);
+            let outcome = swap_staged_dir(&StagedSwapRequest {
+                root: &root,
+                incoming: &incoming,
+                manifest: &manifest,
+                version: &version,
+                setup_dir: Some(&setup),
+                updates_dir: updates.as_deref(),
+                launch_wait_ms: Some(wait_ms),
+            })
+            .map_err(|e| user_message(&e))?;
+            println!(
+                "swapped version={} files_verified={} previous={} swap_ms={:.2}",
+                outcome.version,
+                outcome.files_verified,
+                outcome
+                    .previous_dir
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+                outcome.swap_ms
+            );
+            return Ok(());
+        }
+
         if has_flag(&args, "--install") || has_flag(&args, "--update") {
             let root = resolve_root(&args)?;
             let version = arg_val(&args, "--version").unwrap_or_else(|| "4.0.0".to_string());
@@ -193,7 +245,7 @@ fn main() {
 
         let b = bench_d2d_first_paint().map_err(|e| e.to_string())?;
         println!(
-            "exo-installer ready (d2d_first_paint={:.2} ms); pass --install, --update, --rollback, --uninstall, --watch-health, --embed, or --bench-d2d",
+            "exo-installer ready (d2d_first_paint={:.2} ms); pass --install, --update, --swap-staged, --clean, --rollback, --uninstall, --watch-health, --embed, or --bench-d2d",
             b.total_ms
         );
         let _ = HealthAction::NoPendingUpdate;

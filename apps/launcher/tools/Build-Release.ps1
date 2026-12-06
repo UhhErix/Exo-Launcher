@@ -207,7 +207,10 @@ $voiceModels = @(& (Join-Path $repo 'tools\Fetch-VoiceModels.ps1') -Destination 
 $voice = 'dave.dll', 'opus.dll', 'exo_apm.dll', 'exo-deepfilter.dll', 'exo_voice_ml.dll', 'onnxruntime.dll'
 $nativeAudio = $voice
 if (Test-Path (Join-Path $publish.FullName 'sherpa-onnx-c-api.dll')) { throw 'sherpa-onnx-c-api.dll must not ship; exo_voice_ml.dll replaces it.' }
-$parts = $nativeAudio + 'ExoLauncher.exe', 'exo-ui.exe', 'wwwroot\changelog.gz', 'steam-ipc\ExoLauncher.SteamIpc.exe',
+$installerEngine = Join-Path $repo 'native-ui\target\release\exo-installer.exe'
+if (-not (Test-Path -LiteralPath $installerEngine)) { throw 'exo-installer.exe was not built; the update engine must ship in the app folder.' }
+Copy-Item -LiteralPath $installerEngine -Destination (Join-Path $publish.FullName 'exo-installer.exe') -Force
+$parts = $nativeAudio + 'ExoLauncher.exe', 'exo-installer.exe', 'exo-ui.exe', 'wwwroot\changelog.gz', 'steam-ipc\ExoLauncher.SteamIpc.exe',
     'addons\capture\ExoCapture.exe'
 $parts += $voiceModels
 $missing = $parts | Where-Object { -not (Test-Path (Join-Path $publish.FullName $_)) }
