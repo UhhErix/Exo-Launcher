@@ -1,6 +1,8 @@
 # Changelog
 
 ## 4.2.0 — December 1, 2026
+- **Exo has no account.** Signing in to Exo itself is gone: no Exo profile, no sync between PCs, no devices list, no export and no passkeys; store, Discord and music sign-ins work as before. _Checked in code only._
+- **Your data leaves only if you say so.** Usage data, crash reports and diagnostic logs are off on a new install, the first-run setup asks once, and Settings › About › Privacy has the three switches. With them off nothing is queued, sent or kept, and diagnostic logs stay on your PC. _Checked in code only._
 - **Exo never sells anything.** The Discord Shop is gone, with its product cards, try-on and animated previews, its checkout, the card form and gift claims; the window is lighter and nothing in it can spend. _Checked in code only._
 - **Mouse profiles follow the game again.** A linked mouse profile switches on when that game starts and back to Desktop when it closes, including while Devices is closed and when the game was already running. _Checked in code only._
 - **Exo is Stage.** Library, Store, Discord, Music, Devices, PC and Settings share one quiet look on Void, with Exo's own icons and Katagami. _Checked in code only._
