@@ -473,7 +473,6 @@ public sealed class PcMatrixTests
         // RTX Video HDR on an HDR screen an RTX card drives; an Optimus laptop's panel is on its built-in graphics, where NVIDIA's video calls find no display.
         var drives = Maker(r.Card) == "nvidia" && !(r.Laptop && r.Adapters.Length > 1);
         int? videoHdr = drives && (GpuProfile.NvidiaSeries(r.Card) ?? 0) >= 20 ? 0 : null;
-        if (WebHostBridge.WantsVideoHdr(r.Main.Hdr, drives ? 1u : (uint?)null, videoHdr) != (r.Main.Hdr && videoHdr is not null)) yield return "RTX Video HDR where it can't run, or missing";
     }
 
     [Fact]

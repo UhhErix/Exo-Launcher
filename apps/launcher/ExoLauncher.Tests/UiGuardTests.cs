@@ -194,7 +194,6 @@ internal static class UiCallbackScanner
         ("Services/StoreGifts.cs", "NavigationCompleted", "method group, so the -= in finally still matches; Completed's body is wrapped where it is declared"),
         ("Helpers/HiddenWebView.cs", "NewWindowRequested", "stored handler, so the -= in Dispose matches; body is wrapped in UiGuard.Run where it is assigned"),
         ("Services/StoreGifts.cs", "WebResourceRequested", "stored handler, so the -= in Dispose matches; body is wrapped in UiGuard.Run where it is assigned"),
-        ("Services/WebHostBridge.Gifts.cs", "Tick", "method group, so the -= in StopGiftsTimer still matches; OnGiftsTimerTick's body is wrapped where it is declared"),
     ];
 
     /// <summary>Returns one message per raw callback that is not wrapped and not allowlisted.</summary>

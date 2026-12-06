@@ -2,10 +2,8 @@ using System.Text.Json;
 
 namespace ExoLauncher.Services;
 
-/// <summary>achievements.preview: a sample in-game banner of a rarity and kind (Settings' Preview).</summary>
 public sealed partial class WebHostBridge
 {
-    /// <summary>Settings › Achievements: banners on or off and their sound's volume (0 to 100), each saved as it changes.</summary>
     private void ApplyAchievementSettings(JsonElement p)
     {
         if (p.TryGetProperty("achievementBanners", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False)
@@ -22,7 +20,6 @@ public sealed partial class WebHostBridge
     }
 }
 
-/// <summary>Settings' FPS counter: its switch (which may show Windows' prompt) and state, its place, its preview (<see cref="FpsCounter"/>).</summary>
 public sealed partial class WebHostBridge
 {
     private void ApplyFpsCounterSettings(JsonElement p)
@@ -48,7 +45,6 @@ public sealed partial class WebHostBridge
         if (changed) FpsCounter.SettingsChanged();
     }
 
-    /// <summary>No "on": the state now. Off the window's thread: the state asks Windows, and the switch may wait on its prompt.</summary>
     private static async Task<object> FpsCounterRpcAsync(JsonElement p, bool hasParams)
     {
         bool? on = hasParams && p.TryGetProperty("on", out var wanted) && wanted.ValueKind is JsonValueKind.True or JsonValueKind.False ? wanted.GetBoolean() : null;

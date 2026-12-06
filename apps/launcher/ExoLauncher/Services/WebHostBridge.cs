@@ -1701,7 +1701,9 @@ public sealed partial class WebHostBridge
             return new { ok = false, message = "Game not found." };
 
         // Who the game is, read while it is still there: what Windows keeps about it goes once it is gone.
+        var antiCheatBefore = await Task.Run(DependencyService.AntiCheatPresent).ConfigureAwait(true);
         var result = await _services.Launcher.UninstallAsync(game).ConfigureAwait(true);
+        if (result.Ok && !result.Queued && antiCheatBefore.Count > 0) _ = WatchAntiCheatAsync(game, antiCheatBefore);
         if (result.Ok && !result.Queued && !result.HandoffOnly)
         {
             _services.Library.Invalidate();
@@ -1719,6 +1721,47 @@ public sealed partial class WebHostBridge
         };
     }
 
+
+    /// <summary>
+    /// A store's uninstall can take Easy Anti-Cheat with the game: it runs the anti-cheat's own uninstall, and the service
+    /// is the PC's, shared by every game and every store's copy (Rocket League from Steam took it from Epic's copy). For
+    /// ten minutes after a removal, while the store finishes it, a service that was there and is gone is said at once,
+    /// with Repair, for an installed game that ships the setup and so needs it; else Play asks before that game starts.
+    /// </summary>
+    private async Task WatchAntiCheatAsync(GameEntry removed, IReadOnlySet<string> before)
+    {
+        var ct = _bridgeLifetime.Token;
+        try
+        {
+            for (var deadline = DateTimeOffset.UtcNow.AddMinutes(10); DateTimeOffset.UtcNow < deadline;)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+                var gone = before.Where(service => !DependencyService.ServiceExists(service)).ToList();
+                if (gone.Count == 0) continue;
+                var games = await _services.Library.GetLibraryAsync().ConfigureAwait(false);
+                var needing = games.Where(g => g.Installed && !string.Equals(g.Id, removed.Id, StringComparison.OrdinalIgnoreCase))
+                    .Select(g => (Game: g, Need: DependencyService.MissingAntiCheat(g)))
+                    .FirstOrDefault(x => x.Need is not null);
+                AppLog.Info($"Anti-cheat: {string.Join(", ", gone)} went with {removed.Title}; {(needing.Need is null ? "no installed game needs it" : needing.Game.Title + " needs it")}.");
+                if (needing.Need is { } need)
+                {
+                    // Two copies of one game (Steam's removed, Epic's left): each named with its store.
+                    var same = string.Equals(removed.Title, needing.Game.Title, StringComparison.OrdinalIgnoreCase);
+                    PostEvent("anticheat.missing", new
+                    {
+                        gameId = needing.Game.Id,
+                        title = same ? $"{needing.Game.Title} on {needing.Game.Store}" : needing.Game.Title,
+                        removed = same ? $"{removed.Title} on {removed.Store}" : removed.Title,
+                        dependencyId = need.Id,
+                        name = need.Name,
+                    });
+                }
+                return;
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { AppLog.Warn("Anti-cheat watch: " + ex.GetType().Name + ": " + ex.Message); }
+    }
 
     /// <summary>
     /// A removal handed to the store's own app finishes there, after Exo answered. Its install is checked until it
