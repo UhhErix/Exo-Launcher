@@ -198,18 +198,13 @@ public sealed partial class NetworkDestinationsTests
     }
 
     /// <summary>
-    /// GitHub is contacted only for the vendors' upscaler files and the frame generation mods (UpstreamSource), each with
-    /// Exo's cache behind it, and for Exo EQ's AutoEq list and corrections (kept on the PC once fetched), and no code line
-    /// writes a GitHub URL out (UpstreamSource's host names build them). Ways it could fail: a GitHub host listed for
-    /// another row (store tools), or a request string
-    /// naming api.github.com, github.com, a raw or release file host, or GitHub Pages. Comment lines are skipped: they name
-    /// upstream pages as credits.
+    /// GitHub is contacted only for Exo EQ's AutoEq list and corrections (kept on the PC once fetched).
     /// </summary>
     [Fact]
-    public void GitHubIsAskedOnlyForUpscalersFrameGenerationAndAutoEq()
+    public void GitHubIsAskedOnlyForAutoEq()
     {
         Assert.All(NetworkDestinations.Hosts.Where(host => host.Host.Contains("github", StringComparison.OrdinalIgnoreCase)),
-            host => Assert.Contains(host.PrivacyRow, new[] { NetworkDestinations.Upscalers, NetworkDestinations.FrameGenMod, NetworkDestinations.AutoEq }));
+            host => Assert.Equal(NetworkDestinations.AutoEq, host.PrivacyRow));
         var github = new Regex(@"https?://[A-Za-z0-9.-]*(github\.com|githubusercontent\.com|github\.io)", RegexOptions.IgnoreCase);
         var offenders = Repo.HostSources()
             .SelectMany(path => File.ReadLines(path).Select((line, index) => (path, line, index)))
@@ -226,7 +221,7 @@ public sealed partial class NetworkDestinationsTests
     public void RowsWithoutNativeHostsReallyHaveNone() =>
         Assert.DoesNotContain(NetworkDestinations.Hosts, host => NetworkDestinations.RowsWithoutNativeHosts.Contains(host.PrivacyRow));
 
-    /// <summary>Exo Shaders' build is local-only: nothing Exo lists may be SCSKiller's servers or Patreon.</summary>
+    /// <summary>Nothing Exo lists may be SCSKiller's servers or Patreon.</summary>
     [Fact]
     public void NothingListedIsSCSKillerOrPatreon() =>
         Assert.DoesNotContain(NetworkDestinations.Hosts, host => host.Host.Contains("scskiller", StringComparison.OrdinalIgnoreCase) ||

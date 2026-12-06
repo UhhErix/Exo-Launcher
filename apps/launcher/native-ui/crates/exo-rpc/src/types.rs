@@ -1538,24 +1538,6 @@ pub struct LauncherSettings {
     #[serde(default)]
     pub achievement_volume: Option<i32>,
     #[serde(default)]
-    pub fps_counter: bool,
-    #[serde(default)]
-    pub fps_counter_position: Option<String>,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub fps_counter_items: Vec<String>,
-    #[serde(default)]
-    pub hdr_for_games: bool,
-    #[serde(default)]
-    pub frame_gen_everywhere: bool,
-    #[serde(default)]
-    pub frame_gen_everywhere_card: bool,
-    #[serde(default)]
-    pub auto_update_upscalers: bool,
-    #[serde(default)]
-    pub auto_update_chipset: bool,
-    #[serde(default)]
-    pub upscaler_anti_cheat_everywhere: bool,
-    #[serde(default)]
     pub default_install_root: Option<String>,
     #[serde(default)]
     pub download_hours_start: Option<i32>,

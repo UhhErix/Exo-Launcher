@@ -1,5 +1,5 @@
 pub const HOST_CONTRACT_VERSION: u32 = 1;
-pub const SCHEMA_HASH: u64 = 0x5e518316a558b64b;
+pub const SCHEMA_HASH: u64 = 0x07c4e9629473671a;
 pub const METHOD_ID_UNKNOWN: u16 = 0;
 pub const EVENT_ID_UNKNOWN: u16 = 0;
 
@@ -286,7 +286,6 @@ pub const EVENTS: &[&str] = &[
     "music.volume",
     "shell.window",
     "stores.outage",
-    "versions.new",
 ];
 
 pub fn method_id(name: &str) -> u16 {

@@ -1,6 +1,7 @@
 # Changelog
 
 ## 4.2.0 — December 1, 2026
+- **Launching a game is like launching it from the store.** The hidden PC tuning is gone, with its settings and backups: no DLSS, FSR or XeSS file swaps, frame generation mods, HDR switching, shader compiling, FPS counter, Autopilot, Windows and network tweaks, GPU, driver and BIOS tuning, start-up guard or PC cleanup. Launch options, working directory, Run as administrator, the Steam handoff and the anti-cheat checks stay as they were. _Checked in code only._
 - **Retired leftovers are gone.** Exo no longer carries the Store gifts poller with its hidden Steam and Epic gift pages, the stale host method names of retired rooms, the notes request size, the Steam website token path only the gifts page fed, or the OBS overlay server and its Settings › In game › OBS overlay URL row; the in-game achievement pop-ups and their sound stay. _Checked in code only._
 - **Exo never sells anything.** The Discord Shop is gone, with its product cards, try-on and animated previews, its checkout, the card form and gift claims; the window is lighter and nothing in it can spend. _Checked in code only._
 - **Mouse profiles follow the game again.** A linked mouse profile switches on when that game starts and back to Desktop when it closes, including while Devices is closed and when the game was already running. _Checked in code only._

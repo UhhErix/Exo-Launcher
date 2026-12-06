@@ -49,7 +49,6 @@ internal static class RegistryValues
     };
 }
 
-/// <summary>A registry value as Windows keeps it: a string (expandable or not), bytes or a number. Strings are never expanded.</summary>
 internal sealed record RegValue(RegistryValueKind Kind, string? Text = null, byte[]? Bytes = null, int Number = 0)
 {
     internal static RegValue Str(string text) => new(RegistryValueKind.String, Text: text);

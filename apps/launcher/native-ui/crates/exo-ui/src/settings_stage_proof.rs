@@ -132,8 +132,6 @@ fn host() -> AppState {
     s.settings.default_install_root = Some("D:\\Games".into());
     s.settings.onboarding_complete = Some(true);
     s.settings.riot_id = Some("Moonpetal#EUW".into());
-    s.settings.fps_counter = true;
-    s.settings.fps_counter_items = vec!["low".into(), "gpu".into()];
     s.whats_new.current_version = Some("4.2.0".into());
     s.pc.update_check = Some(from!(serde_json::json!({
         "ok": true, "alreadyLatest": true, "current": "4.2.0"

@@ -74,7 +74,7 @@ Each room: what it is for, the data Exo already has, what it maps to on Discord,
 ### Setup (not built)
 
 - **For:** a friend sends their settings for a game; you apply them in one press.
-- **Exo has:** Best settings and Optimize (`GameSettings`: Exo's values for this PC written into the game's own file, with a put-back), the upscaler and HDR choices, Exo Mouse's profiles.
+- **Exo has:** Exo Mouse's profiles.
 - **Needs:** a decision on what a shared setup is. Optimize's values are derived from your PC, not authored, so sharing them tells a friend about your hardware and fits theirs badly. What transfers well is a game's **recipe**: the named choices (a game's `GameSettingsGroup`s, mouse sensitivity and DPI, a crosshair code) with values within each one's own bounds, sent once, sealed, to one friend, and applied only through the writers Exo already has, with Undo.
 - **Privacy, when built:** a one-time message the person sends to one friend (not a standing publish), showing what it holds before it goes; never any hardware ids or paths; applying shows what changes first.
 - **Not building:** importing a friend's config file (a path and arbitrary content in the one place Exo writes to a game), driver, Windows or BIOS tweaks (PC-specific and able to brick), automatic apply, anything for a game with anti-cheat: Riot titles are never modified, and no anti-cheat is touched.

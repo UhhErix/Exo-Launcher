@@ -1040,7 +1040,6 @@ internal static class LauncherBackup
         return File.Exists(path) ? path : null;
     }
 
-    /// <summary>This PC's hardware id, which outlives a reinstall: Windows' own machine id, when it can be read.</summary>
     internal static string? MachineId()
     {
         try
