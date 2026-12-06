@@ -694,14 +694,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                     state.props_launch_opts.sync_invariants();
                     state.game_props = Some(props);
                 }
-                if let Ok(gs) = client.call_blocking::<_, exo_rpc::GameSettingsState>(
-                    exo_rpc::METHOD_GAME_SETTINGS,
-                    &serde_json::json!({ "id": gid }),
-                    Duration::from_secs(6),
-                ) && let Some(ref wm) = gs.window_mode
-                {
-                    state.game_display_mode = wm.clone();
-                }
                 if let Ok(prog) = client.call_blocking::<_, exo_rpc::InstallProgress>(
                     exo_rpc::METHOD_GAME_PROGRESS,
                     &serde_json::json!({ "id": gid }),
@@ -1557,10 +1549,6 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
     ("game-props-anticheat", |s: &mut AppState| {
         open_game_props_tab(s, 0);
         s.game_page.props_tab_id = Some(game_actions::PropsSectionId::General);
-    }),
-    ("game-props-dlss", |s: &mut AppState| {
-        open_game_props_tab(s, 1);
-        s.game_page.props_tab_id = Some(game_actions::PropsSectionId::Files);
     }),
     ("game-props-betas", |s: &mut AppState| {
         open_game_props_tab(s, 2);

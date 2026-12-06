@@ -401,9 +401,6 @@ fn library_with_no_stores_every_control_acts_on_host_state() {
                 s.wp4.download_hours_open.to_string()
             }),
             ("set-auto-upd", |s| s.settings.auto_update_games.to_string()),
-            ("set-upscalers-anticheat", |s| {
-                s.settings.upscaler_anti_cheat_everywhere.to_string()
-            }),
         ],
         opens_a_web_page: &["set-get-store-"],
         guarded: &[],
@@ -461,9 +458,6 @@ fn library_store_rows_act_on_the_connected_accounts() {
                 s.wp4.download_hours_open.to_string()
             }),
             ("set-auto-upd", |s| s.settings.auto_update_games.to_string()),
-            ("set-upscalers-anticheat", |s| {
-                s.settings.upscaler_anti_cheat_everywhere.to_string()
-            }),
         ],
         opens_a_web_page: &["set-get-store-"],
         guarded: &[],
@@ -806,14 +800,14 @@ fn download_hours_and_capture_selects_open_a_menu_and_save_the_pick() {
 #[test]
 fn settings_search_lists_each_result_with_its_page_and_says_when_there_is_none() {
     let mut s = general();
-    s.pc.settings_query = rune::TextEdit::new("upscalers");
+    s.pc.settings_query = rune::TextEdit::new("automatic updates");
     let mut rt = settled(s, SIZE);
     let said = words(&rt);
-    assert!(said.contains("Update DLSS, FSR and XeSS in anti-cheat games"));
+    assert!(said.contains("Update games automatically"));
     assert!(said.contains("Library and downloads"));
     assert!(rt.presented("set-sec-head-Exo").is_none());
     let mut at = 1.0;
-    press(&mut rt, "set-hit-downloads-upscalers", &mut at);
+    press(&mut rt, "set-hit-downloads-auto-update", &mut at);
     assert_eq!(rt.state.pc.settings_section, SettingsSection::Library);
 
     let mut s = general();

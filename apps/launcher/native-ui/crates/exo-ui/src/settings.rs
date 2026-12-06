@@ -202,25 +202,14 @@ fn downloads_groups(s: &AppState) -> Vec<Group> {
         ),
     ];
 
-    let upscaler_ac = set.upscaler_anti_cheat_everywhere;
-    let updates = vec![
-        toggle_row(
-            "set-auto-upd",
-            "Update games automatically",
-            None,
-            "autoUpdateGames",
-            set.auto_update_games,
-            is_highlighted(s, "downloads-auto-update"),
-        ),
-        shell_toggle_row(
-            "set-upscalers-anticheat",
-            "Update DLSS, FSR and XeSS in anti-cheat games",
-            Some("May carry a ban risk. Never touches Riot games or Vanguard."),
-            upscaler_ac,
-            is_highlighted(s, "downloads-upscalers"),
-            move |s: &mut AppState| s.wp4_set_upscaler_anticheat(!upscaler_ac),
-        ),
-    ];
+    let updates = vec![toggle_row(
+        "set-auto-upd",
+        "Update games automatically",
+        None,
+        "autoUpdateGames",
+        set.auto_update_games,
+        is_highlighted(s, "downloads-auto-update"),
+    )];
 
     vec![group("Installs", installs), group("Updates", updates)]
 }
@@ -644,7 +633,7 @@ pub(crate) fn row_shown(s: &AppState, id: &str) -> bool {
             crate::settings_stores::riot_rows_shown(s) && crate::settings_stores::riot_id_saved(s)
         }
         "library-get-store" => !crate::settings_stores::stores_to_get(s).is_empty(),
-        "library-shaders" => false,
+
         "music-yt-notifications" => youtube_selected(s),
         "capture-missing" => !crate::captures::capture_present(s),
         "capture-replay-length" => {
@@ -659,20 +648,12 @@ pub(crate) fn row_shown(s: &AppState, id: &str) -> bool {
                     .is_some_and(|keys| keys.supported)
         }
         _ if id.starts_with("capture-") => crate::captures::capture_present(s),
-        _ if id.starts_with("ingame-fps-") => false,
         _ if id.starts_with("about-account-") => account_signed_in(s),
         _ => true,
     }
 }
 
 fn row_control(s: &AppState, id: &str) -> Option<String> {
-    if let Some(item) = id.strip_prefix("ingame-fps-") {
-        return Some(match item {
-            "position" => "set-fps-position".to_string(),
-            "items" => "set-fps-low".to_string(),
-            other => format!("set-fps-{other}"),
-        });
-    }
     let key = match id {
         "general-text-size" => "set-text-size-select",
         "general-startup" => "set-start-win",
@@ -700,16 +681,13 @@ fn row_control(s: &AppState, id: &str) -> Option<String> {
                 .map(|(store, _)| format!("set-get-store-{}", store.store));
         }
         "library-tools" => "set-lib-tools",
-        "library-shaders" => "set-shaders-auto",
         "downloads-folder" => "set-install-root-change",
         "downloads-hours" => "set-download-hours-select",
         "downloads-auto-update" => "set-auto-upd",
-        "downloads-upscalers" => "set-upscalers-anticheat",
         "ingame-achievements" => "set-ach-banners",
         "ingame-sound" => "set-ach-volume-slider",
         "ingame-test" => "set-ach-preview",
         "ingame-obs" => "set-obs-copy",
-        "ingame-fps" => "set-fps-counter",
         "capture-replay-mode" => {
             let mode = s
                 .media
@@ -1282,7 +1260,7 @@ mod tests {
                 "set-sec-head-Recording",
             ),
         ] {
-            let rt = settled(app_settings(sec), (1280.0, 560.0));
+            let rt = settled(app_settings(sec), (1280.0, 460.0));
             assert_eq!(rt.state.pc.settings_section, tab, "{sec:?}");
             let pill = rect(&rt, "settings-nav-pill");
             let item = rect(&rt, tab.key());
@@ -1348,19 +1326,16 @@ mod tests {
     #[test]
     fn settings_search_jumps_to_target_tab_and_reveals_the_row() {
         let mut rt = settled(app_settings(SettingsSection::General), (1280.0, 720.0));
-        rt.update(|s, _| s.pc.settings_query = rune::TextEdit::new("upscalers"));
+        rt.update(|s, _| s.pc.settings_query = rune::TextEdit::new("automatic updates"));
         rt.frame(1.0);
-        let key = "set-hit-downloads-upscalers";
+        let key = "set-hit-downloads-auto-update";
         assert!(rt.presented(key).is_some());
         tap(&mut rt, key, 1.1);
         assert_eq!(rt.state.pc.settings_section, SettingsSection::Library);
         assert!(rt.state.pc.settings_query.text.is_empty());
         assert!(rt.state.wp4.reveal.is_none());
         let scroll = rect(&rt, "settings-scroll");
-        let label = rect(
-            &rt,
-            "set-label-Update DLSS, FSR and XeSS in anti-cheat games",
-        );
+        let label = rect(&rt, "set-label-Update games automatically");
         assert!(
             label[1] >= scroll[1] && label[1] + label[3] <= scroll[1] + scroll[3],
             "{label:?} inside {scroll:?}"
@@ -1630,7 +1605,6 @@ mod tests {
                     "Install folder",
                     "Download hours",
                     "Update games automatically",
-                    "Update DLSS, FSR and XeSS in anti-cheat games",
                 ],
             ),
             (

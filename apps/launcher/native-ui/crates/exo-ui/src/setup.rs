@@ -54,7 +54,7 @@ const TOUR_STEPS: [TourStepSpec; 6] = [
     TourStepSpec {
         id: "welcome",
         title: "Welcome to Exo",
-        body: "Games, chat, music, devices and Windows settings live in one app. Take a short tour through each room, or skip it.",
+        body: "Games, Discord, music, and captures live in one app. Take a short tour through each room, or skip it.",
         hint: Some("You can replay this tour anytime from Settings or Ctrl+K."),
         shortcut: None,
         room: Room::Library,
@@ -64,7 +64,7 @@ const TOUR_STEPS: [TourStepSpec; 6] = [
     TourStepSpec {
         id: "library",
         title: "One library",
-        body: "Steam, Epic, GOG, Riot, Xbox, and local installs sit on one poster deck. Hover or use arrow keys and controller sticks to browse, and open the menu on any game for details, upscalers, and properties.",
+        body: "Steam, Epic, GOG, Riot, Xbox, and local installs sit on one poster deck. Hover or use arrow keys and controller sticks to browse, and open the menu on any game for details and properties.",
         hint: None,
         shortcut: Some("Ctrl+1"),
         room: Room::Library,
@@ -74,7 +74,7 @@ const TOUR_STEPS: [TourStepSpec; 6] = [
     TourStepSpec {
         id: "search",
         title: "Jump anywhere in two keystrokes",
-        body: "Search launches games, switches rooms, opens any setting, and pulls up your notes without touching the mouse.",
+        body: "Search launches games, switches rooms, opens any setting, and jumps to any action without touching the mouse.",
         hint: None,
         shortcut: Some("Ctrl+K"),
         room: Room::Library,
@@ -86,7 +86,7 @@ const TOUR_STEPS: [TourStepSpec; 6] = [
         title: "Built-in Discord client",
         body: "DMs, pinned chats, servers, voice calls, soundboard, and Go Live run natively inside Exo. Active calls float in a compact top-bar island whenever you switch rooms.",
         hint: None,
-        shortcut: Some("Ctrl+3"),
+        shortcut: Some("Ctrl+2"),
         room: Room::Discord,
         anchor: Some(("nav-discord", Align::Center)),
         icon: TourIcon::Discord,
@@ -94,7 +94,7 @@ const TOUR_STEPS: [TourStepSpec; 6] = [
     TourStepSpec {
         id: "music",
         title: "Music and Immersive mode",
-        body: "Control Spotify, Apple Music, or YouTube Music from one player with queue, EQ, and synced lyrics. Press F while listening to fill the screen in Immersive mode.",
+        body: "Control Spotify, Apple Music, or YouTube Music from one player with queue and synced lyrics. Press F while listening to fill the screen in Immersive mode.",
         hint: None,
         shortcut: Some("F"),
         room: Room::Music,
@@ -104,7 +104,7 @@ const TOUR_STEPS: [TourStepSpec; 6] = [
     TourStepSpec {
         id: "settings",
         title: "Set up Exo",
-        body: "Connect your game stores, sync Riot hours automatically, customize text size or Liquid Glass, and replay this tour anytime from Settings \u{203a} About.",
+        body: "Connect your game stores, sync Riot hours automatically, adjust text size and capture hotkeys, and replay this tour anytime from Settings \u{203a} About.",
         hint: None,
         shortcut: Some("Ctrl+,"),
         room: Room::Library,

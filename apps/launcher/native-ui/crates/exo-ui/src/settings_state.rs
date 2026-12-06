@@ -367,14 +367,6 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         keywords: &["automatic updates", "auto update"],
     },
     SettingsIndexEntry {
-        id: "downloads-upscalers",
-        label: "Update DLSS, FSR and XeSS in anti-cheat games",
-        section: SettingsSection::Downloads,
-        page_label: "Library and downloads",
-        scroll_key: None,
-        keywords: &["dlss", "fsr", "xess", "upscalers", "anti-cheat"],
-    },
-    SettingsIndexEntry {
         id: "ingame-achievements",
         label: "Show achievement pop-ups",
         section: SettingsSection::InGame,
@@ -2320,13 +2312,6 @@ impl AppState {
             "downloadHoursEnd".into(),
             end.map_or(Value::Null, Value::from),
         );
-        self.wp4_save_settings_patch(map, |_, _| {});
-    }
-
-    pub fn wp4_set_upscaler_anticheat(&mut self, enabled: bool) {
-        self.settings.upscaler_anti_cheat_everywhere = enabled;
-        let mut map = Map::new();
-        map.insert("upscalerAntiCheatEverywhere".into(), Value::from(enabled));
         self.wp4_save_settings_patch(map, |_, _| {});
     }
 

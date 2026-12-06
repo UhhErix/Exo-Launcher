@@ -3746,16 +3746,10 @@ mod tests {
         assert_controls_update_state(
             downloads,
             (1920.0, 1800.0),
-            vec![
-                (
-                    "set-auto-upd",
-                    Box::new(|s| s.settings.auto_update_games.to_string()),
-                ),
-                (
-                    "set-upscalers-anticheat",
-                    Box::new(|s| s.settings.upscaler_anti_cheat_everywhere.to_string()),
-                ),
-            ],
+            vec![(
+                "set-auto-upd",
+                Box::new(|s| s.settings.auto_update_games.to_string()),
+            )],
         );
 
         let mut ingame = AppState::with_demo_games();

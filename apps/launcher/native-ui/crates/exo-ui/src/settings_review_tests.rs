@@ -58,11 +58,6 @@ fn search_results_are_a_list_arrows_walk_and_enter_lands_on_the_control() {
         focused(&rt).and_then(|e| e.key).as_deref(),
         Some("set-hit-downloads-auto-update-surface")
     );
-    key(&mut rt, Key::Down, &mut at);
-    assert_eq!(
-        focused(&rt).and_then(|e| e.key).as_deref(),
-        Some("set-hit-downloads-upscalers-surface")
-    );
     key(&mut rt, Key::Enter, &mut at);
     for _ in 0..3 {
         step(&mut rt, &mut at);
@@ -70,7 +65,7 @@ fn search_results_are_a_list_arrows_walk_and_enter_lands_on_the_control() {
     assert_eq!(rt.state.pc.settings_section, SettingsSection::Library);
     assert_eq!(
         focused(&rt).and_then(|e| e.key).as_deref(),
-        Some("set-upscalers-anticheat")
+        Some("set-auto-upd")
     );
 }
 

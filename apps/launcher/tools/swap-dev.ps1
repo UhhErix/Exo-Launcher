@@ -24,7 +24,7 @@ $installedAddons = Join-Path $app 'addons'
 if (Test-Path -LiteralPath $installedAddons) {
     foreach ($addon in Get-ChildItem -LiteralPath $installedAddons -Directory) {
         $target = Join-Path $incoming ('addons\' + $addon.Name)
-        if ($addon.Name -eq 'lucid' -or (Test-Path -LiteralPath $target)) { continue }
+        if ($addon.Name -in @('lucid', 'shaders', 'mouse') -or (Test-Path -LiteralPath $target)) { continue }
         robocopy $addon.FullName $target /E /NFL /NDL /NJH /NJS | Out-Null
         if ($LASTEXITCODE -gt 7) { throw "robocopy of add-on $($addon.Name) failed with exit code $LASTEXITCODE" }
     }

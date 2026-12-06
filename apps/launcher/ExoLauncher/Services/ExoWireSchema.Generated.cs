@@ -7,14 +7,14 @@ namespace ExoLauncher.Services;
 internal static class ExoWireSchema
 {
     internal const int HostContractVersion = 1;
-    internal const ulong SchemaHash = 0x28d3f201116a95b7UL;
+    internal const ulong SchemaHash = 0xe0076ebbee97f3f9UL;
     internal const ushort UnknownId = 0;
 
     internal const ushort MethodLibraryGet = 157;
     internal const ushort MethodLibraryRefresh = 158;
     internal const ushort MethodGameGet = 141;
     internal const ushort MethodGameExtras = 140;
-    internal const ushort MethodShellBootstrap = 173;
+    internal const ushort MethodShellBootstrap = 174;
     internal const ushort MethodRpcCancel = 65535;
 
     internal const ushort EventAutopilotLive = 0;
@@ -183,6 +183,7 @@ internal static class ExoWireSchema
         "library.refresh",
         "library.refreshAll",
         "music.control",
+        "music.levelWatch",
         "music.match",
         "music.playback",
         "music.signIn",
@@ -208,6 +209,7 @@ internal static class ExoWireSchema
         "shell.ready",
         "shell.setChromeLayout",
         "shell.showStore",
+        "shell.windowFocus",
         "shell.windowState",
         "spotify.act",
         "spotify.link",

@@ -1,5 +1,5 @@
 pub const HOST_CONTRACT_VERSION: u32 = 1;
-pub const SCHEMA_HASH: u64 = 0x28d3f201116a95b7;
+pub const SCHEMA_HASH: u64 = 0xe0076ebbee97f3f9;
 pub const METHOD_ID_UNKNOWN: u16 = 0;
 pub const EVENT_ID_UNKNOWN: u16 = 0;
 
@@ -7,7 +7,7 @@ pub const METHOD_ID_LIBRARY_GET: u16 = 157;
 pub const METHOD_ID_LIBRARY_REFRESH: u16 = 158;
 pub const METHOD_ID_GAME_GET: u16 = 141;
 pub const METHOD_ID_GAME_EXTRAS: u16 = 140;
-pub const METHOD_ID_SHELL_BOOTSTRAP: u16 = 173;
+pub const METHOD_ID_SHELL_BOOTSTRAP: u16 = 174;
 pub const METHOD_ID_RPC_CANCEL: u16 = 65535;
 
 pub const EVENT_ID_AUTOPILOT_LIVE: u16 = 0;
@@ -175,6 +175,7 @@ pub const METHODS: &[&str] = &[
     "library.refresh",
     "library.refreshAll",
     "music.control",
+    "music.levelWatch",
     "music.match",
     "music.playback",
     "music.signIn",
@@ -200,6 +201,7 @@ pub const METHODS: &[&str] = &[
     "shell.ready",
     "shell.setChromeLayout",
     "shell.showStore",
+    "shell.windowFocus",
     "shell.windowState",
     "spotify.act",
     "spotify.link",
