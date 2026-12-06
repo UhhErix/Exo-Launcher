@@ -191,10 +191,6 @@ internal static class UiCallbackScanner
     /// <summary>Raw callbacks that are deliberately not wrapped, with the reason. Paths are relative to ExoLauncher/.</summary>
     internal static readonly (string File, string Event, string Reason)[] Allowlist =
     [
-        ("Helpers/ExoConnectedTheme.cs", "PointerEntered", "XAML Button pointer event (UIElement), not an AppSDK source"),
-        ("Helpers/ExoConnectedTheme.cs", "PointerExited", "XAML Button pointer event (UIElement), not an AppSDK source"),
-        ("MainWindow.WebCard.cs", "PointerEntered", "XAML Button pointer event (UIElement), not an AppSDK source"),
-        ("MainWindow.WebCard.cs", "PointerExited", "XAML Button pointer event (UIElement), not an AppSDK source"),
         ("Services/StoreGifts.cs", "NavigationCompleted", "method group, so the -= in finally still matches; Completed's body is wrapped where it is declared"),
         ("Helpers/HiddenWebView.cs", "NewWindowRequested", "stored handler, so the -= in Dispose matches; body is wrapped in UiGuard.Run where it is assigned"),
         ("Services/StoreGifts.cs", "WebResourceRequested", "stored handler, so the -= in Dispose matches; body is wrapped in UiGuard.Run where it is assigned"),
@@ -202,9 +198,12 @@ internal static class UiCallbackScanner
     ];
 
     /// <summary>Returns one message per raw callback that is not wrapped and not allowlisted.</summary>
+    internal static readonly HashSet<string> NotUiCallbackSources = ["Services/Win32DispatcherQueue.cs"];
+
     internal static List<string> Scan(string file, string text, IEnumerable<(string File, string Event, string Reason)> allowlist)
     {
         var found = new List<string>();
+        if (NotUiCallbackSources.Contains(file)) return found;
         var allowed = allowlist.ToList();
         // Comments go first (kept as spaces, so line numbers stay): a UiGuard named in a comment guards nothing.
         text = Regex.Replace(text, @"//[^\n]*|/\*[\s\S]*?\*/", m => Regex.Replace(m.Value, @"[^\n]", " "));

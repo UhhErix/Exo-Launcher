@@ -173,7 +173,7 @@ public sealed partial class WebHostBridge
 
     private async Task<object> ExoAccountPasskeyStatusAsync()
     {
-        var st = await ExoAccountService.PasskeyStatusAsync(PathHelper.AppDataDir).ConfigureAwait(true);
+        var st = await ExoAccountService.PasskeyStatusAsync(PathHelper.AppDataDir).ConfigureAwait(false);
         return new
         {
             supported = st.Supported,

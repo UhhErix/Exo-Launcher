@@ -138,7 +138,7 @@ public sealed partial class SettingsJsonSourceGenTests : IDisposable
     [Fact]
     public void HeadlessHostProjectGuardsAgainstUnsupportedPublishAotAndReleaseNeverPublishesHostAsAot()
     {
-        var hostProject = File.ReadAllText(Repo.PathOf("ExoLauncher.Host", "ExoLauncher.Host.csproj"));
+        var hostProject = File.ReadAllText(Repo.PathOf("ExoLauncher", "ExoLauncher.csproj"));
         Assert.Contains("RejectUnsupportedPublishAot", hostProject, StringComparison.Ordinal);
         Assert.Contains("Condition=\"'$(PublishAot)' == 'true'\"", hostProject, StringComparison.Ordinal);
 

@@ -1047,8 +1047,11 @@ internal static partial class AntiCheatCheck
     internal sealed class AnswerCache(Func<GameEntry, string?> walk, Func<GameEntry, string?, Answer> compose, Func<DateTime>? now = null, bool refreshBehind = true)
     {
         private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(10);
+        /// <summary>A kept answer inside this window is shown as it is: a page projection never stats a game's files.</summary>
+        private static readonly TimeSpan DisplayFresh = TimeSpan.FromMinutes(10);
         private readonly Lock _gate = new();
         private readonly Dictionary<string, (string Stamp, DateTime At, string? Walked)> _kept = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, (string Stamp, DateTime At)> _displayStamps = new(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _refreshing = new(StringComparer.OrdinalIgnoreCase);
         private readonly Func<DateTime> _now = now ?? (() => DateTime.UtcNow);
 
@@ -1061,6 +1064,41 @@ internal static partial class AntiCheatCheck
                 if (!_kept.TryGetValue(game.Id, out var kept) || kept.Stamp != stamp) return null;
                 else walked = kept.Walked;
             return compose(game, walked);
+        }
+
+        /// <summary>
+        /// The kept answer for a read-only projection: the walk's own stamp is reused while it is fresh, so a page read costs
+        /// no file stat at all. Never used to decide what Exo may launch, write or capture (that is <see cref="For"/>).
+        /// </summary>
+        internal Answer? PeekDisplay(GameEntry game)
+        {
+            var now = _now();
+            string? walked = null;
+            var fresh = false;
+            lock (_gate)
+            {
+                if (_kept.TryGetValue(game.Id, out var kept) &&
+                    (now - kept.At < DisplayFresh ||
+                     _displayStamps.TryGetValue(game.Id, out var seen) && seen.Stamp == kept.Stamp && now - seen.At < DisplayFresh))
+                {
+                    walked = kept.Walked;
+                    fresh = true;
+                }
+            }
+            if (!fresh)
+            {
+                var stamp = Stamp(game);
+                lock (_gate)
+                {
+                    _displayStamps[game.Id] = (stamp, now);
+                    if (_kept.TryGetValue(game.Id, out var kept) && kept.Stamp == stamp)
+                    {
+                        walked = kept.Walked;
+                        fresh = true;
+                    }
+                }
+            }
+            return fresh ? compose(game, walked) : null;
         }
 
         internal Answer For(GameEntry game)
@@ -1118,6 +1156,9 @@ internal static partial class AntiCheatCheck
     internal static Answer Cached(GameEntry game) => Kept.For(game);
 
     internal static Answer? PeekCached(GameEntry game) => Kept.Peek(game);
+
+    /// <summary>The kept answer for a page projection: no file stat while it is fresh (never a launch, write or capture decision).</summary>
+    internal static Answer? PeekDisplay(GameEntry game) => Kept.PeekDisplay(game);
 
     /// <summary>
     /// For a place that must not wait at all (a game starting): the kept answer, else the store, id and title's

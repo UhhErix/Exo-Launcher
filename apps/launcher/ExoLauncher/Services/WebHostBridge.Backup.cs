@@ -148,9 +148,11 @@ public sealed partial class WebHostBridge
     {
         try
         {
-            var reason = Microsoft.Windows.AppLifecycle.AppInstance.Restart("");
-            AppLog.Warn("Backup: restart after restore was refused: " + reason);
-            return true;
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe)) return true;
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false });
+            Environment.Exit(0);
+            return false;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
         {

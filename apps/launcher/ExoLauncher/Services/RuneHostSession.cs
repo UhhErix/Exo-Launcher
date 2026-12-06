@@ -269,7 +269,6 @@ internal sealed partial class RuneHostSession
         bridge.StartBackgroundMonitors();
         if (options.SpawnUi)
         {
-            AchievementBanner.Start(queue);
             services.StartDeferredServices();
             StartGameServices();
             if (!PackagedSmoke.Enabled)
@@ -324,6 +323,7 @@ internal sealed partial class RuneHostSession
                 lock (ActiveUiLock) _activeUiProcess = uiProcess;
                 uiProcess.EnableRaisingEvents = true;
                 uiProcess.Exited += (_, _) => TriggerStop("ui process exited");
+                HostTrim.SetHidden(false);
                 if (uiProcess.HasExited) TriggerStop("ui already exited");
             }
 

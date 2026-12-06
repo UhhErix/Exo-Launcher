@@ -42,6 +42,7 @@ public sealed class LibraryService
     private readonly GameCoverImageStore _coverImages = new();
     private readonly SteamOwnershipCatalog _steamOwnershipCatalog;
     private readonly object _storeMatrixGate = new();
+    private Task<IReadOnlyList<StoreBackendStatus>>? _storeMatrixBuild;
     private static readonly TimeSpan StoreMatrixTtl = TimeSpan.FromSeconds(20);
     private readonly ConcurrentDictionary<string, bool> _layoutUnrecognized = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<StoreBackendStatus>? _storeMatrix;
@@ -979,17 +980,32 @@ public sealed class LibraryService
     /// </summary>
     public IReadOnlyList<StoreBackendStatus> StoreMatrix()
     {
+        Task<IReadOnlyList<StoreBackendStatus>> build;
         lock (_storeMatrixGate)
         {
             if (_storeMatrix is not null &&
                 DateTimeOffset.UtcNow - _storeMatrixAtUtc < StoreMatrixTtl)
                 return _storeMatrix;
-            // Build under the lock so a cold boot's three callers share one
-            // registry walk instead of running three in parallel.
+            build = _storeMatrixBuild ??= Task.Run(BuildStoreMatrixAndKeep);
+        }
+        return build.GetAwaiter().GetResult();
+    }
+
+    private IReadOnlyList<StoreBackendStatus> BuildStoreMatrixAndKeep()
+    {
+        try
+        {
             var fresh = BuildStoreMatrix();
-            _storeMatrix = fresh;
-            _storeMatrixAtUtc = DateTimeOffset.UtcNow;
+            lock (_storeMatrixGate)
+            {
+                _storeMatrix = fresh;
+                _storeMatrixAtUtc = DateTimeOffset.UtcNow;
+            }
             return fresh;
+        }
+        finally
+        {
+            lock (_storeMatrixGate) _storeMatrixBuild = null;
         }
     }
 
@@ -1102,52 +1118,85 @@ public sealed class LibraryService
         DateTimeOffset checkedAtUtc,
         bool includeAbsent = false)
     {
-        return _adapters.Select(a =>
+        var cachedStores = CachedStores();
+        var adapters = _adapters;
+        var statuses = new StoreBackendStatus[adapters.Count];
+        if (adapters.Count is > 1 and <= 64)
         {
-            try
-            {
-                var agentPresent = a.IsAgentPresent();
-                // The visible vendor client and Exo's headless backend are
-                // distinct. Epic/GOG/Amazon adapters intentionally report both
-                // through IsAgentPresent, so resolve their actual helper here.
-                var clientPresent = ClientPresent(a);
-                var backendPresent = IsStoreBackendPresent(a, clientPresent);
-                var signedIn = IsStoreSignedIn(a);
-                var cachePresent = HasCachedStore(a.Store);
-                var detail = StoreDetail(a.Id, clientPresent, backendPresent, signedIn, cachePresent);
-                return new StoreBackendStatus(
-                    a.Id,
-                    a.DisplayName,
-                    agentPresent,
-                    clientPresent,
-                    backendPresent,
-                    signedIn,
-                    cachePresent,
-                    _scanErrors.TryGetValue(a.Id, out _)
-                        ? $"{detail} · Scan unavailable"
-                        : detail,
-                    _layoutUnrecognized.ContainsKey(a.Id) ? LayoutUnrecognizedCode : "checked",
-                    checkedAtUtc);
-            }
-            catch
-            {
-                return new StoreBackendStatus(
-                    a.Id,
-                    a.DisplayName,
-                    false,
-                    false,
-                    false,
-                    false,
-                    HasCachedStore(a.Store),
-                    "Check unavailable",
-                    "probe_failed",
-                    checkedAtUtc);
-            }
-        })
-        // Adapter fixtures can opt out of this additional machine-level probe.
-        .Concat(_includeMicrosoftStore ? [MicrosoftStoreStatus(checkedAtUtc)] : [])
-        .Where(status => includeAbsent || IsVisibleStoreStatus(status))
-        .ToList();
+            Parallel.For(0, adapters.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(adapters.Count, 8) },
+                index => statuses[index] = StatusOf(adapters[index], cachedStores, checkedAtUtc));
+        }
+        else
+        {
+            for (var index = 0; index < adapters.Count; index++)
+                statuses[index] = StatusOf(adapters[index], cachedStores, checkedAtUtc);
+        }
+
+        var matrix = new List<StoreBackendStatus>(statuses.Length + 1);
+        foreach (var status in statuses)
+            if (includeAbsent || IsVisibleStoreStatus(status)) matrix.Add(status);
+        if (_includeMicrosoftStore)
+        {
+            // Adapter fixtures can opt out of this additional machine-level probe.
+            var microsoft = MicrosoftStoreStatus(checkedAtUtc);
+            if (includeAbsent || IsVisibleStoreStatus(microsoft)) matrix.Add(microsoft);
+        }
+        return matrix;
+    }
+
+    private StoreBackendStatus StatusOf(IStoreAdapter adapter, HashSet<StoreKind> cachedStores, DateTimeOffset checkedAtUtc)
+    {
+        try
+        {
+            var agentPresent = adapter.IsAgentPresent();
+            // The visible vendor client and Exo's headless backend are
+            // distinct. Epic/GOG/Amazon adapters intentionally report both
+            // through IsAgentPresent, so resolve their actual helper here.
+            var clientPresent = ClientPresent(adapter);
+            var backendPresent = IsStoreBackendPresent(adapter, clientPresent);
+            var signedIn = IsStoreSignedIn(adapter);
+            var cachePresent = cachedStores.Contains(adapter.Store);
+            var detail = StoreDetail(adapter.Id, clientPresent, backendPresent, signedIn, cachePresent);
+            return new StoreBackendStatus(
+                adapter.Id,
+                adapter.DisplayName,
+                agentPresent,
+                clientPresent,
+                backendPresent,
+                signedIn,
+                cachePresent,
+                _scanErrors.TryGetValue(adapter.Id, out _)
+                    ? $"{detail} · Scan unavailable"
+                    : detail,
+                _layoutUnrecognized.ContainsKey(adapter.Id) ? LayoutUnrecognizedCode : "checked",
+                checkedAtUtc);
+        }
+        catch
+        {
+            return new StoreBackendStatus(
+                adapter.Id,
+                adapter.DisplayName,
+                false,
+                false,
+                false,
+                false,
+                cachedStores.Contains(adapter.Store),
+                "Check unavailable",
+                "probe_failed",
+                checkedAtUtc);
+        }
+    }
+
+    /// <summary>Every store the cached library holds, read once per matrix instead of rescanning it per store.</summary>
+    private HashSet<StoreKind> CachedStores()
+    {
+        var stores = new HashSet<StoreKind>();
+        foreach (var game in _cache)
+        {
+            stores.Add(game.Store);
+            foreach (var variant in game.Variants) stores.Add(variant.Store);
+        }
+        return stores;
     }
 
     private static StoreBackendStatus MicrosoftStoreStatus(DateTimeOffset checkedAtUtc)
@@ -1200,9 +1249,6 @@ public sealed class LibraryService
 
     // The same sign-in GOG uses everywhere, so a sign-out in Exo is not undone by Heroic's.
     private static bool IsGogSignedIn() => GogAuthService.FindExistingAuthConfigPath() is not null;
-
-    private bool HasCachedStore(StoreKind store) => _cache.Any(game =>
-        game.Store == store || game.Variants.Any(variant => variant.Store == store));
 
     private static string StoreDetail(
         string storeId,

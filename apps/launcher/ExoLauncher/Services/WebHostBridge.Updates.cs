@@ -121,7 +121,7 @@ public sealed partial class WebHostBridge
                 }
                 try
                 {
-                    Microsoft.UI.Xaml.Application.Current?.Exit();
+                    Environment.Exit(0);
                 }
                 catch
                 {

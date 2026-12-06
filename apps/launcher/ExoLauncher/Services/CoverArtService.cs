@@ -214,6 +214,32 @@ public static partial class CoverArtService
     private static readonly ConcurrentDictionary<string, string> SteamCommunityIcon = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Titles already reported as having no portrait; keeps the log to one line each.</summary>
     private static readonly ConcurrentDictionary<string, byte> NoArtLogged = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How many entries a static cache may hold before the oldest quarter of it is dropped.</summary>
+    internal const int CacheEntryCap = 4096;
+
+    private static int _cacheBounds;
+
+    /// <summary>
+    /// Trimmed to three quarters of <paramref name="cap"/> once it passes it, so a long session never grows a static cache
+    /// without end (a page is happy to ask for an art row again).
+    /// </summary>
+    internal static int TrimBounded<TKey, TValue>(ConcurrentDictionary<TKey, TValue> cache, int cap = CacheEntryCap) where TKey : notnull
+    {
+        if (cache.Count <= cap) return 0;
+        var excess = cache.Count - (cap * 3 / 4);
+        var removed = 0;
+        foreach (var key in cache.Keys.Take(excess))
+            if (cache.TryRemove(key, out _)) removed++;
+        return removed;
+    }
+
+    /// <summary>The cap check, asked on every 64th insert: a Count on every write would cost more than the cache saves.</summary>
+    private static void Bound<TKey, TValue>(ConcurrentDictionary<TKey, TValue> cache, int cap = CacheEntryCap) where TKey : notnull
+    {
+        if ((Interlocked.Increment(ref _cacheBounds) & 63) != 0) return;
+        TrimBounded(cache, cap);
+    }
     private static string TitleMapPath => Path.Combine(CacheRoot, "title-steam-map.json");
 
     private readonly record struct CacheFileMeta(long Length, long LastWriteTimeUtcTicks);
@@ -615,6 +641,7 @@ public static partial class CoverArtService
             }
             BindGameTitleMap(g, seed);
             TitleSteamMap[key] = seed;
+            Bound(TitleSteamMap);
             return seed;
         }
 
@@ -671,6 +698,7 @@ public static partial class CoverArtService
     private static void BindGameTitleMap(GameEntry game, string appId)
     {
         TitleSteamMap[game.Id] = appId;
+        Bound(TitleSteamMap);
         var binding = NormalizedTitleBinding(game.Title);
         if (binding.Length > 0)
             TitleSteamMap[GameTitleBindingKey(game.Id)] = binding;
@@ -717,6 +745,7 @@ public static partial class CoverArtService
                 string.Equals(byTitle, cached, StringComparison.Ordinal)))
         {
             TitleSteamMap[bindingKey] = expected;
+            Bound(TitleSteamMap);
             appId = cached;
             return true;
         }
@@ -1083,6 +1112,7 @@ public static partial class CoverArtService
             {
                 if (!IsTemporaryCacheName(Path.GetFileName(path)))
                     ImageSizeCache[path] = (len, mtime, w, h);
+                    Bound(ImageSizeCache);
             }
 
             using var fs = File.OpenRead(path);
@@ -1499,6 +1529,7 @@ public static partial class CoverArtService
             }
             if (!IsTemporaryCacheName(Path.GetFileName(path)))
                 ImageHeaderCache[path] = (len, mtime, ok);
+                Bound(ImageHeaderCache);
             return ok;
         }
         catch
@@ -1957,7 +1988,7 @@ public static partial class CoverArtService
                     if (intent == ArtworkWarmIntent.Library && !skipped)
                     {
                         if (changed || !NeedsWarm(g, intent)) LibraryWarmBackoff.TryRemove(g.Id, out _);
-                        else LibraryWarmBackoff[g.Id] = DateTimeOffset.UtcNow + LibraryWarmMissBackoff;
+                        else { LibraryWarmBackoff[g.Id] = DateTimeOffset.UtcNow + LibraryWarmMissBackoff; Bound(LibraryWarmBackoff); }
                     }
                     if (changed) Interlocked.Exchange(ref anyChanged, 1);
                     NotifyMaybe(changed);
@@ -2900,6 +2931,7 @@ public static partial class CoverArtService
     private static void LogNoArt(GameEntry g)
     {
         if (!NoArtLogged.TryAdd(g.Id, 0)) return;
+        Bound(NoArtLogged);
         AppLog.Info($"Cover: no portrait for '{g.Title}' ({g.Store}) — {PortraitGapReason(g)}.");
     }
 
@@ -3755,10 +3787,10 @@ public static partial class CoverArtService
     {
         if (!IsUsableAppId(appId) || await SteamItemAssetsAsync(http, appId, cancellationToken).ConfigureAwait(false) is not { } assets)
             return Array.Empty<string>();
-        if (assets.TryGetValue("community_icon", out var hash)) SteamCommunityIcon[appId] = hash;
+        if (assets.TryGetValue("community_icon", out var hash)) { SteamCommunityIcon[appId] = hash; Bound(SteamCommunityIcon); }
         var built = BuildSteamLibraryCapsuleUrls(assets.GetValueOrDefault("asset_url_format"), assets.GetValueOrDefault("library_capsule_2x"),
             highResolutionOnly ? null : assets.GetValueOrDefault("library_capsule"));
-        if (built.Count > 0) SteamCapsuleCdn[appId] = built[0];
+        if (built.Count > 0) { SteamCapsuleCdn[appId] = built[0]; Bound(SteamCapsuleCdn); }
         return built;
     }
 

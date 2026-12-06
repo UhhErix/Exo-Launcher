@@ -317,9 +317,11 @@ internal sealed partial class DiscordCache
                 case "MESSAGE_CREATE":
                 case "MESSAGE_UPDATE":
                 case "MESSAGE_DELETE":
+                    if (Str(d, "channel_id") is { } changed) DiscordRest.ForgetMessages(changed);
                     OnMessage(type, d, events);
                     break;
                 case "MESSAGE_DELETE_BULK":
+                    if (Str(d, "channel_id") is { } bulkCleared) DiscordRest.ForgetMessages(bulkCleared);
                     OnBulkDelete(d, events);
                     break;
                 case "MESSAGE_ACK":

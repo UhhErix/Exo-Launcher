@@ -109,8 +109,7 @@ internal static class SteamAppInfoNames
     /// </summary>
     internal static string[] TagsOf(string appId)
     {
-        IReadOnlyDictionary<string, Entry> loaded;
-        lock (Gate) loaded = _loaded;
+        var loaded = Volatile.Read(ref _loaded);
         return loaded.TryGetValue(appId, out var entry) ? SteamAppTags.Split(entry.Tags) : [];
     }
 
@@ -150,7 +149,7 @@ internal static class SteamAppInfoNames
                 }
                 if (parsed.Count == 0 && _loaded.Count > 0 && sameRoot)
                     throw new InvalidDataException("Steam appinfo did not contain a complete catalog.");
-                _loaded = parsed;
+                Volatile.Write(ref _loaded, parsed);
                 AppLog.Debug($"Steam appinfo: {parsed.Count} names from {files.Count} file(s){(partial ? ", some mid-write" : "")}.");
             }
             catch

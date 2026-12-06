@@ -38,11 +38,72 @@ internal sealed partial class MusicEngineService
         return OnUiAsync(() => WebMusicStartCoreAsync(service));
     }
 
+    private static readonly TimeSpan MusicViewTtl = TimeSpan.FromSeconds(1.5);
+    private readonly Lock _musicViewGate = new();
+    private readonly Dictionary<string, MusicViewPage> _musicViews = new(StringComparer.Ordinal);
+
+    private sealed class MusicViewPage
+    {
+        internal DateTime At;
+        internal object? Kept;
+        internal Task<object>? Flight;
+    }
+
     internal Task<object> WebMusicViewAsync(string service, string? view, string? uri, string? query, int offset)
     {
         if (_musicWebClosed || _dispatcher is null)
             return Task.FromResult<object>(new { ok = false, message = "Music engine is unavailable." });
-        return OnUiAsync(() => WebMusicViewCoreAsync(service, view, uri, query, offset));
+        return SharedMusicView(service + "|" + view + "|" + uri + "|" + query + "|" + offset,
+            () => OnUiAsync(() => WebMusicViewCoreAsync(service, view, uri, query, offset)));
+    }
+
+    /// <summary>
+    /// A page read twice at once is one CDP call, not two: the flight is shared and its answer kept for a moment. Any action
+    /// that changes playback (<see cref="InvalidateMusicViews"/>) drops them, so a page is never shown from an old state.
+    /// </summary>
+    private Task<object> SharedMusicView(string key, Func<Task<object>> load)
+    {
+        lock (_musicViewGate)
+        {
+            if (_musicViews.TryGetValue(key, out var page))
+            {
+                if (page.Flight is { IsCompleted: false }) return page.Flight;
+                if (page.Kept is { } kept && DateTime.UtcNow - page.At < MusicViewTtl) return Task.FromResult(kept);
+                _musicViews.Remove(key);
+            }
+            var flight = RunMusicView(key, load);
+            _musicViews[key] = new MusicViewPage { Flight = flight };
+            return flight;
+        }
+    }
+
+    private async Task<object> RunMusicView(string key, Func<Task<object>> load)
+    {
+        try
+        {
+            var reply = await load().ConfigureAwait(false);
+            lock (_musicViewGate)
+            {
+                if (_musicViews.TryGetValue(key, out var page))
+                {
+                    page.Flight = null;
+                    page.Kept = reply;
+                    page.At = DateTime.UtcNow;
+                }
+            }
+            return reply;
+        }
+        catch
+        {
+            lock (_musicViewGate) _musicViews.Remove(key);
+            throw;
+        }
+    }
+
+    /// <summary>Playback changed: the next view asks the player again.</summary>
+    internal void InvalidateMusicViews()
+    {
+        lock (_musicViewGate) _musicViews.Clear();
     }
 
     internal Task<object> WebMusicActAsync(string service, string? action, string? uri, string? context, int? index, bool? on, string? uid,
@@ -50,6 +111,7 @@ internal sealed partial class MusicEngineService
     {
         if (_musicWebClosed || _dispatcher is null)
             return Task.FromResult<object>(new { ok = false, message = "Music engine is unavailable." });
+        InvalidateMusicViews();
         return OnUiAsync(() => WebMusicActCoreAsync(service, action, uri, context, index, on, uid, query, text));
     }
 

@@ -74,9 +74,17 @@ public sealed class SteamAdapter : IStoreAdapter, IInstalledSteamManifestSource,
         // revalidation) reading it meanwhile must see the last answer, not a blank one.
         IReadOnlyDictionary<string, int>? ownedPlaytime = null;
         SteamFamilyLibrary.Shares? familyService = null;
-        if (steamId64 is not null)
+        var selfId = steamId64;
+        var ownedTask = selfId is null ? null : Task.Run(() => SteamCommunityGames.LoadOwnedGamesAsync(selfId, ct), ct);
+        var presentAppIds = new HashSet<string>(StringComparer.Ordinal);
+        var appNames = new Dictionary<string, SteamAppInfoNames.Entry>(StringComparer.Ordinal);
+        foreach (var pair in SteamAppInfoNames.Load(steamRoot))
+            appNames[pair.Key] = pair.Value;
+        LastAppInfo = appNames;
+        var manifests = CollectManifests(steamRoot, ct);
+        if (ownedTask is not null)
         {
-            var (ownedResult, shares) = await SteamCommunityGames.LoadOwnedGamesAsync(steamId64, ct).ConfigureAwait(false);
+            var (ownedResult, shares) = await ownedTask.ConfigureAwait(false);
             familyService = shares;
             if (ownedResult.Authoritative)
             {
@@ -88,11 +96,6 @@ public sealed class SteamAdapter : IStoreAdapter, IInstalledSteamManifestSource,
             }
         }
         LastOwnedPlaytimeMinutes = ownedPlaytime;
-        var presentAppIds = new HashSet<string>(StringComparer.Ordinal);
-        var appNames = new Dictionary<string, SteamAppInfoNames.Entry>(StringComparer.Ordinal);
-        foreach (var pair in SteamAppInfoNames.Load(steamRoot))
-            appNames[pair.Key] = pair.Value;
-        LastAppInfo = appNames;
         // The running Steam client is the complete license list. The Web API
         // leaves out free and family licences, so with a key it only adds to
         // the client's answer and never replaces it.
@@ -191,16 +194,6 @@ public sealed class SteamAdapter : IStoreAdapter, IInstalledSteamManifestSource,
             }
         }
 
-        var manifests = new List<(string SteamApps, string Acf)>();
-        foreach (var lib in CollectLibraryFolders(steamRoot))
-        {
-            ct.ThrowIfCancellationRequested();
-            var steamApps = Path.Combine(lib, "steamapps");
-            if (!Directory.Exists(steamApps)) continue;
-            foreach (var acf in Directory.EnumerateFiles(steamApps, "appmanifest_*.acf"))
-                manifests.Add((steamApps, acf));
-        }
-
         if (manifests.Count > 0)
         {
             var entries = new (string AppId, GameEntry Entry)?[manifests.Count];
@@ -209,17 +202,17 @@ public sealed class SteamAdapter : IStoreAdapter, IInstalledSteamManifestSource,
             {
                 CancellationToken = ct,
                 MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 8),
-            }, (index, token) =>
+            }, async (index, token) =>
             {
                 token.ThrowIfCancellationRequested();
                 var (steamApps, acf) = manifests[index];
                 try
                 {
-                    var manifest = File.ReadAllText(acf);
+                    var manifest = await File.ReadAllTextAsync(acf, token).ConfigureAwait(false);
                     var fields = SteamProtocol.ParseAcfFields(manifest);
                     if (!SteamProtocol.TryParseAppManifest(fields, out var appId, out var name, out var installDir, out var size)
                         || appId is null || name is null)
-                        return ValueTask.CompletedTask;
+                        return;
 
                     var path = string.IsNullOrWhiteSpace(installDir)
                         ? null
@@ -230,7 +223,7 @@ public sealed class SteamAdapter : IStoreAdapter, IInstalledSteamManifestSource,
                     // tiles. Tools and soundtracks stay until LibraryService
                     // applies Show tools.
                     if (IsAlwaysHiddenSteamEntry(appId, name, installDir))
-                        return ValueTask.CompletedTask;
+                        return;
 
                     string? steamType = null;
                     string? parentAppId = null;
@@ -246,7 +239,7 @@ public sealed class SteamAdapter : IStoreAdapter, IInstalledSteamManifestSource,
                     var stateFlags = fields.GetValueOrDefault("StateFlags");
                     var installed = SteamStateFlags.IsInstalledPresence(pathExists, stateFlags, fields.GetValueOrDefault("buildid"));
                     if (!CatalogHygiene.KeepSteamType(steamType, showTools: true, installed: installed))
-                        return ValueTask.CompletedTask;
+                        return;
                     long? bytesToDownload = null;
                     long? bytesDownloaded = null;
                     if (long.TryParse(fields.GetValueOrDefault("BytesToDownload"), out var btd) && btd > 0)
@@ -327,7 +320,6 @@ public sealed class SteamAdapter : IStoreAdapter, IInstalledSteamManifestSource,
                     });
                 }
                 catch { /* skip corrupt manifests */ }
-                return ValueTask.CompletedTask;
             }).ConfigureAwait(false);
 
             foreach (var entry in entries)
@@ -1225,6 +1217,20 @@ public sealed class SteamAdapter : IStoreAdapter, IInstalledSteamManifestSource,
             _sizeAtUtc = now;
             return _installedBytes;
         }
+    }
+
+    private static List<(string SteamApps, string Acf)> CollectManifests(string steamRoot, CancellationToken ct)
+    {
+        var manifests = new List<(string SteamApps, string Acf)>();
+        foreach (var lib in CollectLibraryFolders(steamRoot))
+        {
+            ct.ThrowIfCancellationRequested();
+            var steamApps = Path.Combine(lib, "steamapps");
+            if (!Directory.Exists(steamApps)) continue;
+            foreach (var acf in Directory.EnumerateFiles(steamApps, "appmanifest_*.acf"))
+                manifests.Add((steamApps, acf));
+        }
+        return manifests;
     }
 
     private static string? FindAppManifestPath(string appId)

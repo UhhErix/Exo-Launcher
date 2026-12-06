@@ -29,7 +29,12 @@ internal static class WindowsWebAuthn
 
     internal sealed record WebAuthnCallResult<T>(bool Ok, T? Value, bool Cancelled, string? Error);
 
-    internal static Availability Probe()
+    private static readonly Lazy<Availability> Probed = new(ProbeCore, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    /// <summary>Whether this PC has a platform authenticator: asked of Windows once per process, not per page visit.</summary>
+    internal static Availability Probe() => Probed.Value;
+
+    private static Availability ProbeCore()
     {
         try
         {
