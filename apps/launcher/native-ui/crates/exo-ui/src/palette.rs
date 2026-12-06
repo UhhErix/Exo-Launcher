@@ -54,7 +54,7 @@ fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
             "download hours",
             "automatic updates",
         ],
-        SettingsSection::InGame => &["in game", "achievements", "pop-ups", "obs overlay url"],
+        SettingsSection::InGame => &["in game", "achievements", "pop-ups"],
         SettingsSection::Capture => &[
             "capture",
             "exo capture",

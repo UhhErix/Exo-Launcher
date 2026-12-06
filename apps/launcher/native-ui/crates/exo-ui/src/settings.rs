@@ -6,8 +6,8 @@ use crate::settings_shell::{
 };
 use crate::settings_state::SettingsSection;
 use crate::settings_state::{
-    BackupOp, DOWNLOAD_HOURS, OBS_OVERLAY_URL, SUPPORT_URL, SettingsSearchHit,
-    account_session_label, download_hours_label, search_all_settings,
+    BackupOp, DOWNLOAD_HOURS, SUPPORT_URL, SettingsSearchHit, account_session_label,
+    download_hours_label, search_all_settings,
 };
 use crate::settings_stores::stores_section;
 use crate::state::{AppState, InputMode, OpenDropdown};
@@ -256,11 +256,6 @@ fn in_game_groups(s: &AppState) -> Vec<Group> {
         |s: &mut AppState, v| s.wp4_set_achievement_volume(v.round() as i32, true),
     );
 
-    let copied = s
-        .wp4
-        .obs_copied_until
-        .is_some_and(|until| s.wp4_now_secs() < until);
-
     let ach_rows = vec![
         toggle_row(
             "set-ach-banners",
@@ -285,22 +280,6 @@ fn in_game_groups(s: &AppState) -> Vec<Group> {
             Btn::quiet("set-ach-preview", "Show")
                 .aria_label("Show test pop-up")
                 .on_press(|s: &mut AppState| s.wp4_preview_achievement()),
-        ),
-        set_row(
-            "OBS overlay URL",
-            Some(OBS_OVERLAY_URL),
-            None,
-            is_highlighted(s, "ingame-obs"),
-            Btn::quiet("set-obs-copy", if copied { "Copied" } else { "Copy" })
-                .aria_label(if copied {
-                    "Copied OBS overlay URL"
-                } else {
-                    "Copy OBS overlay URL"
-                })
-                .on_press_tx(|s: &mut AppState, tx| {
-                    tx.copy(OBS_OVERLAY_URL);
-                    s.wp4.obs_copied_until = Some(s.wp4_now_secs() + 2.0);
-                }),
         ),
     ];
 
@@ -687,7 +666,6 @@ fn row_control(s: &AppState, id: &str) -> Option<String> {
         "ingame-achievements" => "set-ach-banners",
         "ingame-sound" => "set-ach-volume-slider",
         "ingame-test" => "set-ach-preview",
-        "ingame-obs" => "set-obs-copy",
         "capture-replay-mode" => {
             let mode = s
                 .media
@@ -1613,7 +1591,6 @@ mod tests {
                     "Show achievement pop-ups",
                     "Pop-up sound",
                     "Test pop-up",
-                    "OBS overlay URL",
                     "Instant replay",
                     "Replay length",
                     "Record voice chat",

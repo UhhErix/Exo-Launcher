@@ -198,7 +198,6 @@ internal sealed partial class RuneHostSession
         _ = Task.Run(ExoLinks.Register);
         Achievements.AchievementWatch.Start();
         FpsCounter.Start();
-        Achievements.AchievementSource.Start();
     }
 
     internal const string MissingFileMessage = "Exo is missing a file. Reinstall Exo to repair it.";

@@ -151,8 +151,8 @@ pub use settings_types::{
     ReplacedRemoveReply, ReplacedScanReply, ReportPreviewReply, ReportSendReply, RiotAccountEntry,
     RiotAccountsInfo, RiotBaseline, RiotBaselineReply, RiotExportImport, RiotHoursRefresh,
     ShadersEventPayload, SteamAccountEntry, SteamAccountReply, SteamAccountsInfo, SteamSignInStep,
-    StoreAccounts, StoreLocalCheck, StoreStatus, StoresAuthReply,
-    TelemetrySentReply, WebClientOptions,
+    StoreAccounts, StoreLocalCheck, StoreStatus, StoresAuthReply, TelemetrySentReply,
+    WebClientOptions,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -168,9 +168,9 @@ pub use types::{
     GameFrameCap, GameFrameGen, GameGetReply, GameProperties, GamePropertySetReply, GameVariant,
     HostContract, HostEvent, InstallProgress, KeyPreview, LauncherSettings, LibraryFolder,
     LibraryPayload, LibraryRefreshAllReply, PickPathReply, RiotAccounts, RiotSavedAccount,
-    StoreAccountsReply, StoreArt, StoreGame, StoreHome, StoreLowest,
-    StoreMedia, StoreOffer, StoreOtherOffers, StoreRecentReviews, StoreSearchReply, StoreShelf,
-    StoreSpec, StoreTile, StoreWishlistReply, UninstallReply,
+    StoreAccountsReply, StoreArt, StoreGame, StoreHome, StoreLowest, StoreMedia, StoreOffer,
+    StoreOtherOffers, StoreRecentReviews, StoreSearchReply, StoreShelf, StoreSpec, StoreTile,
+    StoreWishlistReply, UninstallReply,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;

@@ -474,9 +474,6 @@ fn in_game_controls_act_and_capture_says_why_while_it_is_being_read() {
         ("set-ach-preview", |s| {
             s.wp4.achievement_preview_index.to_string()
         }),
-        ("set-obs-copy", |s| {
-            s.wp4.obs_copied_until.is_some().to_string()
-        }),
     ];
     const WAIT: &str = "Reading capture settings…";
     let mut acts: Vec<(&'static str, Snap)> = COMMON.to_vec();
