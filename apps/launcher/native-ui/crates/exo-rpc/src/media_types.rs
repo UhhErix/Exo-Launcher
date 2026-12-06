@@ -337,52 +337,6 @@ pub struct PlayerDevice {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PlayerFriendUser {
-    #[serde(default)]
-    pub uri: String,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub image: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlayerFriendContext {
-    #[serde(default)]
-    pub uri: String,
-    #[serde(default)]
-    pub name: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlayerFriendTrack {
-    #[serde(default)]
-    pub uri: String,
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub image: String,
-    #[serde(default)]
-    pub artist: Option<PlayerArtist>,
-    #[serde(default)]
-    pub context: Option<PlayerFriendContext>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlayerFriend {
-    #[serde(default)]
-    pub user: PlayerFriendUser,
-    #[serde(default)]
-    pub track: PlayerFriendTrack,
-    #[serde(default)]
-    pub at: i64,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct LyricsWord {
     #[serde(default)]
     pub start: f64,
@@ -614,8 +568,6 @@ pub struct PlayerViewData {
     pub sort: Option<String>,
     #[serde(default)]
     pub folder: Option<PlayerFolderRef>,
-    #[serde(default, deserialize_with = "null_vec")]
-    pub friends: Vec<PlayerFriend>,
     #[serde(default, deserialize_with = "null_vec")]
     pub lines: Vec<LyricsLine>,
     #[serde(default)]

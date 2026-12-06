@@ -12,7 +12,7 @@ use exo_rpc::{
     METHOD_YTMUSIC_ACT, METHOD_YTMUSIC_START, METHOD_YTMUSIC_VIEW, MusicControlReply,
     MusicMatchReply, MusicMatchSong, MusicPlayback, MusicPlaybackReply, MusicStatusEvent,
     MusicVolumeReply, PlayerActReply, PlayerArtist, PlayerCard, PlayerDevice, PlayerFolderRef,
-    PlayerFriend, PlayerOption, PlayerSection, PlayerStartReply, PlayerStateData, PlayerStateReply,
+    PlayerOption, PlayerSection, PlayerStartReply, PlayerStateData, PlayerStateReply,
     PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply,
     SpotifyLinkReply,
 };
@@ -126,7 +126,6 @@ const MUSIC_SIGN_IN_MAX_ATTEMPTS: u32 = 300;
 const MUSIC_HOME_RETRY_MS: u64 = 1000;
 pub const MUSIC_HOME_LOAD_TIMEOUT_S: f64 = 15.0;
 const WARM_COOLDOWN_S: f64 = 5.0;
-const FRIENDS_POLL_S: f64 = 30.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MusicStartAction {
@@ -220,10 +219,6 @@ impl MusicService {
     }
 
     pub fn has_devices(self) -> bool {
-        self == Self::Spotify
-    }
-
-    pub fn has_friends(self) -> bool {
         self == Self::Spotify
     }
 
@@ -481,7 +476,6 @@ pub enum MusicPanel {
     NowPlaying,
     Queue,
     Devices,
-    Friends,
     ListenAlong,
     Sound,
 }
@@ -492,7 +486,6 @@ impl MusicPanel {
             Self::NowPlaying => "Now playing",
             Self::Queue => "Queue",
             Self::Devices => "Play on",
-            Self::Friends => "Friend activity",
             Self::ListenAlong => "Listen along",
             Self::Sound => "Sound",
         }
@@ -965,10 +958,6 @@ pub struct MediaStateInner {
     pub music_devices_loaded: bool,
     pub music_devices_error: Option<String>,
 
-    pub music_friends: Vec<PlayerFriend>,
-    pub music_friends_loaded: bool,
-    pub music_friends_error: Option<String>,
-    pub music_friends_last_poll_s: f64,
 
 
 
@@ -1181,10 +1170,6 @@ impl MediaState {
                 music_devices: Vec::new(),
                 music_devices_loaded: false,
                 music_devices_error: None,
-                music_friends: Vec::new(),
-                music_friends_loaded: false,
-                music_friends_error: None,
-                music_friends_last_poll_s: 0.0,
                 music_sound_spotify: None,
                 music_sound_qualities: Vec::new(),
                 music_sound_quality: String::new(),
@@ -1846,19 +1831,6 @@ pub fn format_remaining_clock(pos_ms: Option<f64>, dur_ms: Option<i64>) -> Strin
     }
 }
 
-pub fn format_ago_ms(at_ms: i64, now_ms: i64) -> String {
-    let minutes = ((now_ms - at_ms) as f64 / 60_000.0).round() as i64;
-    if minutes < 60 {
-        return format!("{} min", minutes.max(1));
-    }
-    let hours = (minutes as f64 / 60.0).round() as i64;
-    if hours < 24 {
-        format!("{hours} hr")
-    } else {
-        format!("{} d", (hours as f64 / 24.0).round() as i64)
-    }
-}
-
 pub fn format_commas(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::with_capacity(s.len() + s.len() / 3);
@@ -2016,9 +1988,6 @@ impl AppState {
             self.media.music_devices.clear();
             self.media.music_devices_loaded = false;
             self.media.music_devices_error = None;
-            self.media.music_friends.clear();
-            self.media.music_friends_loaded = false;
-            self.media.music_friends_error = None;
             self.media.music_sound_spotify = None;
             self.media.music_sound_qualities.clear();
             self.media.music_sound_quality.clear();
@@ -2854,13 +2823,6 @@ impl AppState {
                         schedule(now_s + ((next_ms - pos_ms) / 1000.0).max(0.05));
                     }
                 }
-            }
-            if self.media.music_panel == Some(MusicPanel::Friends) {
-                if now_s - self.media.music_friends_last_poll_s >= FRIENDS_POLL_S {
-                    self.media.music_friends_last_poll_s = now_s;
-                    self.load_music_friends();
-                }
-                schedule(self.media.music_friends_last_poll_s + FRIENDS_POLL_S);
             }
         }
         if let (Some(due), Some(t)) = (next_wake, tx) {
@@ -4498,10 +4460,6 @@ impl AppState {
             MusicPanel::Devices => {
                 self.load_music_devices();
             }
-            MusicPanel::Friends => {
-                self.media.music_friends_last_poll_s = self.media.music_clock_s;
-                self.load_music_friends();
-            }
             MusicPanel::ListenAlong => {
                 self.load_listen_along_sources();
             }
@@ -4804,52 +4762,6 @@ impl AppState {
         }
         #[cfg(not(windows))]
         let _ = (act_method, device_id, prev_elsewhere);
-    }
-
-    pub fn load_music_friends(&mut self) {
-        if self.status == HostStatus::Standalone {
-            return;
-        }
-        let service = self.media.music_service;
-        let Some(view_method) = service.view_method() else {
-            return;
-        };
-        self.media.music_friends_error = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
-            rpc.call::<_, PlayerViewReply>(
-                view_method,
-                &json!({ "view": "friends" }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        if s.media.music_service != service {
-                            return;
-                        }
-                        s.media.music_friends_loaded = true;
-                        match res {
-                            Ok(reply) if reply.ok => {
-                                let mut list = reply.data.map(|d| d.friends).unwrap_or_default();
-                                list.sort_by_key(|a| std::cmp::Reverse(a.at));
-                                s.media.music_friends = list;
-                            }
-                            Ok(reply) => {
-                                s.media.music_friends_error = Some(non_empty_msg(
-                                    reply.message,
-                                    || "Couldn’t load friend activity. Close and reopen it to try again.".into(),
-                                ));
-                            }
-                            Err(e) => {
-                                eprintln!("music friends load failed: {e}");
-                                s.media.music_friends_error = Some(
-                                    "Couldn’t load friend activity. Close and reopen it to try again."
-                                        .into(),
-                                );
-                            }
-                        }
-                    });
-                },
-            );
-        }
     }
 
     pub fn load_music_sound(&mut self) {

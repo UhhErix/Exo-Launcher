@@ -102,7 +102,7 @@ pub use media_types::{
     LyricsWord, MusicControlReply,
     MusicMatchReply, MusicMatchSong, MusicPlayback, MusicPlaybackReply, MusicStatusEvent,
     MusicVolumeReply, PlayerActReply, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerDevice,
-    PlayerFolderRef, PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser,
+    PlayerFolderRef,
     PlayerHeader, PlayerLink, PlayerOption, PlayerRating, PlayerSection, PlayerStartReply,
     PlayerStateData, PlayerStateReply, PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio,
     SpotifyAudioReply, SpotifyEq, SpotifyEqFilter, format_duration_ms,

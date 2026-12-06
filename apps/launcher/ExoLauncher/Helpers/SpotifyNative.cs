@@ -6,11 +6,11 @@ namespace ExoLauncher.Helpers;
 /// Exo's own Spotify room reads and drives Spotify's hidden web player (some
 /// APIs of its apps, like Lossless, answer nothing there), through the platform APIs its own UI uses. Spotify 1.3 keeps them in one registry
 /// keyed by <c>Symbol.for(name)</c> (PlayerAPI, LibraryAPI, PlaylistAPI,
-/// ConnectAPI, SocialConnectAPI, BuddyFeedAPI…), reached through the React
+/// ConnectAPI…), reached through the React
 /// tree; catalogue pages go through the client's own GraphQL request with this
 /// build's persisted query hashes (found in the page itself), and lyrics
-/// and friend activity through the client's own RequestBuilder, exactly the
-/// calls its lyrics view and Friend Activity panel make. Every request is made
+/// through the client's own RequestBuilder, exactly the calls its lyrics view
+/// makes. Every request is made
 /// by Spotify with its own session: Exo never sees a token, plays no audio
 /// itself and changes nothing about what the account may do. Answers are
 /// shaped in the page into small DTOs (cards, tracks, a header) so only what
@@ -44,7 +44,7 @@ internal sealed class SpotifyNative
 
     internal static readonly HashSet<string> Views =
         ["status", "home", "search", "library", "collection", "songs", "playlist", "album", "artist", "show", "queue", "devices", "player",
-         "lyrics", "friends", "recent", "playlists", "audio", "discography", "radio"];
+         "lyrics", "recent", "playlists", "audio", "discography", "radio"];
     internal static readonly HashSet<string> Actions =
         ["play", "enqueue", "skipTo", "like", "shuffle", "repeat", "transfer", "addToPlaylist", "removeFromPlaylist",
          "audio", "playNext", "dequeue", "queueMove", "clearQueue",
@@ -678,21 +678,6 @@ internal sealed class SpotifyNative
                   if (e && e.status === 404) return { lines: [], synced: false, reason: 'none' };
                   throw e;
                 });
-            },
-            // Friend Activity: what the people you follow are playing, from
-            // the same buddy list Spotify's own panel reads.
-            friends: function () {
-              return api('BuddyFeedAPI').presenceView.getBuddyFeed().then(function (r) {
-                var list = r && r.body && r.body.friends || [];
-                return { friends: list.slice(0, 100).map(function (f) {
-                  var u = f.user || {}, t = f.track || {}, c = t.context || {};
-                  return { user: { uri: s(u.uri, 160), name: s(u.name, 120), image: img(u.imageUrl) },
-                    track: { uri: s(t.uri, 160), title: s(t.name, 200), image: img(t.imageUrl),
-                      artist: t.artist ? { uri: s(t.artist.uri, 160), name: s(t.artist.name, 120) } : null,
-                      context: c.uri ? { uri: s(c.uri, 160), name: s(c.name, 200) } : null },
-                    at: Number(f.timestamp) || 0 };
-                }).filter(function (f) { return f.user.name && f.track.title; }) };
-              });
             },
             recent: function () {
               var r = api('RecentlyPlayedAPI'), tries = 0;

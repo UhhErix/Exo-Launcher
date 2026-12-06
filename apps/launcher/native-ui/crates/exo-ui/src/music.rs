@@ -2187,7 +2187,7 @@ fn transport_bar(s: &AppState, f: Frame) -> El {
     }
     let more_active = matches!(
         s.media.music_panel,
-        Some(MusicPanel::ListenAlong | MusicPanel::Friends | MusicPanel::Sound)
+        Some(MusicPanel::ListenAlong | MusicPanel::Sound)
     ) || (devices_on && !tools.device);
     let more_open = matches!(s.media.music_menu, Some(MusicMenu::MorePanels));
     let mut more = IconBtn::quiet("music-more", "More panels", icon_more_horiz(16.0, FG))
@@ -5142,8 +5142,7 @@ mod tests {
 
     fn render_music_phase_b_proof_inner() {
         use exo_rpc::{
-            LyricsLine, LyricsWord, MusicPlayback, PlayerAlbumRef, PlayerArtist,
-            PlayerDevice, PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser,
+            LyricsLine, LyricsWord, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerDevice,
             PlayerHeader, PlayerTrack, PlayerViewData, SpotifyAudio, SpotifyEq, SpotifyEqFilter,
         };
         use rune::render::{Gpu, Offscreen};
@@ -5464,32 +5463,6 @@ mod tests {
                 h,
                 false,
             );
-
-            let mut p_fr = base_music();
-            p_fr.media.music_panel = Some(MusicPanel::Friends);
-            p_fr.media.music_friends_loaded = true;
-            p_fr.media.music_friends = vec![PlayerFriend {
-                user: PlayerFriendUser {
-                    uri: "spotify:user:alex".into(),
-                    name: "Alex".into(),
-                    image: String::new(),
-                },
-                track: PlayerFriendTrack {
-                    uri: "spotify:track:sbh".into(),
-                    title: "Supermassive Black Hole".into(),
-                    image: String::new(),
-                    artist: Some(PlayerArtist {
-                        uri: "spotify:artist:muse".into(),
-                        name: "Muse".into(),
-                    }),
-                    context: Some(PlayerFriendContext {
-                        uri: "spotify:playlist:focus".into(),
-                        name: "Night drive".into(),
-                    }),
-                },
-                at: crate::media_state::now_epoch_ms() - 120_000,
-            }];
-            capture(&format!("music-panel-friends-{tag}.png"), p_fr, w, h, false);
 
             let mut p_snd = base_music();
             p_snd.media.music_panel = Some(MusicPanel::Sound);

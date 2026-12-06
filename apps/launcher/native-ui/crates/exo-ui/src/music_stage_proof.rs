@@ -5,7 +5,7 @@ use crate::state::{AppState, Room};
 use exo_kit::proof::{Proof, out_dir, settle};
 use exo_rpc::{
     LyricsLine, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerDevice,
-    PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser, PlayerHeader,
+    PlayerHeader,
     PlayerLink, PlayerOption, PlayerSection, PlayerTrack, PlayerViewData, SpotifyAudio, SpotifyEq,
     SpotifyEqFilter, remote_art,
 };
@@ -614,30 +614,6 @@ fn panel_state(panel: MusicPanel) -> AppState {
             local: false,
         },
     ];
-    s.media.music_friends_loaded = true;
-    let now = crate::media_state::now_epoch_ms();
-    s.media.music_friends = ["Pixel Heron", "Juniper Vane", "Orbit Finch"]
-        .iter()
-        .enumerate()
-        .map(|(i, name)| PlayerFriend {
-            user: PlayerFriendUser {
-                uri: format!("spotify:user:{i}"),
-                name: (*name).into(),
-                image: art_url(i + 3),
-            },
-            track: PlayerFriendTrack {
-                uri: format!("spotify:track:{i}"),
-                title: TITLES[i + 4].into(),
-                image: art_url(i),
-                artist: Some(artist_ref()),
-                context: Some(PlayerFriendContext {
-                    uri: "spotify:album:under".into(),
-                    name: "Underworld Sessions".into(),
-                }),
-            },
-            at: now - i as i64 * 1_900_000,
-        })
-        .collect();
     s.media.music_sound_spotify = Some(SpotifyAudio {
         quality: Some(4),
         lossless: true,
@@ -767,7 +743,7 @@ fn youtube_home() -> AppState {
 
 type Scene = (&'static str, fn() -> AppState);
 
-const SCENES: [Scene; 25] = [
+const SCENES: [Scene; 24] = [
     ("library-albums", library_albums),
     ("home", base),
     ("home-youtube", youtube_home),
@@ -787,7 +763,6 @@ const SCENES: [Scene; 25] = [
     ("mini-player-muted", mini_muted),
     ("sound", || panel_state(MusicPanel::Sound)),
     ("devices", || panel_state(MusicPanel::Devices)),
-    ("friends", || panel_state(MusicPanel::Friends)),
     ("listen-along", || panel_state(MusicPanel::ListenAlong)),
     ("signed-out", signed_out),
     ("loading", loading),

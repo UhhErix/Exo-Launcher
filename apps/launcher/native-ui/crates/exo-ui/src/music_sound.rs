@@ -1,7 +1,6 @@
 use crate::media_state::{
     ListenAlongFriend, ListenAlongStatus, MusicMenu, MusicNav, MusicPanel, MusicService,
-    NowPlayingTab, can_listen_along, format_ago_ms, lyric_word_color, lyrics_active_index,
-    lyrics_gaps, now_epoch_ms,
+    NowPlayingTab, can_listen_along, lyric_word_color, lyrics_active_index, lyrics_gaps,
 };
 use crate::music::{
     Frame, Shelf, TRANSPORT_CLEARANCE, open_music_immersion, render_art, render_art_image, shelf,
@@ -12,12 +11,11 @@ use exo_kit::{
     MEDIA_ROW_PAD_X, MEDIA_ROW_TALL_H, MEDIA_THUMB, MOTION_IN, MOTION_OUT, MediaRow, MenuAnchor,
     MenuDismissCb, MenuEntry, MenuItem, MenuSubmenuCb, RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL,
     ROW_PRESS_SCALE, SelectTrigger, Slider, TOP_BAR_H, TRANSPARENT, Tone, bad, chip_row,
-    context_menu_layers, divider, fg_on_art, fg_secondary, fg_tertiary, focus_rings, hover_fill,
+    context_menu_layers, fg_on_art, fg_secondary, fg_tertiary, focus_rings, hover_fill,
     icon_chevron_down, icon_chevron_up, icon_close, icon_fullscreen, icon_monitor, media_detail,
     media_link, placeholder_fill, playing_bars, pressed_fill, row_extra, scaled, section_head,
     select_trigger, slider_drag_fraction, slider_drag_fraction_vertical, status_dot, store_logo,
-    switch_pill, type_body,
-    type_detail, type_page_title, type_row_title, type_title,
+    switch_pill, type_body, type_detail, type_page_title, type_title,
 };
 use exo_rpc::{PlayerCard, PlayerTrack};
 use rune::{
@@ -44,7 +42,6 @@ const PANEL_TOP: f32 = TOP_BAR_H + 18.0;
 const CROSSFADE_W: f32 = 280.0;
 const EQ_H: f32 = 112.0;
 const QUEUE_VIRTUAL_FROM: usize = 25;
-const PEOPLE: f32 = 36.0;
 
 pub(crate) fn toggle_track_like(
     s: &mut AppState,
@@ -101,7 +98,6 @@ pub(crate) fn side_panel(s: &AppState, panel: MusicPanel, f: Frame) -> El {
         MusicPanel::NowPlaying => "Now playing",
         MusicPanel::Queue => "Queue",
         MusicPanel::Devices => "Play on",
-        MusicPanel::Friends => "Friend activity",
         MusicPanel::ListenAlong => "Listen along",
         MusicPanel::Sound => "Sound",
     };
@@ -110,7 +106,6 @@ pub(crate) fn side_panel(s: &AppState, panel: MusicPanel, f: Frame) -> El {
         MusicPanel::NowPlaying => now_playing_panel(s, f),
         MusicPanel::Queue => queue_panel(s, f.scale),
         MusicPanel::Devices => devices_panel(s),
-        MusicPanel::Friends => friends_panel(s, f.scale),
         MusicPanel::ListenAlong => listen_along_panel(s, f.scale),
         MusicPanel::Sound => sound_panel(s),
     };
@@ -985,154 +980,6 @@ pub(crate) fn devices_panel(s: &AppState) -> El {
     body.child(open_rows(rows))
 }
 
-fn avatar(s: &AppState, url: &str, scale: f32) -> El {
-    render_art(s, url, Some(PEOPLE), RADIUS_PILL, false, scale)
-}
-
-fn friends_panel(s: &AppState, scale: f32) -> El {
-    let mut body = col().key("music-friends").w_full();
-    if let Some(ref err) = s.media.music_friends_error {
-        body = body.child(panel_error(err.clone()));
-    }
-    if !s.media.music_friends_loaded && s.media.music_friends_error.is_none() {
-        return body.child(panel_words("Loading friend activity…"));
-    }
-    if s.media.music_friends.is_empty() {
-        return body.child(panel_words("No friend activity"));
-    }
-    let ground = Ground::current();
-    let quiet = ground.muted_ink();
-    let faint = if ground.is_art() {
-        fg_on_art()
-    } else {
-        fg_tertiary()
-    };
-    let now = now_epoch_ms();
-    for (i, f) in s.media.music_friends.iter().enumerate() {
-        let is_now = now - f.at < 15 * 60_000;
-        let when = if is_now {
-            "Now".to_string()
-        } else {
-            format_ago_ms(f.at, now)
-        };
-        let track_uri = f.track.uri.clone();
-        let ctx_uri = f.track.context.as_ref().map(|c| c.uri.clone());
-
-        let mut when_node = row().gap(6.0).center_y();
-        if is_now {
-            when_node = when_node.child(status_dot(Tone::Good, 6.0, None));
-        }
-        when_node = when_node.child(text(when).font(type_detail()).color(quiet));
-
-        let mut text_col = col().grow(1.0).min_w(0.0).gap(2.0).child(
-            row()
-                .w_full()
-                .gap(CONTROL_GAP)
-                .justify_between()
-                .center_y()
-                .child(
-                    text(f.user.name.clone())
-                        .font(type_row_title())
-                        .color(FG)
-                        .truncate(),
-                )
-                .child(when_node),
-        );
-
-        let mut track_row = row().gap(6.0).flex_wrap().center_y().child(
-            media_link(
-                format!("music-friend-{i}-track"),
-                f.track.title.clone(),
-                f.track.title.clone(),
-                type_detail(),
-                FG,
-            )
-            .on_press(move |s: &mut AppState| {
-                s.music_play_uri(&track_uri, ctx_uri.as_deref(), None);
-            }),
-        );
-        if let Some(ref artist) = f.track.artist {
-            track_row = track_row.child(text("·").font(type_detail()).color(faint));
-            if !artist.uri.is_empty() {
-                let a_uri = artist.uri.clone();
-                let a_name = artist.name.clone();
-                track_row = track_row.child(
-                    media_link(
-                        format!("music-friend-{i}-artist"),
-                        artist.name.clone(),
-                        artist.name.clone(),
-                        type_detail(),
-                        quiet,
-                    )
-                    .on_press(move |s: &mut AppState| {
-                        s.music_open_nav(MusicNav::Collection {
-                            uri: a_uri.clone(),
-                            kind: "artist".into(),
-                            title: a_name.clone(),
-                            edit: false,
-                        });
-                    }),
-                );
-            } else {
-                track_row = track_row.child(
-                    text(artist.name.clone())
-                        .font(type_detail())
-                        .color(quiet)
-                        .truncate(),
-                );
-            }
-        }
-        text_col = text_col.child(track_row);
-
-        if let Some(ref ctx) = f.track.context
-            && let Some(kind) = ctx
-                .uri
-                .strip_prefix("spotify:")
-                .and_then(|r| r.split(':').next())
-                .filter(|k| matches!(*k, "playlist" | "album" | "artist"))
-        {
-            let c_uri = ctx.uri.clone();
-            let c_kind = kind.to_string();
-            let c_name = ctx.name.clone();
-            text_col = text_col.child(
-                row().child(
-                    media_link(
-                        format!("music-friend-{i}-context"),
-                        ctx.name.clone(),
-                        ctx.name.clone(),
-                        type_detail(),
-                        faint,
-                    )
-                    .on_press(move |s: &mut AppState| {
-                        s.music_open_nav(MusicNav::Collection {
-                            uri: c_uri.clone(),
-                            kind: c_kind.clone(),
-                            title: c_name.clone(),
-                            edit: false,
-                        });
-                    }),
-                ),
-            );
-        }
-
-        body = body.child(
-            col()
-                .key(format!("music-friend-{i}"))
-                .w_full()
-                .child(
-                    row()
-                        .w_full()
-                        .gap(12.0)
-                        .py(10.0)
-                        .items_start()
-                        .child(avatar(s, &f.user.image, scale))
-                        .child(text_col),
-                )
-                .child(divider()),
-        );
-    }
-    body
-}
 
 fn listen_along_panel(s: &AppState, scale: f32) -> El {
     let mut c = col().key("music-listen-along").w_full().gap(8.0);
@@ -1973,9 +1820,6 @@ pub(crate) fn music_menus_overlay(s: &AppState) -> Vec<El> {
         }
         MusicMenu::MorePanels => {
             let mut panels = vec![MusicPanel::ListenAlong];
-            if svc.has_friends() {
-                panels.push(MusicPanel::Friends);
-            }
             if svc.has_devices() {
                 panels.push(MusicPanel::Devices);
             }
