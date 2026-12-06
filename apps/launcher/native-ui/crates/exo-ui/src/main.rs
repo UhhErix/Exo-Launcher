@@ -814,22 +814,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                     state.pc.update_check = Some(upd);
                 }
             }
-            if state.wp4.riot_draft.text.is_empty()
-                && let Some(ref id) = state.settings.riot_id
-                && !id.trim().is_empty()
-            {
-                state.wp4.riot_draft = rune::TextEdit::new(id.trim());
-                state.wp4.riot_editing = false;
-            } else if state
-                .settings
-                .riot_id
-                .as_deref()
-                .unwrap_or("")
-                .trim()
-                .is_empty()
-            {
-                state.wp4.riot_editing = true;
-            }
         }
         Some(sc) if sc == "music" || sc.starts_with("music-") => {
             if let Ok(set) = client.call_blocking::<_, exo_rpc::LauncherSettings>(

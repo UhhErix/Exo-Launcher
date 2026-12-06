@@ -1,5 +1,5 @@
 pub const HOST_CONTRACT_VERSION: u32 = 1;
-pub const SCHEMA_HASH: u64 = 0x0f01c7371ff78920;
+pub const SCHEMA_HASH: u64 = 0x039533da5fcbd008;
 pub const METHOD_ID_UNKNOWN: u16 = 0;
 pub const EVENT_ID_UNKNOWN: u16 = 0;
 
@@ -7,7 +7,7 @@ pub const METHOD_ID_LIBRARY_GET: u16 = 135;
 pub const METHOD_ID_LIBRARY_REFRESH: u16 = 136;
 pub const METHOD_ID_GAME_GET: u16 = 119;
 pub const METHOD_ID_GAME_EXTRAS: u16 = 118;
-pub const METHOD_ID_SHELL_BOOTSTRAP: u16 = 152;
+pub const METHOD_ID_SHELL_BOOTSTRAP: u16 = 149;
 pub const METHOD_ID_RPC_CANCEL: u16 = 65535;
 
 pub const EVENT_ID_AUTOPILOT_LIVE: u16 = 0;
@@ -159,9 +159,6 @@ pub const METHODS: &[&str] = &[
     "music.signIn",
     "music.volume",
     "music.warm",
-    "playtime.importRiotExport",
-    "playtime.riotRefresh",
-    "playtime.setRiotBaseline",
     "report.preview",
     "report.send",
     "settings.get",

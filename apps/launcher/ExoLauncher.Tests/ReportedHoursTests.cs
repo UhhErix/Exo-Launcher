@@ -140,67 +140,14 @@ public sealed class ReportedHoursTests : IDisposable
     }
 
     [Fact]
-    public void StoreFigureBeatsGalaxyBeatsTracker()
+    public void StoreFigureBeatsGalaxy()
     {
         var store = new ReportedPlaytime.Reading(100, ReportedPlaytime.Source.Store);
         var galaxy = new ReportedPlaytime.Reading(900, ReportedPlaytime.Source.Galaxy);
-        var tracker = new ReportedPlaytime.Reading(5000, ReportedPlaytime.Source.Tracker);
-        Assert.Equal(store, ReportedPlaytime.Pick(store, galaxy, tracker));
-        Assert.Equal(galaxy, ReportedPlaytime.Pick(null, galaxy, tracker));
-        Assert.Equal(galaxy, ReportedPlaytime.Pick(store with { Minutes = 0 }, galaxy, tracker));
-        Assert.Equal(tracker, ReportedPlaytime.Pick(null, null, tracker));
-        Assert.Null(ReportedPlaytime.Pick(null, null, null));
-    }
-
-    private static string Profile(params object[] segments) =>
-        JsonSerializer.Serialize(new { data = new { segments } });
-
-    [Theory]
-    [InlineData(7200, "TimeSeconds", 120)]
-    [InlineData(7_200_000, "TimeMilliseconds", 120)]
-    [InlineData(120, "TimeMinutes", 120)]
-    [InlineData(2, "Hours", 120)]
-    public void TrackerStatUnitsAreConvertedFromRawValues(double value, string unit, int minutes)
-    {
-        using var document = JsonDocument.Parse(JsonSerializer.Serialize(new { value, displayValue = "9h", displayType = unit }));
-        Assert.Equal(minutes, TrackerGgPlaytime.StatMinutes(document.RootElement));
-    }
-
-    [Fact]
-    public void TrackerStatWithAnUnknownUnitIsNotGuessed()
-    {
-        using var document = JsonDocument.Parse("""{ "value": 500, "displayType": "Number" }""");
-        Assert.Null(TrackerGgPlaytime.StatMinutes(document.RootElement));
-    }
-
-    [Fact]
-    public void RiotPlaylistsAreSummedOnlyWithoutAnOverview()
-    {
-        var playlists = Profile(
-            new { type = "playlist", metadata = new { name = "Competitive" }, stats = new { timePlayed = new { value = 3600, displayType = "TimeSeconds" } } },
-            new { type = "playlist", metadata = new { name = "Unrated" }, stats = new { timePlayed = new { value = 1800, displayType = "TimeSeconds" } } });
-        Assert.Equal(90, TrackerGgPlaytime.ParseBestMinutes(playlists));
-    }
-
-    [Fact]
-    public void OnlyAnOverviewIsTheLifetimeTotal()
-    {
-        var overview = Profile(
-            new { type = "overview", stats = new { timePlayed = new { value = 7200, displayType = "TimeSeconds" } } },
-            new { type = "playlist", metadata = new { name = "Competitive" }, stats = new { timePlayed = new { value = 3600, displayType = "TimeSeconds" } } });
-        Assert.Equal((120, true), TrackerGgPlaytime.ParseReading(overview));
-
-        var queues = Profile(
-            new { type = "playlist", metadata = new { name = "Competitive" }, stats = new { timePlayed = new { value = 3600, displayType = "TimeSeconds" } } });
-        Assert.Equal((60, false), TrackerGgPlaytime.ParseReading(queues));
-    }
-
-    [Fact]
-    public void PrivateProfileIsPrivateNotZero()
-    {
-        const string json = """{ "errors": [ { "code": "CollectorResultStatus::Private", "message": "This profile is private." } ] }""";
-        Assert.True(TrackerGgPlaytime.IsPrivateProfile(json));
-        Assert.Null(TrackerGgPlaytime.ParseBestMinutes(json));
+        Assert.Equal(store, ReportedPlaytime.Pick(store, galaxy));
+        Assert.Equal(galaxy, ReportedPlaytime.Pick(null, galaxy));
+        Assert.Equal(galaxy, ReportedPlaytime.Pick(store with { Minutes = 0 }, galaxy));
+        Assert.Null(ReportedPlaytime.Pick(null, null));
     }
 
     [Fact]

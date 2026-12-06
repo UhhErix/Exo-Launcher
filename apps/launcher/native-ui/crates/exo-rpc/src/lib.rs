@@ -145,10 +145,9 @@ pub use settings_types::{
     ComponentsFailedEvent, EpicAccountsInfo, EpicAddedAccount, GogAccountInfo, JunkCleanReply,
     JunkItem, JunkScanReply, LeftoverSummary, NativeAuthProviderStatus, NativeAuthProvidersReply,
     PickFolderReply, ReplacedApp, ReplacedRemoveReply, ReplacedScanReply, ReportPreviewReply,
-    ReportSendReply, RiotAccountEntry, RiotAccountsInfo, RiotBaseline, RiotBaselineReply,
-    RiotExportImport, RiotHoursRefresh, ShadersEventPayload, SteamAccountEntry, SteamAccountReply,
-    SteamAccountsInfo, SteamSignInStep, StoreAccounts, StoreLocalCheck, StoreStatus,
-    StoresAuthReply, TelemetrySentReply, WebClientOptions,
+    ReportSendReply, RiotAccountEntry, RiotAccountsInfo, ShadersEventPayload, SteamAccountEntry,
+    SteamAccountReply, SteamAccountsInfo, SteamSignInStep, StoreAccounts, StoreLocalCheck,
+    StoreStatus, StoresAuthReply, TelemetrySentReply, WebClientOptions,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -298,7 +297,6 @@ pub const METHOD_MUSIC_PLAYBACK: &str = "music.playback";
 pub const METHOD_MUSIC_SIGN_IN: &str = "music.signIn";
 pub const METHOD_MUSIC_VOLUME: &str = "music.volume";
 pub const METHOD_MUSIC_WARM: &str = "music.warm";
-pub const METHOD_PLAYTIME_RIOT_REFRESH: &str = "playtime.riotRefresh";
 pub const METHOD_SETTINGS_GET: &str = "settings.get";
 pub const METHOD_SETTINGS_SET: &str = "settings.set";
 pub const METHOD_RPC_CANCEL: &str = "rpc.cancel";
@@ -330,8 +328,6 @@ pub const METHOD_BACKUP_RESTORE: &str = "backup.restore";
 pub const METHOD_BACKUP_DECLINE: &str = "backup.decline";
 pub const METHOD_CLIENTS_FIX: &str = "clients.fix";
 
-pub const METHOD_PLAYTIME_IMPORT_RIOT_EXPORT: &str = "playtime.importRiotExport";
-pub const METHOD_PLAYTIME_SET_RIOT_BASELINE: &str = "playtime.setRiotBaseline";
 pub const METHOD_REPORT_PREVIEW: &str = "report.preview";
 pub const METHOD_REPORT_SEND: &str = "report.send";
 pub const METHOD_SHELL_SHOW_STORE: &str = "shell.showStore";
@@ -471,7 +467,6 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_MUSIC_SIGN_IN,
     METHOD_MUSIC_VOLUME,
     METHOD_MUSIC_WARM,
-    METHOD_PLAYTIME_RIOT_REFRESH,
     METHOD_SETTINGS_GET,
     METHOD_SETTINGS_SET,
     METHOD_BACKUP_STATUS,
@@ -499,8 +494,6 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_BACKUP_RESTORE,
     METHOD_BACKUP_DECLINE,
     METHOD_CLIENTS_FIX,
-    METHOD_PLAYTIME_IMPORT_RIOT_EXPORT,
-    METHOD_PLAYTIME_SET_RIOT_BASELINE,
     METHOD_REPORT_PREVIEW,
     METHOD_REPORT_SEND,
     METHOD_SHELL_PICK_FOLDER,

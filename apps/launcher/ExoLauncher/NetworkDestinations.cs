@@ -32,8 +32,6 @@ internal static class NetworkDestinations
     internal const string Gog = "GOG (gameplay.gog.com, api.gog.com, gamesdb.gog.com, galaxy-library.gog.com)";
     internal const string SteamAccount = "Steam sign-in and your account's library (api.steampowered.com)";
     internal const string SteamProfile = "Steam public game list (steamcommunity.com)";
-    internal const string TrackerGg = "tracker.gg";
-    internal const string RiotHours = "Riot hours (riot.getexo.app, on Exo's Cloudflare account, pd.*.a.pvp.net, valorant-api.com)";
     internal const string PcGamingWiki = "PCGamingWiki";
     internal const string CoverArt = "Cover art: Steam CDN and Steam store search, Epic store catalog, GOG, Microsoft Store catalog, and the image servers a store's own data points to";
     internal const string CoverCache = "Exo's cover cache (covers.getexo.app, on Exo's Cloudflare account): a game's title and Steam or GOG id, asked for its portrait when Exo has none";
@@ -112,12 +110,6 @@ internal static class NetworkDestinations
         // GogOwnedLibraryService: the owned-games list, with the account's user id in the address and its token.
         new("galaxy-library.gog.com", Gog),
 
-
-        // TrackerGgPlaytime.
-        new("api.tracker.gg", TrackerGg),
-        new("riot.getexo.app", RiotHours),
-        new("*.a.pvp.net", RiotHours),
-        new("valorant-api.com", RiotHours),
 
         // GameWiki: whether a game outputs HDR (only with HDR for HDR games, or a game page on an HDR screen), and its facts for Fluid Motion Frames (a Radeon that has it).
         new("www.pcgamingwiki.com", PcGamingWiki),

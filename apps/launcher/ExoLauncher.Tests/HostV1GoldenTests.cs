@@ -179,8 +179,6 @@ public sealed partial class HostV1GoldenTests
             FixedSettings(),
             appVersion: "3.29.0",
             musicService: "spotify",
-            riotId: null,
-            riotBaseline: null,
             frameGenEverywhereCard: true,
             chipset: "amd",
             resolveFolderArt: _ => null);

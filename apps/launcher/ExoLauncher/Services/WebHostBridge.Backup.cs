@@ -128,14 +128,13 @@ public sealed partial class WebHostBridge
         : new { ok = true, message = outcome.Message, files = outcome.Files, restarting = true };
 
     /// <summary>
-    /// The files a restore wrote stay as written: this run's own saves (settings, playtime and its open sessions, the Riot
-    /// ledger, notes, window placement) are never written over them while Exo closes.
+    /// The files a restore wrote stay as written: this run's own saves (settings, playtime and its open sessions,
+    /// notes, window placement) are never written over them while Exo closes.
     /// </summary>
     private static void KeepRestoredFiles()
     {
         App.Services.Settings.KeepRestoredFile();
         PlaytimeService.KeepRestoredFile();
-        RiotLedger.KeepRestoredFile();
         WindowPlacementStore.KeepRestoredFile();
     }
 

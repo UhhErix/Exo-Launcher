@@ -171,33 +171,6 @@ fn a_store_note_joins_the_account_it_is_about() {
 }
 
 #[test]
-fn riot_hours_say_what_is_wrong_and_help_until_the_input_is_good() {
-    const HELP: &str = "request a Riot data export at privacy.riotgames.com";
-    let mut s = library_with_stores();
-    s.wp4.riot_hours_note = None;
-    s.wp4.riot_hours_editing = true;
-    let (mut rt, mut at) = opened(s);
-    assert!(words(&rt).contains(HELP));
-    for (typed, said) in [
-        ("lots", "VALORANT: “lots” isn’t a number of hours"),
-        ("-3", "VALORANT: hours must be more than 0"),
-    ] {
-        rt.update(|s, _| s.wp4.riot_val_input = TextEdit::new(typed));
-        step(&mut rt, &mut at);
-        let shown = words(&rt);
-        assert!(shown.contains(said), "{typed}: {shown}");
-        assert!(shown.contains(HELP), "{typed}");
-    }
-    rt.update(|s, _| s.wp4.riot_val_input = TextEdit::new("120.5"));
-    step(&mut rt, &mut at);
-    let shown = words(&rt);
-    assert!(
-        shown.contains("Ready to save") && !shown.contains(HELP),
-        "{shown}"
-    );
-}
-
-#[test]
 fn a_capture_setting_that_did_not_save_goes_back_and_says_so() {
     let mut s = ingame_ready();
     s.media.captures_ui.settings_row_error = None;

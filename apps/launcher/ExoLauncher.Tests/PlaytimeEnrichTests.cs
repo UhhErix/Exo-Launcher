@@ -7,17 +7,15 @@ namespace ExoLauncher.Tests;
 
 /// <summary>
 /// Ways enriched hours can come out wrong:
-/// - a figure an earlier pass borrowed (Galaxy, tracker.gg) is read back as the store's own, loses its note and is added to a sibling store;
-/// - Steam Web API hours land after the source was chosen, so Galaxy or a tracker wins over Steam's own figure;
-/// - one account-wide tracker.gg total is counted once per store on a grouped card;
-/// - a second Riot ID's import keeps the first player's larger hours, or a cleared Riot ID keeps them at all;
+/// - a figure an earlier pass borrowed (Galaxy) is read back as the store's own, loses its note and is added to a sibling store;
+/// - Steam Web API hours land after the source was chosen, so Galaxy wins over Steam's own figure;
 /// - Exo's own measured minutes are hidden behind a smaller store figure (Steam offline counted 2 of 171), or are
 ///   added to it, counting the same session twice, or beat a larger store figure from play on other PCs;
 /// - a game found running (started outside Exo, or still running when Exo started again) counts from detection
 ///   instead of its process's start, or from before what was already counted, so a restart loses or doubles time;
 /// - adopting a game Exo launched itself moves that session's start;
 /// - an adopted session reaches disk without its start, so a crash right after loses the hours before it.
-/// Fixture ids and titles match nothing on this PC (no Steam app, Galaxy row or tracker.gg game).
+/// Fixture ids and titles match nothing on this PC (no Steam app or Galaxy row).
 /// </summary>
 public sealed class PlaytimeEnrichTests : IDisposable
 {
@@ -28,13 +26,11 @@ public sealed class PlaytimeEnrichTests : IDisposable
     {
         Directory.CreateDirectory(_folder);
         Environment.SetEnvironmentVariable(PathHelper.DataDirOverrideVariable, _folder);
-        RiotLedger.ForgetLoaded();
         PlaytimeService.ForgetLoaded();
     }
 
     public void Dispose()
     {
-        RiotLedger.ForgetLoaded();
         PlaytimeService.ForgetLoaded();
         Environment.SetEnvironmentVariable(PathHelper.DataDirOverrideVariable, _priorDataDir);
         try { DeletionGate.DeleteDirectory(_folder, recursive: true); } catch { /* temp */ }
@@ -72,45 +68,6 @@ public sealed class PlaytimeEnrichTests : IDisposable
         var steam = new GameEntry { Id = "steam:exo-add-fixture", Title = "Exo Add Fixture", Store = StoreKind.Steam, PlaytimeMinutes = 100 };
         var epic = new GameEntry { Id = "epic:exo-add-fixture", Title = "Exo Add Fixture", Store = StoreKind.Epic, PlaytimeMinutes = 50 };
         Assert.Equal(150, Assert.Single(LibraryService.GroupVariants([steam, epic])).PlaytimeMinutes);
-    }
-
-    private static void SaveRiotId(string riotId) => Assert.True(RiotIdStore.Save(riotId));
-
-    [Fact]
-    public void ARiotGameShowsItsLedgerLifetimeAndSessionsAddToTheSeed()
-    {
-        // tracker.gg's lifetime total is the start; Exo's session since then adds on, whatever the mode was.
-        SaveRiotId("PlayerC#EUW");
-        var account = RiotLedger.AccountKey("PlayerC#EUW")!;
-        var riot = new GameEntry { Id = "riot:exo-fixture-lifetime", Title = "Exo Riot Lifetime Fixture Qx", Store = StoreKind.Riot };
-        int? Minutes() => Assert.Single(PlaytimeService.Enrich([riot])).PlaytimeMinutes;
-
-        RiotLedger.Seed(account, new Dictionary<string, GameSeed> { [riot.Id] = new GameSeed(6000) }, DateTimeOffset.UtcNow.AddDays(-1));
-        Assert.Equal(6000, Minutes());
-        RiotLedger.Begin(account, riot.Id, DateTimeOffset.UtcNow.AddHours(-2));
-        RiotLedger.End(riot.Id, DateTimeOffset.UtcNow);
-        Assert.Equal(6120, Minutes());
-    }
-
-    [Fact]
-    public void RiotHoursBelongToTheRiotIdInEffect()
-    {
-        var riot = new GameEntry { Id = "riot:exo-fixture", Title = "Exo Riot Fixture Qx", Store = StoreKind.Riot };
-        int? Minutes() => Assert.Single(PlaytimeService.Enrich([riot])).PlaytimeMinutes;
-        var seeded = DateTimeOffset.UtcNow.AddDays(-1);
-
-        SaveRiotId("PlayerA#EUW");
-        RiotLedger.Seed(RiotLedger.AccountKey("PlayerA#EUW")!, new Dictionary<string, GameSeed> { [riot.Id] = new GameSeed(600) }, seeded);
-        Assert.Equal(600, Minutes());
-
-        // Another player's Riot ID has no seed yet: not A's hours, not shown.
-        SaveRiotId("PlayerB#EUW");
-        Assert.Null(Minutes());
-        RiotLedger.Seed(RiotLedger.AccountKey("PlayerB#EUW")!, new Dictionary<string, GameSeed> { [riot.Id] = new GameSeed(100) }, seeded);
-        Assert.Equal(100, Minutes());
-
-        SaveRiotId("PlayerA#EUW");
-        Assert.Equal(600, Minutes());
     }
 
     private static GameEntry SteamGame(string appId) => new()
@@ -180,31 +137,6 @@ public sealed class PlaytimeEnrichTests : IDisposable
             Assert.InRange(checkpoint, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow);
         }
         finally { PlaytimeService.EndSession(game.Id); }
-    }
-
-    [Fact]
-    public void ARiotSessionPlayedBeforeAnIdIsSetStillShowsAndMovesIntoItsLedgerOnce()
-    {
-        // Without a Riot ID the minutes go to a local unassigned ledger, so the row never drops to 0. Setting the ID moves
-        // them into its ledger once: the row reads the same before and after, and a second claim moves nothing.
-        var riot = new GameEntry { Id = "riot:exo-fixture-unassigned", Title = "Exo Riot Unassigned Fixture Qx", Store = StoreKind.Riot };
-        int? Minutes() => Assert.Single(PlaytimeService.Enrich([riot])).PlaytimeMinutes;
-
-        RiotLedger.Begin(RiotLedger.Unassigned, riot.Id, DateTimeOffset.UtcNow.AddHours(-3));
-        RiotLedger.End(riot.Id, DateTimeOffset.UtcNow.AddHours(-1));
-        Assert.Null(RiotIdStore.TryRead());
-        Assert.Equal(120, RiotLedger.Totals(RiotLedger.Unassigned, riot.Id));
-        Assert.Equal(120, Minutes());
-
-        SaveRiotId("PlayerU#EUW");
-        var account = RiotLedger.AccountKey("PlayerU#EUW")!;
-        Assert.Equal(120, Minutes());
-        RiotLedger.ForgetLoaded();
-        Assert.Equal(120, RiotLedger.Totals(account, riot.Id));
-        Assert.False(File.Exists(Path.Combine(_folder, "riot-ledger", RiotLedger.Unassigned + ".jsonl")));
-
-        RiotLedger.ClaimUnassigned(account);
-        Assert.Equal(120, Minutes());
     }
 
     [Fact]
