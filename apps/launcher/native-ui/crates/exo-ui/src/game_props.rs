@@ -1,7 +1,6 @@
 use crate::game_actions::{
-    ArtAction, PendingChoice, PropsSectionId, ban_question, compress_shown, compress_stopped,
-    compress_words, default_section_id, download_question, format_size, gate_reason, moved_share,
-    sections_for, transfer_for_game, upscaler_view,
+    ArtAction, PendingChoice, PropsSectionId, default_section_id, download_question, format_size,
+    moved_share, sections_for, transfer_for_game,
 };
 use crate::state::{AppState, HostStatus, InputMode, OpenDropdown};
 use exo_kit::{
@@ -438,185 +437,6 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
     rows
 }
 
-fn compress_row(s: &AppState, game: &Game, locked: bool) -> Option<El> {
-    let c = s.game_page.compress.as_ref()?;
-    if !compress_shown(c) {
-        return None;
-    }
-    let gamepad_focus = s.input_mode == InputMode::Gamepad;
-    let working = matches!(c.state.as_str(), "compressing" | "uncompressing");
-    let detail = compress_words(c);
-    let err = s
-        .game_page
-        .compress_error
-        .as_deref()
-        .or_else(|| compress_stopped(c));
-    let note = err.map(|m| crate::game_actions::RowNote {
-        text: m.to_string(),
-        bad: true,
-    });
-
-    let mut controls = row().gap(8.0).center_y();
-    if working && c.held.is_none() {
-        let pct = c.percent.unwrap_or(0.0).clamp(0.0, 1.0) as f32;
-        controls = controls.child(progress_bar(84.0, pct));
-    }
-
-    let gid = game.id.clone();
-    let uncompress_btn = |st: &AppState, gid_u: String| {
-        let armed = st.is_confirm_armed("gp-compress-uncompress");
-        let q = if c.saved > 0 {
-            format!(
-                "Uncompress this game and use {} again?",
-                format_size(c.saved)
-            )
-        } else {
-            "Uncompress this game?".into()
-        };
-        props_btn(
-            "gp-compress-uncompress",
-            if armed { &q } else { "Uncompress game" },
-            None,
-            locked,
-            armed,
-            gamepad_focus,
-            move |st, tx| {
-                if st.arm_game_confirm("gp-compress-uncompress", tx) {
-                    st.compress_game_act(&gid_u, "uncompress", None);
-                }
-            },
-        )
-    };
-
-    match c.state.as_str() {
-        "compressing" => {
-            let gid_p = gid.clone();
-            controls = controls
-                .child(props_btn(
-                    "gp-compress-pause",
-                    "Pause compression",
-                    None,
-                    false,
-                    false,
-                    gamepad_focus,
-                    move |st, _| st.compress_game_act(&gid_p, "pause", None),
-                ))
-                .child(props_btn(
-                    "gp-compress-stop",
-                    "Stop compression",
-                    None,
-                    false,
-                    false,
-                    gamepad_focus,
-                    move |st, _| st.compress_game_act(&gid, "cancel", None),
-                ));
-        }
-        "uncompressing" => {
-            controls = controls.child(props_btn(
-                "gp-compress-stop",
-                "Stop uncompressing",
-                None,
-                false,
-                false,
-                gamepad_focus,
-                move |st, _| st.compress_game_act(&gid, "cancel", None),
-            ));
-        }
-        "queued" => {
-            controls = controls.child(props_btn(
-                "gp-compress-cancel",
-                "Cancel compression",
-                None,
-                false,
-                false,
-                gamepad_focus,
-                move |st, _| st.compress_game_act(&gid, "cancel", None),
-            ));
-        }
-        "paused" => {
-            let gid_r = gid.clone();
-            controls = controls
-                .child(props_btn(
-                    "gp-compress-resume",
-                    "Resume compression",
-                    None,
-                    locked,
-                    false,
-                    gamepad_focus,
-                    move |st, _| st.compress_game_act(&gid_r, "resume", None),
-                ))
-                .child(uncompress_btn(s, gid));
-        }
-        "compressed" => {
-            controls = controls.child(uncompress_btn(s, gid));
-        }
-        "changed" => {
-            let gid_a = gid.clone();
-            controls = controls
-                .child(props_btn(
-                    "gp-compress-again",
-                    "Compress game again",
-                    None,
-                    locked,
-                    false,
-                    gamepad_focus,
-                    move |st, _| st.compress_game_act(&gid_a, "compress", None),
-                ))
-                .child(uncompress_btn(s, gid));
-        }
-        "needsConsent" => {
-            if let Some(ac) = c.anti_cheat.clone().filter(|v| !v.is_empty()) {
-                let armed = s.is_confirm_armed("gp-compress-allow");
-                controls = controls.child(props_btn(
-                    "gp-compress-allow",
-                    if armed {
-                        "Allow compression? Its programs stay as they are."
-                    } else {
-                        "Allow compression"
-                    },
-                    None,
-                    locked,
-                    armed,
-                    gamepad_focus,
-                    move |st, tx| {
-                        if st.arm_game_confirm("gp-compress-allow", tx) {
-                            st.compress_game_act(&gid, "allow", Some(&ac));
-                        }
-                    },
-                ));
-            }
-        }
-        _ => {
-            let armed = s.is_confirm_armed("gp-compress-start");
-            let q = match c.size.filter(|&b| b > 0) {
-                Some(sz) => format!("Compress this game ({})?", format_size(sz)),
-                None => "Compress this game?".into(),
-            };
-            controls = controls.child(props_btn(
-                "gp-compress-start",
-                if armed { &q } else { "Compress game" },
-                None,
-                locked,
-                armed,
-                gamepad_focus,
-                move |st, tx| {
-                    if st.arm_game_confirm("gp-compress-start", tx) {
-                        st.compress_game_act(&gid, "compress", None);
-                    }
-                },
-            ));
-        }
-    }
-
-    Some(props_row(
-        "Compression",
-        Some(&detail),
-        note.as_ref(),
-        None,
-        controls,
-    ))
-}
-
 fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
     let mut rows = Vec::new();
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
@@ -685,10 +505,6 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
         None,
         size_right,
     ));
-
-    if let Some(comp_el) = compress_row(s, game, locked) {
-        rows.push(comp_el);
-    }
 
     if let Some(ref verify_label) = props.verify_label
         && !verify_label.is_empty()
@@ -813,90 +629,6 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
             "Library folder",
             None,
             s.game_page.props_notes.get("folder"),
-            None,
-            right,
-        ));
-    }
-
-    let uview = upscaler_view(s.game_page.dlss.as_ref());
-    let gate = gate_reason(game.can_stop, active_prog.is_some());
-    let restorable = uview.restorable > 0 && gate.is_none();
-
-    if let Some(ref ac_name) = uview.anti_cheat_name
-        && matches!(uview.consent.as_deref(), Some("available" | "given"))
-    {
-        let given = uview.consent.as_deref() == Some("given");
-        let gid_c = game.id.clone();
-        let mut right = row().gap(8.0).center_y();
-        if busy == Some("consent") {
-            right = right.child(text("Saving…").font(type_detail()).color(fg_secondary()));
-        }
-        right = right.child(
-            text(if given { "Allowed" } else { "Not allowed" })
-                .font(type_detail())
-                .color(fg_secondary()),
-        );
-        if given {
-            right = right.child(props_btn(
-                "gp-upscaler-stop-allow",
-                "Stop allowing upscaler updates",
-                None,
-                busy.is_some(),
-                false,
-                gamepad_focus,
-                move |st, _| {
-                    if restorable {
-                        st.toggle_dropdown(OpenDropdown::GameUpscalerStop);
-                    } else {
-                        st.dlss_consent_game(&gid_c, false, false);
-                    }
-                },
-            ));
-        } else {
-            let armed = s.is_confirm_armed("gp-upscaler-consent");
-            let q = ban_question(ac_name);
-            right = right.child(props_btn(
-                "gp-upscaler-consent",
-                if armed { &q } else { "Allow upscaler updates" },
-                None,
-                busy.is_some(),
-                armed,
-                gamepad_focus,
-                move |st, tx| {
-                    if st.arm_game_confirm("gp-upscaler-consent", tx) {
-                        st.dlss_consent_game(&gid_c, true, false);
-                    }
-                },
-            ));
-        }
-        rows.push(props_row(
-            "Upscaler changes",
-            None,
-            s.game_page.props_notes.get("consent"),
-            None,
-            right,
-        ));
-    }
-
-    if uview.restorable > 0 {
-        let gid_r = game.id.clone();
-        let mut right = row().gap(8.0).center_y();
-        if busy == Some("restore") {
-            right = right.child(text("Restoring…").font(type_detail()).color(fg_secondary()));
-        }
-        right = right.child(props_btn(
-            "gp-upscaler-restore",
-            "Restore original files",
-            None,
-            gate.is_some() || busy.is_some(),
-            false,
-            gamepad_focus,
-            move |st, _| st.dlss_restore_game(&gid_r),
-        ));
-        rows.push(props_row(
-            "Upscaler files",
-            gate,
-            s.game_page.props_notes.get("restore"),
             None,
             right,
         ));
@@ -1266,12 +998,7 @@ pub fn dropdown_overlay(s: &AppState, which: OpenDropdown) -> Vec<El> {
 
     match which {
         OpenDropdown::GameDisplayMode => {
-            let current = s
-                .game_page
-                .settings
-                .as_ref()
-                .and_then(|gs| gs.window_mode.clone())
-                .unwrap_or_else(|| s.game_display_mode.clone());
+            let current = s.game_display_mode.clone();
             select_menu_layers(SelectMenuSpec {
                 id: "dd-game-display".into(),
                 trigger_key: "gp-display-mode-select".into(),
@@ -1284,7 +1011,7 @@ pub fn dropdown_overlay(s: &AppState, which: OpenDropdown) -> Vec<El> {
                 align: Align::End,
                 gamepad_focus,
                 on_select: Rc::new(|st: &mut AppState, val: &str, _: &mut Tx| {
-                    st.set_game_window_mode(val);
+                    st.game_display_mode = val.to_string();
                 }),
                 on_dismiss: dismiss,
             })
@@ -1335,61 +1062,6 @@ pub fn dropdown_overlay(s: &AppState, which: OpenDropdown) -> Vec<El> {
                             question: download_question(label, size),
                             danger: false,
                         });
-                    }
-                }),
-                on_dismiss: dismiss,
-            })
-        }
-        OpenDropdown::GameHdrMode => {
-            let current = s
-                .game_page
-                .hdr_game
-                .as_ref()
-                .and_then(|h| h.mode.clone())
-                .unwrap_or_else(|| "auto".into());
-            select_menu_layers(SelectMenuSpec {
-                id: "dd-game-hdr".into(),
-                trigger_key: "gp-hdr-select".into(),
-                selected: current,
-                options: vec![
-                    SelectOption::new("auto", "Auto"),
-                    SelectOption::new("on", "Always"),
-                    SelectOption::new("off", "Never"),
-                ],
-                width: 160.0,
-                align: Align::End,
-                gamepad_focus,
-                on_select: Rc::new(move |st: &mut AppState, val: &str, _: &mut Tx| {
-                    if !game_id.is_empty() {
-                        st.set_game_hdr_mode(&game_id, val);
-                    }
-                }),
-                on_dismiss: dismiss,
-            })
-        }
-        OpenDropdown::GameIntelFrameGen => {
-            let current = s
-                .game_page
-                .gpu_game
-                .as_ref()
-                .and_then(|g| g.frame_gen.clone())
-                .unwrap_or_else(|| "game".into());
-            select_menu_layers(SelectMenuSpec {
-                id: "dd-game-intel-fg".into(),
-                trigger_key: "gp-intel-fg-select".into(),
-                selected: current,
-                options: vec![
-                    SelectOption::new("game", "Game’s choice"),
-                    SelectOption::new("2x", "2x"),
-                    SelectOption::new("3x", "3x"),
-                    SelectOption::new("4x", "4x"),
-                ],
-                width: 180.0,
-                align: Align::End,
-                gamepad_focus,
-                on_select: Rc::new(move |st: &mut AppState, val: &str, _: &mut Tx| {
-                    if !game_id.is_empty() {
-                        st.set_game_intel_frame_gen(&game_id, val);
                     }
                 }),
                 on_dismiss: dismiss,
@@ -1531,24 +1203,6 @@ pub fn dropdown_overlay(s: &AppState, which: OpenDropdown) -> Vec<El> {
                 on_dismiss: dismiss,
             })
         }
-        OpenDropdown::GameUpscalerStop => select_menu_layers(SelectMenuSpec {
-            id: "dd-game-upscaler-stop".into(),
-            trigger_key: "gp-upscaler-stop-allow".into(),
-            selected: String::new(),
-            options: vec![
-                SelectOption::new("stop", "Stop allowing upscaler updates"),
-                SelectOption::new("restore", "Stop updates and restore files"),
-            ],
-            width: 190.0,
-            align: Align::End,
-            gamepad_focus,
-            on_select: Rc::new(move |st: &mut AppState, val: &str, _: &mut Tx| {
-                if !game_id.is_empty() {
-                    st.dlss_consent_game(&game_id, false, val == "restore");
-                }
-            }),
-            on_dismiss: dismiss,
-        }),
         _ => Vec::new(),
     }
 }

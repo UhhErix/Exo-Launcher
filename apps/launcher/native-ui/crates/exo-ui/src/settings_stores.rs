@@ -1,7 +1,5 @@
-use crate::pc_state::SettingsSection;
-use crate::settings_shell::{
-    Group, SetRow, controls, divider, group, row_note, rows_of, text_field,
-};
+use crate::settings_shell::{Group, SetRow, controls, divider, row_note, rows_of, text_field};
+use crate::settings_state::SettingsSection;
 use crate::settings_state::{
     RIOT_PRIVACY_URL, SteamSignInMode, StoreActionKind, account_name, available_store_rows,
     baseline_summary_parts, can_connect_store, can_open_store_client, is_valid_riot_id,
@@ -49,7 +47,6 @@ enum AccountMenuAction {
     },
     SteamLibraryBegin,
     SteamLibrarySignOut,
-    GiftsSteamToggle(bool),
 }
 
 fn build_account_menu_items(
@@ -115,20 +112,6 @@ fn build_account_menu_items(
                         action: AccountMenuAction::SteamLibraryBegin,
                     });
                 }
-            }
-            if let Some(web_in) = s.wp4.gifts_steam_signed_in {
-                items.push(AccountMenuEntry {
-                    id: "steam-web".into(),
-                    label: if web_in {
-                        "Sign out of Steam's website".into()
-                    } else {
-                        "Sign in to Steam's website".into()
-                    },
-                    checked: false,
-                    danger: false,
-                    confirm: None,
-                    action: AccountMenuAction::GiftsSteamToggle(!web_in),
-                });
             }
             if let Some(ref st) = accounts.steam {
                 for acc in st.accounts.iter().filter(|a| !a.current) {
@@ -424,7 +407,6 @@ fn run_account_menu_action(s: &mut AppState, action: &AccountMenuAction) {
         }
         AccountMenuAction::SteamLibraryBegin => s.wp4_steam_begin_sign_in(),
         AccountMenuAction::SteamLibrarySignOut => s.wp4_steam_sign_out(),
-        AccountMenuAction::GiftsSteamToggle(sign_in) => s.wp4_gifts_steam_toggle(*sign_in),
     }
 }
 
@@ -1211,30 +1193,6 @@ fn render_installed_store(
     }
 }
 
-pub fn shaders_section(s: &AppState) -> Option<Group> {
-    if !s.wp4.shaders_present {
-        return None;
-    }
-    let hi = s
-        .wp4
-        .highlight_row
-        .is_some_and(|(rid, _)| rid == "library-shaders");
-    let on = s.wp4.shaders_auto;
-    let row = SetRow::new("Improve shader pre-compiling")
-        .key("library-shaders")
-        .detail(Some(
-            "Adds a small support file to supported games to reduce shader stutter.",
-        ))
-        .error(s.wp4.shaders_error.clone())
-        .highlight(hi)
-        .control(
-            Switch::new("set-shaders-auto", "Improve shader pre-compiling", on)
-                .on_press(move |s: &mut AppState| s.wp4_set_shaders_auto(!on)),
-        )
-        .build();
-    Some(group("Shaders", vec![row]))
-}
-
 fn visible_native_auth_providers(
     providers: &[exo_rpc::NativeAuthProviderStatus],
 ) -> Vec<&exo_rpc::NativeAuthProviderStatus> {
@@ -1282,8 +1240,8 @@ mod native_auth_fallback_tests {
 
     #[test]
     fn store_account_menu_is_kit_context_menu_and_disabled_controls_ignore_clicks() {
-        use crate::pc_state::SettingsSection;
         use crate::settings_shell::tests::{app_settings, settled};
+        use crate::settings_state::SettingsSection;
 
         let mut s = app_settings(SettingsSection::Library);
         s.wp4.stores = vec![exo_rpc::StoreStatus {

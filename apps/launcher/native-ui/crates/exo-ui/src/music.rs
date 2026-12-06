@@ -4019,7 +4019,7 @@ mod tests {
         assert_eq!(rt.state.room, Room::Music);
         assert_eq!(
             rt.state.pc.settings_section,
-            crate::pc_state::SettingsSection::General
+            crate::settings_state::SettingsSection::General
         );
     }
 
@@ -5775,7 +5775,7 @@ mod tests {
 
         let playing_state = || {
             let mut s = AppState::with_demo_games();
-            s.room = Room::Apps;
+            s.room = Room::Music;
             s.media.music_service = MusicService::Spotify;
             s.media.music_room_state = MusicRoomState::Running;
             s.media.music_volume = 0.78;
@@ -5803,7 +5803,7 @@ mod tests {
         }
 
         let mut idle = AppState::with_demo_games();
-        idle.room = Room::Apps;
+        idle.room = Room::Music;
         idle.media.music_service = MusicService::Spotify;
         idle.media.music_room_state = MusicRoomState::Running;
         idle.media.music_volume = 0.78;
@@ -5823,7 +5823,7 @@ mod tests {
 
     fn sample_playing_state() -> AppState {
         let mut s = AppState::with_demo_games();
-        s.room = Room::Apps;
+        s.room = Room::Music;
         s.media.music_service = MusicService::Spotify;
         s.media.music_room_state = MusicRoomState::Running;
         s.media.music_volume = 0.78;

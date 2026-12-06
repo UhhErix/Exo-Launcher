@@ -2,7 +2,7 @@ use crate::captures::ReelPhase;
 use crate::downloads::{DownloadLine, DownloadsList};
 use crate::image_cache::{CacheRoom, bucket_dim};
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
-use crate::pc_state::SettingsSection;
+use crate::settings_state::SettingsSection;
 use crate::settings_state::{BackupOp, StoreNote};
 use crate::shell;
 use crate::state::{AppState, ContextMenuTarget, HostStatus, NoticeTone, OpenDropdown};
@@ -138,9 +138,6 @@ fn host() -> AppState {
     s.pc.update_check = Some(from!(serde_json::json!({
         "ok": true, "alreadyLatest": true, "current": "4.2.0"
     })));
-    s.pc.system_about = Some(from!(serde_json::json!({
-        "ok": true, "windows": "Windows 11 Pro", "build": "26100", "gpu": "GeForce RTX 3070"
-    })));
     s.pc.backup = Some(from!(serde_json::json!({
         "ok": true, "last": { "day": "2026-11-30", "at": "2026-11-30T09:14:00Z" }
     })));
@@ -161,8 +158,6 @@ fn host() -> AppState {
         "gog": {"signedIn": true, "canSignOut": true},
         "amazon": {"signedIn": false}
     })));
-    s.wp4.shaders_present = true;
-    s.wp4.shaders_auto = true;
     s.media.capture_status = Some(from!(serde_json::json!({
         "ok": true, "present": true, "folder": "D:\\Videos\\Exo Captures",
         "state": {"present": true, "running": true, "buffering": true, "replayRetainedMs": 60000.0,
@@ -1056,11 +1051,6 @@ fn render_all() {
             "menu-music-service",
             OpenDropdown::MusicService,
             SettingsSection::General,
-        ),
-        (
-            "menu-fps-position",
-            OpenDropdown::FpsPosition,
-            SettingsSection::InGame,
         ),
     ] {
         sheet.shot(

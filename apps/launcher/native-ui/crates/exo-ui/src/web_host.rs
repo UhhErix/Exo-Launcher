@@ -39,10 +39,6 @@ pub enum WebSurfaceKind {
     AppleMusicPlayer,
     AppleMusicSignIn,
     GogSignIn,
-    StorePage {
-        title: String,
-        url: String,
-    },
 }
 
 impl WebSurfaceKind {
@@ -52,7 +48,6 @@ impl WebSurfaceKind {
             Self::AppleMusicPlayer => "Apple Music",
             Self::AppleMusicSignIn => "Sign in to Apple Music",
             Self::GogSignIn => "Sign in to GOG",
-            Self::StorePage { title, .. } => title.as_str(),
         }
     }
 
@@ -61,17 +56,15 @@ impl WebSurfaceKind {
             Self::SpotifyPlayer => "https://open.spotify.com/",
             Self::AppleMusicPlayer | Self::AppleMusicSignIn => "https://music.apple.com/",
             Self::GogSignIn => "https://www.gog.com/account",
-            Self::StorePage { url, .. } => url.as_str(),
         }
     }
 
     pub fn profile(&self) -> WebProfile {
         match self {
             Self::GogSignIn => WebProfile::AuthSignIn,
-            Self::SpotifyPlayer
-            | Self::AppleMusicPlayer
-            | Self::AppleMusicSignIn
-            | Self::StorePage { .. } => WebProfile::MediaDrm,
+            Self::SpotifyPlayer | Self::AppleMusicPlayer | Self::AppleMusicSignIn => {
+                WebProfile::MediaDrm
+            }
         }
     }
 
@@ -668,7 +661,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
                 Some(icon_external(12.0, FG)),
                 false,
             )
-            .on_press(move |s: &mut AppState| s.store_open_external_url(open_url.clone())),
+            .on_press(move |s: &mut AppState| s.wp4_open_url(&open_url)),
         )
         .child(
             quiet_icon_button(

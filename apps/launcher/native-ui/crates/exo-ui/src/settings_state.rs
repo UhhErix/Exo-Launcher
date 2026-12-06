@@ -1,38 +1,35 @@
 use crate::events::{EventRegistry, HostEventKind};
-use crate::pc_state::SettingsSection;
 use crate::state::{AppState, HostStatus};
 use exo_rpc::{
     AccountsProgressEvent, ActionResult, BackupActionReply, BackupStatus, BackupStoppedEvent,
     ClientsStatus, ComponentsFailedEvent, ExoAccountFileReply, ExoAccountHeldItem,
     ExoAccountOutcome, ExoAccountOverview, ExoAccountPasskeyStatus, ExoAccountProbe,
-    ExoAccountSession, ExoAccountSessionsReply, HostEvent, JunkCleanReply, JunkItem, JunkScanReply,
-    KeepStatus, LauncherSettings, LeftoverSummary, METHOD_ACCOUNTS_EPIC_REMOVE,
-    METHOD_ACCOUNTS_LIST, METHOD_ACHIEVEMENTS_PREVIEW, METHOD_APP_REPAIR_CACHE,
-    METHOD_AUTH_NATIVE_PROVIDERS, METHOD_BACKUP_DECLINE, METHOD_BACKUP_EXPORT,
-    METHOD_BACKUP_IMPORT, METHOD_BACKUP_NOW, METHOD_BACKUP_RESTORE, METHOD_BACKUP_STATUS,
-    METHOD_CLIENTS_FIX, METHOD_CLIENTS_STATUS, METHOD_EXO_ACCOUNT_CHANGE_PASSWORD,
-    METHOD_EXO_ACCOUNT_CODE_CONFIRMED, METHOD_EXO_ACCOUNT_CREATE, METHOD_EXO_ACCOUNT_DELETE,
-    METHOD_EXO_ACCOUNT_EXPORT, METHOD_EXO_ACCOUNT_NEW_RECOVERY_CODE, METHOD_EXO_ACCOUNT_OVERVIEW,
+    ExoAccountSession, ExoAccountSessionsReply, ExoAccountState, HostEvent, LauncherSettings,
+    METHOD_ACCOUNTS_EPIC_REMOVE, METHOD_ACCOUNTS_LIST, METHOD_ACHIEVEMENTS_PREVIEW,
+    METHOD_APP_CHECK_UPDATE, METHOD_APP_INSTALL_UPDATE, METHOD_APP_OPEN_LOGS,
+    METHOD_APP_REPAIR_CACHE, METHOD_AUTH_NATIVE_PROVIDERS, METHOD_BACKUP_DECLINE,
+    METHOD_BACKUP_EXPORT, METHOD_BACKUP_IMPORT, METHOD_BACKUP_NOW, METHOD_BACKUP_RESTORE,
+    METHOD_BACKUP_STATUS, METHOD_CLIENTS_FIX, METHOD_CLIENTS_STATUS,
+    METHOD_EXO_ACCOUNT_CHANGE_PASSWORD, METHOD_EXO_ACCOUNT_CODE_CONFIRMED,
+    METHOD_EXO_ACCOUNT_CREATE, METHOD_EXO_ACCOUNT_DELETE, METHOD_EXO_ACCOUNT_EXPORT,
+    METHOD_EXO_ACCOUNT_NEW_RECOVERY_CODE, METHOD_EXO_ACCOUNT_OVERVIEW,
     METHOD_EXO_ACCOUNT_PASSKEY_DELETE, METHOD_EXO_ACCOUNT_PASSKEY_REGISTER,
     METHOD_EXO_ACCOUNT_PASSKEY_SIGN_IN, METHOD_EXO_ACCOUNT_PASSKEY_STATUS,
     METHOD_EXO_ACCOUNT_PROBE, METHOD_EXO_ACCOUNT_RESET, METHOD_EXO_ACCOUNT_REVOKE,
     METHOD_EXO_ACCOUNT_SAVE_CODE, METHOD_EXO_ACCOUNT_SESSIONS, METHOD_EXO_ACCOUNT_SIGN_IN,
-    METHOD_EXO_ACCOUNT_SIGN_OUT, METHOD_EXO_ACCOUNT_SYNC, METHOD_GIFTS_LIST,
-    METHOD_GIFTS_STEAM_SIGN_IN, METHOD_GIFTS_STEAM_SIGN_OUT, METHOD_JUNK_CLEAN, METHOD_JUNK_SCAN,
-    METHOD_KEEP_STATUS, METHOD_PLAYTIME_IMPORT_RIOT_EXPORT, METHOD_PLAYTIME_RIOT_REFRESH,
-    METHOD_PLAYTIME_SET_RIOT_BASELINE, METHOD_REPLACED_REMOVE, METHOD_REPLACED_SCAN,
-    METHOD_REPORT_PREVIEW, METHOD_REPORT_SEND, METHOD_SETTINGS_GET, METHOD_SETTINGS_SET,
-    METHOD_SHADERS_ADDON, METHOD_SHADERS_CALL, METHOD_SHELL_OPEN_URL, METHOD_SHELL_PICK_FOLDER,
-    METHOD_SHELL_SHOW_STORE, METHOD_STEAM_ACCOUNT, METHOD_STEAM_SET_OFFLINE,
-    METHOD_STEAM_SIGN_IN_CANCEL, METHOD_STEAM_SIGN_IN_GUARD, METHOD_STEAM_SIGN_IN_PASSWORD,
-    METHOD_STEAM_SIGN_IN_POLL, METHOD_STEAM_SIGN_IN_QR, METHOD_STEAM_SIGN_OUT, METHOD_STORES_AUTH,
-    METHOD_STORES_CHECK, METHOD_STORES_MATRIX, METHOD_TELEMETRY_DELETE, METHOD_TELEMETRY_SENT,
+    METHOD_EXO_ACCOUNT_SIGN_OUT, METHOD_EXO_ACCOUNT_SYNC, METHOD_PLAYTIME_IMPORT_RIOT_EXPORT,
+    METHOD_PLAYTIME_RIOT_REFRESH, METHOD_PLAYTIME_SET_RIOT_BASELINE, METHOD_REPORT_PREVIEW,
+    METHOD_REPORT_SEND, METHOD_SETTINGS_GET, METHOD_SETTINGS_SET, METHOD_SHELL_OPEN_URL,
+    METHOD_SHELL_PICK_FOLDER, METHOD_SHELL_SHOW_STORE, METHOD_SHELL_WINDOW_FOCUS,
+    METHOD_STEAM_ACCOUNT, METHOD_STEAM_SET_OFFLINE, METHOD_STEAM_SIGN_IN_CANCEL,
+    METHOD_STEAM_SIGN_IN_GUARD, METHOD_STEAM_SIGN_IN_PASSWORD, METHOD_STEAM_SIGN_IN_POLL,
+    METHOD_STEAM_SIGN_IN_QR, METHOD_STEAM_SIGN_OUT, METHOD_STORES_AUTH, METHOD_STORES_CHECK,
+    METHOD_STORES_MATRIX, METHOD_TELEMETRY_DELETE, METHOD_TELEMETRY_SENT,
     METHOD_WEB_PREFERENCES_GET, METHOD_WEB_PREFERENCES_SET, NativeAuthProviderStatus,
-    NativeAuthProvidersReply, PickFolderReply, ReplacedApp, ReplacedRemoveReply, ReplacedScanReply,
-    ReportPreviewReply, ReportSendReply, RiotBaseline, RiotBaselineReply, RiotExportImport,
-    RiotHoursRefresh, ShadersAddonStatus, ShadersEventPayload, SteamAccountReply, SteamSignInStep,
-    StoreAccounts, StoreGiftsReply, StoreLocalCheck, StoreStatus, StoresAuthReply,
-    TelemetrySentReply, WebClientOptions,
+    NativeAuthProvidersReply, PickFolderReply, ReportPreviewReply, ReportSendReply, RiotBaseline,
+    RiotBaselineReply, RiotExportImport, RiotHoursRefresh, SteamAccountReply, SteamSignInStep,
+    StoreAccounts, StoreLocalCheck, StoreStatus, StoresAuthReply, TelemetrySentReply,
+    UpdateCheckReply, UpdateProgress, WebClientOptions,
 };
 use rune::{OtpKind, OtpState, TextEdit};
 use serde_json::{Map, Value, json};
@@ -49,8 +46,119 @@ pub const MAX_URL_REPORT_MESSAGE: usize = 1500;
 pub const INSTALLER_WAIT_SECS: f64 = 30.0;
 pub const ACCOUNT_PROBE_INTERVAL_SECS: f64 = 300.0;
 pub const CLIENTS_POLL_INTERVAL_SECS: f64 = 3.0;
-pub const JUNK_WORTH_BYTES: u64 = 1_000_000_000;
 pub const ACHIEVEMENT_TIERS: [&str; 5] = ["common", "rare", "epic", "legendary", "completion"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsSection {
+    General,
+    Library,
+    Downloads,
+    InGame,
+    Capture,
+    Account,
+    About,
+}
+
+impl SettingsSection {
+    pub const ALL: [Self; 7] = [
+        Self::General,
+        Self::Library,
+        Self::Downloads,
+        Self::InGame,
+        Self::Capture,
+        Self::Account,
+        Self::About,
+    ];
+
+    pub const TABS: [Self; 5] = [
+        Self::General,
+        Self::Library,
+        Self::InGame,
+        Self::Account,
+        Self::About,
+    ];
+
+    pub fn tab(self) -> Self {
+        match self {
+            Self::Downloads => Self::Library,
+            Self::Capture => Self::InGame,
+            other => other,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::General => "set-sec-general",
+            Self::Library => "set-sec-library",
+            Self::Downloads => "set-sec-downloads",
+            Self::InGame => "set-sec-ingame",
+            Self::Capture => "set-sec-capture",
+            Self::Account => "set-sec-account",
+            Self::About => "set-sec-about",
+        }
+    }
+}
+
+pub struct SettingsHostState {
+    pub settings_section: SettingsSection,
+    pub settings_query: TextEdit,
+    pub account: ExoAccountState,
+    pub update_check: Option<UpdateCheckReply>,
+    pub update_progress: Option<UpdateProgress>,
+    pub checking_update: bool,
+    pub installing_update: bool,
+    pub backup: Option<BackupStatus>,
+    pub clients: Option<ClientsStatus>,
+    pub web_preferences: Option<WebClientOptions>,
+    pub owner_hwnd: u64,
+}
+
+impl SettingsHostState {
+    pub fn demo() -> Self {
+        Self {
+            settings_section: SettingsSection::General,
+            settings_query: TextEdit::default(),
+            account: ExoAccountState {
+                signed_in: true,
+                email: Some("player@getexo.app".into()),
+                account_asked: true,
+            },
+            update_check: Some(UpdateCheckReply {
+                ok: true,
+                already_latest: true,
+                update_available: false,
+                latest: Some("3.29.0".into()),
+                current: Some("3.29.0".into()),
+                message: Some("Exo Launcher is up to date.".into()),
+                state: Some("idle".into()),
+                staged: None,
+            }),
+            update_progress: None,
+            checking_update: false,
+            installing_update: false,
+            backup: None,
+            clients: None,
+            web_preferences: None,
+            owner_hwnd: 0,
+        }
+    }
+
+    pub fn empty_for_host() -> Self {
+        Self {
+            settings_section: SettingsSection::General,
+            settings_query: TextEdit::default(),
+            account: ExoAccountState::default(),
+            update_check: None,
+            update_progress: None,
+            checking_update: false,
+            installing_update: false,
+            backup: None,
+            clients: None,
+            web_preferences: None,
+            owner_hwnd: 0,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DownloadHoursPreset {
@@ -126,7 +234,6 @@ pub const SETTINGS_KEYED_ROWS: &[&str] = &[
     "library-riot-hours",
     "library-get-store",
     "library-steam-offline",
-    "library-shaders",
 ];
 
 pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
@@ -236,14 +343,6 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         keywords: &["tools", "soundtracks", "sdks", "servers"],
     },
     SettingsIndexEntry {
-        id: "library-shaders",
-        label: "Improve shader pre-compiling",
-        section: SettingsSection::Library,
-        page_label: "Library and downloads",
-        scroll_key: None,
-        keywords: &["shaders", "d3d12", "stutter", "cache", "precompile"],
-    },
-    SettingsIndexEntry {
         id: "downloads-folder",
         label: "Install folder",
         section: SettingsSection::Downloads,
@@ -266,14 +365,6 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         page_label: "Library and downloads",
         scroll_key: None,
         keywords: &["automatic updates", "auto update"],
-    },
-    SettingsIndexEntry {
-        id: "downloads-upscalers",
-        label: "Update DLSS, FSR and XeSS in anti-cheat games",
-        section: SettingsSection::Downloads,
-        page_label: "Library and downloads",
-        scroll_key: None,
-        keywords: &["dlss", "fsr", "xess", "upscalers", "anti-cheat"],
     },
     SettingsIndexEntry {
         id: "ingame-achievements",
@@ -306,114 +397,6 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         page_label: "In game and capture",
         scroll_key: None,
         keywords: &["obs", "browser source", "stream"],
-    },
-    SettingsIndexEntry {
-        id: "ingame-fps",
-        label: "Show FPS counter",
-        section: SettingsSection::InGame,
-        page_label: "In game and capture",
-        scroll_key: None,
-        keywords: &["fps", "frame rate", "frames per second", "overlay"],
-    },
-    SettingsIndexEntry {
-        id: "ingame-fps-position",
-        label: "Position",
-        section: SettingsSection::InGame,
-        page_label: "In game and capture",
-        scroll_key: None,
-        keywords: &["fps", "top left", "top middle", "top right", "corner"],
-    },
-    SettingsIndexEntry {
-        id: "ingame-fps-items",
-        label: "Also show",
-        section: SettingsSection::InGame,
-        page_label: "In game and capture",
-        scroll_key: None,
-        keywords: &[
-            "fps",
-            "overlay",
-            "metrics",
-            "1% low",
-            "frame time",
-            "gpu",
-            "cpu",
-            "vram",
-            "ram",
-            "battery",
-            "clock",
-        ],
-    },
-    SettingsIndexEntry {
-        id: "ingame-fps-low",
-        label: "1% low",
-        section: SettingsSection::InGame,
-        page_label: "In game and capture",
-        scroll_key: Some("set-label-Also show"),
-        keywords: &["fps", "frametime", "metrics"],
-    },
-    SettingsIndexEntry {
-        id: "ingame-fps-frametime",
-        label: "Frame time",
-        section: SettingsSection::InGame,
-        page_label: "In game and capture",
-        scroll_key: Some("set-label-Also show"),
-        keywords: &["fps", "ms", "metrics"],
-    },
-    SettingsIndexEntry {
-        id: "ingame-fps-gpu",
-        label: "GPU use",
-        section: SettingsSection::InGame,
-        page_label: "In game and capture",
-        scroll_key: Some("set-label-Also show"),
-        keywords: &["fps", "graphics", "utilization"],
-    },
-    SettingsIndexEntry {
-        id: "ingame-fps-gputemp",
-        label: "GPU temperature",
-        section: SettingsSection::InGame,
-        page_label: "In game and capture",
-        scroll_key: Some("set-label-Also show"),
-        keywords: &["fps", "temp", "thermals"],
-    },
-    SettingsIndexEntry {
-        id: "ingame-fps-cpu",
-        label: "CPU use",
-        section: SettingsSection::InGame,
-        page_label: "In game and capture",
-        scroll_key: Some("set-label-Also show"),
-        keywords: &["fps", "processor", "utilization"],
-    },
-    SettingsIndexEntry {
-        id: "ingame-fps-vram",
-        label: "VRAM",
-        section: SettingsSection::InGame,
-        page_label: "In game and capture",
-        scroll_key: Some("set-label-Also show"),
-        keywords: &["fps", "video memory"],
-    },
-    SettingsIndexEntry {
-        id: "ingame-fps-ram",
-        label: "RAM",
-        section: SettingsSection::InGame,
-        page_label: "In game and capture",
-        scroll_key: Some("set-label-Also show"),
-        keywords: &["fps", "memory"],
-    },
-    SettingsIndexEntry {
-        id: "ingame-fps-battery",
-        label: "Lowest battery",
-        section: SettingsSection::InGame,
-        page_label: "In game and capture",
-        scroll_key: Some("set-label-Also show"),
-        keywords: &["fps", "mouse", "headset", "wireless"],
-    },
-    SettingsIndexEntry {
-        id: "ingame-fps-clock",
-        label: "Time of day",
-        section: SettingsSection::InGame,
-        page_label: "In game and capture",
-        scroll_key: Some("set-label-Also show"),
-        keywords: &["fps", "clock", "time"],
     },
     SettingsIndexEntry {
         id: "capture-missing",
@@ -639,7 +622,7 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         section: SettingsSection::About,
         page_label: "About and privacy",
         scroll_key: None,
-        keywords: &["repair cache", "sizes", "upscalers", "storage"],
+        keywords: &["repair cache", "sizes", "storage"],
     },
     SettingsIndexEntry {
         id: "about-report",
@@ -1436,70 +1419,6 @@ pub fn format_bytes_short(bytes: u64) -> String {
     }
 }
 
-pub fn leftover_summary_words(left: &LeftoverSummary) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    if left.folders > 0 {
-        parts.push(format!(
-            "{} {}",
-            left.folders,
-            if left.folders == 1 {
-                "folder"
-            } else {
-                "folders"
-            }
-        ));
-    }
-    if left.files > 0 {
-        parts.push(format!(
-            "{} {}",
-            left.files,
-            if left.files == 1 { "file" } else { "files" }
-        ));
-    }
-    let amount = format_bytes_short(left.bytes);
-    if !amount.is_empty()
-        && let Some(last) = parts.last_mut()
-    {
-        last.push_str(&format!(" ({amount})"));
-    }
-    if left.registry > 0 {
-        parts.push(format!(
-            "{} {}",
-            left.registry,
-            if left.registry == 1 {
-                "registry entry"
-            } else {
-                "registry entries"
-            }
-        ));
-    }
-    if left.shortcuts > 0 {
-        parts.push(format!(
-            "{} {}",
-            left.shortcuts,
-            if left.shortcuts == 1 {
-                "shortcut"
-            } else {
-                "shortcuts"
-            }
-        ));
-    }
-    if parts.len() < 2 {
-        parts.join("")
-    } else {
-        let last = parts.pop().unwrap_or_default();
-        format!("{} and {last}", parts.join(", "))
-    }
-}
-
-pub fn junk_total_bytes(items: &[JunkItem]) -> u64 {
-    items.iter().map(|i| i.bytes).sum()
-}
-
-pub fn junk_worth(items: &[JunkItem]) -> bool {
-    junk_total_bytes(items) >= JUNK_WORTH_BYTES
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportPayload {
     pub message: String,
@@ -1760,7 +1679,6 @@ pub struct SettingsUiState {
     pub steam_offline_pending: Option<bool>,
     pub steam_offline_line: Option<String>,
     pub steam_offline_error: Option<String>,
-    pub gifts_steam_signed_in: Option<bool>,
 
     pub riot_editing: bool,
     pub riot_draft: TextEdit,
@@ -1772,10 +1690,6 @@ pub struct SettingsUiState {
     pub riot_tft_input: TextEdit,
     pub riot_hours_busy: bool,
     pub riot_hours_note: Option<StoreNote>,
-
-    pub shaders_present: bool,
-    pub shaders_auto: bool,
-    pub shaders_error: Option<String>,
 
     pub caches_busy: bool,
     pub caches_done: bool,
@@ -1860,18 +1774,6 @@ pub struct SettingsUiState {
     pub web_prefs_saving: bool,
     pub web_prefs_error: Option<String>,
 
-    pub replaced_apps: Vec<ReplacedApp>,
-    pub replaced_listed: HashSet<String>,
-    pub replaced_busy: Option<String>,
-    pub replaced_confirm: Option<String>,
-    pub replaced_errors: HashMap<String, String>,
-    pub junk_items: Vec<JunkItem>,
-    pub junk_scanning: bool,
-    pub junk_confirm: bool,
-    pub junk_busy: bool,
-    pub junk_done: Option<String>,
-    pub junk_error: Option<String>,
-
     pub restore_busy: bool,
     pub restore_held: bool,
     pub restore_message: Option<StoreNote>,
@@ -1885,8 +1787,6 @@ pub struct SettingsUiState {
     pub clients_installer_started_at: Option<f64>,
     pub clients_installer_long: bool,
     pub clients_next_poll_at: Option<f64>,
-
-    pub keep_status: Option<KeepStatus>,
 }
 
 impl Default for SettingsUiState {
@@ -1936,7 +1836,6 @@ impl Default for SettingsUiState {
             steam_offline_pending: None,
             steam_offline_line: None,
             steam_offline_error: None,
-            gifts_steam_signed_in: None,
             riot_editing: false,
             riot_draft: TextEdit::new(""),
             riot_busy: false,
@@ -1947,9 +1846,6 @@ impl Default for SettingsUiState {
             riot_tft_input: TextEdit::new(""),
             riot_hours_busy: false,
             riot_hours_note: None,
-            shaders_present: false,
-            shaders_auto: false,
-            shaders_error: None,
             caches_busy: false,
             caches_done: false,
             caches_error: None,
@@ -2027,17 +1923,6 @@ impl Default for SettingsUiState {
             web_prefs: None,
             web_prefs_saving: false,
             web_prefs_error: None,
-            replaced_apps: Vec::new(),
-            replaced_listed: HashSet::new(),
-            replaced_busy: None,
-            replaced_confirm: None,
-            replaced_errors: HashMap::new(),
-            junk_items: Vec::new(),
-            junk_scanning: false,
-            junk_confirm: false,
-            junk_busy: false,
-            junk_done: None,
-            junk_error: None,
             restore_busy: false,
             restore_held: false,
             restore_message: None,
@@ -2050,7 +1935,6 @@ impl Default for SettingsUiState {
             clients_installer_started_at: None,
             clients_installer_long: false,
             clients_next_poll_at: None,
-            keep_status: None,
         }
     }
 }
@@ -2059,8 +1943,6 @@ pub fn register_wp4_events(reg: &mut EventRegistry) {
     reg.on(HostEventKind::AccountsProgress, on_accounts_progress);
     reg.on(HostEventKind::BackupStopped, on_backup_stopped);
     reg.on(HostEventKind::ComponentsFailed, on_components_failed);
-    reg.on(HostEventKind::GiftsChanged, on_gifts_changed);
-    reg.on(HostEventKind::ShadersEvent, on_shaders_event);
     reg.on(HostEventKind::ExoAccountChanged, on_exo_account_changed);
 }
 
@@ -2101,39 +1983,6 @@ fn on_components_failed(s: &mut AppState, ev: HostEvent) -> bool {
     };
     s.push_notice(msg, crate::state::NoticeTone::Bad);
     true
-}
-
-fn on_gifts_changed(s: &mut AppState, ev: HostEvent) -> bool {
-    let HostEvent::GiftsChanged(StoreGiftsReply {
-        steam_signed_in, ..
-    }) = ev
-    else {
-        return false;
-    };
-    s.wp4.gifts_steam_signed_in = Some(steam_signed_in);
-    true
-}
-
-fn on_shaders_event(s: &mut AppState, ev: HostEvent) -> bool {
-    let HostEvent::ShadersEvent(ShadersEventPayload { name, data }) = ev else {
-        return false;
-    };
-    if name == "state" {
-        if let Some(auto) = data
-            .get("recorder")
-            .and_then(|r| r.get("auto"))
-            .and_then(Value::as_bool)
-        {
-            s.wp4.shaders_auto = auto;
-        }
-        s.wp4.shaders_present = true;
-        return true;
-    }
-    if name == "addon" || name == "ready" {
-        s.wp4_load_shaders();
-        return true;
-    }
-    false
 }
 
 fn on_exo_account_changed(s: &mut AppState, _ev: HostEvent) -> bool {
@@ -2301,21 +2150,7 @@ impl AppState {
         self.wp4_load_stores_matrix();
         self.wp4_load_store_accounts();
         self.wp4_load_steam_account();
-        self.wp4_load_gifts_steam_status();
-        self.wp4_load_shaders();
         self.wp4_load_web_prefs();
-        self.wp4_load_keep_status();
-    }
-
-    pub fn wp4_load_keep_status(&mut self) {
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, KeepStatus>(METHOD_KEEP_STATUS, &json!({}), move |res| {
-                if let Ok(status) = res {
-                    handle.update(move |s, _| s.wp4.keep_status = Some(status));
-                }
-            });
-        }
     }
 
     pub fn wp4_load_settings_all(&mut self) {
@@ -2323,8 +2158,6 @@ impl AppState {
         self.wp4_load_stores_matrix();
         self.wp4_load_store_accounts();
         self.wp4_load_steam_account();
-        self.wp4_load_gifts_steam_status();
-        self.wp4_load_shaders();
         self.wp4_load_account_overview();
         self.wp4_load_native_auth_providers();
         self.wp4_load_web_prefs();
@@ -2494,10 +2327,10 @@ impl AppState {
         self.wp4_save_settings_patch(map, |_, _| {});
     }
 
-    pub fn wp4_set_upscaler_anticheat(&mut self, on: bool) {
-        self.settings.upscaler_anti_cheat_everywhere = on;
+    pub fn wp4_set_upscaler_anticheat(&mut self, enabled: bool) {
+        self.settings.upscaler_anti_cheat_everywhere = enabled;
         let mut map = Map::new();
-        map.insert("upscalerAntiCheatEverywhere".into(), Value::Bool(on));
+        map.insert("upscalerAntiCheatEverywhere".into(), Value::from(enabled));
         self.wp4_save_settings_patch(map, |_, _| {});
     }
 
@@ -3126,68 +2959,6 @@ impl AppState {
         self.wp4.steam_offline_pending = None;
     }
 
-    pub fn wp4_load_gifts_steam_status(&mut self) {
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, StoreGiftsReply>(
-                METHOD_GIFTS_LIST,
-                &json!({ "force": false }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.wp4.gifts_steam_signed_in =
-                            Some(res.map(|r| r.steam_signed_in).unwrap_or(false));
-                    });
-                },
-            );
-        }
-    }
-
-    pub fn wp4_gifts_steam_toggle(&mut self, sign_in: bool) {
-        self.wp4.account_menu_store = None;
-        self.wp4.account_menu_confirm_id = None;
-        self.wp4.account_busy_store = Some("steam".into());
-        self.wp4.account_error.remove("steam");
-        let method = if sign_in {
-            METHOD_GIFTS_STEAM_SIGN_IN
-        } else {
-            METHOD_GIFTS_STEAM_SIGN_OUT
-        };
-        let fallback = if sign_in {
-            "Could not sign in to Steam. Try again."
-        } else {
-            "Could not sign out of Steam. Try again."
-        };
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ActionResult>(method, &json!({}), move |res| {
-                handle.update(move |s, _| {
-                    s.wp4.account_busy_store = None;
-                    match res {
-                        Ok(reply) if reply.ok => {
-                            s.wp4.gifts_steam_signed_in = Some(sign_in);
-                            if let Some(msg) = reply.message {
-                                s.wp4.account_line.insert("steam".into(), msg);
-                            }
-                        }
-                        Ok(reply) => {
-                            s.wp4.account_error.insert(
-                                "steam".into(),
-                                reply.message.unwrap_or_else(|| fallback.into()),
-                            );
-                        }
-                        Err(err) => {
-                            eprintln!("exo-ui: steam website sign-in toggle failed: {err}");
-                            s.wp4.account_error.insert("steam".into(), fallback.into());
-                        }
-                    }
-                });
-            });
-            return;
-        }
-        let _ = (method, fallback);
-        self.wp4.account_busy_store = None;
-    }
-
     pub fn wp4_save_riot_id(&mut self, next: String) {
         if self.wp4.riot_busy {
             return;
@@ -3405,67 +3176,6 @@ impl AppState {
         self.wp4.riot_hours_busy = false;
     }
 
-    pub fn wp4_load_shaders(&mut self) {
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            let h1 = handle.clone();
-            rpc.call::<_, ShadersAddonStatus>(METHOD_SHADERS_ADDON, &json!({}), move |res| {
-                if let Ok(st) = res {
-                    h1.update(move |s, _| {
-                        s.wp4.shaders_present = st.present;
-                    });
-                }
-            });
-            rpc.call::<_, Value>(
-                METHOD_SHADERS_CALL,
-                &json!({ "method": "snapshot", "params": {} }),
-                move |res| {
-                    if let Ok(v) = res
-                        && let Some(auto) = v
-                            .get("result")
-                            .and_then(|r| r.get("recorder"))
-                            .and_then(|r| r.get("auto"))
-                            .and_then(Value::as_bool)
-                    {
-                        handle.update(move |s, _| s.wp4.shaders_auto = auto);
-                    }
-                },
-            );
-        }
-    }
-
-    pub fn wp4_set_shaders_auto(&mut self, on: bool) {
-        self.wp4.shaders_error = None;
-        self.wp4.shaders_auto = on;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, Value>(
-                METHOD_SHADERS_CALL,
-                &json!({ "method": "recorder.auto", "params": { "on": on } }),
-                move |res| {
-                    handle.update(move |s, _| match res {
-                        Ok(v) if v.get("ok").and_then(Value::as_bool) == Some(false) => {
-                            s.wp4.shaders_auto = !on;
-                            s.wp4.shaders_error = Some(
-                                v.get("message")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("Exo Shaders didn’t respond. Try again.")
-                                    .to_string(),
-                            );
-                        }
-                        Ok(_) => s.wp4_load_shaders(),
-                        Err(err) => {
-                            eprintln!("exo-ui: shaders auto toggle failed: {err}");
-                            s.wp4.shaders_auto = !on;
-                            s.wp4.shaders_error =
-                                Some("Exo Shaders didn’t respond. Try again.".into());
-                        }
-                    });
-                },
-            );
-        }
-    }
-
     pub fn wp4_clear_caches(&mut self) {
         if self.wp4.caches_busy {
             return;
@@ -3483,56 +3193,26 @@ impl AppState {
         }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            let rpc2 = rpc.clone();
-            let h2 = handle.clone();
             rpc.call::<_, ActionResult>(
                 METHOD_APP_REPAIR_CACHE,
                 &json!({ "scope": "sizes" }),
-                move |res| match res {
-                    Ok(r) if r.ok => {
-                        rpc2.call::<_, ActionResult>(
-                            METHOD_APP_REPAIR_CACHE,
-                            &json!({ "scope": "upscalers" }),
-                            move |res2| {
-                                h2.update(move |s, _| {
-                                    s.wp4.caches_busy = false;
-                                    match res2 {
-                                        Ok(r2) if r2.ok => s.wp4.caches_done = true,
-                                        Ok(r2) => {
-                                            s.wp4.caches_error =
-                                                Some(r2.message.unwrap_or_else(|| {
-                                                    "Caches could not be cleared. Try again.".into()
-                                                }));
-                                        }
-                                        Err(err) => {
-                                            eprintln!(
-                                                "exo-ui: clear caches (upscalers) failed: {err}"
-                                            );
-                                            s.wp4.caches_error = Some(
-                                                "Caches couldn’t be cleared. Try again.".into(),
-                                            );
-                                        }
-                                    }
-                                });
-                            },
-                        );
-                    }
-                    Ok(r) => {
-                        handle.update(move |s, _| {
-                            s.wp4.caches_busy = false;
-                            s.wp4.caches_error = Some(r.message.unwrap_or_else(|| {
-                                "Caches couldn’t be cleared. Try again.".into()
-                            }));
-                        });
-                    }
-                    Err(err) => {
-                        eprintln!("exo-ui: clear caches (sizes) failed: {err}");
-                        handle.update(move |s, _| {
-                            s.wp4.caches_busy = false;
-                            s.wp4.caches_error =
-                                Some("Caches couldn’t be cleared. Try again.".into());
-                        });
-                    }
+                move |res| {
+                    handle.update(move |s, _| {
+                        s.wp4.caches_busy = false;
+                        match res {
+                            Ok(r) if r.ok => s.wp4.caches_done = true,
+                            Ok(r) => {
+                                s.wp4.caches_error = Some(r.message.unwrap_or_else(|| {
+                                    "Caches couldn’t be cleared. Try again.".into()
+                                }));
+                            }
+                            Err(err) => {
+                                eprintln!("exo-ui: clear caches (sizes) failed: {err}");
+                                s.wp4.caches_error =
+                                    Some("Caches couldn’t be cleared. Try again.".into());
+                            }
+                        }
+                    });
                 },
             );
             return;
@@ -4603,130 +4283,6 @@ impl AppState {
         self.wp4.web_prefs_saving = false;
     }
 
-    pub fn wp4_load_cleanup(&mut self) {
-        self.wp4.junk_scanning = true;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            let h1 = handle.clone();
-            rpc.call::<_, ReplacedScanReply>(
-                METHOD_REPLACED_SCAN,
-                &json!({ "clean": true }),
-                move |res| {
-                    if let Ok(reply) = res {
-                        h1.update(move |s, _| {
-                            for app in &reply.apps {
-                                if app.installed || app.leftovers > 0 || app.cleared.is_some() {
-                                    s.wp4.replaced_listed.insert(app.id.clone());
-                                }
-                            }
-                            s.wp4.replaced_apps = reply.apps;
-                        });
-                    }
-                },
-            );
-            rpc.call::<_, JunkScanReply>(METHOD_JUNK_SCAN, &json!({}), move |res| {
-                handle.update(move |s, _| {
-                    s.wp4.junk_scanning = false;
-                    if let Ok(reply) = res {
-                        s.wp4.junk_items = reply.items;
-                    }
-                });
-            });
-            return;
-        }
-        self.wp4.junk_scanning = false;
-    }
-
-    pub fn wp4_remove_replaced_app(&mut self, id: String, name: String) {
-        if self.wp4.replaced_busy.is_some() {
-            return;
-        }
-        self.wp4.replaced_confirm = None;
-        self.wp4.replaced_busy = Some(id.clone());
-        self.wp4.replaced_errors.remove(&id);
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            let app_id = id.clone();
-            rpc.call::<_, ReplacedRemoveReply>(
-                METHOD_REPLACED_REMOVE,
-                &json!({ "id": id }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.wp4.replaced_busy = None;
-                        match res {
-                            Ok(reply) => {
-                                s.wp4.replaced_apps = reply.apps;
-                                if !reply.ok {
-                                    s.wp4.replaced_errors.insert(
-                                        app_id,
-                                        reply.message.unwrap_or_else(|| {
-                                            format!("{name} wasn't removed. Try again.")
-                                        }),
-                                    );
-                                }
-                            }
-                            Err(err) => {
-                                eprintln!("exo-ui: remove replaced app {name} failed: {err}");
-                                s.wp4
-                                    .replaced_errors
-                                    .insert(app_id, format!("{name} wasn’t removed. Try again."));
-                            }
-                        }
-                    });
-                },
-            );
-            return;
-        }
-        self.wp4.replaced_busy = None;
-    }
-
-    pub fn wp4_clean_setup_junk(&mut self) {
-        if self.wp4.junk_busy {
-            return;
-        }
-        self.wp4.junk_confirm = false;
-        self.wp4.junk_busy = true;
-        self.wp4.junk_error = None;
-        let ids: Vec<String> = self.wp4.junk_items.iter().map(|i| i.id.clone()).collect();
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, JunkCleanReply>(METHOD_JUNK_CLEAN, &json!({ "ids": ids }), move |res| {
-                handle.update(move |s, _| {
-                    s.wp4.junk_busy = false;
-                    match res {
-                        Ok(reply) if reply.ok => {
-                            let bytes = reply.bytes.unwrap_or(0);
-                            if bytes > 0 {
-                                s.wp4.junk_done =
-                                    Some(format!("Cleared {}", format_bytes_short(bytes)));
-                                s.wp4.junk_items.clear();
-                            } else {
-                                s.wp4.junk_error =
-                                    Some(reply.message.unwrap_or_else(|| {
-                                        "Nothing was deleted. Try again.".into()
-                                    }));
-                            }
-                        }
-                        Ok(reply) => {
-                            s.wp4.junk_error = Some(
-                                reply
-                                    .message
-                                    .unwrap_or_else(|| "Nothing was deleted. Try again.".into()),
-                            );
-                        }
-                        Err(err) => {
-                            eprintln!("exo-ui: clean setup junk failed: {err}");
-                            s.wp4.junk_error = Some("Nothing was deleted. Try again.".into());
-                        }
-                    }
-                });
-            });
-            return;
-        }
-        let _ = ids;
-        self.wp4.junk_busy = false;
-    }
-
     pub fn wp4_restore_backup_offer(&mut self) {
         if self.wp4.restore_busy {
             return;
@@ -4869,6 +4425,150 @@ impl AppState {
             return;
         }
         self.wp4.clients_busy = false;
+    }
+
+    pub fn open_app_logs(&mut self) {
+        #[cfg(windows)]
+        if let Some(rpc) = self.rpc.clone() {
+            rpc.call_raw(METHOD_APP_OPEN_LOGS, &json!({}), |_| {});
+        }
+    }
+
+    pub fn set_owner_hwnd(&mut self, hwnd: u64) {
+        if hwnd == 0 || self.pc.owner_hwnd == hwnd {
+            return;
+        }
+        self.pc.owner_hwnd = hwnd;
+        self.notify_host_window_state();
+    }
+
+    pub fn notify_host_window_state(&self) {
+        #[cfg(windows)]
+        if let Some(rpc) = self.rpc.clone() {
+            rpc.call_raw(
+                METHOD_SHELL_WINDOW_FOCUS,
+                &json!({
+                    "hwnd": self.pc.owner_hwnd,
+                    "active": self.chrome.window_focused,
+                }),
+                |_| {},
+            );
+        }
+    }
+
+    pub fn check_app_update(&mut self) {
+        if self.status == HostStatus::Standalone {
+            self.notice = Some("Exo Launcher is up to date.".into());
+            return;
+        }
+        #[cfg(windows)]
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            self.pc.checking_update = true;
+            rpc.call::<_, UpdateCheckReply>(
+                METHOD_APP_CHECK_UPDATE,
+                &json!({ "manual": true }),
+                move |res| {
+                    handle.update(move |s, _| {
+                        s.pc.checking_update = false;
+                        match res {
+                            Ok(reply) => {
+                                s.notice = reply.message.clone();
+                                s.pc.update_check = Some(reply);
+                            }
+                            Err(e) => {
+                                eprintln!("exo-ui: app update check failed: {e}");
+                                s.notice = Some("Could not check for updates. Try again.".into());
+                            }
+                        }
+                    });
+                },
+            );
+        }
+    }
+
+    pub fn install_app_update(&mut self) {
+        #[cfg(windows)]
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            self.pc.installing_update = true;
+            rpc.call::<_, UpdateCheckReply>(METHOD_APP_INSTALL_UPDATE, &json!({}), move |res| {
+                handle.update(move |s, _| {
+                    s.pc.installing_update = false;
+                    match res {
+                        Ok(reply) => {
+                            s.notice = reply.message.clone();
+                            s.pc.update_check = Some(reply);
+                        }
+                        Err(e) => {
+                            eprintln!("exo-ui: app update install failed: {e}");
+                            s.notice = Some("The update failed. Try again.".into());
+                        }
+                    }
+                });
+            });
+        }
+    }
+
+    pub fn set_bool_setting(&mut self, key: &str, value: bool) {
+        match key {
+            "startWithWindows" => self.settings.start_with_windows = value,
+            "startMaximized" => self.settings.start_maximized = value,
+            "showLibraryTools" => self.settings.show_library_tools = value,
+            "pauseDownloadsWhilePlaying" => self.settings.pause_downloads_while_playing = value,
+            "keepAwakeDownloads" => self.settings.keep_awake_downloads = value,
+            "autoUpdateGames" => self.settings.auto_update_games = value,
+            "achievementBanners" => self.settings.achievement_banners = value,
+            _ => {}
+        }
+        #[cfg(windows)]
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            let mut map = Map::new();
+            map.insert(key.to_string(), Value::Bool(value));
+            rpc.call::<_, LauncherSettings>(METHOD_SETTINGS_SET, &Value::Object(map), move |res| {
+                if let Ok(set) = res {
+                    handle.update(move |s, _| s.settings = set);
+                }
+            });
+        }
+    }
+
+    pub fn load_settings_room(&mut self) {
+        if self.status == HostStatus::Standalone {
+            return;
+        }
+        if self.pc.update_check.is_none() && !self.pc.checking_update {
+            self.check_app_update();
+        }
+        self.load_web_preferences();
+    }
+
+    pub fn load_web_preferences(&mut self) {
+        #[cfg(windows)]
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            rpc.call::<_, WebClientOptions>(METHOD_WEB_PREFERENCES_GET, &json!({}), move |res| {
+                if let Ok(opts) = res {
+                    handle.update(move |s, _| {
+                        let missing_svc = opts.music_service.is_none();
+                        s.pc.web_preferences = Some(opts);
+                        if missing_svc {
+                            let svc = s.media.music_service.id();
+                            s.save_web_preferences(json!({ "musicService": svc }));
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    pub fn save_web_preferences(&mut self, patch: Value) {
+        #[cfg(windows)]
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            rpc.call::<_, WebClientOptions>(METHOD_WEB_PREFERENCES_SET, &patch, move |res| {
+                handle.update(move |s, _| match res {
+                    Ok(opts) => s.pc.web_preferences = Some(opts),
+                    Err(_) => s.notice = Some("The change could not be saved. Try again.".into()),
+                });
+            });
+        }
     }
 }
 
@@ -5032,21 +4732,6 @@ mod tests {
         );
         assert!(clients_fix_copy(&st).contains("Steam Beta"));
         assert!(clients_fix_copy(&st).contains("Epic's new launcher"));
-    }
-
-    #[test]
-    fn leftover_summary_formats_english_list() {
-        let sum = LeftoverSummary {
-            folders: 2,
-            files: 1,
-            registry: 3,
-            shortcuts: 0,
-            bytes: 150_000_000,
-        };
-        assert_eq!(
-            leftover_summary_words(&sum),
-            "2 folders, 1 file (150 MB) and 3 registry entries"
-        );
     }
 
     #[test]

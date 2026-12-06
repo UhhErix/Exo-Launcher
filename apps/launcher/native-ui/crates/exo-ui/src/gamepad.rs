@@ -1,4 +1,4 @@
-use crate::pc_state::SettingsSection;
+use crate::settings_state::SettingsSection;
 use crate::state::{AppState, Room};
 use exo_kit::{
     FG, GAP, MOTION_IN, MOTION_OUT, Material, RADIUS_SMALL, fg_secondary, icon_gamepad,
@@ -228,7 +228,7 @@ pub fn hints_for(kind: GamepadKind, room: Room, overlay_open: bool) -> Vec<(Stri
         (format!("{}/{}", g.prev_room, g.next_room), "Rooms"),
         (
             g.confirm.into(),
-            if matches!(room, Room::Devices | Room::Library) {
+            if room == Room::Library {
                 "Open"
             } else {
                 "Select"
@@ -245,7 +245,6 @@ pub fn bar_view(s: &AppState) -> El {
         || s.key_modal_open
         || s.downloads.open
         || s.open_game_id.is_some()
-        || s.store_game.is_some()
         || s.whats_new.mode.is_some()
         || s.whats_new.sheet_open;
 
@@ -277,16 +276,7 @@ pub fn bar_view(s: &AppState) -> El {
         );
     }
 
-    let detected =
-        s.pc.devices
-            .as_ref()
-            .and_then(|list| {
-                list.devices
-                    .iter()
-                    .find(|d| d.kind == "controller")
-                    .map(|d| detect_gamepad_kind(&d.name))
-            })
-            .unwrap_or(s.chrome.gamepad_kind);
+    let detected = s.chrome.gamepad_kind;
     let room = if s.settings_open {
         Room::Settings
     } else {
@@ -335,18 +325,8 @@ pub fn cycle_room_subtab(s: &mut AppState, delta: isize) {
         s.pc.settings_section = all[next];
         return;
     }
-    match s.room {
-        Room::Store => {
-            if s.store_tab == 1 {
-                s.store_show_home();
-            } else {
-                s.store_show_wishlist();
-            }
-        }
-        Room::Library => {
-            s.library_all_games = !s.library_all_games;
-        }
-        _ => {}
+    if s.room == Room::Library {
+        s.library_all_games = !s.library_all_games;
     }
 }
 

@@ -3705,7 +3705,7 @@ mod tests {
 
         let mut general = AppState::with_demo_games();
         general.switch_room(Room::Settings);
-        general.pc.settings_section = crate::pc_state::SettingsSection::General;
+        general.pc.settings_section = crate::settings_state::SettingsSection::General;
         general.set_music_service("youtube");
         assert_controls_update_state(
             general,
@@ -3730,7 +3730,7 @@ mod tests {
 
         let mut library = AppState::with_demo_games();
         library.switch_room(Room::Settings);
-        library.pc.settings_section = crate::pc_state::SettingsSection::Library;
+        library.pc.settings_section = crate::settings_state::SettingsSection::Library;
         assert_controls_update_state(
             library,
             (1920.0, 1800.0),
@@ -3742,7 +3742,7 @@ mod tests {
 
         let mut downloads = AppState::with_demo_games();
         downloads.switch_room(Room::Settings);
-        downloads.pc.settings_section = crate::pc_state::SettingsSection::Downloads;
+        downloads.pc.settings_section = crate::settings_state::SettingsSection::Downloads;
         assert_controls_update_state(
             downloads,
             (1920.0, 1800.0),
@@ -3760,7 +3760,7 @@ mod tests {
 
         let mut ingame = AppState::with_demo_games();
         ingame.switch_room(Room::Settings);
-        ingame.pc.settings_section = crate::pc_state::SettingsSection::InGame;
+        ingame.pc.settings_section = crate::settings_state::SettingsSection::InGame;
         assert_controls_update_state(
             ingame,
             (1920.0, 2200.0),

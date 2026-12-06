@@ -1,12 +1,11 @@
-use crate::events::{EventRegistry, HostEventKind};
-use crate::state::{AppState, HostStatus, NoticeTone, Room};
+use crate::events::EventRegistry;
+use crate::state::{AppState, HostStatus, NoticeTone};
 use exo_kit::{
     BG, Btn, FG, MOTION_FLIGHT, MOTION_IN, MOTION_INTRO, RADIUS_PILL, RADIUS_RAISED, bad,
     exo_app_icon, fg_secondary, floating_panel, good, icon_alert, icon_check, icon_cpu,
     icon_monitor, primary_button, progress_bar, quiet_button, scaled, track_fill, type_body,
     type_detail, type_title,
 };
-use exo_rpc::HostEvent;
 use rune::{Color, El, SpringPair, Transition, col, el, row, text};
 use serde_json::{Value, json};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -194,84 +193,6 @@ pub struct BootState {
 }
 
 pub fn register_events(reg: &mut EventRegistry) {
-    reg.on(HostEventKind::GpuDriver, |state, ev| {
-        let HostEvent::GpuDriver(p) = ev else {
-            return false;
-        };
-        if state
-            .boot
-            .driver_install
-            .as_ref()
-            .is_some_and(|d| d.kind == DriverInstallKind::Chipset)
-        {
-            return false;
-        }
-        let stage = p.stage.as_str();
-        let pct = Some((p.percent / 100.0).clamp(0.0, 1.0) as f32);
-        match stage {
-            "downloading" | "unpacking" | "waiting" | "installing" => {
-                if let Some(phase) = DriverInstallPhase::from_wire(stage) {
-                    state.advance_driver_install(
-                        DriverInstallKind::Gpu,
-                        phase,
-                        None,
-                        None,
-                        if stage == "downloading" { pct } else { None },
-                        p.message,
-                        None,
-                        None,
-                    );
-                    return true;
-                }
-            }
-            "failed" if state.boot.driver_install.is_some() => {
-                state.advance_driver_install(
-                    DriverInstallKind::Gpu,
-                    DriverInstallPhase::Failed,
-                    None,
-                    None,
-                    None,
-                    p.message,
-                    None,
-                    None,
-                );
-                return true;
-            }
-            _ => {}
-        }
-        false
-    });
-
-    reg.on(HostEventKind::GpuDriverInstall, |state, ev| {
-        let HostEvent::GpuDriverInstall(g) = ev else {
-            return false;
-        };
-        if state
-            .boot
-            .driver_install
-            .as_ref()
-            .is_some_and(|d| d.kind == DriverInstallKind::Chipset)
-        {
-            return false;
-        }
-        let Some(phase) = DriverInstallPhase::from_wire(&g.phase) else {
-            return false;
-        };
-        let restored = (!g.restored.is_empty()).then_some(g.restored);
-        let not_restored = (!g.not_restored.is_empty()).then_some(g.not_restored);
-        state.advance_driver_install(
-            DriverInstallKind::Gpu,
-            phase,
-            None,
-            g.version,
-            None,
-            g.message,
-            restored,
-            not_restored,
-        );
-        true
-    });
-
     reg.on_raw("gpu.driver", |state, data| {
         if state
             .boot
@@ -520,7 +441,6 @@ impl AppState {
                 Ok(boot) => {
                     s.apply_bootstrap(boot);
                     s.status = HostStatus::Connected;
-                    s.check_system_eq_health_on_launch();
                 }
                 Err(why) => {
                     s.status = HostStatus::Error(why);
@@ -718,8 +638,6 @@ pub fn render_room_guarded(s: &AppState, label: &str, build: impl FnOnce() -> El
 pub fn error_boundary_card(label: &str, message: &str) -> El {
     let body = if label == "Exo" {
         "Exo hit an error. Try again, or open the logs to see what happened.".to_string()
-    } else if label == Room::ExoAi.label() {
-        "The PC room hit an error. The rest of Exo is still running.".to_string()
     } else {
         format!("{label} hit an error. The rest of Exo is still running.")
     };
@@ -996,6 +914,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Room;
     use exo_rpc::HostEvent;
 
     #[test]
@@ -1051,18 +970,18 @@ mod tests {
     }
 
     #[test]
-    fn error_boundary_calls_the_pc_room_by_name() {
+    fn error_boundary_calls_the_room_by_name() {
         let mut rt = rune::Runtime::new(
             AppState::default(),
             |_: &AppState, _: &mut rune::Cx<AppState>| {
-                error_boundary_card(Room::ExoAi.label(), "boom")
+                error_boundary_card(Room::Library.label(), "boom")
             },
             (1280.0, 720.0),
             rune::Env::new(true, 1.0),
         );
         rt.frame(0.0);
         assert!(rt.elements().iter().any(|e| e.text.as_deref()
-            == Some("The PC room hit an error. The rest of Exo is still running.")));
+            == Some("Library hit an error. The rest of Exo is still running.")));
     }
 
     #[test]
