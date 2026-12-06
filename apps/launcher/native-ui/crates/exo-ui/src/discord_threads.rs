@@ -6,10 +6,10 @@ use crate::discord_state::DiscordSettingsPage;
 use crate::state::AppState;
 use exo_kit::{
     BG, Btn, Chip, DISABLED_ALPHA, FG, INSET_X, INSET_Y, IconBtn, MOTION_IN, MOTION_OUT, Material,
-    PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_X, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL,
-    RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT, bad, chip_row, divider, fg_secondary,
-    good, hex, hover_fill, icon_check, icon_close, icon_external, icon_hash, icon_plus,
-    icon_search, icon_trash, icon_user_plus, icon_users, modal_host, on_art_fill, placeholder_fill,
+    PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_X, PRESS_SCALE, RADIUS_PILL, RADIUS_SMALL,
+    ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT, bad, chip_row, divider, fg_secondary, good, hex,
+    hover_fill, icon_check, icon_close, icon_external, icon_hash, icon_plus, icon_search,
+    icon_trash, icon_user_plus, icon_users, modal_host, on_art_fill, placeholder_fill,
     pressed_fill, scaled, selected_fill, switch_pill, type_body, type_control, type_detail,
     type_label, type_section, type_title,
 };
@@ -621,7 +621,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
         .max_w(480.0)
         .padding(14.0)
         .gap(10.0)
-        .radius(RADIUS_COVER)
+        .radius(crate::discord_look::RADIUS)
         .fill(BG)
         .child(
             text(poll.question.text.clone().unwrap_or_else(|| "Poll".into()))

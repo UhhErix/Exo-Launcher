@@ -42,6 +42,7 @@ use std::hash::{Hash, Hasher};
 
 const LINE_PAD_X: f32 = 16.0;
 const LINE_PAD_Y: f32 = 8.0;
+const MESSAGE_PAD_R: f32 = 24.0;
 const MSG_AVATAR: f32 = 40.0;
 const MSG_GAP: f32 = 16.0;
 const REPLY_ROW_H: f32 = 22.0;
@@ -142,6 +143,49 @@ fn full_local_datetime_label(at: LocalDate, hour_cycle: i32) -> String {
     )
 }
 
+fn reply_preview_line(content: &str) -> String {
+    let mut out = String::with_capacity(content.len());
+    let mut chars = content.chars().peekable();
+    let mut at_line_start = true;
+    while let Some(c) = chars.next() {
+        match c {
+            '`' => {}
+            '*' | '_' | '~' | '|' => {}
+            '>' | '#' if at_line_start => {}
+            '[' => {}
+            ']' => {
+                if chars.peek() == Some(&'(') {
+                    for x in chars.by_ref() {
+                        if x == ')' {
+                            break;
+                        }
+                    }
+                }
+            }
+            '\n' | '\r' | '\t' => out.push(' '),
+            '<' => {
+                if chars.peek() == Some(&'@') || chars.peek() == Some(&'#') {
+                    let keep_hash = chars.peek() == Some(&'#');
+                    chars.next();
+                    if keep_hash {
+                        out.push('#');
+                    }
+                    for x in chars.by_ref() {
+                        if x == '>' {
+                            break;
+                        }
+                    }
+                } else {
+                    out.push('<');
+                }
+            }
+            _ => out.push(c),
+        }
+        at_line_start = c == '\n' || c == '\r';
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn spoilers_auto_revealed(s: &AppState, channel_id: &str) -> bool {
     match s.discord.settings_ext.user.render_spoilers.as_str() {
         "ALWAYS" => true,
@@ -182,6 +226,34 @@ fn is_media_only_embed(embed: &DiscordEmbed) -> bool {
                 .as_ref()
                 .and_then(|f| f.text.as_deref())
                 .is_none_or(str::is_empty))
+}
+
+fn media_token(url: &str) -> &str {
+    url.trim_start_matches('<')
+        .trim_end_matches(['>', '.', ',', '!', '?', ';', ':', ')'])
+}
+
+fn content_only_renders_media(
+    content: &str,
+    embeds: &[DiscordEmbed],
+    gifs: &[exo_rpc::remote_art::ClassifiedGif],
+    inline_media: bool,
+) -> bool {
+    if !inline_media {
+        return false;
+    }
+    let mut tokens = content.split_whitespace().peekable();
+    if tokens.peek().is_none() {
+        return false;
+    }
+    tokens.all(|token| {
+        let token = media_token(token);
+        gifs.iter().any(|g| media_token(&g.open_url) == token)
+            || embeds
+                .iter()
+                .filter(|e| is_media_only_embed(e))
+                .any(|e| e.url.as_deref().is_some_and(|u| media_token(u) == token))
+    })
 }
 
 fn local_day_label(at: LocalDate) -> String {
@@ -1042,12 +1114,12 @@ fn embed_card(
                 .role("button")
                 .label("Open image")
                 .focusable(true)
-                .dc_focus(RADIUS_COVER)
+                .dc_focus(crate::discord_look::RADIUS)
                 .w(mw)
                 .h(mh)
-                .radius(RADIUS_COVER)
+                .radius(crate::discord_look::RADIUS)
                 .continuous_corners()
-                .clip_rounded(RADIUS_COVER)
+                .clip_rounded(crate::discord_look::RADIUS)
                 .fill(placeholder_fill())
                 .cursor(Cursor::Pointer)
                 .hit()
@@ -1427,10 +1499,10 @@ fn render_attachment(
                 .role("button")
                 .label_static("Show spoiler")
                 .focusable(true)
-                .dc_focus(RADIUS_COVER)
+                .dc_focus(crate::discord_look::RADIUS)
                 .w(box_w)
                 .h(box_h)
-                .radius(RADIUS_COVER)
+                .radius(crate::discord_look::RADIUS)
                 .continuous_corners()
                 .fill(placeholder_fill())
                 .hover(hover_fill())
@@ -1479,12 +1551,12 @@ fn render_attachment(
                 .role("button")
                 .label(format!("Open image {}", att.filename))
                 .focusable(true)
-                .dc_focus(RADIUS_COVER)
+                .dc_focus(crate::discord_look::RADIUS)
                 .w(box_w)
                 .h(box_h)
-                .radius(RADIUS_COVER)
+                .radius(crate::discord_look::RADIUS)
                 .continuous_corners()
-                .clip_rounded(RADIUS_COVER)
+                .clip_rounded(crate::discord_look::RADIUS)
                 .fill(placeholder_fill())
                 .cursor(Cursor::Pointer)
                 .hit()
@@ -1624,7 +1696,7 @@ fn render_attachment(
             .key(format!("dc-att-txt-{}", att.id))
             .w(460.0)
             .max_w(520.0)
-            .radius(RADIUS_COVER)
+            .radius(crate::discord_look::RADIUS)
             .fill(card_surface());
         match s.discord.chat.links.file_texts.get(&att.url) {
             Some(FileTextEntry::Loaded {
@@ -2070,7 +2142,7 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                 .w(380.0)
                 .padding(12.0)
                 .gap(8.0)
-                .radius(RADIUS_COVER)
+                .radius(crate::discord_look::RADIUS)
                 .fill(card_surface())
                 .child(
                     text("Invite to a Spotify Jam")
@@ -2128,7 +2200,7 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                             .w(400.0)
                             .padding(12.0)
                             .gap(8.0)
-                            .radius(RADIUS_COVER)
+                            .radius(crate::discord_look::RADIUS)
                             .fill(card_surface())
                             .child(
                                 text(if is_mine {
@@ -2197,7 +2269,7 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                             .w(400.0)
                             .padding(12.0)
                             .gap(4.0)
-                            .radius(RADIUS_COVER)
+                            .radius(crate::discord_look::RADIUS)
                             .fill(card_surface())
                             .child(
                                 text("This invite link isn’t valid.")
@@ -2231,7 +2303,7 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                             .w(400.0)
                             .padding(12.0)
                             .gap(8.0)
-                            .radius(RADIUS_COVER)
+                            .radius(crate::discord_look::RADIUS)
                             .fill(card_surface())
                             .child(
                                 text(match gift.gifter.as_deref() {
@@ -2277,7 +2349,7 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                             .w(400.0)
                             .padding(12.0)
                             .gap(4.0)
-                            .radius(RADIUS_COVER)
+                            .radius(crate::discord_look::RADIUS)
                             .fill(card_surface())
                             .child(
                                 text("This gift expired or isn’t valid")
@@ -3206,10 +3278,13 @@ fn message_row(
     }
 
     if let Some(ref r) = msg.referenced_message {
-        let preview: String = if r.content.is_empty() {
-            "Attachment".into()
-        } else {
-            r.content.chars().take(80).collect()
+        let preview = {
+            let line = reply_preview_line(&r.content);
+            if line.is_empty() {
+                "Attachment".to_string()
+            } else {
+                line
+            }
         };
         let r_av = r.author.avatar_url();
         let jump_gid = s.discord.active_guild_id.clone();
@@ -3221,7 +3296,7 @@ fn message_row(
             .label(format!("Jump to reply from {}", r.display_name()))
             .focusable(true)
             .w_full()
-            .min_h(if compact { 20.0 } else { REPLY_ROW_H })
+            .h(if compact { 20.0 } else { REPLY_ROW_H })
             .gap(7.0)
             .center_y()
             .radius(RADIUS_TAG)
@@ -3232,8 +3307,12 @@ fn message_row(
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
-            .on_press(move |s: &mut AppState| {
-                s.jump_to_discord_message(jump_gid.as_deref(), &jump_cid, &jump_mid)
+            .on_press_tx(move |s: &mut AppState, tx| {
+                s.jump_to_discord_message(jump_gid.as_deref(), &jump_cid, &jump_mid);
+                tx.scroll_center_in(
+                    format!("dc-timeline-{jump_cid}"),
+                    format!("dc-msg-row-{jump_mid}"),
+                );
             });
         if compact {
             reply_row = reply_row.child(reply_elbow());
@@ -3456,6 +3535,7 @@ fn message_row(
             .label(format!("Open profile of {author_name}"))
             .focusable(true)
             .min_h(min_h)
+            .ml(-pad_x)
             .px(pad_x)
             .center_y()
             .radius(RADIUS_SMALL)
@@ -3705,7 +3785,7 @@ fn message_row(
             .max_w(520.0)
             .padding(10.0)
             .gap(4.0)
-            .radius(RADIUS_COVER)
+            .radius(crate::discord_look::RADIUS)
             .fill(placeholder_fill())
             .child(text("Forwarded").font(type_label()).color(fg_secondary()));
         if !snap.message.content.is_empty() {
@@ -3932,7 +4012,12 @@ fn message_row(
         None
     };
 
-    let md_el = if !is_editing && (msg.flags & 128) == 0 && !msg.content.is_empty() {
+    let media_links = exo_rpc::remote_art::extract_plain_gif_links(&msg.content, &msg.embeds);
+    let md_el = if !is_editing
+        && (msg.flags & 128) == 0
+        && !msg.content.is_empty()
+        && !content_only_renders_media(&msg.content, &msg.embeds, &media_links, show_inline_embed)
+    {
         Some(el().key(format!("dc-msg-body-{}", msg.id)).w_full().child(
             discord_md::render_markdown_full(
                 &msg.content,
@@ -3972,7 +4057,8 @@ fn message_row(
             .role("listitem")
             .label(row_label)
             .w_full()
-            .px(6.0)
+            .pl(6.0)
+            .pr(6.0 + MESSAGE_PAD_R)
             .pt(if grouped { 1.0 } else { 3.0 })
             .pb(1.0)
             .gap(2.0)
@@ -4096,7 +4182,7 @@ fn message_row(
             let mut header_left = row()
                 .gap(7.0)
                 .center_y()
-                .child(build_author_button(24.0, 4.0));
+                .child(build_author_button(21.0, 4.0));
             if msg.author.bot {
                 header_left = header_left.child(name_tag("App"));
             }
@@ -4141,6 +4227,7 @@ fn message_row(
                     .w_full()
                     .justify_between()
                     .center_y()
+                    .mb(-4.0)
                     .child(header_left),
             );
         }
@@ -4168,7 +4255,7 @@ fn message_row(
                 .label(row_label)
                 .w_full()
                 .pl(LINE_PAD_X + MSG_AVATAR + MSG_GAP)
-                .pr(LINE_PAD_X)
+                .pr(LINE_PAD_X + MESSAGE_PAD_R)
                 .py(2.0)
                 .radius(RADIUS_COVER)
                 .fill(row_fill)
@@ -4199,7 +4286,8 @@ fn message_row(
                 .role("listitem")
                 .label(row_label)
                 .w_full()
-                .px(LINE_PAD_X)
+                .pl(LINE_PAD_X)
+                .pr(LINE_PAD_X + MESSAGE_PAD_R)
                 .py(LINE_PAD_Y)
                 .gap(MSG_GAP)
                 .radius(RADIUS_COVER)
@@ -4275,6 +4363,29 @@ fn message_row(
         });
     }
 
+    if s.discord
+        .chat
+        .jump_center
+        .as_ref()
+        .is_some_and(|(_, mid)| mid == &msg.id)
+    {
+        let center_cid = channel_id.to_string();
+        let center_mid = msg.id.clone();
+        line = line.on_layout_tx(move |s: &mut AppState, _, tx: &mut Tx| {
+            if s.discord
+                .chat
+                .jump_center
+                .as_ref()
+                .is_some_and(|(_, mid)| mid == &center_mid)
+            {
+                s.discord.chat.jump_center = None;
+                tx.scroll_center_in_instant(
+                    format!("dc-timeline-{center_cid}"),
+                    format!("dc-msg-row-{center_mid}"),
+                );
+            }
+        });
+    }
     let line = el()
         .w_full()
         .py(2.0)
@@ -5763,7 +5874,7 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
             .label(search_label.to_string())
             .checked(search_open)
             .w(HEADER_SEARCH_W)
-            .h(HEADER_TOOL)
+            .h(crate::discord_look::HEADER_SEARCH_H)
             .pl(10.0)
             .pr(10.0)
             .gap(6.0)
@@ -5884,6 +5995,107 @@ mod tests {
     use exo_rpc::{DiscordMessage, DiscordUser};
     use rune::render::{KIND_GLYPH, KIND_IMAGE};
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+    #[test]
+    fn message_name_and_body_start_at_the_same_left_edge() {
+        let mut rt = Runtime::new(
+            AppState::with_demo_games(),
+            shell::view,
+            (2560.0, 1440.0),
+            Env::new(true, 1.0),
+        );
+        rt.update(|s, _| {
+            s.switch_room(Room::Discord);
+            s.open_discord_guild("g-exo");
+            s.open_discord_channel("ch-general");
+        });
+        rt.frame(0.0);
+        rt.settle_all();
+        let mid = rt
+            .state
+            .discord
+            .chat
+            .messages_by_channel
+            .get("ch-general")
+            .and_then(|l| l.first())
+            .map(|m| m.id.clone())
+            .expect("demo message");
+        let (name, _) = rt
+            .presented(&format!("dc-msg-author-{mid}"))
+            .expect("author");
+        let (body, _) = rt.presented(&format!("dc-msg-body-{mid}")).expect("body");
+        let (row, _) = rt.presented(&format!("dc-msg-row-{mid}")).expect("row");
+        assert!(
+            (name[0] + 4.0 - body[0]).abs() <= 1.0,
+            "name and body edges"
+        );
+        assert!(
+            (body[0] - (row[0] + super::LINE_PAD_X + super::MSG_AVATAR + super::MSG_GAP)).abs()
+                <= 1.0,
+            "body sits one gutter past the avatar"
+        );
+    }
+
+    #[test]
+    fn the_channel_header_search_field_is_22_points_tall() {
+        let mut rt = Runtime::new(
+            AppState::with_demo_games(),
+            shell::view,
+            (2560.0, 1440.0),
+            Env::new(true, 1.0),
+        );
+        rt.update(|s, _| {
+            s.switch_room(Room::Discord);
+            s.open_discord_guild("g-exo");
+            s.open_discord_channel("ch-general");
+        });
+        rt.frame(0.0);
+        rt.settle_all();
+        let (rect, _) = rt.presented("dc-hdr-search").expect("search field");
+        assert_eq!(rect[3], 22.0);
+    }
+
+    #[test]
+    fn reply_previews_flatten_to_one_plain_line() {
+        assert_eq!(
+            super::reply_preview_line(
+                "> first **line**\n\n second `code` ||hidden|| [link](https://example.test)"
+            ),
+            "first line second code hidden link"
+        );
+        assert_eq!(super::reply_preview_line("   "), "");
+        let long = "word ".repeat(60);
+        assert_eq!(
+            super::reply_preview_line(&long).len(),
+            long.trim_end().len()
+        );
+    }
+
+    #[test]
+    fn a_media_only_link_does_not_also_draw_its_url_text() {
+        let content = "https://media.giphy.com/media/xyz/giphy.gif";
+        let gifs = exo_rpc::remote_art::extract_plain_gif_links(content, &[]);
+        assert_eq!(gifs.len(), 1);
+        assert!(super::content_only_renders_media(content, &[], &gifs, true));
+        assert!(!super::content_only_renders_media(
+            content,
+            &[],
+            &gifs,
+            false
+        ));
+        assert!(!super::content_only_renders_media(
+            "look https://media.giphy.com/media/xyz/giphy.gif",
+            &[],
+            &gifs,
+            true
+        ));
+        assert!(!super::content_only_renders_media(
+            "https://media.giphy.com/media/xyz/giphy.gif",
+            &[],
+            &[],
+            true
+        ));
+    }
 
     #[test]
     fn quick_reaction_bar_draws_every_emoji_as_a_colour_glyph() {
@@ -6956,7 +7168,7 @@ mod tests {
         let def_bottom_rows = check_no_overlap_or_gap(&rt, "default-bottom");
         let sample_ungrouped = def_bottom_rows
             .iter()
-            .find(|(i, _)| i % 3 == 0 && *i != 20)
+            .find(|(i, _)| i % 3 == 0 && *i != 20 && *i != 0)
             .copied()
             .expect("ungrouped message mounted");
         assert!(
@@ -7002,7 +7214,7 @@ mod tests {
         }
         let compact_ungrouped = compact_rows
             .iter()
-            .find(|(i, _)| i % 3 == 0 && *i != 20)
+            .find(|(i, _)| i % 3 == 0 && *i != 20 && *i != 0)
             .copied()
             .expect("compact ungrouped message mounted");
         assert!(

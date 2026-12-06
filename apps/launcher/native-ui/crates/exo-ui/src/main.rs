@@ -1986,6 +1986,75 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
             s.open_discord_guild(&gid);
         }
     }),
+    ("discord-long", |s: &mut AppState| {
+        s.switch_room(state::Room::Discord);
+        let gid = s
+            .discord
+            .home
+            .guilds
+            .iter()
+            .find(|g| g.id == "g-exo")
+            .map(|g| g.id.clone())
+            .or_else(|| s.discord.home.guilds.first().map(|g| g.id.clone()));
+        if let Some(gid) = gid {
+            s.open_discord_guild(&gid);
+        }
+        s.open_discord_channel("ch-general");
+        let author = s
+            .discord
+            .chat
+            .messages_by_channel
+            .get("ch-general")
+            .and_then(|v| v.first())
+            .map(|m| m.author.clone())
+            .unwrap_or_default();
+        let long = exo_rpc::DiscordMessage {
+            id: "1309000000000000901".into(),
+            channel_id: "ch-general".into(),
+            author: author.clone(),
+            content: "Mirage mid smoke goes up from the boxes at the top of stairs, so hold the \
+                angle on the right corner while the second smoke lands on jungle. We wait for \
+                the molotov on bench to fade before we push through the connector, and whoever \
+                is last through breaks the window into B site so the rest of us can hear the \
+                rotation. After the plant, one sits on short default and the other watches CT \
+                from the stairwell, and nobody talks until the retake starts. Keep the utility \
+                for the second wave, because the first one always comes from market and never \
+                from the tunnel, and the mid smoke needs to land on the tick before the doors \
+                open. If the retake comes late we hold the angle and let the clock run out."
+                .into(),
+            timestamp: "2026-11-22T18:20:00.000Z".into(),
+            ..Default::default()
+        };
+        let reply = exo_rpc::DiscordMessage {
+            id: "1309000000000000902".into(),
+            channel_id: "ch-general".into(),
+            author: author.clone(),
+            content: "Count me in for the second wave.".into(),
+            timestamp: "2026-11-22T18:21:30.000Z".into(),
+            referenced_message: Some(Box::new(exo_rpc::DiscordMessage {
+                content: "Mirage mid smoke goes up from the boxes at the top of stairs,\nso hold the angle on the right corner while the second smoke lands on jungle.\n**Bench** molotov first `then` push connector.".into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let media = exo_rpc::DiscordMessage {
+            id: "1309000000000000903".into(),
+            channel_id: "ch-general".into(),
+            author,
+            content: "https://media.giphy.com/media/xyz/giphy.gif".into(),
+            timestamp: "2026-11-22T18:22:40.000Z".into(),
+            ..Default::default()
+        };
+        let list = s
+            .discord
+            .chat
+            .messages_by_channel
+            .entry("ch-general".into())
+            .or_default();
+        list.push(long);
+        list.push(reply);
+        list.push(media);
+    }),
     ("discord-picker", |s: &mut AppState| {
         s.switch_room(state::Room::Discord);
         s.open_discord_place(discord_state::DiscordPlace::Messages);

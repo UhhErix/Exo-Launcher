@@ -21,9 +21,7 @@ use exo_rpc::{
     METHOD_DISCORD_CHANNEL, METHOD_DISCORD_FRIEND, METHOD_DISCORD_REPORT, METHOD_DISCORD_SERVER,
     METHOD_DISCORD_THREAD, METHOD_DISCORD_THREADS, METHOD_DISCORD_USER_SETTINGS,
 };
-use rune::{
-    Cursor, El, ScrollSpec, TextEdit, col, edit_access, el, row, text, text_input,
-};
+use rune::{Cursor, El, ScrollSpec, TextEdit, col, edit_access, el, row, text, text_input};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 

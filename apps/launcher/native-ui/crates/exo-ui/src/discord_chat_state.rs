@@ -47,6 +47,7 @@ const MAX_CHAT_ANIM_CACHE_BYTES: usize = 24 << 20;
 const MAX_LOTTIE_SHAPE_CACHE: usize = 64;
 const MAX_STILL_FRAME_CACHE: usize = 32;
 const GIF_SEARCH_DEBOUNCE_SECS: f64 = 0.28;
+const JUMP_HIGHLIGHT_SECS: f64 = 2.0;
 
 pub struct GifPlayerEntry {
     pub msg_id: String,
@@ -1873,6 +1874,8 @@ pub struct DiscordChatState {
     pub char_limit: usize,
     pub too_long_prompt: bool,
     pub highlighted_message_id: Option<String>,
+    pub highlighted_until: Option<f64>,
+    pub jump_center: Option<(String, String)>,
     pub hovered_message_id: Option<String>,
     pub unread_marker: HashMap<String, String>,
     pub gif_manual_play: HashSet<String>,
@@ -1932,6 +1935,8 @@ impl DiscordChatState {
             char_limit: 2000,
             too_long_prompt: false,
             highlighted_message_id: None,
+            highlighted_until: None,
+            jump_center: None,
             hovered_message_id: None,
             unread_marker: HashMap::new(),
             gif_manual_play: HashSet::new(),
@@ -3201,6 +3206,8 @@ impl AppState {
             self.open_discord_dm(channel_id);
         }
         self.discord.chat.highlighted_message_id = Some(message_id.to_string());
+        self.discord.chat.highlighted_until = Some(self.clock_secs() + JUMP_HIGHLIGHT_SECS);
+        self.discord.chat.jump_center = Some((channel_id.to_string(), message_id.to_string()));
         if self.status != HostStatus::Connected {
             return;
         }
@@ -7465,9 +7472,24 @@ impl AppState {
         is_active
     }
 
-    pub fn tick_discord_typing(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
-        if self.discord.chat.typing_by_channel.is_empty() {
+    fn tick_discord_jump_flash(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        let Some(until) = self.discord.chat.highlighted_until else {
             return false;
+        };
+        if now >= until {
+            self.discord.chat.highlighted_until = None;
+            self.discord.chat.highlighted_message_id = None;
+            true
+        } else {
+            tx.wake_at(until);
+            false
+        }
+    }
+
+    pub fn tick_discord_typing(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        let flash = self.tick_discord_jump_flash(now, tx);
+        if self.discord.chat.typing_by_channel.is_empty() {
+            return flash;
         }
         let active_cid = self.active_chat_channel_id();
         let had_active = active_cid
@@ -7488,7 +7510,7 @@ impl AppState {
                 tx.wake_at(now + rem.as_secs_f64());
             }
         }
-        self.room == Room::Discord && had_active && has_active.is_none()
+        (self.room == Room::Discord && had_active && has_active.is_none()) || flash
     }
 
     pub fn handle_discord_poll_vote(&mut self, ev: DiscordPollVoteEvent) -> bool {
@@ -7778,6 +7800,30 @@ pub fn dm_preview_from_message(msg: &DiscordMessage) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jumping_to_a_message_arms_a_centre_scroll_and_clears_the_flash() {
+        let mut s = AppState::default();
+        s.status = HostStatus::Standalone;
+        s.jump_to_discord_message(Some("g-exo"), "ch-general", "m-1");
+        assert_eq!(
+            s.discord.chat.jump_center,
+            Some(("ch-general".to_string(), "m-1".to_string()))
+        );
+        assert_eq!(
+            s.discord.chat.highlighted_message_id.as_deref(),
+            Some("m-1")
+        );
+        let mut tx = Tx::default();
+        assert!(!s.tick_discord_typing(1.9, &mut tx));
+        assert_eq!(
+            s.discord.chat.highlighted_message_id.as_deref(),
+            Some("m-1")
+        );
+        assert!(s.tick_discord_typing(2.1, &mut tx));
+        assert_eq!(s.discord.chat.highlighted_message_id, None);
+        assert_eq!(s.discord.chat.highlighted_until, None);
+    }
 
     #[test]
     fn parses_inline_search_filters_and_builds_rpc_payload() {

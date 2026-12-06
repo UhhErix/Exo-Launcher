@@ -100,7 +100,7 @@ impl DiscordVoiceUiState {
     pub fn empty() -> Self {
         Self {
             panel: VoicePanel::None,
-            show_voice_chat: true,
+            show_voice_chat: false,
             watching_stream: None,
             fullscreen_stream: false,
             active_video_feeds: HashSet::new(),
@@ -1016,6 +1016,11 @@ mod tests {
     use super::*;
     use crate::state::Room;
     use exo_rpc::{DiscordChannel, DiscordChannels, DiscordVoiceMember};
+
+    #[test]
+    fn joining_a_voice_channel_opens_the_call_not_its_text_chat() {
+        assert!(!DiscordVoiceUiState::empty().show_voice_chat);
+    }
 
     #[test]
     fn has_visible_speaking_surface_gates_off_room_rebuilds() {
