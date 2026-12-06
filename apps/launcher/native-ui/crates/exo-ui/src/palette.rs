@@ -257,20 +257,12 @@ impl AppState {
             }
         }
 
-        let extra_actions: [(&str, &str, &[&str], PaletteTarget); 2] = [
-            (
-                "pal-action-downloads",
-                "Downloads",
-                &["queue", "install", "updates", "pause"],
-                PaletteTarget::OpenDownloads,
-            ),
-            (
-                "pal-action-whats-new",
-                "What’s new",
-                &["changelog", "release notes", "updates", "what's new"],
-                PaletteTarget::OpenWhatsNew,
-            ),
-        ];
+        let extra_actions: [(&str, &str, &[&str], PaletteTarget); 1] = [(
+            "pal-action-downloads",
+            "Downloads",
+            &["queue", "install", "updates", "pause"],
+            PaletteTarget::OpenDownloads,
+        )];
         for (id, title, keywords, target) in extra_actions {
             if query.is_empty()
                 || title.to_lowercase().contains(query)
@@ -382,7 +374,6 @@ impl AppState {
             PaletteTarget::PlaySelected(id) => self.launch_game(&id),
             PaletteTarget::InstallSelected(id) => self.install_game(&id),
             PaletteTarget::OpenDownloads => self.open_downloads(),
-            PaletteTarget::OpenWhatsNew => self.open_whats_new_all(),
             PaletteTarget::DiscordDm(dm_id) => {
                 self.switch_room(Room::Discord);
                 self.open_discord_dm(&dm_id);
@@ -417,7 +408,7 @@ fn palette_icon(target: &PaletteTarget) -> El {
             icon_refresh(16.0, fg_secondary())
         }
         PaletteTarget::ActivateKey => icon_key(16.0, fg_secondary()),
-        PaletteTarget::StartTour | PaletteTarget::ResumeSetup | PaletteTarget::OpenWhatsNew => {
+        PaletteTarget::StartTour | PaletteTarget::ResumeSetup => {
             icon_sparkles(16.0, fg_secondary())
         }
         PaletteTarget::MinimizeWindow => icon_minimize(16.0, fg_secondary()),

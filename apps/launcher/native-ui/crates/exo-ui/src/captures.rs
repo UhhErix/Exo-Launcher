@@ -4132,7 +4132,6 @@ mod tests {
         use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
         use crate::snip_editor::SnipEditorState;
         use crate::state::NoticeTone;
-        use crate::whats_new::{WhatsNewItemWire, WhatsNewMode, WhatsNewRelease};
         use exo_kit::{FONT_FAMILIES, FONTS};
         use rune::render::{Gpu, Offscreen};
         use rune::{Env, Pixels, Runtime};
@@ -4425,31 +4424,6 @@ mod tests {
                             kind: NoticeActionKind::InstallAppUpdate,
                         }),
                         ..RichNoticeSpec::default()
-                    });
-                },
-                size,
-            );
-            capture(
-                format!("whats-new-{tag}.png"),
-                &|s| {
-                    s.whats_new.mode = Some(WhatsNewMode::All);
-                    s.whats_new.current_version = Some("4.0.0".into());
-                    s.whats_new.latest = Some("4.1.0".into());
-                    s.whats_new.upcoming = Some(WhatsNewRelease {
-                        version: "4.1.0".into(),
-                        items: vec![
-                            WhatsNewItemWire {
-                                icon: "Scissors".into(),
-                                title: "Faster clip trimming".into(),
-                                detail: "Trim clips with keyboard handles and live preview speed."
-                                    .into(),
-                            },
-                            WhatsNewItemWire {
-                                icon: "Download".into(),
-                                title: "Clearer downloads".into(),
-                                detail: "Proportional progress bars and instant retry.".into(),
-                            },
-                        ],
                     });
                 },
                 size,

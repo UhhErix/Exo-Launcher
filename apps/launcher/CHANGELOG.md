@@ -1,6 +1,7 @@
 # Changelog
 
 ## 4.2.0 — December 1, 2026
+- **The What's New sheet is gone.** Exo no longer shows a release-notes sheet, its Changelog row in Settings › About, the What's new palette action, its proof shots or the `whatsNewSeen` setting it wrote; the updater still fetches a release's `whats-new.json` for the update sheet's offer text, and `contracts/whats-new.json` stays for the release tooling. _Checked in code only._
 - **Share my games is gone.** Exo no longer pairs with a friend's Exo app or says which game you opened, and no longer puts a friend-link key in your Discord presence; the friend link, its sealed-time format, its `game` and `prep` sections, the prep tracker, the friends-list readiness line and the `prep` and `throughExo` fields are gone. Exo's relay still carries a call's listen-along. _Checked in code only._
 - **Retired leftovers are gone.** Exo no longer carries the Store gifts poller with its hidden Steam and Epic gift pages, the stale host method names of retired rooms, the notes request size, the Steam website token path only the gifts page fed, or the OBS overlay server and its Settings › In game › OBS overlay URL row; the in-game achievement pop-ups and their sound stay. _Checked in code only._
 - **Exo never sells anything.** The Discord Shop is gone, with its product cards, try-on and animated previews, its checkout, the card form and gift claims; the window is lighter and nothing in it can spend. _Checked in code only._

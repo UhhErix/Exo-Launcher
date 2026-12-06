@@ -377,9 +377,6 @@ public sealed class AppSettings
     /// </summary>
     public List<string> UiPrefsMoved { get; set; } = [];
     public string AppVersion { get; set; } = "1.0.0";
-    /// <summary>The last version whose What's New sheet was shown (ui/src/lib/whatsNew.ts). A new settings file starts at the
-    /// running version, so a new install sees nothing; a file from before the sheet has none, so it shows once.</summary>
-    public string? WhatsNewSeen { get; set; }
     /// <summary>Optional override; null = auto <c>%LOCALAPPDATA%\ExoLauncher\Games</c>.</summary>
     public string? DefaultInstallRoot { get; set; }
     /// <summary>Always true — in-app update checks on start.</summary>

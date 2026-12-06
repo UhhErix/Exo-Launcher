@@ -651,7 +651,6 @@ fn about_and_privacy_every_control_acts() {
         build: about,
         acts: &[
             ("set-check-upd", |s| format!("{:?}", s.notice)),
-            ("set-about-changelog", |s| format!("{:?}", s.whats_new.mode)),
             ("set-about-tour", |s| s.setup.beat.is_some().to_string()),
             ("set-about-report", |s| s.wp4.report_open.to_string()),
             ("set-about-copy-details", |s| {

@@ -6,7 +6,6 @@ use crate::settings_state::SettingsSection;
 use crate::settings_state::{BackupOp, StoreNote};
 use crate::shell;
 use crate::state::{AppState, ContextMenuTarget, HostStatus, NoticeTone, OpenDropdown};
-use crate::whats_new::{WhatsNewMode, WhatsNewRelease};
 use exo_kit::proof::{Proof, out_dir, settle};
 use exo_rpc::remote_art;
 use rune::{ImageCache, Runtime};
@@ -134,7 +133,6 @@ fn host() -> AppState {
     s.settings.riot_id = Some("Moonpetal#EUW".into());
     s.settings.fps_counter = true;
     s.settings.fps_counter_items = vec!["low".into(), "gpu".into()];
-    s.whats_new.current_version = Some("4.2.0".into());
     s.pc.update_check = Some(from!(serde_json::json!({
         "ok": true, "alreadyLatest": true, "current": "4.2.0"
     })));
@@ -431,24 +429,6 @@ fn captures_state() -> AppState {
         for url in [item.url.clone(), item.thumb.clone().unwrap_or_default()] {
             seed_capture(&mut s, &url, &image, i < 2);
         }
-    }
-    s
-}
-
-fn whats_new(upcoming: bool) -> AppState {
-    let mut s = host();
-    s.whats_new.mode = Some(WhatsNewMode::All);
-    s.whats_new.current_version = Some("4.1.0".into());
-    if upcoming {
-        s.whats_new.latest = Some("4.2.0".into());
-        s.whats_new.upcoming = WhatsNewRelease::from_json(&serde_json::json!({
-            "version": "4.2.0",
-            "items": [
-                {"icon": "Scissors", "title": "Faster clip trimming", "detail": "Trim clips with keyboard handles and see the speed before you save."},
-                {"icon": "Download", "title": "Clearer downloads", "detail": "One list with what is moving, what is next and what you paused."},
-                {"icon": "Library", "title": "A new Library", "detail": "Your game’s art fills the window and the covers sit along the bottom."}
-            ]
-        }));
     }
     s
 }
@@ -941,8 +921,6 @@ fn render_all() {
         },
         none,
     );
-    sheet.shot("sheet-whats-new", || whats_new(false), none);
-    sheet.shot("sheet-whats-new-update", || whats_new(true), none);
     sheet.shot("sheet-update", || update_sheet(0), none);
     sheet.shot("sheet-update-busy", || update_sheet(1), none);
     sheet.shot("sheet-update-failed", || update_sheet(2), none);

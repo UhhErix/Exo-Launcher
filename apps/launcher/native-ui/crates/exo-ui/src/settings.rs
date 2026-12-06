@@ -477,15 +477,6 @@ fn about_groups(s: &AppState) -> Vec<Group> {
 
     rows.push(about_row(
         s,
-        "about-changelog",
-        "Changelog",
-        Some("What changed in each version"),
-        Btn::quiet("set-about-changelog", "Open")
-            .aria_label("Open changelog")
-            .on_press(|s: &mut AppState| s.open_whats_new_all()),
-    ));
-    rows.push(about_row(
-        s,
         "about-tour",
         "Guided tour",
         Some("A short walk through every room"),
@@ -697,7 +688,6 @@ fn row_control(s: &AppState, id: &str) -> Option<String> {
                 "set-check-upd"
             }
         }
-        "about-changelog" => "set-about-changelog",
         "about-tour" => "set-about-tour",
         "about-details" => "set-about-copy-details",
         "about-support" => "set-about-support",
@@ -1619,7 +1609,6 @@ mod tests {
                 SettingsSection::About,
                 &[
                     "Exo Launcher",
-                    "Changelog",
                     "Guided tour",
                     "Report a problem",
                     "Version details",
@@ -1658,17 +1647,6 @@ mod tests {
         assert!(replay_hits.contains(&"Instant replay"), "{replay_hits:?}");
         assert!(replay_hits.contains(&"Replay length"), "{replay_hits:?}");
         assert!(replay_hits.contains(&"Save replay"), "{replay_hits:?}");
-    }
-
-    #[test]
-    fn settings_changelog_link_opens_in_app_whats_new() {
-        let mut rt = settled(app_settings(SettingsSection::About), (1920.0, 1080.0));
-        tap(&mut rt, "set-about-changelog", 0.2);
-        assert_eq!(
-            rt.state.whats_new.mode,
-            Some(crate::whats_new::WhatsNewMode::All)
-        );
-        assert!(rt.presented("whats-new-sheet").is_some());
     }
 
     #[test]
