@@ -1,4 +1,3 @@
-use crate::events::HostEventKind;
 use crate::image_cache::{CacheRoom, bucket_dim};
 use crate::library::all_grid_metrics;
 use crate::notice::notice_tone_for_reason;
@@ -8,13 +7,12 @@ use crate::state::{
 };
 use exo_kit::normalize_folder_color;
 use exo_rpc::{
-    ActionResult, FolderArtReply, Game, GameExtras, GameGetReply, HostEvent, LibraryFolder,
-    LibraryPayload, LibraryRefreshAllReply, METHOD_ACCOUNTS_LIST, METHOD_ACCOUNTS_SWITCH,
-    METHOD_GAME_EXTRAS, METHOD_GAME_GET, METHOD_GAME_INSTALL, METHOD_GAME_LAUNCH, METHOD_GAME_STOP,
-    METHOD_GAME_UNINSTALL, METHOD_GIFTS_ANSWER, METHOD_GIFTS_LIST, METHOD_LIBRARY_FOLDER_ART,
-    METHOD_LIBRARY_REFRESH, METHOD_LIBRARY_REFRESH_ALL, METHOD_SETTINGS_SET,
-    METHOD_SHELL_PICK_PROGRAM, PickPathReply, RiotSavedAccount, StoreAccountsReply, StoreGift,
-    StoreGifts, UninstallReply, base64,
+    ActionResult, FolderArtReply, Game, GameExtras, GameGetReply, LibraryFolder, LibraryPayload,
+    LibraryRefreshAllReply, METHOD_ACCOUNTS_LIST, METHOD_ACCOUNTS_SWITCH, METHOD_GAME_EXTRAS,
+    METHOD_GAME_GET, METHOD_GAME_INSTALL, METHOD_GAME_LAUNCH, METHOD_GAME_STOP,
+    METHOD_GAME_UNINSTALL, METHOD_LIBRARY_FOLDER_ART, METHOD_LIBRARY_REFRESH,
+    METHOD_LIBRARY_REFRESH_ALL, METHOD_SETTINGS_SET, METHOD_SHELL_PICK_PROGRAM, PickPathReply,
+    RiotSavedAccount, StoreAccountsReply, UninstallReply, base64,
 };
 use rune::{DropReorder, Image, Key, KeyEvent, Pixels, ReorderAxis, TextEdit, Tx};
 use serde_json::json;
@@ -168,12 +166,6 @@ pub struct LibraryExtraState {
     pub picked: HashSet<String>,
     pub pick_anchor: Option<String>,
     pub select_folder_menu_open: bool,
-    pub gifts: Vec<StoreGift>,
-    pub gifts_answered: HashSet<String>,
-    pub gifts_open: bool,
-    pub gifts_busy: HashSet<String>,
-    pub gifts_errors: HashMap<String, String>,
-    pub gifts_loaded: bool,
     pub riot_other_accounts: Vec<RiotSavedAccount>,
     pub accounts_loaded: bool,
     pub game_holds: HashMap<String, GameHoldEntry>,
@@ -213,12 +205,6 @@ impl Default for LibraryExtraState {
             picked: HashSet::new(),
             pick_anchor: None,
             select_folder_menu_open: false,
-            gifts: Vec::new(),
-            gifts_answered: HashSet::new(),
-            gifts_open: false,
-            gifts_busy: HashSet::new(),
-            gifts_errors: HashMap::new(),
-            gifts_loaded: false,
             riot_other_accounts: Vec::new(),
             accounts_loaded: false,
             game_holds: HashMap::new(),
@@ -241,50 +227,10 @@ impl Default for LibraryExtraState {
     }
 }
 
-pub fn register_library_wp2_events(state: &mut AppState) {
-    state.register_event(HostEventKind::GiftsChanged, |s, ev| {
-        let HostEvent::GiftsChanged(payload) = ev else {
-            return false;
-        };
-        s.apply_gifts(payload);
-        true
-    });
-    state.register_event(HostEventKind::GameOptimizeHeld, |s, ev| {
-        let HostEvent::GameOptimizeHeld(go) = ev else {
-            return false;
-        };
-        if !go.title.trim().is_empty() {
-            let title = go.title;
-            s.lib.optimize_held_titles.insert(title.clone());
-            s.push_notice(
-                format!("{title} is running. Exo will optimize it once it closes."),
-                NoticeTone::Neutral,
-            );
-        }
-        true
-    });
-    state.register_event(HostEventKind::GameOptimizedAgain, |s, ev| {
-        let HostEvent::GameOptimizedAgain(go) = ev else {
-            return false;
-        };
-        if !go.title.trim().is_empty() {
-            let title = go.title;
-            s.lib.optimize_held_titles.remove(&title);
-            s.push_notice(
-                format!("{title}'s update reset its settings. Exo optimized it again."),
-                NoticeTone::Good,
-            );
-        }
-        true
-    });
-}
+pub fn register_library_wp2_events(_state: &mut AppState) {}
 
 pub fn folder_tile_id(folder_id: &str) -> String {
     format!("{FOLDER_TILE_PREFIX}{folder_id}")
-}
-
-pub fn gift_key(gift: &StoreGift) -> String {
-    format!("{}:{}", gift.store, gift.id)
 }
 
 pub fn press_outcome(held: Option<GameHold>, press: HoldPress, title: &str) -> Result<(), String> {
@@ -1251,14 +1197,6 @@ impl AppState {
         })
     }
 
-    pub fn visible_gifts(&self) -> Vec<&StoreGift> {
-        self.lib
-            .gifts
-            .iter()
-            .filter(|g| !self.lib.gifts_answered.contains(&gift_key(g)))
-            .collect()
-    }
-
     pub fn is_game_held(&self, game_id: &str) -> Option<GameHold> {
         self.lib.game_holds.get(game_id).map(|h| h.kind)
     }
@@ -1829,24 +1767,12 @@ impl AppState {
         }
     }
 
-    pub fn apply_gifts(&mut self, payload: StoreGifts) {
-        self.lib.gifts = payload.gifts;
-        self.lib.gifts_loaded = true;
-        let current_keys: HashSet<String> = self.lib.gifts.iter().map(gift_key).collect();
-        self.lib.gifts_answered.retain(|k| current_keys.contains(k));
-        if self.visible_gifts().is_empty() {
-            self.lib.gifts_open = false;
-        }
-    }
-
     pub fn warm_library_on_startup(&mut self) {
-        self.load_gifts(false);
         self.load_riot_accounts();
         self.warm_home_deck_extras();
     }
 
     pub fn on_library_room_enter(&mut self) {
-        self.load_gifts(false);
         self.warm_home_deck_extras();
     }
 
@@ -1887,81 +1813,6 @@ impl AppState {
         }
         #[cfg(not(windows))]
         let _ = id;
-    }
-
-    pub fn load_gifts(&mut self, force: bool) {
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, StoreGifts>(METHOD_GIFTS_LIST, &json!({ "force": force }), move |res| {
-                if let Ok(payload) = res {
-                    handle.update(move |s, _| s.apply_gifts(payload));
-                }
-            });
-        }
-        #[cfg(not(windows))]
-        let _ = force;
-    }
-
-    pub fn answer_gift(&mut self, store: &str, id: &str, accept: bool) {
-        let key = format!("{store}:{id}");
-        if self.lib.gifts_busy.contains(&key) {
-            return;
-        }
-        self.lib.gifts_busy.insert(key.clone());
-        self.lib.gifts_errors.remove(&key);
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            let store_s = store.to_string();
-            let id_s = id.to_string();
-            rpc.call::<_, ActionResult>(
-                METHOD_GIFTS_ANSWER,
-                &json!({ "store": store_s, "id": id_s, "accept": accept }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.lib.gifts_busy.remove(&key);
-                        match res {
-                            Ok(reply) if reply.ok => {
-                                s.lib.gifts_answered.insert(key.clone());
-                                if s.visible_gifts().is_empty() {
-                                    s.lib.gifts_open = false;
-                                }
-                                if accept {
-                                    s.refresh_library();
-                                }
-                            }
-                            Ok(reply) => {
-                                let fallback = if accept {
-                                    "Exo couldn’t accept the gift. Try again."
-                                } else {
-                                    "Exo couldn’t decline the gift. Try again."
-                                };
-                                s.lib.gifts_errors.insert(
-                                    key,
-                                    reply
-                                        .message
-                                        .filter(|m| !m.trim().is_empty())
-                                        .unwrap_or_else(|| fallback.into()),
-                                );
-                            }
-                            Err(_) => {
-                                let fallback = if accept {
-                                    "Exo couldn’t accept the gift. Try again."
-                                } else {
-                                    "Exo couldn’t decline the gift. Try again."
-                                };
-                                s.lib.gifts_errors.insert(key, fallback.into());
-                            }
-                        }
-                    });
-                },
-            );
-            return;
-        }
-        self.lib.gifts_busy.remove(&key);
-        self.lib.gifts_answered.insert(key);
-        if self.visible_gifts().is_empty() {
-            self.lib.gifts_open = false;
-        }
     }
 
     pub fn load_riot_accounts(&mut self) {
@@ -2122,7 +1973,6 @@ impl AppState {
         self.lib.refresh_error = None;
         self.lib.covers_shining_until = self.clock_secs_now() + SHINE_SWEEP_SECS;
         self.refreshing = true;
-        self.load_gifts(true);
 
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
@@ -2406,7 +2256,7 @@ impl AppState {
     }
 
     pub fn open_store_settings_from_empty(&mut self) {
-        self.pc.settings_section = crate::pc_state::SettingsSection::Library;
+        self.pc.settings_section = crate::settings_state::SettingsSection::Library;
         self.switch_room(Room::Settings);
     }
 
@@ -2462,14 +2312,6 @@ pub fn handle_library_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
             return true;
         }
         return false;
-    }
-
-    if s.lib.gifts_open && ev.key == Key::Escape {
-        if s.disarm_confirm() {
-            return true;
-        }
-        s.lib.gifts_open = false;
-        return true;
     }
 
     if s.library_filter_open && ev.key == Key::Escape {
@@ -2896,50 +2738,6 @@ mod tests {
         assert!(!s.lib.selecting);
         assert!(s.lib.folder_sheet.is_some());
         assert!(s.lib.folder_sheet.as_ref().unwrap().picked.len() >= 3);
-    }
-
-    #[test]
-    fn wp2_push_events_dispatch_through_registry() {
-        let mut s = AppState::with_demo_games();
-        let reg = s.events.clone();
-        let changed = reg.dispatch(
-            &mut s,
-            HostEvent::GiftsChanged(StoreGifts {
-                ok: true,
-                steam_signed_in: true,
-                gifts: vec![StoreGift {
-                    store: "steam".into(),
-                    id: "gift-1".into(),
-                    title: "Hades II".into(),
-                    sender: Some("Alex".into()),
-                    ..Default::default()
-                }],
-            }),
-        );
-        assert!(changed);
-        assert_eq!(s.visible_gifts().len(), 1);
-
-        assert!(reg.dispatch(
-            &mut s,
-            HostEvent::GameOptimizeHeld(exo_rpc::GameOptimizeEvent {
-                title: "Cyberpunk 2077".into(),
-            })
-        ));
-        assert!(s.lib.optimize_held_titles.contains("Cyberpunk 2077"));
-
-        assert!(reg.dispatch(
-            &mut s,
-            HostEvent::GameOptimizedAgain(exo_rpc::GameOptimizeEvent {
-                title: "Cyberpunk 2077".into(),
-            })
-        ));
-        assert!(!s.lib.optimize_held_titles.contains("Cyberpunk 2077"));
-        assert!(s.notices.is_empty());
-        assert!(
-            s.notice
-                .as_deref()
-                .is_some_and(|t| t.contains("optimized it again"))
-        );
     }
 
     #[test]

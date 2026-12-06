@@ -542,13 +542,6 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                             .on_select(|s: &mut AppState, _| s.refresh_library()),
                     ));
                 }
-                Room::Store => {
-                    items.push(MenuEntry::item(
-                        MenuItem::new("ctx-nav-refresh-store", "Refresh Store")
-                            .icon(icon_refresh(16.0, FG))
-                            .on_select(|s: &mut AppState, _| s.load_store_home(true)),
-                    ));
-                }
                 Room::Music => {
                     let cur_id = s.media.music_service.id();
                     items.push(MenuEntry::item(
@@ -2285,10 +2278,8 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
     let Some(which) = s.open_dropdown else {
         return Vec::new();
     };
-    if matches!(
-        which,
-        OpenDropdown::TextSize | OpenDropdown::FpsPosition | OpenDropdown::MusicService
-    ) && (!s.settings_open || !s.pc.settings_query.text.trim().is_empty())
+    if matches!(which, OpenDropdown::TextSize | OpenDropdown::MusicService)
+        && (!s.settings_open || !s.pc.settings_query.text.trim().is_empty())
     {
         return Vec::new();
     }
@@ -2316,31 +2307,6 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
                 align: Align::End,
                 gamepad_focus,
                 on_select: Rc::new(|s: &mut AppState, val: &str, _: &mut Tx| s.set_text_size(val)),
-                on_dismiss: dismiss,
-            })
-        }
-        OpenDropdown::FpsPosition => {
-            let current = s
-                .settings
-                .fps_counter_position
-                .as_deref()
-                .unwrap_or("right")
-                .to_string();
-            select_menu_layers(SelectMenuSpec {
-                id: "dd-fps-position".into(),
-                trigger_key: "set-fps-position".into(),
-                selected: current,
-                options: vec![
-                    SelectOption::new("left", "Top left"),
-                    SelectOption::new("middle", "Top middle"),
-                    SelectOption::new("right", "Top right"),
-                ],
-                width: 240.0,
-                align: Align::End,
-                gamepad_focus,
-                on_select: Rc::new(|s: &mut AppState, val: &str, _: &mut Tx| {
-                    s.set_fps_counter_position(val);
-                }),
                 on_dismiss: dismiss,
             })
         }
@@ -2422,12 +2388,9 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
         }
         OpenDropdown::GameDisplayMode
         | OpenDropdown::GameLanguage
-        | OpenDropdown::GameHdrMode
-        | OpenDropdown::GameIntelFrameGen
         | OpenDropdown::GameBeta
         | OpenDropdown::GameFolder
-        | OpenDropdown::GameAntiCheat
-        | OpenDropdown::GameUpscalerStop => crate::game_props::dropdown_overlay(s, which),
+        | OpenDropdown::GameAntiCheat => crate::game_props::dropdown_overlay(s, which),
     }
 }
 
@@ -2476,15 +2439,7 @@ mod tests {
     #[test]
     fn every_rooms_context_menus_and_submenus_stay_inside_the_room_at_every_edge() {
         let top = TOP_BAR_CAPSULE_Y + TOP_BAR_CAPSULE_H;
-        let rooms = [
-            Room::Library,
-            Room::Store,
-            Room::Discord,
-            Room::Music,
-            Room::Devices,
-            Room::ExoAi,
-            Room::Apps,
-        ];
+        let rooms = [Room::Library, Room::Discord, Room::Music];
         let mut checked = 0;
         let mut submenus = 0;
         for (w, h) in [(1280.0, 800.0), (1920.0, 1080.0), (1040.0, 660.0)] {

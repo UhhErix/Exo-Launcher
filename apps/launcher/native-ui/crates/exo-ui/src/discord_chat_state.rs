@@ -4666,7 +4666,7 @@ impl AppState {
             .chat
             .gif_pool
             .borrow_mut()
-            .acquire_inline_player(key, msg_id, url, self.store_ext.waker.clone())
+            .acquire_inline_player(key, msg_id, url, None)
     }
 
     pub fn acquire_picker_gif_player(&self, key: &str, url: &str) -> Option<Player> {
@@ -4674,7 +4674,7 @@ impl AppState {
             .chat
             .gif_pool
             .borrow_mut()
-            .acquire_picker_player(key, url, self.store_ext.waker.clone())
+            .acquire_picker_player(key, url, None)
     }
 
     pub fn clear_picker_gif_player(&mut self) {
@@ -4853,7 +4853,7 @@ impl AppState {
                     .retain_only_keys(&manual);
             }
             let next_anim_wake = self.discord.chat.gif_pool.borrow_mut().step_anims(now);
-            let waker = self.store_ext.waker.clone();
+            let waker: Option<rune::Waker> = None;
             self.discord
                 .chat
                 .gif_pool

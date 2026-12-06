@@ -1,4 +1,4 @@
-use crate::pc_state::SettingsSection;
+use crate::settings_state::SettingsSection;
 use crate::shell::room_icon;
 use crate::state::{AppState, PaletteItem, PaletteTarget, Room};
 use exo_kit::{
@@ -429,7 +429,6 @@ fn palette_icon(target: &PaletteTarget) -> El {
     match target {
         PaletteTarget::Room(room) => room_icon(*room, false),
         PaletteTarget::SettingsSection(_) => icon_settings(16.0, fg_secondary()),
-        PaletteTarget::PcSection(_) => icon_sparkles(16.0, fg_secondary()),
         PaletteTarget::OpenGame(_) | PaletteTarget::AddGame => icon_gamepad(16.0, fg_secondary()),
         PaletteTarget::RefreshLibrary | PaletteTarget::CheckUpdates => {
             icon_refresh(16.0, fg_secondary())
@@ -1040,8 +1039,8 @@ mod tests {
         let items = rt.state.palette_results();
         let target_idx = items
             .iter()
-            .position(|it| matches!(it.target, PaletteTarget::Room(Room::Store)))
-            .expect("Store room entry in palette");
+            .position(|it| matches!(it.target, PaletteTarget::Room(Room::Discord)))
+            .expect("Discord room entry in palette");
         assert_ne!(target_idx, 0);
         let target_key = format!("command-palette-{}", items[target_idx].id);
         rt.update(|_, tx| tx.focus(target_key, true));
@@ -1059,7 +1058,7 @@ mod tests {
             );
         });
         assert!(handled);
-        assert_eq!(rt.state.room, Room::Store);
+        assert_eq!(rt.state.room, Room::Discord);
         assert!(!rt.state.palette_open);
 
         rt.update(|s, _| {

@@ -1,4 +1,4 @@
-use crate::pc_state::SettingsSection;
+use crate::settings_state::SettingsSection;
 use crate::state::{AppState, HostStatus, Room};
 use exo_rpc::media_types::{MUSIC_SNAPSHOT_VERSION, MusicDiskSnapshot, MusicServiceSnapshot};
 use exo_rpc::{
@@ -6293,7 +6293,7 @@ impl AppState {
         self.capture_menu_open = false;
         self.close_captures();
         self.switch_room(crate::state::Room::Settings);
-        self.pc.settings_section = crate::pc_state::SettingsSection::Capture;
+        self.pc.settings_section = crate::settings_state::SettingsSection::Capture;
     }
 
     fn clear_capture_viewer_popups(&mut self) {
@@ -6311,7 +6311,6 @@ impl AppState {
         self.media.clip_player = None;
         self.clear_capture_viewer_popups();
         self.load_captures();
-        self.sync_mouse_panel_visibility();
     }
 
     pub fn close_captures(&mut self) {
@@ -6326,7 +6325,6 @@ impl AppState {
         self.media.lightbox.close();
         self.media.lightbox_urls.clear();
         self.media.clip_player = None;
-        self.sync_mouse_panel_visibility();
     }
 
     pub fn load_captures(&mut self) {

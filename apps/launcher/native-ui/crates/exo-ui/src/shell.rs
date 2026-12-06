@@ -3,8 +3,8 @@ use crate::gamepad::GamepadKind;
 use crate::state::{AppState, ContextMenuTarget, HostStatus, InputMode, MiniBarSlot, Room};
 use crate::{
     boot, captures, clients_gate, discord, discord_voice, downloads, game_page, gamepad, island,
-    key_modal, library, menus, music, notice, palette, pc, report, settings, settings_account,
-    settings_stores, setup, store, store_media, whats_new,
+    key_modal, library, menus, music, notice, palette, report, settings, settings_account,
+    settings_stores, setup, whats_new,
 };
 use exo_kit::{
     BG, CAPTION_BUTTON_GAP, CAPTION_BUTTON_HEIGHT, CAPTION_BUTTON_WIDTH, CAPTION_CAPSULE_PAD,
@@ -12,13 +12,11 @@ use exo_kit::{
     MOTION_IN, MOTION_OUT, Material, POPOVER_PAD, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL,
     TOOLS_RECORDING_W, TOOLS_W, TOP_BAR_CAPSULE_H, TOP_BAR_CAPSULE_Y, TOP_BAR_X, TOP_TAB_H,
     TRANSPARENT, VOLUME_POPOVER_SLIDER_W, VOLUME_POPOVER_W, bad, bar_capsule, exo_titlebar,
-    fg_secondary, focus_ring_color, good, header_scroll_tracker, hover_fill, icon_camera,
-    icon_chat, icon_chat_filled, icon_close, icon_grid, icon_grid_filled, icon_library,
-    icon_library_filled, icon_minimize, icon_mouse, icon_mouse_filled, icon_music,
-    icon_music_filled, icon_settings, icon_settings_filled, icon_sparkles, icon_sparkles_filled,
-    icon_store, icon_store_filled, icon_volume, icon_volume_low, icon_volume_off,
+    fg_secondary, focus_ring_color, good, hover_fill, icon_camera, icon_chat, icon_chat_filled,
+    icon_close, icon_library, icon_library_filled, icon_minimize, icon_music, icon_music_filled,
+    icon_settings, icon_settings_filled, icon_volume, icon_volume_low, icon_volume_off,
     icon_win_maximize, icon_win_restore, material, popover_transition_for, pressed_fill,
-    primary_hover_fill, primary_press_fill, recording, scale_enter, scroll_backing, selected_fill,
+    primary_hover_fill, primary_press_fill, recording, scale_enter, selected_fill,
     set_motion_reduced, set_text_scale, slider_drag_fraction, slider_range, slider_track,
     type_control, type_detail, type_label, window_glyph_ink,
 };
@@ -30,7 +28,6 @@ use serde_json::{Value, json};
 use std::cell::Cell;
 
 pub const TOP_BAR_IDLE_HIDE_S: f64 = 2.5;
-const STORE_BAR: &str = "store-bar";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FullSizeMedia {
@@ -202,12 +199,8 @@ pub fn register_events(reg: &mut EventRegistry) {
 fn room_telemetry_name(room: Room) -> &'static str {
     match room {
         Room::Library => "library",
-        Room::Store => "store",
         Room::Discord => "friends",
         Room::Music => "music",
-        Room::Devices => "devices",
-        Room::ExoAi => "exo-ai",
-        Room::Apps => "apps",
         Room::Settings => "settings",
     }
 }
@@ -219,23 +212,17 @@ impl AppState {
 
     pub fn apply_app_open(&mut self, data: &Value) -> bool {
         let room = data.get("room").and_then(|v| v.as_str());
-        let part = data.get("part").and_then(|v| v.as_str());
         match room {
-            Some("pc") => {
-                match part {
-                    Some("devices") => self.switch_room(Room::Devices),
-                    Some("apps" | "startup" | "runtimes") => self.switch_room(Room::Apps),
-                    Some("storage") => {
-                        self.switch_room(Room::ExoAi);
-                        self.pc.exo_ai_storage_open = true;
-                        self.load_pc_drives();
-                    }
-                    _ => self.switch_room(Room::ExoAi),
-                }
-                true
-            }
             Some("library") => {
                 self.switch_room(Room::Library);
+                true
+            }
+            Some("discord" | "friends") => {
+                self.switch_room(Room::Discord);
+                true
+            }
+            Some("music") => {
+                self.switch_room(Room::Music);
                 true
             }
             _ => false,
@@ -329,12 +316,6 @@ impl AppState {
     }
 
     pub fn full_size_media_state(&self) -> FullSizeMedia {
-        if self.store_ext.lightbox_index.is_some() && self.store_game.is_some() {
-            return FullSizeMedia::Active {
-                is_video: false,
-                paused: false,
-            };
-        }
         if self.media.captures_open {
             if self.media.lightbox.is_open() && !self.media.lightbox_urls.is_empty() {
                 return FullSizeMedia::Active {
@@ -796,12 +777,7 @@ pub(crate) fn top_bar_over_media(s: &AppState) -> bool {
         && !s.games.is_empty();
     let game_hero = s.room == Room::Library && s.open_game_id.is_some();
     let music_art = s.room == Room::Music && (s.media.music_immersion || crate::music::over_art(s));
-    let store_lightbox = s.store_ext.lightbox_index.is_some();
-    full_bleed_home || game_hero || music_art || store_lightbox || store_art(s)
-}
-
-fn store_art(s: &AppState) -> bool {
-    s.room == Room::Store && store::has_ambient(s)
+    full_bleed_home || game_hero || music_art
 }
 
 pub(crate) fn top_bar_backdrop(s: &AppState) -> Ground {
@@ -821,18 +797,10 @@ pub fn room_icon(room: Room, active: bool) -> El {
     match (room, active) {
         (Room::Library, true) => icon_library_filled(16.0, color),
         (Room::Library, false) => icon_library(16.0, color),
-        (Room::Store, true) => icon_store_filled(16.0, color),
-        (Room::Store, false) => icon_store(16.0, color),
         (Room::Discord, true) => icon_chat_filled(16.0, color),
         (Room::Discord, false) => icon_chat(16.0, color),
         (Room::Music, true) => icon_music_filled(16.0, color),
         (Room::Music, false) => icon_music(16.0, color),
-        (Room::Devices, true) => icon_mouse_filled(16.0, color),
-        (Room::Devices, false) => icon_mouse(16.0, color),
-        (Room::ExoAi, true) => icon_sparkles_filled(16.0, color),
-        (Room::ExoAi, false) => icon_sparkles(16.0, color),
-        (Room::Apps, true) => icon_grid_filled(16.0, color),
-        (Room::Apps, false) => icon_grid(16.0, color),
         (Room::Settings, true) => icon_settings_filled(16.0, color),
         (Room::Settings, false) => icon_settings(16.0, color),
     }
@@ -980,7 +948,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         || s.downloads.open
         || s.whats_new.mode.is_some()
         || s.whats_new.sheet_open
-        || s.store_ext.lightbox_index.is_some()
         || s.wp4.report_open
         || s.wp4_is_account_sheet_open()
         || s.media.captures_open
@@ -1601,12 +1568,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     let room_key = match s.room {
         Room::Library => "room-library",
-        Room::Store => "room-store",
         Room::Discord => "room-discord",
         Room::Music => "room-music",
-        Room::Devices => "room-devices",
-        Room::ExoAi => "room-exo-ai",
-        Room::Apps => "room-apps",
         Room::Settings => "room-settings",
     };
 
@@ -1614,16 +1577,13 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         s.room == Room::Library && s.open_game_id.is_none() && !s.library_all_games;
     let hero_bleeds_top = full_bleed_home
         || (s.room == Room::Library && s.open_game_id.is_some())
-        || (s.room == Room::Music && (s.media.music_immersion || crate::music::over_art(s)))
-        || store_art(s);
+        || (s.room == Room::Music && (s.media.music_immersion || crate::music::over_art(s)));
 
     let content = boot::render_room_guarded(s, s.room.label(), || {
         if s.room == Room::Discord {
             discord::view(s, scale)
         } else if s.room == Room::Music {
             music::view(s, scale)
-        } else if matches!(s.room, Room::Devices | Room::ExoAi | Room::Apps) {
-            pc::view(s, scale)
         } else if full_bleed_home || library::owns_scroll(s) {
             library::view(s, scale)
         } else {
@@ -1635,13 +1595,10 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                         library::view(s, scale)
                     }
                 }
-                Room::Store => store::view(s, scale),
                 Room::Music => music::view(s, scale),
-                Room::Devices | Room::ExoAi | Room::Apps => pc::view(s, scale),
                 Room::Discord => discord::view(s, scale),
             };
 
-            let page_has_media_glass = hero_bleeds_top || s.room == Room::Store;
             let scroll = col()
                 .key(format!("{room_key}-scroll"))
                 .w_full()
@@ -1649,7 +1606,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 });
-            let scroll = if page_has_media_glass {
+            let scroll = if hero_bleeds_top {
                 scroll
             } else {
                 scroll.scroll_fade(
@@ -1657,17 +1614,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                         .with_end(ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_BOTTOM)),
                 )
             };
-            if s.room != Room::Store {
-                return scroll.child(page).exo_page_scroll_bar();
-            }
-            let backdrop = store::backdrop(s, scale);
-            let backing = backdrop.is_some().then(|| scroll_backing(STORE_BAR));
-            let scroll = scroll.on_scroll_offset(header_scroll_tracker(STORE_BAR));
-            el().w_full()
-                .h_full()
-                .children(backdrop)
-                .child(scroll.child(page).exo_page_scroll_bar())
-                .children(backing)
+            scroll.child(page).exo_page_scroll_bar()
         }
     });
 
@@ -1736,9 +1683,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if s.library_filter_open {
         over.extend(crate::library::library_filter_overlay(s));
     }
-    if s.lib.gifts_open {
-        over.extend(crate::gifts::gifts_popover_overlay(s, scale));
-    }
     if s.lib.selecting && s.room == Room::Library && s.library_all_games {
         over.extend(crate::select_bar::select_bar_overlay(s));
     }
@@ -1747,14 +1691,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     if s.lib.folder_sheet.is_some() && s.room == Room::Library && s.open_game_id.is_none() {
         over.extend(crate::folders::folder_sheet_overlay(s, scale));
-    }
-    if s.pc.part_menu.is_some()
-        || s.pc.auto_tune_running
-        || s.pc.auto_tune_finished
-        || s.pc.gpu_driver_consent_open
-        || s.pc.driver_install_overlay.is_some()
-    {
-        over.extend(pc::part_menu_layers(s));
     }
     if s.open_dropdown.is_some() {
         over.extend(menus::dropdown_overlay(s));
@@ -1770,9 +1706,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     if s.downloads.open {
         over.extend(downloads::layers(s, scale));
-    }
-    if s.store_ext.lightbox_index.is_some() {
-        over.extend(store_media::lightbox_layers(s, scale));
     }
     if s.key_modal_open {
         over.extend(key_modal::layers(s));
@@ -2076,15 +2009,15 @@ pub(crate) mod tests {
         let mut s = AppState::default();
         assert!(s.apply_host_event(HostEvent::Raw {
             event: "app.open".into(),
-            data: json!({ "room": "pc", "part": "devices" }),
+            data: json!({ "room": "discord" }),
         }));
-        assert_eq!(s.room, Room::Devices);
+        assert_eq!(s.room, Room::Discord);
 
         assert!(s.apply_host_event(HostEvent::Raw {
             event: "app.open".into(),
-            data: json!({ "room": "pc", "part": "apps" }),
+            data: json!({ "room": "music" }),
         }));
-        assert_eq!(s.room, Room::Apps);
+        assert_eq!(s.room, Room::Music);
 
         assert!(s.apply_host_event(HostEvent::Raw {
             event: "app.open".into(),
@@ -2334,8 +2267,8 @@ pub(crate) mod tests {
 
     #[test]
     fn rooms_draw_no_outlined_shapes() {
-        use crate::pc_state::SettingsSection;
         use crate::settings_shell::tests::{app_settings, discord_settings};
+        use crate::settings_state::SettingsSection;
         fn demo() -> AppState {
             let mut s = AppState::with_demo_games();
             s.discord = crate::discord_state::DiscordState::demo();
@@ -2343,15 +2276,7 @@ pub(crate) mod tests {
         }
         type Build = Box<dyn Fn() -> AppState>;
         let mut scenes: Vec<(String, Build)> = Vec::new();
-        for room in [
-            Room::Library,
-            Room::Store,
-            Room::Discord,
-            Room::Music,
-            Room::Devices,
-            Room::ExoAi,
-            Room::Apps,
-        ] {
+        for room in [Room::Library, Room::Discord, Room::Music] {
             scenes.push((
                 format!("{room:?}"),
                 Box::new(move || {
@@ -2530,16 +2455,7 @@ pub(crate) mod tests {
         }
         type Build = Box<dyn Fn() -> AppState>;
         let mut scenes: Vec<(String, Build)> = Vec::new();
-        for room in [
-            Room::Library,
-            Room::Store,
-            Room::Discord,
-            Room::Music,
-            Room::Devices,
-            Room::ExoAi,
-            Room::Apps,
-            Room::Settings,
-        ] {
+        for room in [Room::Library, Room::Discord, Room::Music, Room::Settings] {
             scenes.push((
                 format!("{room:?}"),
                 Box::new(move || {
@@ -2627,23 +2543,6 @@ pub(crate) mod tests {
             Box::new(|| {
                 let mut s = captures();
                 s.media.clip_editor_open = true;
-                s
-            }),
-        ));
-        scenes.push((
-            "store wished".into(),
-            Box::new(|| {
-                let mut s = demo();
-                s.room = Room::Store;
-                s.open_store_game("1091500");
-                s.store_ext.wishlist_loaded = true;
-                s.store_ext.wishlist = vec![
-                    serde_json::from_value(json!({
-                        "appId": "1091500",
-                        "name": "Cyberpunk 2077"
-                    }))
-                    .expect("wishlist entry"),
-                ];
                 s
             }),
         ));
@@ -2748,92 +2647,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_room_is_called_pc_and_exo_ai_names_only_the_engine() {
-        use crate::state::PaletteTarget;
-        let names = |rt: &Runtime<AppState>, word: &str| -> Vec<String> {
-            rt.elements()
-                .into_iter()
-                .flat_map(|e| [e.text, e.label])
-                .flatten()
-                .filter(|words| words.contains(word))
-                .collect()
-        };
+    fn nav_tabs_list_kept_rooms_only() {
         assert_eq!(
             Room::NAV_TABS.map(Room::label),
-            [
-                "Library", "Store", "Discord", "Music", "Devices", "PC", "Apps"
-            ]
-        );
-        for size in [(1280.0, 800.0), (1920.0, 1080.0)] {
-            let mut s = AppState::default();
-            s.switch_room(Room::ExoAi);
-            let mut rt = Runtime::new(s, view, size, Env::new(true, 1.0));
-            let mut t = 0.0;
-            rt.frame(t);
-            settle_frames(&mut rt, &mut t);
-            let elements = rt.elements();
-            let find = |key: &str| {
-                elements
-                    .iter()
-                    .find(|e| e.key.as_deref() == Some(key))
-                    .unwrap_or_else(|| panic!("missing {key}"))
-            };
-            assert_eq!(find("nav-exo-ai").label.as_deref(), Some("PC"));
-            assert_eq!(find("exo-ai-head").text.as_deref(), Some("PC"));
-            assert_eq!(names(&rt, "Exo AI"), ["Exo AI · Autopilot on"], "{size:?}");
-
-            rt.update(|s, _| {
-                s.open_context_menu(ContextMenuTarget::NavTab(Room::ExoAi), 860.0, 28.0);
-            });
-            settle_frames(&mut rt, &mut t);
-            assert!(!names(&rt, "Open PC").is_empty());
-            assert_eq!(names(&rt, "Exo AI"), ["Exo AI · Autopilot on"], "{size:?}");
-        }
-
-        let mut s = AppState::default();
-        for query in [
-            "",
-            "pc",
-            "exo ai",
-            "auto tune",
-            "updates",
-            "graphics",
-            "shaders",
-            "display",
-            "network",
-            "performance",
-            "drives",
-            "compress",
-            "autopilot",
-            "bios",
-        ] {
-            s.palette_query.text = query.into();
-            for item in s.palette_results() {
-                assert!(!item.title.contains("Exo AI"), "{query}: {}", item.title);
-                assert!(
-                    !item
-                        .detail
-                        .as_deref()
-                        .unwrap_or_default()
-                        .contains("Exo AI"),
-                    "{query}: {}",
-                    item.title
-                );
-            }
-        }
-        for query in ["pc", "exo ai", "auto tune"] {
-            s.palette_query.text = query.into();
-            assert!(
-                s.palette_results().iter().any(|item| item.title == "PC"
-                    && matches!(item.target, PaletteTarget::Room(Room::ExoAi))),
-                "{query} finds the PC room"
-            );
-        }
-        s.palette_query.text = "shaders".into();
-        assert!(
-            s.palette_results()
-                .iter()
-                .any(|item| item.title == "Shaders" && item.detail.as_deref() == Some("PC"))
+            ["Library", "Discord", "Music"]
         );
     }
 
@@ -2856,7 +2673,7 @@ pub(crate) mod tests {
 
         rt.update(|s, _| s.tour_go(3));
         rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.room, Room::Store);
+        assert_eq!(rt.state.room, Room::Discord);
         assert!(rt.presented("exo-tour-back").is_some());
 
         rt.update(|s, _| s.tour_back());
@@ -2884,16 +2701,7 @@ pub(crate) mod tests {
         rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
         rt.frame(0.0);
 
-        let rooms = [
-            Room::Library,
-            Room::Store,
-            Room::Discord,
-            Room::Music,
-            Room::Devices,
-            Room::ExoAi,
-            Room::Apps,
-            Room::Settings,
-        ];
+        let rooms = [Room::Library, Room::Discord, Room::Music, Room::Settings];
         let mut t = 0.0_f64;
         for (idx, room) in rooms.iter().enumerate() {
             rt.update(|s, _| s.switch_room(*room));
@@ -3025,67 +2833,6 @@ pub(crate) mod tests {
         assert!(
             !rt.state.chrome.mini_volume_open,
             "Escape must close the mini volume popover"
-        );
-    }
-
-    #[test]
-    fn exo_ai_driver_consent_and_overlays_mount_without_part_menu() {
-        let mut s = AppState::with_demo_games();
-        s.switch_room(Room::ExoAi);
-        s.pc.part_menu = None;
-        s.pc.gpu_driver = Some(exo_rpc::DriverState {
-            ok: true,
-            vendor: Some("nvidia".into()),
-            installed: Some("566.14".into()),
-            update: true,
-            latest: Some(exo_rpc::DriverLatest {
-                version: "566.36".into(),
-                released: Some("2026-11-18".into()),
-                size: 742_000_000,
-                kind: "Game Ready".into(),
-                page: None,
-            }),
-            ..Default::default()
-        });
-        s.pc.gpu_driver_consent_open = true;
-
-        let mut rt = Runtime::new(s, super::view, (1280.0, 800.0), Env::new(true, 1.0));
-        rt.frame(0.0);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-        assert!(
-            rt.presented("gpu-driver-consent-dialog").is_some(),
-            "driver consent dialog must mount when no part menu is open"
-        );
-        assert!(rt.presented("driver-consent-cancel").is_some());
-
-        rt.update(|st, _| {
-            st.pc.gpu_driver_consent_open = false;
-            st.pc.auto_tune_running = true;
-        });
-        rt.frame(2.0 / 60.0);
-        rt.settle_all();
-        rt.frame(3.0 / 60.0);
-        assert!(
-            rt.presented("exo-at-cinema-card").is_some(),
-            "Auto Tune cinema layer must mount when no part menu is open"
-        );
-
-        rt.update(|st, _| {
-            st.pc.auto_tune_running = false;
-            st.pc.driver_install_overlay = Some(crate::pc_state::DriverInstallOverlayState {
-                name: Some("NVIDIA".into()),
-                version: Some("566.36".into()),
-                phase: "installing".into(),
-                ..Default::default()
-            });
-        });
-        rt.frame(4.0 / 60.0);
-        rt.settle_all();
-        rt.frame(5.0 / 60.0);
-        assert!(
-            rt.presented("driver-install-overlay").is_some(),
-            "driver install overlay must mount when no part menu is open"
         );
     }
 
@@ -3373,26 +3120,6 @@ pub(crate) mod tests {
         s
     }
 
-    fn make_store_lightbox_state() -> AppState {
-        let mut s = AppState::with_demo_games();
-        let shot_a = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/ss_a.1920x1080.jpg";
-        let shot_b = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/ss_b.1920x1080.jpg";
-        let img = make_test_image([16, 26, 48], [62, 118, 168], [244, 184, 72], 480, 270);
-        seed_remote_image(&mut s, shot_a, crate::image_cache::CacheRoom::Store, &img);
-        seed_remote_image(&mut s, shot_b, crate::image_cache::CacheRoom::Store, &img);
-        s.switch_room(Room::Store);
-        s.open_store_game("1091500");
-        s.store_game = Some(exo_rpc::StoreGame {
-            ok: true,
-            app_id: "1091500".into(),
-            name: "Cyberpunk 2077".into(),
-            screenshots: vec![shot_a.into(), shot_b.into()],
-            ..Default::default()
-        });
-        s.store_open_lightbox(0);
-        s
-    }
-
     fn make_captures_viewer_state(kind: &str, clip_editor: bool, playing: bool) -> AppState {
         let mut s = AppState::with_demo_games();
         let url = if kind == "video" {
@@ -3480,16 +3207,6 @@ pub(crate) mod tests {
                 mods: rune::Mods::default(),
             },
             |st| st.media.music_immersion = false,
-        );
-
-        assert_surface_autohide_lifecycle(
-            "store-lightbox",
-            Box::new(make_store_lightbox_state()),
-            rune::KeyEvent {
-                key: rune::Key::Right,
-                mods: rune::Mods::default(),
-            },
-            |st| st.store_close_lightbox(),
         );
 
         assert_surface_autohide_lifecycle(
@@ -3607,24 +3324,6 @@ pub(crate) mod tests {
     fn top_bar_stays_visible_in_normal_rooms_and_inline_trailer() {
         assert_bar_stays_visible("library-home", Box::new(AppState::with_demo_games()), 10.0);
 
-        let mut store_inline = Box::new(AppState::with_demo_games());
-        store_inline.switch_room(Room::Store);
-        store_inline.open_store_game("1091500");
-        store_inline.store_game = Some(exo_rpc::StoreGame {
-            ok: true,
-            app_id: "1091500".into(),
-            name: "Cyberpunk 2077".into(),
-            media: vec![exo_rpc::StoreMedia {
-                thumb: "https://shared.fastly.steamstatic.com/t.jpg".into(),
-                hls: Some("https://video.fastly.steamstatic.com/a.m3u8".into()),
-                av1: None,
-            }],
-            ..Default::default()
-        });
-        store_inline.store_ext.shown_media = Some(crate::store_media::ShownMedia::Trailer(0));
-        store_inline.store_ext.trailer_playing = true;
-        assert_bar_stays_visible("store-inline-trailer", store_inline, 10.0);
-
         let mut captures_grid = Box::new(AppState::with_demo_games());
         captures_grid.media.captures_open = true;
         assert_bar_stays_visible("captures-grid", captures_grid, 10.0);
@@ -3632,7 +3331,7 @@ pub(crate) mod tests {
 
     #[test]
     fn top_bar_autohide_reduce_motion_fades_without_slide() {
-        let mut reduced = Box::new(make_store_lightbox_state());
+        let mut reduced = Box::new(make_captures_viewer_state("image", false, false));
         reduced.settings.reduce_motion = true;
         let mut rt = Runtime::new(*reduced, super::view, (1920.0, 1080.0), Env::new(true, 1.0));
         rt.poll =
@@ -3780,7 +3479,6 @@ pub(crate) mod tests {
             imm.apply_music_level(&json!({ "peak": p, "available": true }));
         }
         render_pair("immersive", imm);
-        render_pair("store", make_store_lightbox_state());
         render_pair(
             "captures",
             make_captures_viewer_state("image", false, false),
@@ -4059,18 +3757,19 @@ pub(crate) mod tests {
             check_invariant(&rt, &format!("resize-{width}-settled"), None, true);
         }
 
-        let shot = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/ss_a.1920x1080.jpg";
+        let img = make_test_image([14, 34, 42], [44, 96, 134], [250, 198, 92], 480, 270);
         rt.update(|st, _| {
-            st.switch_room(Room::Store);
-            st.open_store_game("1091500");
-            st.store_game = Some(exo_rpc::StoreGame {
-                ok: true,
-                app_id: "1091500".into(),
-                name: "Cyberpunk 2077".into(),
-                screenshots: vec![shot.into()],
+            seed_capture_image(st, "capture://shot-1.png", &img);
+            st.media.captures_open = true;
+            st.media.capture_items = vec![exo_rpc::CaptureItem {
+                id: "shot-1".into(),
+                kind: "image".into(),
+                name: "Shot 1".into(),
+                url: "capture://shot-1.png".into(),
+                thumb: Some("capture://shot-1.png".into()),
                 ..Default::default()
-            });
-            st.store_open_lightbox(0);
+            }];
+            st.media.open_capture_id = Some("shot-1".into());
         });
         rt.frame(1.0 / 60.0);
         advance_seconds(&mut rt, 3.0);

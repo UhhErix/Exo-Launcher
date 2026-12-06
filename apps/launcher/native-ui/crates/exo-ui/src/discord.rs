@@ -1,4 +1,39 @@
 use crate::discord_admin::{self, PAGE_BROWSE, PAGE_GUIDE, PAGE_MEMBERS};
+
+fn normalize_roman_word(word: &str) -> &str {
+    match word {
+        "ii" => "2",
+        "iii" => "3",
+        "iv" => "4",
+        "vi" => "6",
+        "vii" => "7",
+        "viii" => "8",
+        "ix" => "9",
+        _ => word,
+    }
+}
+
+fn title_identity(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut word = String::new();
+    let flush = |w: &mut String, dest: &mut String| {
+        if !w.is_empty() {
+            dest.push_str(normalize_roman_word(w));
+            w.clear();
+        }
+    };
+    for c in value.chars() {
+        if c.is_alphanumeric() {
+            for lc in c.to_lowercase() {
+                word.push(lc);
+            }
+        } else {
+            flush(&mut word, &mut out);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
+}
 use crate::discord_chat;
 use crate::discord_md;
 use crate::discord_settings;
@@ -3305,17 +3340,15 @@ fn friend_game<'a>(s: &'a AppState, friend: &DiscordFriend) -> Option<&'a exo_rp
     let name = real_activity(friend)
         .filter(|r| r.activity_type != 2)
         .map(|r| r.name.as_str())?;
-    let key = crate::store_page::title_identity(name);
+    let key = title_identity(name);
     if key.is_empty() {
         return None;
     }
     s.games.iter().find(|g| {
-        crate::store_page::title_identity(&g.title) == key
-            || g.includes.iter().any(|p| {
-                p.title
-                    .as_deref()
-                    .is_some_and(|t| crate::store_page::title_identity(t) == key)
-            })
+        title_identity(&g.title) == key
+            || g.includes
+                .iter()
+                .any(|p| p.title.as_deref().is_some_and(|t| title_identity(t) == key))
     })
 }
 
@@ -4215,9 +4248,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                         .gap(SHELF_GAP_ACTIVE);
                     let mut groups: Vec<Vec<&DiscordFriend>> = Vec::new();
                     let activity_key = |f: &DiscordFriend| {
-                        crate::store_page::title_identity(
-                            real_activity(f).map(|r| r.name.as_str()).unwrap_or(""),
-                        )
+                        title_identity(real_activity(f).map(|r| r.name.as_str()).unwrap_or(""))
                     };
                     for f in &active {
                         let key = activity_key(f);
@@ -4714,17 +4745,15 @@ fn member_skeleton_row(sc: f32) -> El {
 }
 
 fn game_art_by_name(s: &AppState, name: &str, wide: bool, scale: f32) -> Option<rune::Image> {
-    let key = crate::store_page::title_identity(name);
+    let key = title_identity(name);
     if key.is_empty() {
         return None;
     }
     let game = s.games.iter().find(|g| {
-        crate::store_page::title_identity(&g.title) == key
-            || g.includes.iter().any(|p| {
-                p.title
-                    .as_deref()
-                    .is_some_and(|t| crate::store_page::title_identity(t) == key)
-            })
+        title_identity(&g.title) == key
+            || g.includes
+                .iter()
+                .any(|p| p.title.as_deref().is_some_and(|t| title_identity(t) == key))
     })?;
     let mut urls: Vec<String> = Vec::new();
     if wide {

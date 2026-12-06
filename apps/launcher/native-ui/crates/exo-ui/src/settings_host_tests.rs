@@ -1,6 +1,6 @@
 use crate::media_state::MusicService;
-use crate::pc_state::SettingsSection;
 use crate::settings_shell::tests::{app_settings, settled};
+use crate::settings_state::SettingsSection;
 use crate::settings_state::{AccountSignedOutMode, BackupOp, BackupOutcome, StoreNote};
 use crate::state::{AppState, HostStatus};
 use rune::{Key, KeyEvent, Mods, Runtime};
@@ -57,7 +57,6 @@ pub(crate) fn library_without_stores() -> AppState {
     let mut s = connected(SettingsSection::Library);
     s.settings.default_install_root = Some("D:\\Games".into());
     s.settings.riot_id = None;
-    s.wp4.shaders_present = true;
     s.wp4.store_check_copy = Some("Could not check the stores. Try again.".into());
     s.wp4.folder_error = Some(STALE.into());
     s
@@ -392,7 +391,6 @@ fn library_with_no_stores_every_control_acts_on_host_state() {
             ("set-lib-tools", |s| {
                 s.settings.show_library_tools.to_string()
             }),
-            ("set-shaders-auto", |s| s.wp4.shaders_auto.to_string()),
             ("set-install-root-reset", |s| {
                 format!("{:?}", s.settings.default_install_root)
             }),
@@ -475,8 +473,6 @@ fn library_store_rows_act_on_the_connected_accounts() {
 
 #[test]
 fn in_game_controls_act_and_capture_says_why_while_it_is_being_read() {
-    const OPEN: Snap = |s| format!("{:?}", s.open_dropdown);
-    const ITEMS: Snap = |s| format!("{:?}", s.settings.fps_counter_items);
     const COMMON: &[(&str, Snap)] = &[
         ("set-ach-banners", |s| {
             s.settings.achievement_banners.to_string()
@@ -487,23 +483,6 @@ fn in_game_controls_act_and_capture_says_why_while_it_is_being_read() {
         ("set-obs-copy", |s| {
             s.wp4.obs_copied_until.is_some().to_string()
         }),
-        ("set-fps-counter", |s| {
-            format!(
-                "{} {:?}",
-                s.settings.fps_counter,
-                s.pc.fps_counter_state.is_some()
-            )
-        }),
-        ("set-fps-position", OPEN),
-        ("set-fps-low", ITEMS),
-        ("set-fps-frametime", ITEMS),
-        ("set-fps-gpu", ITEMS),
-        ("set-fps-gputemp", ITEMS),
-        ("set-fps-cpu", ITEMS),
-        ("set-fps-vram", ITEMS),
-        ("set-fps-ram", ITEMS),
-        ("set-fps-battery", ITEMS),
-        ("set-fps-clock", ITEMS),
     ];
     const WAIT: &str = "Reading capture settings…";
     let mut acts: Vec<(&'static str, Snap)> = COMMON.to_vec();

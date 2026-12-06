@@ -1,6 +1,5 @@
 use crate::folders::folder_card_snapshot;
 use crate::game_actions::{format_played_opt, format_relative_last_played};
-use crate::gifts::gifts_pill;
 use crate::library_state::{GameHold, LibraryDragPayload, format_bytes_short, is_installing_game};
 use crate::state::{
     AppState, ContextMenuTarget, InputMode, LibraryChip, OpenDropdown, Room, SnapshotTile,
@@ -908,7 +907,6 @@ fn home_tools(s: &AppState, total: usize, ground: Ground) -> El {
     row()
         .gap(CONTROL_GAP)
         .center_y()
-        .children(gifts_pill(s))
         .child(home_search(s, ground))
         .child(
             ToolPill::new("home-all-games-btn", "All games", icon_grid(16.0, FG))
@@ -919,7 +917,6 @@ fn home_tools(s: &AppState, total: usize, ground: Ground) -> El {
                     s.library_all_games = true;
                     s.library_more_open = false;
                     s.library_add_open = false;
-                    s.lib.gifts_open = false;
                 }),
         )
         .child(
@@ -929,7 +926,6 @@ fn home_tools(s: &AppState, total: usize, ground: Ground) -> El {
                 .on_press(|s: &mut AppState| {
                     let next = !s.library_more_open;
                     s.library_add_open = false;
-                    s.lib.gifts_open = false;
                     s.library_more_open = next;
                 }),
         )
@@ -1671,7 +1667,9 @@ mod tests {
             run.act("return to grid", |rt| Run::tap(rt, "gp-back"));
             run.play(0.5);
 
-            run.act("glide nav pill to Store", |rt| Run::tap(rt, "nav-store"));
+            run.act("glide nav pill to Discord", |rt| {
+                Run::tap(rt, "nav-discord")
+            });
             run.play(0.45);
             run.act("glide nav pill to Music", |rt| Run::tap(rt, "nav-music"));
             run.play(0.45);
@@ -1859,12 +1857,6 @@ mod tests {
     fn library_controls_all_have_names() {
         for view in ["home", "grid", "game"] {
             let mut s = AppState::with_demo_games();
-            s.lib.gifts = vec![exo_rpc::StoreGift {
-                store: "steam".into(),
-                id: "g1".into(),
-                title: "Hades II".into(),
-                ..Default::default()
-            }];
             match view {
                 "grid" => s.library_all_games = true,
                 "game" => {
@@ -2061,22 +2053,6 @@ mod tests {
         rt.update(|s, _| {
             s.exit_select_mode();
             s.library_all_games = false;
-            s.lib.gifts = vec![exo_rpc::StoreGift {
-                store: "steam".into(),
-                id: "g1".into(),
-                title: "Hades II".into(),
-                sender: Some("Alex".into()),
-                ..Default::default()
-            }];
-            s.lib.gifts_open = true;
-        });
-        rt.settle_all();
-        rt.frame(5.0 / 60.0);
-        assert!(rt.presented("home-gifts-pill").is_some());
-        assert!(rt.presented("gifts-popover-panel").is_some());
-
-        rt.update(|s, _| {
-            s.lib.gifts_open = false;
             s.games.clear();
             s.lib.library_error = Some("Host offline".into());
         });
@@ -2445,78 +2421,12 @@ mod tests {
         let g1 = state.games[1].id.clone();
         let g2 = state.games[2].id.clone();
         state.games[2].installed = false;
-        state.lib.gifts = vec![exo_rpc::StoreGift {
-            store: "steam".into(),
-            id: "gift-1".into(),
-            title: "Hades II".into(),
-            sender: Some("Alex".into()),
-            ..Default::default()
-        }];
-        let gift_k = crate::library_state::gift_key(&state.lib.gifts[0]);
-
         let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        let tree = rt.accessibility_tree();
-        assert!(
-            tree.nodes
-                .iter()
-                .any(|(_, n)| n.label() == Some("1 gift") && n.is_expanded() == Some(false)),
-            "gifts pill must expose expanded=false when closed"
-        );
-
         rt.update(|s, _| {
-            s.lib.gifts_open = true;
-            s.lib.gifts_busy.insert(gift_k.clone());
-        });
-        rt.frame(2.0 / 60.0);
-        rt.settle_all();
-        rt.frame(3.0 / 60.0);
-
-        let tree = rt.accessibility_tree();
-        assert!(
-            tree.nodes.iter().any(|(_, n)| {
-                format!("{:?}", n.role()) == "Dialog" && n.label() == Some("Gifts waiting")
-            }),
-            "gifts popover must expose dialog role and label"
-        );
-        assert!(
-            !tree
-                .nodes
-                .iter()
-                .any(|(_, n)| n.label() == Some("1 gift") && n.is_expanded() == Some(false)),
-            "gifts pill must not remain expanded=false while gifts popover is open"
-        );
-        assert!(
-            tree.nodes
-                .iter()
-                .any(|(_, n)| n.label() == Some("Decline gift") && n.is_disabled()),
-            "gift decline button must be disabled while busy"
-        );
-        assert!(
-            tree.nodes
-                .iter()
-                .any(|(_, n)| n.label() == Some("Accepting gift…")
-                    && n.is_disabled()
-                    && n.is_busy()),
-            "gift accept button must be disabled and busy while busy"
-        );
-
-        let (dx, dy) = rt
-            .find(&format!("gift-decline-{gift_k}"))
-            .expect("gift decline button");
-        rt.pointer_down(dx, dy);
-        rt.pointer_up(dx, dy);
-        rt.frame(4.0 / 60.0);
-        assert!(
-            rt.state.armed_confirm.is_none(),
-            "disabled gift decline button must not arm confirm"
-        );
-
-        rt.update(|s, _| {
-            s.lib.gifts_open = false;
             s.library_all_games = true;
             s.library_filter_open = true;
             s.filters.push(crate::state::LibraryChip::Installed);
@@ -2752,7 +2662,7 @@ mod tests {
 
     fn render_library_game_proof_inner() {
         use crate::image_cache::{CacheRoom, bucket_dim};
-        use exo_rpc::{GameVariant, InstallProgress, LibraryFolder, StoreGift, remote_art};
+        use exo_rpc::{GameVariant, InstallProgress, LibraryFolder, remote_art};
         use rune::ImageCache;
         use rune::render::{Gpu, Offscreen};
         use std::path::PathBuf;
@@ -3018,18 +2928,6 @@ mod tests {
             search.bump_library_revision();
             shots.push(("home-search-empty", search, Box::new(settle)));
 
-            let mut gifts = base_state();
-            gifts.lib.gifts = vec![StoreGift {
-                store: "steam".into(),
-                id: "g1".into(),
-                title: "Hades II".into(),
-                sender: Some("Mira".into()),
-                message: Some("Happy birthday! Let’s play tonight.".into()),
-                ..Default::default()
-            }];
-            gifts.lib.gifts_open = true;
-            shots.push(("home-gifts", gifts, Box::new(settle)));
-
             let mut transfer = base_state();
             transfer.games[2].update_available = true;
             transfer.install_progress = Some(InstallProgress {
@@ -3267,7 +3165,6 @@ mod tests {
     }
 
     fn render_hover_gallery_proof_inner() {
-        use crate::devices_audio::AudioEqUiState;
         use crate::discord_state::DiscordState;
         use crate::image_cache::{CacheRoom, bucket_dim};
         use crate::media_state::{MusicNav, MusicRoomState, MusicService};
@@ -3659,30 +3556,6 @@ mod tests {
             s
         };
 
-        let store_state = || {
-            let mut s = AppState::with_demo_games();
-            s.switch_room(Room::Store);
-            if let Some(ref mut home) = s.store_home {
-                let base = home.hero[0].clone();
-                while home.hero.len() < 5 {
-                    let mut extra = base.clone();
-                    extra.app_id = format!("{}-{}", base.app_id, home.hero.len());
-                    extra.name = format!("Featured Game {}", home.hero.len() + 1);
-                    home.hero.push(extra);
-                }
-                if let Some(shelf) = home.shelves.first_mut() {
-                    let item_base = shelf.items[0].clone();
-                    while shelf.items.len() < 12 {
-                        let mut extra = item_base.clone();
-                        extra.app_id = format!("shelf-extra-{}", shelf.items.len());
-                        extra.name = format!("Shelf Game {}", shelf.items.len() + 1);
-                        shelf.items.push(extra);
-                    }
-                }
-            }
-            s
-        };
-
         let music_state = |nav: MusicNav| {
             let mut s = AppState::with_demo_games();
             s.switch_room(Room::Music);
@@ -3973,41 +3846,6 @@ mod tests {
                 format!("16-lib-filter-chip-{tag}.png"),
             );
 
-            let st_tile = store_state();
-            let first_shelf_id = st_tile
-                .store_home
-                .as_ref()
-                .and_then(|h| h.shelves.first())
-                .map(|sh| format!("store-tile-shelf-{}-{}", sh.id, sh.items[0].app_id))
-                .unwrap_or_default();
-            hover_and_save_app(
-                &gpu,
-                &mut renderer,
-                st_tile,
-                size,
-                &first_shelf_id,
-                0.5,
-                format!("17-store-tile-{tag}.png"),
-            );
-            hover_and_save_app(
-                &gpu,
-                &mut renderer,
-                store_state(),
-                size,
-                "hero-dot-1",
-                0.5,
-                format!("18-store-hero-pick-{tag}.png"),
-            );
-            hover_and_save_app(
-                &gpu,
-                &mut renderer,
-                store_state(),
-                size,
-                "shelf-next-0",
-                0.5,
-                format!("19-store-shelf-arrow-{tag}.png"),
-            );
-
             hover_and_save_app(
                 &gpu,
                 &mut renderer,
@@ -4094,106 +3932,6 @@ mod tests {
                 format!("26-discord-server-icon-{tag}.png"),
             );
 
-            let mut dev_grid = AppState::with_demo_games();
-            dev_grid.switch_room(Room::Devices);
-            let dev_card_key = dev_grid
-                .pc
-                .devices
-                .as_ref()
-                .and_then(|d| d.devices.first())
-                .map(|d| format!("dev-card-{}", d.id))
-                .unwrap_or_else(|| "dev-card-dev:mouse".into());
-            hover_and_save_app(
-                &gpu,
-                &mut renderer,
-                dev_grid,
-                size,
-                &dev_card_key,
-                0.5,
-                format!("27-devices-card-{tag}.png"),
-            );
-
-            let mut dev_audio = AppState::with_demo_games();
-            dev_audio.switch_room(Room::Devices);
-            dev_audio.pc.selected_device_id = Some("dev:out".into());
-            dev_audio.pc.audio_ui = AudioEqUiState::demo();
-            dev_audio.pc.audio_ui.headphones_loading = false;
-            dev_audio.pc.audio_ui.headphones_list = Some(vec![
-                exo_rpc::EqHeadphone {
-                    id: "sennheiser-hd-600".into(),
-                    name: "Sennheiser HD 600".into(),
-                    source: "oratory1990".into(),
-                    form: "over-ear".into(),
-                },
-                exo_rpc::EqHeadphone {
-                    id: "sennheiser-hd-660s2".into(),
-                    name: "Sennheiser HD 660S2".into(),
-                    source: "oratory1990".into(),
-                    form: "over-ear".into(),
-                },
-            ]);
-            dev_audio.pc.audio_ui.headphone_picker_open = true;
-            dev_audio.pc.audio_ui.headphone_query = rune::TextEdit::new("hd");
-            hover_and_save_app(
-                &gpu,
-                &mut renderer,
-                dev_audio,
-                size,
-                "eq-hp-opt-sennheiser-hd-600",
-                0.35,
-                format!("28-devices-row-{tag}.png"),
-            );
-
-            let mut apps_s = AppState::with_demo_games();
-            apps_s.switch_room(Room::Apps);
-            apps_s.pc.apps_sub_tab = crate::pc_state::AppsSubTab::Startup;
-            apps_s.pc.startup_list = Some(exo_rpc::StartupListReply {
-                ok: true,
-                message: None,
-                items: vec![exo_rpc::StartupItem {
-                    id: "task:bg1".into(),
-                    name: "Background Helper".into(),
-                    source: "task".into(),
-                    enabled: true,
-                    ..Default::default()
-                }],
-                removed: vec![],
-                ..Default::default()
-            });
-            hover_and_save_app(
-                &gpu,
-                &mut renderer,
-                apps_s,
-                size,
-                "startup-bg-toggle",
-                0.35,
-                format!("29-apps-row-{tag}.png"),
-            );
-
-            let mut ai_cell = AppState::with_demo_games();
-            ai_cell.switch_room(Room::ExoAi);
-            hover_and_save_app(
-                &gpu,
-                &mut renderer,
-                ai_cell,
-                size,
-                "live-tile-gpu",
-                0.5,
-                format!("30-exoai-cell-{tag}.png"),
-            );
-
-            let mut ai_stage = AppState::with_demo_games();
-            ai_stage.switch_room(Room::ExoAi);
-            hover_and_save_app(
-                &gpu,
-                &mut renderer,
-                ai_stage,
-                size,
-                "ai-run-again",
-                0.5,
-                format!("31-exoai-stage-{tag}.png"),
-            );
-
             let mut set_nav = AppState::with_demo_games();
             set_nav.settings_open = true;
             hover_and_save_app(
@@ -4224,7 +3962,7 @@ mod tests {
                 &mut renderer,
                 lib_state(),
                 size,
-                "nav-store",
+                "nav-discord",
                 0.5,
                 format!("34-topbar-tab-{tag}.png"),
             );

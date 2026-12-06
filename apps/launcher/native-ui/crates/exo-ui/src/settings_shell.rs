@@ -669,7 +669,7 @@ pub(crate) fn stack(groups: Vec<Group>) -> El {
 #[cfg(test)]
 pub(crate) mod tests {
     use crate::discord_state::{DiscordSettingsPage, DiscordState};
-    use crate::pc_state::SettingsSection;
+    use crate::settings_state::SettingsSection;
     use crate::shell;
     use crate::state::{AppState, Room};
     use rune::{Env, Runtime};
@@ -689,7 +689,7 @@ pub(crate) mod tests {
 
     pub(crate) fn app_settings(section: SettingsSection) -> AppState {
         let mut s = AppState::default();
-        s.switch_room(Room::Store);
+        s.switch_room(Room::Library);
         s.pc.settings_section = section;
         s.open_settings();
         s

@@ -2236,7 +2236,7 @@ fn shop_nameplate_row(
         let acquired = s.discord.admin.shop_anim_pool.borrow_mut().acquire_video(
             player_slot_key,
             &video_url,
-            s.store_ext.waker.clone(),
+            None,
         );
         if let Some(player) = acquired {
             if matches!(player.state(), PlayerState::Ready | PlayerState::Playing) {
@@ -5020,7 +5020,7 @@ impl AppState {
                 if let Some(next_anim_at) = pool.step_anims(now) {
                     tx.wake_at(next_anim_at);
                 }
-                pool.sync_video_wakers(self.store_ext.waker.clone());
+                pool.sync_video_wakers(None);
             } else if pool.pause_all() {
                 changed = true;
             }

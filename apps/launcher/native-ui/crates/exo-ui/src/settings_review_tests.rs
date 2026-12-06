@@ -1,10 +1,10 @@
 use crate::downloads::DownloadsList;
-use crate::pc_state::SettingsSection;
 use crate::settings_host_tests::{
     SIZE, about, general, ingame_ready, library_with_stores, library_without_stores, press,
     signed_out, step, sync_error, words,
 };
 use crate::settings_shell::tests::settled;
+use crate::settings_state::SettingsSection;
 use crate::settings_state::{SETTINGS_INDEX, StoreNote};
 use crate::state::{AppState, ContextMenuTarget};
 use crate::whats_new::WhatsNewMode;
@@ -96,8 +96,7 @@ fn the_privacy_policy_result_lights_its_row_and_takes_focus() {
 #[test]
 fn search_lists_exactly_the_rows_its_pages_show() {
     fn no_riot() -> AppState {
-        let mut s = library_without_stores();
-        s.wp4.shaders_present = false;
+        let s = library_without_stores();
         s
     }
     fn quiet_ingame() -> AppState {

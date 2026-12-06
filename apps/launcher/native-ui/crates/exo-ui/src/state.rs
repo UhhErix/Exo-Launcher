@@ -9,7 +9,7 @@ use crate::key_modal::KeyModalState;
 use crate::media_state::MediaState;
 use crate::notice::{NoticeActionSpec, NoticeOpenKind, NoticeRuntimeState};
 use crate::palette::PaletteExtrasState;
-use crate::pc_state::SettingsAndPcState;
+use crate::settings_state::SettingsHostState;
 use crate::setup::SetupFlow;
 use crate::shell::ShellChromeState;
 use crate::video_decoder::VideoFrameRouter;
@@ -17,15 +17,13 @@ use crate::whats_new::WhatsNewState;
 use exo_kit::MOTION_IN;
 use exo_rpc::types::COVER_CACHE_ORIGIN;
 use exo_rpc::{
-    ActionResult, AppUpdateStateEvent, ArtBase, AutopilotLive, AutopilotReportEvent,
-    CaptureLiveState, CaptureSavedEvent, CaptureStatusReply, DiscordFriend, ExoAccountState,
-    FrameGenRoute, Game, GameExtras, GameFrameGen, GameProperties, GameRunStateEvent, HostEvent,
-    InstallProgress, InstallQueueEvent, KeyPreview, LaunchStatusEvent, LauncherSettings,
-    LibraryPayload, METHOD_EXO_ACCOUNT_STATE, METHOD_GAME_CANCEL_INSTALL, METHOD_GAME_FRAME_GEN,
-    METHOD_GAME_INSTALL, METHOD_GAME_LAUNCH, METHOD_GAME_OPEN_FOLDER, METHOD_GAME_PAUSE_INSTALL,
-    METHOD_GAME_UPDATE, METHOD_LIBRARY_REFRESH, METHOD_SETTINGS_SET, METHOD_SHELL_BOOTSTRAP,
-    METHOD_STORE_HOME, MusicPlayback, MusicVolumeEvent, ShellBootstrap, StoreArt,
-    StoreChangedEvent, StoreGame, StoreHome, StoreOtherOffers, StoreShelf, StoreTile, remote_art,
+    ActionResult, AppUpdateStateEvent, ArtBase, CaptureLiveState, CaptureSavedEvent,
+    CaptureStatusReply, DiscordFriend, ExoAccountState, Game, GameExtras, GameProperties,
+    GameRunStateEvent, HostEvent, InstallProgress, InstallQueueEvent, KeyPreview,
+    LaunchStatusEvent, LauncherSettings, LibraryPayload, METHOD_EXO_ACCOUNT_STATE,
+    METHOD_GAME_CANCEL_INSTALL, METHOD_GAME_INSTALL, METHOD_GAME_LAUNCH, METHOD_GAME_OPEN_FOLDER,
+    METHOD_GAME_PAUSE_INSTALL, METHOD_GAME_UPDATE, METHOD_LIBRARY_REFRESH, METHOD_SETTINGS_SET,
+    METHOD_SHELL_BOOTSTRAP, MusicPlayback, MusicVolumeEvent, ShellBootstrap, remote_art,
 };
 use rune::{Image, ImageCache, ScrollPos, TextEdit, Tx, Waker};
 use serde_json::json;
@@ -80,35 +78,19 @@ pub enum InputMode {
 pub enum Room {
     #[default]
     Library,
-    Store,
     Discord,
     Music,
-    Devices,
-    ExoAi,
-    Apps,
     Settings,
 }
 
 impl Room {
-    pub const NAV_TABS: [Room; 7] = [
-        Room::Library,
-        Room::Store,
-        Room::Discord,
-        Room::Music,
-        Room::Devices,
-        Room::ExoAi,
-        Room::Apps,
-    ];
+    pub const NAV_TABS: [Room; 3] = [Room::Library, Room::Discord, Room::Music];
 
     pub const fn label(self) -> &'static str {
         match self {
             Room::Library => "Library",
-            Room::Store => "Store",
             Room::Discord => "Discord",
             Room::Music => "Music",
-            Room::Devices => "Devices",
-            Room::ExoAi => "PC",
-            Room::Apps => "Apps",
             Room::Settings => "Settings",
         }
     }
@@ -116,12 +98,8 @@ impl Room {
     pub const fn key(self) -> &'static str {
         match self {
             Room::Library => "nav-library",
-            Room::Store => "nav-store",
             Room::Discord => "nav-discord",
             Room::Music => "nav-music",
-            Room::Devices => "nav-devices",
-            Room::ExoAi => "nav-exo-ai",
-            Room::Apps => "nav-apps",
             Room::Settings => "nav-settings",
         }
     }
@@ -129,13 +107,9 @@ impl Room {
     pub const fn tab_index(self) -> usize {
         match self {
             Room::Library => 0,
-            Room::Store => 1,
-            Room::Discord => 2,
-            Room::Music => 3,
-            Room::Devices => 4,
-            Room::ExoAi => 5,
-            Room::Apps => 6,
-            Room::Settings => 7,
+            Room::Discord => 1,
+            Room::Music => 2,
+            Room::Settings => 3,
         }
     }
 }
@@ -626,26 +600,13 @@ pub struct ContextMenuState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenDropdown {
     TextSize,
-    FpsPosition,
     MusicService,
     LibrarySort,
     GameDisplayMode,
     GameLanguage,
-    GameHdrMode,
-    GameIntelFrameGen,
     GameBeta,
     GameFolder,
     GameAntiCheat,
-    GameUpscalerStop,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FrameGenPendingRisk {
-    pub game_id: String,
-    pub route_id: String,
-    pub route_label: String,
-    pub warning: String,
-    pub anti_cheat: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -659,8 +620,7 @@ pub enum HostStatus {
 #[derive(Clone, Debug)]
 pub enum PaletteTarget {
     Room(Room),
-    SettingsSection(crate::pc_state::SettingsSection),
-    PcSection(&'static str),
+    SettingsSection(crate::settings_state::SettingsSection),
     OpenGame(String),
     AddGame,
     RefreshLibrary,
@@ -763,7 +723,6 @@ impl MiniBarSlot {
 
 const ART_SETTLE_POLL_SECS: f64 = 0.12;
 const DECK_HOVER_HANDOFF_SECS: f64 = 0.12;
-const CONTROLLER_COMMIT_INTERVAL: Duration = Duration::from_millis(33);
 const LOGO_LIGHT_MAX: usize = 64;
 const PRELOAD_COVER_CAP: usize = 60;
 const LOGO_DARK_LUMA: f32 = 0.22;
@@ -774,8 +733,6 @@ const MAX_MUSIC_QUEUE_HISTORY: usize = 200;
 const MAX_MUSIC_MATCH_CACHE: usize = 200;
 const MAX_DM_PROFILE_CACHE: usize = 64;
 const MAX_PERSON_CACHE: usize = 128;
-const MAX_APP_ICONS_ENTRIES: usize = 256;
-const MAX_APP_ICONS_BYTES: usize = 4 << 20;
 const MAX_DISCORD_CHANNELS_CACHED: usize = 12;
 const MAX_DISCORD_MESSAGES_PER_CHANNEL: usize = 200;
 
@@ -932,25 +889,6 @@ fn hash_friends_playing(friends: &[DiscordFriend]) -> u64 {
     hasher.finish()
 }
 
-fn controller_state_significant_change(
-    prev: &exo_rpc::ControllerStateEvent,
-    next: &exo_rpc::ControllerStateEvent,
-) -> bool {
-    prev.id != next.id
-        || prev.extras != next.extras
-        || prev.profile != next.profile
-        || prev.stop_l != next.stop_l
-        || prev.stop_r != next.stop_r
-        || prev.battery != next.battery
-        || prev.charging != next.charging
-        || prev.lx.abs_diff(next.lx) >= 4
-        || prev.ly.abs_diff(next.ly) >= 4
-        || prev.rx.abs_diff(next.rx) >= 4
-        || prev.ry.abs_diff(next.ry) >= 4
-        || prev.l2.abs_diff(next.l2) >= 4
-        || prev.r2.abs_diff(next.r2) >= 4
-}
-
 fn remote_url_fail_key(canonical: &str) -> String {
     format!("rem-url:{canonical}")
 }
@@ -1025,11 +963,6 @@ pub struct AppState {
     pub game_extras: Option<GameExtras>,
     pub game_props: Option<GameProperties>,
     pub game_page: crate::game_actions::GamePageState,
-    pub game_frame_gen: Option<GameFrameGen>,
-    pub frame_gen_auto_tried: std::collections::HashSet<String>,
-    pub frame_gen_busy: bool,
-    pub frame_gen_pending_risk: Option<FrameGenPendingRisk>,
-    pub frame_gen_error: Option<String>,
     pub props_open: bool,
     pub game_props_tab: usize,
     pub props_launch_opts: TextEdit,
@@ -1042,20 +975,11 @@ pub struct AppState {
     pub key_input: TextEdit,
     pub key_preview: Option<KeyPreview>,
     pub key_submitting: bool,
-    pub store_home: Option<StoreHome>,
-    pub store_tab: usize,
-    pub store_loading: bool,
-    pub store_hero_index: usize,
-    pub store_query: TextEdit,
-    pub store_search_results: Option<Vec<StoreTile>>,
-    pub store_game: Option<StoreGame>,
-    pub store_offers: Option<StoreOtherOffers>,
-    pub store_ext: crate::store_page::StoreExtraState,
     pub setup: SetupFlow,
     pub gamepad_connected: bool,
     pub input_mode: InputMode,
     pub settings: LauncherSettings,
-    pub pc: SettingsAndPcState,
+    pub pc: SettingsHostState,
     pub wp4: crate::settings_state::SettingsUiState,
     pub media: MediaState,
     pub discord: DiscordState,
@@ -1096,7 +1020,6 @@ pub struct AppState {
     test_remote_completions: RefCell<VecDeque<TestRemoteCompletion>>,
     deck_hover_handoff: RefCell<Option<(String, f64)>>,
     tile_hover_lifts: RefCell<HashMap<String, rune::Live<[f32; 2]>>>,
-    last_controller_commit: Option<Instant>,
     pub video_router: VideoFrameRouter,
     pub events: Rc<EventRegistry>,
     pub chrome: ShellChromeState,
@@ -1173,35 +1096,6 @@ impl AppState {
             }),
             game_props: Some(crate::game_actions::demo_game_properties()),
             game_page: crate::game_actions::GamePageState::demo(),
-            game_frame_gen: Some(GameFrameGen {
-                ok: true,
-                best_route_id: "native_fsr".into(),
-                selected_route_id: "native_fsr".into(),
-                state: "native".into(),
-                word: "Built into the game · FSR 3".into(),
-                routes: vec![FrameGenRoute {
-                    id: "native_fsr".into(),
-                    tier: "native".into(),
-                    kind: "native_fsr".into(),
-                    label: "Built into the game (FSR 3)".into(),
-                    status: "active".into(),
-                    summary: "Built into the game · FSR 3".into(),
-                    gpu_supported: true,
-                    gpu_note: "Supported on this GPU.".into(),
-                    anti_cheat_verdict: "safe".into(),
-                    anti_cheat_note: "Safe: built into the game.".into(),
-                    auto_enable: false,
-                    latency_note: "Lowest latency: uses game motion vectors.".into(),
-                    selectable: true,
-                    active: true,
-                    ..Default::default()
-                }],
-                ..Default::default()
-            }),
-            frame_gen_auto_tried: std::collections::HashSet::new(),
-            frame_gen_busy: false,
-            frame_gen_pending_risk: None,
-            frame_gen_error: None,
             props_open: false,
             game_props_tab: 0,
             props_launch_opts: TextEdit::default(),
@@ -1214,15 +1108,6 @@ impl AppState {
             key_input: TextEdit::default(),
             key_preview: None,
             key_submitting: false,
-            store_home: Some(demo_store_home()),
-            store_tab: 0,
-            store_loading: false,
-            store_hero_index: 0,
-            store_query: TextEdit::default(),
-            store_search_results: None,
-            store_game: None,
-            store_offers: None,
-            store_ext: crate::store_page::StoreExtraState::default(),
             setup: SetupFlow::default(),
             gamepad_connected: false,
             input_mode: InputMode::Pointer,
@@ -1232,13 +1117,9 @@ impl AppState {
                 pause_downloads_while_playing: true,
                 keep_awake_downloads: true,
                 achievement_banners: true,
-                fps_counter: true,
-                fps_counter_position: Some("right".into()),
-                hdr_for_games: true,
-                auto_update_upscalers: true,
                 ..LauncherSettings::default()
             },
-            pc: SettingsAndPcState::demo(),
+            pc: SettingsHostState::demo(),
             wp4: crate::settings_state::SettingsUiState::default(),
             media: MediaState::demo(),
             discord: DiscordState::demo(),
@@ -1279,7 +1160,6 @@ impl AppState {
             test_remote_completions: RefCell::new(VecDeque::new()),
             deck_hover_handoff: RefCell::new(None),
             tile_hover_lifts: RefCell::new(HashMap::new()),
-            last_controller_commit: None,
             video_router: VideoFrameRouter::new(),
             events: Rc::new(EventRegistry::with_defaults()),
             chrome: ShellChromeState::default(),
@@ -1303,8 +1183,7 @@ impl AppState {
             inflight_discord_channel: None,
         };
         crate::library_state::register_library_wp2_events(&mut s);
-        crate::gpu_tuning::register_events(&mut s);
-        crate::pc_hdr::register_events(&mut s);
+
         s.sync_any_game_running();
         s.selected_game_id = s.home_deck_games().first().map(|g| g.id.clone());
         s
@@ -1344,11 +1223,6 @@ impl AppState {
             game_extras: None,
             game_props: None,
             game_page: crate::game_actions::GamePageState::new(),
-            game_frame_gen: None,
-            frame_gen_auto_tried: std::collections::HashSet::new(),
-            frame_gen_busy: false,
-            frame_gen_pending_risk: None,
-            frame_gen_error: None,
             props_open: false,
             game_props_tab: 0,
             props_launch_opts: TextEdit::default(),
@@ -1361,20 +1235,11 @@ impl AppState {
             key_input: TextEdit::default(),
             key_preview: None,
             key_submitting: false,
-            store_home: None,
-            store_tab: 0,
-            store_loading: false,
-            store_hero_index: 0,
-            store_query: TextEdit::default(),
-            store_search_results: None,
-            store_game: None,
-            store_offers: None,
-            store_ext: crate::store_page::StoreExtraState::default(),
             setup: SetupFlow::default(),
             gamepad_connected: false,
             input_mode: InputMode::Pointer,
             settings: LauncherSettings::default(),
-            pc: SettingsAndPcState::empty_for_host(),
+            pc: SettingsHostState::empty_for_host(),
             wp4: crate::settings_state::SettingsUiState::default(),
             media: MediaState::empty_for_host(),
             discord: DiscordState::empty(),
@@ -1415,7 +1280,6 @@ impl AppState {
             test_remote_completions: RefCell::new(VecDeque::new()),
             deck_hover_handoff: RefCell::new(None),
             tile_hover_lifts: RefCell::new(HashMap::new()),
-            last_controller_commit: None,
             video_router: VideoFrameRouter::new(),
             events: Rc::new(EventRegistry::with_defaults()),
             chrome: ShellChromeState::default(),
@@ -1439,8 +1303,7 @@ impl AppState {
             inflight_discord_channel: None,
         };
         crate::library_state::register_library_wp2_events(&mut s);
-        crate::gpu_tuning::register_events(&mut s);
-        crate::pc_hdr::register_events(&mut s);
+
         s
     }
 
@@ -1456,7 +1319,6 @@ impl AppState {
     }
 
     pub fn install_waker(&mut self, waker: Waker) {
-        self.store_ext.waker = Some(waker.clone());
         self.web_host.set_waker(waker.clone());
         let budget = self.images.borrow().max_bytes();
         self.image_cache = Some(ImageCache::with_budget(waker, budget));
@@ -1487,10 +1349,8 @@ impl AppState {
     pub fn cache_room_for(room: Room) -> CacheRoom {
         match room {
             Room::Library => CacheRoom::Library,
-            Room::Store => CacheRoom::Store,
             Room::Discord => CacheRoom::Discord,
             Room::Music => CacheRoom::Music,
-            Room::Devices | Room::ExoAi | Room::Apps => CacheRoom::Pc,
             Room::Settings => CacheRoom::Global,
         }
     }
@@ -1566,119 +1426,6 @@ impl AppState {
             }
             for img in &images {
                 let _ = img.wait();
-            }
-        }
-        if self.room == Room::Store {
-            if let Some(ref home) = self.store_home {
-                for (i, h) in home.hero.iter().take(6).enumerate() {
-                    if i == 0 {
-                        let logo = StoreArt::steam_url(&h.app_id, "logo");
-                        if let Some(img) =
-                            self.remote_image_in_room(&logo, 640.0, scale, CacheRoom::Store)
-                        {
-                            images.push(img);
-                        }
-                    }
-                    if let Some(a) = h.art.as_ref() {
-                        if i == 0
-                            && let Some(u) = a.best_hero()
-                            && let Some(img) =
-                                self.remote_image_in_room(u, 1440.0, scale, CacheRoom::Store)
-                        {
-                            images.push(img);
-                        }
-                        if let Some(u) = a
-                            .capsule
-                            .as_deref()
-                            .or(a.header.as_deref())
-                            .or_else(|| a.best_hero())
-                            && let Some(img) =
-                                self.remote_image_in_room(u, 360.0, scale, CacheRoom::Store)
-                        {
-                            images.push(img);
-                        }
-                    }
-                }
-                for shelf in home.shelves.iter().take(2) {
-                    for tile in shelf.items.iter().take(12) {
-                        let u = tile
-                            .art
-                            .as_ref()
-                            .and_then(|a| a.best_poster())
-                            .map(ToString::to_string)
-                            .unwrap_or_else(|| StoreArt::steam_url(&tile.app_id, "poster"));
-                        if let Some(img) =
-                            self.remote_image_in_room(&u, 360.0, scale, CacheRoom::Store)
-                        {
-                            images.push(img);
-                        }
-                    }
-                }
-            }
-            for tile in self.store_ext.wishlist.iter().take(12) {
-                let u = tile
-                    .art
-                    .as_ref()
-                    .and_then(|a| a.best_poster())
-                    .map(ToString::to_string)
-                    .unwrap_or_else(|| StoreArt::steam_url(&tile.app_id, "poster"));
-                if let Some(img) = self.remote_image_in_room(&u, 360.0, scale, CacheRoom::Store) {
-                    images.push(img);
-                }
-            }
-            if let Some(ref hits) = self.store_search_results {
-                for tile in hits.iter().take(12) {
-                    let u = tile
-                        .art
-                        .as_ref()
-                        .and_then(|a| a.best_poster())
-                        .map(ToString::to_string)
-                        .unwrap_or_else(|| StoreArt::steam_url(&tile.app_id, "poster"));
-                    if let Some(img) = self.remote_image_in_room(&u, 360.0, scale, CacheRoom::Store)
-                    {
-                        images.push(img);
-                    }
-                }
-            }
-            if let Some(ref g) = self.store_game {
-                let logo = StoreArt::steam_url(&g.app_id, "logo");
-                if let Some(img) = self.remote_image_in_room(&logo, 640.0, scale, CacheRoom::Store)
-                {
-                    images.push(img);
-                }
-                for m in g.media.iter().take(4) {
-                    if let Some(img) =
-                        self.remote_image_in_room(&m.thumb, 1440.0, scale, CacheRoom::Store)
-                    {
-                        images.push(img);
-                    }
-                    if let Some(img) =
-                        self.remote_image_in_room(&m.thumb, 320.0, scale, CacheRoom::Store)
-                    {
-                        images.push(img);
-                    }
-                }
-                for (i, shot) in g.screenshots.iter().take(8).enumerate() {
-                    if i == 0
-                        && let Some(img) =
-                            self.remote_image_in_room(shot, 1440.0, scale, CacheRoom::Store)
-                    {
-                        images.push(img);
-                    }
-                    let small = crate::store_media::thumb_of_screenshot(shot);
-                    if let Some(img) =
-                        self.remote_image_in_room(&small, 320.0, scale, CacheRoom::Store)
-                    {
-                        images.push(img);
-                    }
-                }
-            }
-        }
-        if self.room == Room::Apps {
-            for app_id in self.pc.app_icons.keys().take(48) {
-                if let Some(img) = self.app_icon_image(app_id) {
-                    images.push(img);
-                }
             }
         }
         self.startup_disk_art.set(false);
@@ -1820,7 +1567,6 @@ impl AppState {
         if self.settings_open {
             self.hide_settings();
         }
-        self.pc.advice_for = None;
         let prev_room = self.room;
         let prev_cache_room = Self::cache_room_for(self.room);
         let next_cache_room = Self::cache_room_for(room);
@@ -1849,12 +1595,6 @@ impl AppState {
         {
             self.close_web_surface();
         }
-        if self.room == Room::Devices && room != Room::Devices {
-            if self.pc.mouse_panel_open {
-                self.close_mouse_panel();
-            }
-            self.stop_controller_watch();
-        }
         if self.room == Room::Discord && room != Room::Discord {
             self.pause_all_discord_gifs();
             if self.discord.signin.is_some() {
@@ -1865,21 +1605,13 @@ impl AppState {
                 self.set_discord_mic_monitor(false);
             }
         }
-        if self.room == Room::Store && room != Room::Store {
-            self.store_on_room_leave();
-        }
-        if self.room == Room::ExoAi && room != Room::ExoAi {
-            self.notify_shaders_visibility(false);
-        }
         self.room = room;
         self.open_game_id = None;
         self.props_open = false;
         self.disarm_confirm();
-        self.pc.armed_confirm = None;
         self.capture_menu_open = false;
         self.library_more_open = false;
         self.library_add_open = false;
-        self.lib.gifts_open = false;
         if room != Room::Library {
             self.exit_select_mode();
             self.close_folder_panel();
@@ -1895,13 +1627,6 @@ impl AppState {
         }
         match room {
             Room::Library => self.on_library_room_enter(),
-            Room::Store => {
-                if !self.store_loading {
-                    self.load_store_home(false);
-                }
-                self.load_store_wishlist();
-                self.store_on_room_enter();
-            }
             Room::Discord => {
                 if self.discord_dirty_while_closed {
                     self.discord_dirty_while_closed = false;
@@ -1911,9 +1636,6 @@ impl AppState {
             }
             Room::Music => self.load_music_room(),
             Room::Settings => {}
-            Room::Devices => self.load_pc_tab(crate::pc_state::PcTab::Devices),
-            Room::ExoAi => self.load_pc_tab(crate::pc_state::PcTab::ExoAi),
-            Room::Apps => self.load_pc_tab(crate::pc_state::PcTab::Apps),
         }
         self.on_room_switched(prev_room, room);
     }
@@ -2103,7 +1825,6 @@ impl AppState {
         self.library_more_open = false;
         self.library_add_open = false;
         self.library_filter_open = false;
-        self.pc.part_menu = None;
         self.chrome.mini_volume_open = false;
         self.island.person_menu = None;
         self.settings_open = true;
@@ -2140,8 +1861,8 @@ impl AppState {
             self.close_settings();
         } else {
             self.pc.settings_section = match self.room {
-                Room::Library => crate::pc_state::SettingsSection::Library,
-                _ => crate::pc_state::SettingsSection::General,
+                Room::Library => crate::settings_state::SettingsSection::Library,
+                _ => crate::settings_state::SettingsSection::General,
             };
             self.open_settings();
         }
@@ -2175,10 +1896,6 @@ impl AppState {
         if self.notice.as_deref() == Some("Connecting to Exo host…") {
             self.notice = None;
         }
-        if self.room == Room::Store && self.store_home.is_none() && !self.store_loading {
-            self.load_store_home(false);
-        }
-        self.schedule_upscaler_startup_work();
     }
 
     pub fn apply_art_base(&mut self, base: ArtBase) {
@@ -2978,31 +2695,6 @@ impl AppState {
         self.toned_logo(url, scale, room)
     }
 
-    pub fn store_logo(&self, app_id: &str, scale: f32) -> LogoArt {
-        let url = StoreArt::steam_url(app_id, "logo");
-        if self.image_cache.is_none() {
-            return LogoArt::Missing;
-        }
-        match self.remote_image_status_in_room(&url, 640.0, scale, CacheRoom::Store) {
-            RemoteImageStatus::Loaded(img) if img.error().is_some() => LogoArt::Missing,
-            RemoteImageStatus::Loaded(img)
-                if img.is_ready() && img.size().is_some_and(|[w, h]| w > 0 && h > 0) =>
-            {
-                LogoArt::Ready(self.toned_logo(url, scale, CacheRoom::Store).unwrap_or(img))
-            }
-            RemoteImageStatus::Loaded(_) => LogoArt::Pending,
-            RemoteImageStatus::Loading
-                if self
-                    .remote_inflight
-                    .borrow()
-                    .contains(&remote_art::canonical_cache_key(&url)) =>
-            {
-                LogoArt::Pending
-            }
-            _ => LogoArt::Missing,
-        }
-    }
-
     fn toned_logo(&self, url: String, scale: f32, room: CacheRoom) -> Option<Image> {
         let logo = self.remote_image_in_room(&url, 640.0, scale, room)?;
         let canonical = remote_art::canonical_cache_key(&url);
@@ -3060,32 +2752,6 @@ impl AppState {
         }
         #[cfg(not(windows))]
         let _ = (url, canonical, scale, room);
-    }
-
-    pub fn device_image(&self, url: &str, scale: f32) -> Option<Image> {
-        self.image_cache.as_ref()?;
-        self.sync_budget_for_scale(scale);
-        let dim = bucket_dim(720.0);
-        let paths: Vec<PathBuf> = self.art_base.device_image_path(url).into_iter().collect();
-        self.local_file_image(format!("dev:{url}"), &paths, dim, scale, CacheRoom::Pc)
-    }
-
-    pub fn app_icon_image(&self, app_id: &str) -> Option<Image> {
-        let cache = self.image_cache.as_ref()?;
-        let scale = self.effective_scale();
-        let dim = bucket_dim(64.0);
-        let key = format!("appicon:{app_id}");
-        if let Some(existing) = self.images.borrow_mut().get(&key, Some(cache)) {
-            return existing;
-        }
-        let data_url = self.pc.app_icons.get(app_id)?;
-        let b64 = data_url.split_once("base64,").map(|(_, b)| b)?;
-        let bytes = exo_rpc::base64::decode(b64)?;
-        let loaded = Some(cache.load_capped(bytes, dim, scale));
-        self.images
-            .borrow_mut()
-            .insert(key, loaded.clone(), CacheRoom::Pc, dim, scale);
-        loaded
     }
 
     pub fn capture_thumb_image(&self, url: &str, scale: f32) -> Option<Image> {
@@ -3439,47 +3105,13 @@ impl AppState {
         redraw
     }
 
-    pub fn apply_host_event_with_tx(&mut self, ev: HostEvent, tx: Option<&mut rune::Tx>) -> bool {
-        if let HostEvent::ShadersEvent(se) = ev {
-            return self.handle_shaders_event_with_tx(&se.name, &se.data, tx);
-        }
+    pub fn apply_host_event_with_tx(&mut self, ev: HostEvent, _tx: Option<&mut rune::Tx>) -> bool {
         self.apply_host_event(ev)
     }
 
     pub fn apply_host_event(&mut self, ev: HostEvent) -> bool {
-        let is_controller = matches!(ev, HostEvent::ControllerState(_));
-        let prev_ctrl = if is_controller {
-            Some((
-                self.pc.controller_ui.live.clone(),
-                self.pc.controller_ui.calibrate_dialog.swept_left.len(),
-                self.pc.controller_ui.calibrate_dialog.swept_right.len(),
-            ))
-        } else {
-            None
-        };
         let registry = Rc::clone(&self.events);
         let redrew = registry.dispatch(self, ev);
-        if is_controller {
-            if !redrew {
-                return false;
-            }
-            let (prev_live, prev_l, prev_r) = prev_ctrl.unwrap_or((None, 0, 0));
-            let bins_grew = self.pc.controller_ui.calibrate_dialog.swept_left.len() != prev_l
-                || self.pc.controller_ui.calibrate_dialog.swept_right.len() != prev_r;
-            let significant = bins_grew
-                || match (prev_live.as_ref(), self.pc.controller_ui.live.as_ref()) {
-                    (Some(a), Some(b)) => controller_state_significant_change(a, b),
-                    _ => true,
-                };
-            let due = self
-                .last_controller_commit
-                .is_none_or(|t| t.elapsed() >= CONTROLLER_COMMIT_INTERVAL);
-            if significant || due {
-                self.last_controller_commit = Some(Instant::now());
-                return true;
-            }
-            return false;
-        }
         self.enforce_cache_bounds();
         redrew
     }
@@ -3534,19 +3166,6 @@ impl AppState {
                 self.discord.admin.person_cache.remove(&k);
             }
         }
-        if !self.pc.app_icons.is_empty() {
-            let mut total_bytes: usize = self.pc.app_icons.values().map(String::len).sum();
-            while self.pc.app_icons.len() > MAX_APP_ICONS_ENTRIES
-                || total_bytes > MAX_APP_ICONS_BYTES
-            {
-                let Some(key) = self.pc.app_icons.keys().next().cloned() else {
-                    break;
-                };
-                if let Some(removed) = self.pc.app_icons.remove(&key) {
-                    total_bytes = total_bytes.saturating_sub(removed.len());
-                }
-            }
-        }
         for msgs in self.discord.chat.messages_by_channel.values_mut() {
             if msgs.len() > MAX_DISCORD_MESSAGES_PER_CHANNEL {
                 let excess = msgs.len() - MAX_DISCORD_MESSAGES_PER_CHANNEL;
@@ -3577,7 +3196,6 @@ impl AppState {
         let base_ttl = if rest { 10.0 } else { 30.0 };
         match room {
             CacheRoom::Library => f64::INFINITY,
-            CacheRoom::Store => base_ttl * 6.0,
             _ => base_ttl,
         }
     }
@@ -3626,18 +3244,6 @@ impl AppState {
                     self.media.music_home_sections.clear();
                     self.media.music_recent.clear();
                     self.media.music_library.clear();
-                }
-                CacheRoom::Store => {
-                    self.store_game = None;
-                    self.store_offers = None;
-                    self.store_search_results = None;
-                    self.store_ext.game_loading = false;
-                    self.store_ext.offers_loading = false;
-                    self.store_ext.reviews_loading = false;
-                    self.store_ext.search_pending = false;
-                }
-                CacheRoom::Pc => {
-                    self.pc.app_icons.clear();
                 }
                 CacheRoom::Library | CacheRoom::Global => {}
             }
@@ -3761,250 +3367,12 @@ impl AppState {
         self.selected_game_id = Some(id.to_string());
         self.open_game_id = Some(id.to_string());
         self.props_open = false;
-        self.frame_gen_busy = false;
-        self.frame_gen_pending_risk = None;
-        self.frame_gen_error = None;
         self.game_props_tab = 0;
         self.uninstall_confirm = false;
         self.armed_confirm = None;
         self.exit_select_mode();
         self.game_page.selected_variant_id = None;
-        self.game_page.perf_sheet = None;
-        if self.status != HostStatus::Standalone {
-            self.game_frame_gen = None;
-        }
         self.load_game_page_data(id);
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            let gid3 = id.to_string();
-            let h3 = handle.clone();
-            rpc.call::<_, GameFrameGen>(
-                METHOD_GAME_FRAME_GEN,
-                &json!({ "id": gid3 }),
-                move |res| {
-                    let fg = res.unwrap_or_else(|_| GameFrameGen {
-                        ok: false,
-                        best_route_id: "unavailable".into(),
-                        selected_route_id: "unavailable".into(),
-                        state: "unread".into(),
-                        word: "Could not check".into(),
-                        bad: true,
-                        ..Default::default()
-                    });
-                    h3.update_if(move |s, _| {
-                        if s.open_game_id.as_deref() == Some(gid3.as_str()) {
-                            s.game_frame_gen = Some(fg);
-                            s.apply_best_frame_gen(&gid3);
-                            return true;
-                        }
-                        false
-                    });
-                },
-            );
-        }
-    }
-
-    pub fn apply_best_frame_gen(&mut self, id: &str) {
-        let Some(route) = self
-            .game_frame_gen
-            .as_ref()
-            .and_then(crate::frame_gen_row::auto_route)
-            .map(|r| r.id.clone())
-        else {
-            return;
-        };
-        if self.frame_gen_busy || !self.frame_gen_auto_tried.insert(format!("{id}:{route}")) {
-            return;
-        }
-        self.set_game_frame_gen(id, &route);
-    }
-
-    pub fn request_game_frame_gen(&mut self, id: &str, route: &str) {
-        if self.frame_gen_busy {
-            return;
-        }
-        self.frame_gen_error = None;
-        if route == "off" {
-            self.frame_gen_pending_risk = None;
-            self.set_game_frame_gen_with_risk(id, "off", false, None);
-            return;
-        }
-        let chosen = self
-            .game_frame_gen
-            .as_ref()
-            .and_then(|fg| fg.routes.iter().find(|r| r.id == route))
-            .cloned();
-        if let Some(target) = chosen
-            && target.requires_risk_confirm
-        {
-            let game_title = self
-                .games
-                .iter()
-                .find(|g| g.id == id)
-                .map(|g| g.title.as_str())
-                .filter(|t| !t.is_empty())
-                .unwrap_or("This game");
-            let ac = target
-                .anti_cheat
-                .as_deref()
-                .filter(|a| !a.is_empty())
-                .unwrap_or("anti-cheat");
-            let route_label = crate::frame_gen_row::route_short_label(Some(&target));
-            let warning = target
-                .risk_warning
-                .filter(|w| !w.is_empty())
-                .unwrap_or_else(|| {
-                    format!(
-                        "{game_title} runs {ac}. It may object to modified files and your account could be actioned."
-                    )
-                });
-            self.frame_gen_pending_risk = Some(FrameGenPendingRisk {
-                game_id: id.to_string(),
-                route_id: target.id,
-                route_label,
-                warning,
-                anti_cheat: target.anti_cheat,
-            });
-            return;
-        }
-        self.frame_gen_pending_risk = None;
-        self.set_game_frame_gen_with_risk(id, route, false, None);
-    }
-
-    pub fn confirm_game_frame_gen_risk(&mut self) {
-        if self.frame_gen_busy {
-            return;
-        }
-        let Some(pending) = self.frame_gen_pending_risk.take() else {
-            return;
-        };
-        self.set_game_frame_gen_with_risk(
-            &pending.game_id,
-            &pending.route_id,
-            true,
-            pending.anti_cheat.as_deref(),
-        );
-    }
-
-    pub fn cancel_game_frame_gen_risk(&mut self) {
-        self.frame_gen_pending_risk = None;
-        self.frame_gen_error = None;
-    }
-
-    pub fn set_game_frame_gen(&mut self, id: &str, route: &str) {
-        self.set_game_frame_gen_with_risk(id, route, false, None);
-    }
-
-    pub fn set_game_frame_gen_with_risk(
-        &mut self,
-        id: &str,
-        route: &str,
-        accept_risk: bool,
-        anti_cheat: Option<&str>,
-    ) {
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            self.frame_gen_busy = true;
-            self.frame_gen_error = None;
-            let gid = id.to_string();
-            let mut payload = json!({ "id": gid, "route": route });
-            if accept_risk {
-                payload["acceptRisk"] = json!(true);
-                if let Some(ac) = anti_cheat.filter(|s| !s.is_empty()) {
-                    payload["antiCheat"] = json!(ac);
-                }
-            }
-            rpc.call::<_, GameFrameGen>(METHOD_GAME_FRAME_GEN, &payload, move |res| {
-                handle.update_if(move |s, _| {
-                    let was_busy = s.frame_gen_busy;
-                    s.frame_gen_busy = false;
-                    if s.open_game_id.as_deref() == Some(gid.as_str()) {
-                        match res {
-                            Ok(fg) => {
-                                let ok = fg.ok;
-                                let msg = fg.message.clone();
-                                if !fg.routes.is_empty() {
-                                    s.game_frame_gen = Some(fg);
-                                }
-                                s.frame_gen_error = if ok {
-                                    None
-                                } else {
-                                    Some(msg.filter(|m| !m.is_empty()).unwrap_or_else(|| {
-                                        "Could not change frame generation. Try again.".into()
-                                    }))
-                                };
-                                return true;
-                            }
-                            Err(_) => {
-                                s.frame_gen_error =
-                                    Some("Could not change frame generation. Try again.".into());
-                                return true;
-                            }
-                        }
-                    }
-                    was_busy
-                });
-            });
-            return;
-        }
-        if let Some(ref mut fg) = self.game_frame_gen {
-            if route == "off" {
-                for rt in &mut fg.routes {
-                    if rt.tier != "native" {
-                        rt.active = false;
-                        if rt.tier == "mod" {
-                            rt.status = "off".into();
-                        }
-                    }
-                }
-                fg.selected_route_id = "off".into();
-                fg.state = "off".into();
-                fg.word = "Off".into();
-                fg.good = false;
-                fg.bad = false;
-                return;
-            }
-            if accept_risk {
-                for rt in &mut fg.routes {
-                    if rt.requires_risk_confirm
-                        && (anti_cheat.is_none() || rt.anti_cheat.as_deref() == anti_cheat)
-                    {
-                        rt.requires_risk_confirm = false;
-                    }
-                }
-            }
-            let mut next_state = None;
-            let mut next_word = None;
-            let mut next_good = false;
-            for rt in &mut fg.routes {
-                let matched = rt.id == route;
-                rt.active = matched;
-                if matched {
-                    rt.status = "active".into();
-                    next_state = Some(match rt.tier.as_str() {
-                        "mod" => "on",
-                        "driver" => "driver",
-                        "external" => "external",
-                        _ => "native",
-                    });
-                    next_word = Some(if rt.tier == "mod" {
-                        rt.label.clone()
-                    } else {
-                        rt.summary.clone()
-                    });
-                    next_good = rt.tier == "mod" || rt.tier == "driver" || rt.tier == "external";
-                } else if rt.tier == "mod" {
-                    rt.status = "off".into();
-                }
-            }
-            if let (Some(st), Some(word)) = (next_state, next_word) {
-                fg.selected_route_id = route.to_string();
-                fg.state = st.into();
-                fg.word = word;
-                fg.good = next_good;
-                fg.bad = false;
-            }
-        }
     }
 
     pub fn close_game_page_tx(&mut self, tx: &mut Tx) {
@@ -4015,21 +3383,11 @@ impl AppState {
     pub fn close_game_page(&mut self) {
         self.open_game_id = None;
         self.props_open = false;
-        self.frame_gen_busy = false;
-        self.frame_gen_pending_risk = None;
-        self.frame_gen_error = None;
         self.uninstall_confirm = false;
         self.armed_confirm = None;
         self.game_page.pending_choice = None;
         self.game_page.selected_variant_id = None;
-        self.game_page.perf_sheet = None;
         self.game_page.move_poll_due = None;
-    }
-
-    pub fn close_store_game_tx(&mut self, tx: &mut Tx) {
-        tx.unclipped_flights();
-        self.store_close_game_full();
-        tx.scroll_to("room-store-scroll", 0.0, 0.0);
     }
 
     pub fn is_confirm_armed(&self, key: &str) -> bool {
@@ -4118,85 +3476,6 @@ impl AppState {
         self.key_submitting = false;
     }
 
-    pub fn load_store_home(&mut self, refresh: bool) {
-        if self.status == HostStatus::Standalone {
-            let mut home = demo_store_home();
-            crate::store_page::sanitize_store_home(&mut home);
-            self.store_ensure_shelf_slots(home.shelves.len());
-            self.store_home = Some(home);
-            self.store_ext.home_error = None;
-            return;
-        }
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            self.store_loading = true;
-            if refresh {
-                self.store_ext.home_refreshing = true;
-            }
-            let params = if refresh {
-                json!({ "refresh": true })
-            } else {
-                json!({})
-            };
-            rpc.call::<_, StoreHome>(METHOD_STORE_HOME, &params, move |res| {
-                handle.update_if(move |s, _| {
-                    let was_loading = s.store_loading;
-                    let was_refreshing = refresh && s.store_ext.home_refreshing;
-                    s.store_loading = false;
-                    if refresh {
-                        s.store_ext.home_refreshing = false;
-                    }
-                    match res {
-                        Ok(mut home) if home.ok => {
-                            let had_error = s.store_ext.home_error.is_some();
-                            let same_at = home.at.is_some()
-                                && s.store_home.as_ref().and_then(|h| h.at.as_deref())
-                                    == home.at.as_deref();
-                            if !same_at {
-                                crate::store_page::sanitize_store_home(&mut home);
-                                s.store_ensure_shelf_slots(home.shelves.len());
-                                s.store_home = Some(home);
-                            }
-                            s.store_ext.home_error = None;
-                            if s.room == Room::Store && !s.store_has_page_open() {
-                                if s.store_ext.room_visible_since.is_none() {
-                                    s.store_ext.room_visible_since = Some(s.clock_now());
-                                }
-                                s.store_wake();
-                            }
-                            was_loading || was_refreshing || had_error || !same_at
-                        }
-                        Ok(home) => {
-                            s.store_ext.home_error = Some(
-                                home.message
-                                    .filter(|m| !m.is_empty())
-                                    .unwrap_or_else(|| {
-                                        "Exo couldn't reach the store. Try again.".into()
-                                    }),
-                            );
-                            true
-                        }
-                        Err(_) => {
-                            s.store_ext.home_error = Some(
-                                "The store could not be reached. Check your connection and try again."
-                                    .into(),
-                            );
-                            true
-                        }
-                    }
-                });
-            });
-        }
-    }
-
-    pub fn open_store_game(&mut self, app_id: &str) {
-        self.store_load_game_full(app_id);
-    }
-
-    pub fn close_store_game(&mut self) {
-        self.store_close_game_full();
-    }
-
     pub fn set_window_focused(&mut self, focused: bool) {
         let changed = self.chrome.window_focused != focused;
         self.chrome.window_focused = focused;
@@ -4270,7 +3549,7 @@ impl AppState {
                 }
             }
             GamepadAction::Back => {
-                if self.open_game_id.is_some() || self.store_game.is_some() {
+                if self.open_game_id.is_some() {
                     tx.unclipped_flights();
                 }
                 self.dismiss_top_layer_tx(tx);
@@ -4443,9 +3722,6 @@ impl AppState {
             self.chrome.gamepad_paused = false;
             return true;
         }
-        if self.frame_gen_pending_risk.take().is_some() {
-            return true;
-        }
         if !(self.lib.folder_sheet.is_some() && self.is_confirm_armed("folder-sheet-discard"))
             && self.disarm_confirm()
         {
@@ -4487,10 +3763,6 @@ impl AppState {
             self.library_filter_open = false;
             return true;
         }
-        if self.lib.gifts_open {
-            self.lib.gifts_open = false;
-            return true;
-        }
         if let Some(ref crop) = self.lib.folder_cropper {
             if !crop.busy {
                 self.lib.folder_cropper = None;
@@ -4511,10 +3783,6 @@ impl AppState {
         }
         if self.lib.selecting {
             self.exit_select_mode();
-            return true;
-        }
-        if self.pc.part_menu.is_some() {
-            self.pc.part_menu = None;
             return true;
         }
         if self.downloads.open {
@@ -4600,21 +3868,6 @@ impl AppState {
             self.discord.voice_ui.panel = crate::discord_voice_state::VoicePanel::None;
             return true;
         }
-        if self.pc.controller_ui.calibrate_dialog.open {
-            self.close_calibrate_dialog();
-            return true;
-        }
-        if let Some(ref mut ed) = self.pc.controller_ui.profile_editor {
-            if ed.open_choice.take().is_some() {
-                return true;
-            }
-            if ed.game_picker_open {
-                ed.game_picker_open = false;
-                return true;
-            }
-            self.pc.controller_ui.profile_editor = None;
-            return true;
-        }
         if self.media.lightbox.is_open() {
             self.media.lightbox.close();
             return true;
@@ -4648,9 +3901,6 @@ impl AppState {
             self.decline_discord_call(&cid);
             return true;
         }
-        if self.game_page.perf_sheet.take().is_some() {
-            return true;
-        }
         if self.open_game_id.is_some() {
             self.close_game_page();
             return true;
@@ -4674,48 +3924,6 @@ impl AppState {
         if self.room == Room::Library && self.library_all_games {
             self.close_all_games();
             return true;
-        }
-        if self.store_ext.lightbox_index.is_some() {
-            self.store_close_lightbox();
-            return true;
-        }
-        if self.store_has_page_open() {
-            self.close_store_game();
-            return true;
-        }
-        if self.room == Room::Store && self.store_back_one_level() {
-            return true;
-        }
-        if self.room == Room::Devices && self.pc.mouse_panel_open {
-            self.close_mouse_panel();
-            return true;
-        }
-        if self.room == Room::Devices {
-            if self.pc.audio_ui.system_eq_disclosure_open {
-                self.cancel_system_eq_disclosure();
-                return true;
-            }
-            if self.pc.audio_ui.headphone_picker_open {
-                self.pc.audio_ui.headphone_picker_open = false;
-                return true;
-            }
-            if self.pc.audio_ui.open_picker.take().is_some() {
-                return true;
-            }
-            if self.pc.controller_ui.open_choice.take().is_some() {
-                return true;
-            }
-            if self.pc.selected_device_id.is_some() {
-                self.pc.selected_device_id = None;
-                return true;
-            }
-        }
-        if !self.notices.is_empty() {
-            return self.dismiss_newest_notice();
-        }
-        if self.notice.is_some() {
-            self.notice = None;
-            self.notice_last_synced = None;
         }
         false
     }
@@ -4997,7 +4205,6 @@ impl AppState {
     pub fn sync_and_tick_notices(&mut self, now: f64, tx: &mut Tx) -> bool {
         self.clock_secs = now;
         self.enforce_cache_bounds();
-        self.sync_mouse_panel_visibility();
         let mut changed = false;
 
         if !self.room_left_at.is_empty() {
@@ -5110,7 +4317,6 @@ impl AppState {
         self.palette_query.sync_invariants();
         self.load_palette_extras();
         self.sync_chrome_layout();
-        self.sync_mouse_panel_visibility();
         tx.focus("palette-input", false);
     }
 
@@ -5119,16 +4325,14 @@ impl AppState {
         self.palette_needs_focus = false;
         self.palette_index = 0;
         self.sync_chrome_layout();
-        self.sync_mouse_panel_visibility();
     }
 
     pub fn palette_results(&self) -> Vec<PaletteItem> {
         let query = self.palette_query.text.trim().to_lowercase();
         let mut items = Vec::new();
 
-        const PALETTE_ROOMS: [(Room, &[&str]); 8] = [
+        const PALETTE_ROOMS: [(Room, &[&str]); 4] = [
             (Room::Library, &[]),
-            (Room::Store, &[]),
             (
                 Room::Discord,
                 &[
@@ -5136,24 +4340,6 @@ impl AppState {
                 ],
             ),
             (Room::Music, &[]),
-            (Room::Devices, &[]),
-            (
-                Room::ExoAi,
-                &[
-                    "exo ai",
-                    "auto tune",
-                    "specs",
-                    "overclock",
-                    "undervolt",
-                    "autopilot",
-                    "system tuning",
-                    "shaders",
-                    "updates",
-                    "drivers",
-                    "storage",
-                ],
-            ),
-            (Room::Apps, &["uninstall", "programs", "bloat", "startup"]),
             (Room::Settings, &[]),
         ];
 
@@ -5174,240 +4360,6 @@ impl AppState {
         }
 
         if !query.is_empty() {
-            const PC_SECTIONS: [(&str, &str, &str, &[&str]); 13] = [
-                (
-                    "overview",
-                    "This PC",
-                    "PC",
-                    &[
-                        "this pc",
-                        "about",
-                        "specs",
-                        "processor",
-                        "cpu",
-                        "cores",
-                        "graphics card",
-                        "gpu",
-                        "video memory",
-                        "vram",
-                        "memory",
-                        "ram",
-                        "windows version",
-                        "windows update",
-                        "build",
-                        "best settings",
-                    ],
-                ),
-                (
-                    "drivers",
-                    "Updates",
-                    "PC",
-                    &[
-                        "updates",
-                        "update",
-                        "check for updates",
-                        "windows update",
-                        "drivers",
-                        "driver",
-                        "chipset",
-                        "bios",
-                        "firmware",
-                        "runtimes",
-                        "redistributables",
-                        "directx",
-                        "vulkan",
-                    ],
-                ),
-                (
-                    "graphics",
-                    "Graphics",
-                    "PC",
-                    &[
-                        "nvidia",
-                        "radeon",
-                        "intel",
-                        "driver profile",
-                        "g-sync",
-                        "upscalers",
-                        "dlss",
-                        "fsr",
-                        "xess",
-                    ],
-                ),
-                (
-                    "shaders",
-                    "Shaders",
-                    "PC",
-                    &["shaders", "compile", "shader cache"],
-                ),
-                (
-                    "control",
-                    "Control Panel",
-                    "PC",
-                    &[
-                        "control panel",
-                        "nvidia control panel",
-                        "nvcp",
-                        "3d settings",
-                        "adrenalin",
-                        "graphics command center",
-                    ],
-                ),
-                (
-                    "display",
-                    "Display",
-                    "PC",
-                    &[
-                        "screen",
-                        "monitor",
-                        "refresh rate",
-                        "hz",
-                        "hdr",
-                        "color",
-                        "scaling",
-                        "super resolution",
-                        "digital vibrance",
-                    ],
-                ),
-                (
-                    "board",
-                    "Motherboard",
-                    "PC",
-                    &[
-                        "motherboard",
-                        "bios",
-                        "uefi",
-                        "recovery",
-                        "advanced startup",
-                        "secure boot",
-                        "tpm",
-                        "memory integrity",
-                    ],
-                ),
-                (
-                    "network",
-                    "Network",
-                    "PC",
-                    &[
-                        "network",
-                        "internet",
-                        "ethernet",
-                        "wi-fi",
-                        "wifi",
-                        "wireless",
-                        "network adapter",
-                        "ping",
-                        "latency",
-                        "packet loss",
-                        "background scan",
-                    ],
-                ),
-                (
-                    "autopilot",
-                    "Autopilot",
-                    "PC",
-                    &[
-                        "autopilot",
-                        "game optimizer",
-                        "game booster",
-                        "stutter",
-                        "frame times",
-                        "game mode",
-                        "background apps",
-                        "core parking",
-                        "standby list",
-                        "islc",
-                        "dpc latency",
-                        "vram",
-                    ],
-                ),
-                (
-                    "performance",
-                    "Performance",
-                    "PC",
-                    &[
-                        "performance",
-                        "power plan",
-                        "gpu scheduling",
-                        "resizable bar",
-                        "rebar",
-                        "msi mode",
-                        "system tuning",
-                        "hpet",
-                        "page file",
-                        "virtual memory",
-                        "hvci",
-                        "restore point",
-                    ],
-                ),
-                (
-                    "drives",
-                    "Drives",
-                    "PC",
-                    &[
-                        "drives",
-                        "storage",
-                        "ssd",
-                        "nvme",
-                        "hard drive",
-                        "disk",
-                        "disk space",
-                        "smart",
-                        "trim",
-                        "defrag",
-                        "write cache",
-                        "directstorage fast path",
-                    ],
-                ),
-                (
-                    "compress",
-                    "Compress games",
-                    "PC",
-                    &[
-                        "compress",
-                        "compress games",
-                        "compression",
-                        "compactgui",
-                        "compact os",
-                        "free up space",
-                        "save space",
-                        "shrink games",
-                    ],
-                ),
-                (
-                    "apps",
-                    "Apps",
-                    "Apps",
-                    &[
-                        "apps",
-                        "uninstall",
-                        "programs",
-                        "leftovers",
-                        "clean up",
-                        "junk",
-                        "bloatware",
-                        "startup",
-                        "startup apps",
-                        "autostart",
-                        "temp files",
-                    ],
-                ),
-            ];
-            for (sec_id, title, detail, keywords) in PC_SECTIONS {
-                if title.to_lowercase().contains(&query)
-                    || detail.to_lowercase().contains(&query)
-                    || keywords.iter().any(|k| k.contains(&query))
-                {
-                    items.push(PaletteItem {
-                        id: format!("pal-pc-{sec_id}"),
-                        group: "Go to",
-                        title: title.into(),
-                        detail: Some(detail.into()),
-                        target: PaletteTarget::PcSection(sec_id),
-                    });
-                }
-            }
-
             crate::palette::append_settings_pages(&query, &mut items);
         }
 
@@ -5519,24 +4471,6 @@ impl AppState {
             PaletteTarget::SettingsSection(sec) => {
                 self.pc.settings_section = sec;
                 self.switch_room(Room::Settings);
-            }
-            PaletteTarget::PcSection(sec) => {
-                if sec == "apps" {
-                    self.switch_room(Room::Apps);
-                } else {
-                    self.switch_room(Room::ExoAi);
-                    match sec {
-                        "storage" | "drives" | "compress" => {
-                            self.pc.exo_ai_storage_open = true;
-                            self.load_pc_drives();
-                        }
-                        "graphics" => {
-                            self.pc.part_menu = Some(crate::pc_state::PcPartMenu::Graphics)
-                        }
-                        "display" => self.pc.part_menu = Some(crate::pc_state::PcPartMenu::Display),
-                        _ => self.pc.exo_ai_storage_open = false,
-                    }
-                }
             }
             PaletteTarget::OpenGame(id) => self.open_game_page(&id),
             PaletteTarget::AddGame => {
@@ -5801,39 +4735,6 @@ impl AppState {
         );
     }
 
-    pub fn apply_autopilot_live(&mut self, live: Option<AutopilotLive>) {
-        if let Some(ref mut ap) = self.pc.autopilot {
-            ap.live = live;
-        }
-    }
-
-    pub fn apply_autopilot_report(&mut self, ev: AutopilotReportEvent) {
-        if !ev.title.is_empty() {
-            self.notice = Some(format!("Autopilot report saved for {}.", ev.title));
-        }
-        if self.room == Room::ExoAi {
-            self.load_pc_exo_ai();
-        }
-    }
-
-    pub fn apply_shaders_changed(&mut self) {
-        if self.room == Room::ExoAi {
-            self.load_pc_exo_ai();
-        }
-        self.on_game_shaders_changed();
-    }
-
-    pub fn apply_store_changed(&mut self, ev: StoreChangedEvent) {
-        if ev.what == "wishlist" {
-            self.load_store_wishlist();
-        } else if ev.what == "home"
-            && (self.room == Room::Store || self.store_home.is_some())
-            && !self.store_loading
-        {
-            self.load_store_home(false);
-        }
-    }
-
     #[cfg(windows)]
     pub fn bootstrap_rpc(rpc: Arc<RpcClient>, handle: rune::AppHandle<AppState>) {
         let rpc_for_media = Arc::clone(&rpc);
@@ -5853,9 +4754,7 @@ impl AppState {
                     s.apply_bootstrap(boot);
                     s.warm_discord();
                     s.load_capture_status();
-                    s.warm_store_on_startup();
                     s.wp4_warm_startup();
-                    s.check_system_eq_health_on_launch();
                 });
             }
             Err(e) => {
@@ -5974,38 +4873,6 @@ fn demo_games() -> Vec<Game> {
         .collect()
 }
 
-fn demo_store_home() -> StoreHome {
-    let tile = |app_id: &str, name: &str, price: &str, discount: i32| StoreTile {
-        app_id: app_id.into(),
-        name: name.into(),
-        price_text: Some(price.into()),
-        discount,
-        art: Some(StoreArt::default()),
-        ..Default::default()
-    };
-    StoreHome {
-        ok: true,
-        at: None,
-        message: None,
-        hero: vec![
-            tile("1091500", "Cyberpunk 2077: Ultimate Edition", "$35.99", 40),
-            tile("1245620", "Elden Ring: Shadow of the Erdtree", "$47.99", 20),
-        ],
-        shelves: vec![StoreShelf {
-            id: "deals".into(),
-            title: "Top deals".into(),
-            items: vec![
-                tile("1145350", "Hades II", "$23.99", 20),
-                tile("1086940", "Baldur's Gate 3", "$47.99", 20),
-                tile("553850", "Helldivers 2", "$31.99", 20),
-                tile("367520", "Hollow Knight", "$7.49", 50),
-                tile("782330", "DOOM Eternal", "$9.99", 75),
-                tile("1817070", "Marvel's Spider-Man Remastered", "$29.99", 50),
-            ],
-        }],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6048,7 +4915,7 @@ mod tests {
                 ..Default::default()
             },
             settings: LauncherSettings {
-                fps_counter: true,
+                achievement_banners: true,
                 ..Default::default()
             },
             library: LibraryPayload {
@@ -6078,7 +4945,7 @@ mod tests {
 
         s.apply_bootstrap(boot);
         assert_eq!(s.games.len(), 1);
-        assert!(s.settings.fps_counter);
+        assert!(s.settings.achievement_banners);
         assert_eq!(
             s.media.playback.as_ref().map(|p| p.title.as_str()),
             Some("Still Alive")
@@ -6847,7 +5714,7 @@ mod library_sort_and_confirm_tests {
         s.clock_secs = 1.0;
         s.whats_new.auto_shown = true;
         s.lib.last_rescan_secs = 10_000.0;
-        s.switch_room(Room::Apps);
+        s.switch_room(Room::Music);
         assert!(s.room_left_at.contains_key(&CacheRoom::Library));
 
         let mut rt = rune::Runtime::new(
@@ -6860,13 +5727,8 @@ mod library_sort_and_confirm_tests {
             st.clock_secs = now;
             let mut changed = st.sync_and_tick_notices(now, tx);
             changed |= st.tick_library_with_tx(now, Some(tx));
-            changed |= st.store_tick_with_tx(now, Some(tx));
             changed |= st.wp4_tick_with_tx(now, Some(tx));
             changed |= st.music_tick_with_tx(now, Some(tx));
-            changed |= st.tick_power_guard_with_tx(now, Some(tx));
-            changed |= st.tick_hw_sensors_with_tx(now, Some(tx));
-            st.tick_audio_eq_polling_with_tx(now, Some(tx));
-            st.tick_controller_watch_with_tx(now, Some(tx));
             changed |= st.tick_discord_typing(now, tx);
             changed
         });
@@ -6901,18 +5763,6 @@ mod library_sort_and_confirm_tests {
             rt.wake_deadline()
         };
 
-        let mut s_store = AppState::default();
-        s_store.room = Room::Store;
-        s_store.store_ext.wishlist_checked_until = now + 3.0;
-        assert!(
-            check_wake(
-                s_store,
-                |st, t, tx| st.store_tick_with_tx(t, Some(tx)),
-                now + 1.0
-            )
-            .is_some_and(|d| (d - (now + 3.0)).abs() < 0.01)
-        );
-
         let mut s_wp4 = AppState::default();
         s_wp4.wp4.highlight_row = Some(("test-row", now + 3.0));
         assert!(
@@ -6926,30 +5776,6 @@ mod library_sort_and_confirm_tests {
         assert!(
             check_wake(s_music, |st, t, tx| st.music_tick_with_tx(t, Some(tx)), now)
                 .is_some_and(|d| d > now)
-        );
-
-        let mut s_pg = AppState::default();
-        s_pg.room = Room::ExoAi;
-        s_pg.pc.power_guard_ui.last_poll_at = now;
-        assert!(
-            check_wake(
-                s_pg,
-                |st, t, tx| st.tick_power_guard_with_tx(t, Some(tx)),
-                now + 0.1
-            )
-            .is_some_and(|d| d > now + 0.1)
-        );
-
-        let mut s_hw = AppState::default();
-        s_hw.room = Room::ExoAi;
-        s_hw.pc.hw_sensors_ui.last_poll_at = now;
-        assert!(
-            check_wake(
-                s_hw,
-                |st, t, tx| st.tick_hw_sensors_with_tx(t, Some(tx)),
-                now + 0.2
-            )
-            .is_some_and(|d| d > now + 0.2)
         );
     }
 
@@ -6977,45 +5803,6 @@ mod library_sort_and_confirm_tests {
         assert!(rt_island.wake_deadline().is_some_and(|d| d >= 1.0));
         rt_island.frame(0.20);
         assert_eq!(rune::commit_generation() - before_island, 1);
-
-        let mut s_store = AppState::with_demo_games();
-        s_store.room = Room::Store;
-        s_store.store_home = Some(exo_rpc::StoreHome {
-            ok: true,
-            hero: vec![
-                exo_rpc::StoreTile {
-                    app_id: "10".into(),
-                    name: "Alpha".into(),
-                    ..Default::default()
-                },
-                exo_rpc::StoreTile {
-                    app_id: "20".into(),
-                    name: "Beta".into(),
-                    ..Default::default()
-                },
-            ],
-            ..Default::default()
-        });
-        s_store.store_ext.room_visible_since = Some(0.0);
-        let mut rt_store = rune::Runtime::new(
-            s_store,
-            crate::shell::view,
-            (1280.0, 800.0),
-            rune::Env::new(true, 1.0),
-        );
-        rt_store.check_live_only(false);
-        rt_store.poll = Some(|st, now, tx| st.store_tick_with_tx(now, Some(tx)));
-        rt_store.frame(0.0);
-        rt_store.settle_all();
-        rt_store.frame(0.016);
-        let before_store = rune::commit_generation();
-        for _ in 0..30 {
-            rt_store.frame(0.1);
-        }
-        assert_eq!(rune::commit_generation() - before_store, 0);
-        rt_store.frame(30.0);
-        assert_eq!(rt_store.state.store_hero_index, 0);
-        assert_eq!(rune::commit_generation() - before_store, 0);
     }
 
     #[test]
@@ -7180,7 +5967,7 @@ mod library_sort_and_confirm_tests {
         s.images.borrow_mut().insert(
             "store-1".into(),
             Some(store_img),
-            CacheRoom::Store,
+            CacheRoom::Music,
             64.0,
             2.0,
         );
@@ -7254,10 +6041,6 @@ mod library_sort_and_confirm_tests {
     #[test]
     fn m2_m4_web_host_input_zero_commits_and_controller_jitter_coalesced() {
         let mut s = AppState::with_demo_games();
-        s.web_host.active = Some(crate::web_host::WebSurfaceKind::StorePage {
-            url: "https://store.steampowered.com".into(),
-            title: "Steam".into(),
-        });
         let mut rt = rune::Runtime::new(
             s,
             crate::shell::view,
@@ -7287,35 +6070,6 @@ mod library_sort_and_confirm_tests {
         rt.frame(0.016);
         assert_eq!(rune::commit_generation() - before, 0);
         assert!(rt.live_only_events() >= skips_before + 18);
-
-        let mut s_ctrl = AppState::with_demo_games();
-        s_ctrl.room = Room::Devices;
-        s_ctrl.pc.controller_ui.watching_id = Some("pad-1".into());
-        let mk_ev = |lx: u8, extras: u32| exo_rpc::ControllerStateEvent {
-            id: "pad-1".into(),
-            lx,
-            ly: 128,
-            rx: 128,
-            ry: 128,
-            l2: 0,
-            r2: 0,
-            profile: None,
-            stop_l: None,
-            stop_r: None,
-            battery: Some(90),
-            charging: false,
-            extras,
-        };
-        assert!(s_ctrl.apply_host_event(HostEvent::ControllerState(mk_ev(128, 0))));
-        let mut jitter_commits = 0usize;
-        for i in 0..20u8 {
-            let lx = if i % 2 == 0 { 129 } else { 128 };
-            if s_ctrl.apply_host_event(HostEvent::ControllerState(mk_ev(lx, 0))) {
-                jitter_commits += 1;
-            }
-        }
-        assert_eq!(jitter_commits, 0);
-        assert!(s_ctrl.apply_host_event(HostEvent::ControllerState(mk_ev(128, 1))));
     }
 
     #[test]
@@ -7360,10 +6114,6 @@ mod library_sort_and_confirm_tests {
                 .person_cache
                 .insert(("g1".into(), format!("u{i}")), json!({}));
         }
-        for i in 0..300 {
-            s.pc.app_icons
-                .insert(format!("app{i}"), "data:image/png;base64,AA==".into());
-        }
         s.discord.active_channel_id = Some("ch-keep".into());
         for c in 0..20 {
             let cid = if c == 0 {
@@ -7388,7 +6138,6 @@ mod library_sort_and_confirm_tests {
         assert!(s.media.music_match_cache.len() <= MAX_MUSIC_MATCH_CACHE);
         assert!(s.discord.chat.dm_profile_cache.len() <= MAX_DM_PROFILE_CACHE);
         assert!(s.discord.admin.person_cache.len() <= MAX_PERSON_CACHE);
-        assert!(s.pc.app_icons.len() <= MAX_APP_ICONS_ENTRIES);
         assert!(s.discord.chat.messages_by_channel.len() <= MAX_DISCORD_CHANNELS_CACHED);
         assert!(s.discord.chat.messages_by_channel.contains_key("ch-keep"));
         let kept = &s.discord.chat.messages_by_channel["ch-keep"];
@@ -7490,49 +6239,6 @@ mod library_sort_and_confirm_tests {
 
         assert!(s.dismiss_top_layer_tx(&mut tx));
         assert!(s.discord.voice_ui.ringing_channel_id.is_none());
-
-        s.room = Room::Devices;
-        s.pc.selected_device_id = Some("dev:audio".into());
-        s.pc.audio_ui.headphone_picker_open = true;
-        s.pc.audio_ui.open_picker = Some("audio-fmt-out".into());
-        s.pc.controller_ui.open_choice = Some("vibration".into());
-        s.open_profile_editor(None);
-        if let Some(ref mut ed) = s.pc.controller_ui.profile_editor {
-            ed.game_picker_open = true;
-            ed.open_choice = Some("light".into());
-        }
-
-        assert!(s.dismiss_top_layer_tx(&mut tx));
-        assert!(
-            s.pc.controller_ui
-                .profile_editor
-                .as_ref()
-                .is_some_and(|e| e.open_choice.is_none() && e.game_picker_open)
-        );
-        assert!(s.dismiss_top_layer_tx(&mut tx));
-        assert!(
-            s.pc.controller_ui
-                .profile_editor
-                .as_ref()
-                .is_some_and(|e| !e.game_picker_open)
-        );
-        assert!(s.dismiss_top_layer_tx(&mut tx));
-        assert!(s.pc.controller_ui.profile_editor.is_none());
-
-        assert!(s.dismiss_top_layer_tx(&mut tx));
-        assert!(!s.pc.audio_ui.headphone_picker_open);
-        assert!(s.pc.selected_device_id.is_some());
-
-        assert!(s.dismiss_top_layer_tx(&mut tx));
-        assert!(s.pc.audio_ui.open_picker.is_none());
-        assert!(s.pc.selected_device_id.is_some());
-
-        assert!(s.dismiss_top_layer_tx(&mut tx));
-        assert!(s.pc.controller_ui.open_choice.is_none());
-        assert!(s.pc.selected_device_id.is_some());
-
-        assert!(s.dismiss_top_layer_tx(&mut tx));
-        assert!(s.pc.selected_device_id.is_none());
 
         s.switch_room_without_history(Room::Discord);
         s.discord.settings_ext.mic_test_active = true;
@@ -8113,8 +6819,7 @@ mod library_sort_and_confirm_tests {
     fn all_main_rooms_reach_idle_with_failing_and_undecodable_images() {
         use exo_rpc::{
             DiscordDm, DiscordFriend, DiscordShopCatalog, DiscordShopCategory, DiscordShopItem,
-            DiscordShopProduct, MusicPlayback, PlayerCard, PlayerSection, StoreArt, StoreHome,
-            StoreShelf, StoreTile,
+            DiscordShopProduct, MusicPlayback, PlayerCard, PlayerSection,
         };
         use std::sync::Mutex;
 
@@ -8221,33 +6926,6 @@ mod library_sort_and_confirm_tests {
                 g.cover_url = Some(make_url("lib_cov", i));
                 g.hero_url = Some(make_url("lib_hero", i));
             }
-        });
-
-        run_room("store", &|s| {
-            s.room = Room::Store;
-            let tiles: Vec<StoreTile> = (0..18usize)
-                .map(|i| StoreTile {
-                    app_id: format!("app-{i}"),
-                    name: format!("Store Game {i}"),
-                    art: Some(StoreArt {
-                        poster: Some(make_url("st_post", i)),
-                        header: Some(make_url("st_hdr", i)),
-                        hero: Some(make_url("st_hero", i)),
-                        capsule: Some(make_url("st_cap", i)),
-                    }),
-                    ..Default::default()
-                })
-                .collect();
-            s.store_home = Some(StoreHome {
-                ok: true,
-                hero: tiles[..3].to_vec(),
-                shelves: vec![StoreShelf {
-                    id: "shelf-1".into(),
-                    title: "Featured".into(),
-                    items: tiles,
-                }],
-                ..Default::default()
-            });
         });
 
         run_room("music", &|s| {

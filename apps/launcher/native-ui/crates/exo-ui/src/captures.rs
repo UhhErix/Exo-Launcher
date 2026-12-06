@@ -2768,7 +2768,7 @@ fn capture_select_row(s: &AppState, spec: CaptureSelect, disabled: bool) -> El {
 }
 
 pub(crate) fn settings_menu_layers(s: &AppState) -> Vec<El> {
-    if s.pc.settings_section.tab() != crate::pc_state::SettingsSection::InGame {
+    if s.pc.settings_section.tab() != crate::settings_state::SettingsSection::InGame {
         return Vec::new();
     }
     let Some(row_key) = s.media.captures_ui.settings_open_choice.clone() else {
@@ -4526,7 +4526,7 @@ mod tests {
         let mut s = AppState::with_demo_games();
         s.settings.reduce_motion = true;
         s.switch_room(crate::state::Room::Settings);
-        s.pc.settings_section = crate::pc_state::SettingsSection::InGame;
+        s.pc.settings_section = crate::settings_state::SettingsSection::InGame;
         assert!(!s.media.captures_open);
 
         let mut rt = rune::Runtime::new(
@@ -4685,7 +4685,7 @@ mod tests {
         img.save(&thumb_path).expect("write temp png");
 
         let mut s = AppState::with_demo_games();
-        s.room = crate::state::Room::Store;
+        s.room = crate::state::Room::Library;
         s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
         s.art_base.captures_dir = Some(dir.to_string_lossy().to_string());
         s.media.captures_open = true;

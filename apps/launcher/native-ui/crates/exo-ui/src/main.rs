@@ -3,10 +3,6 @@
 mod boot;
 mod captures;
 mod clients_gate;
-mod devices_audio;
-mod devices_controller;
-mod devices_mouse;
-mod devices_stage;
 mod discord;
 mod discord_admin;
 mod discord_chat;
@@ -22,22 +18,16 @@ mod discord_voice_state;
 mod downloads;
 mod events;
 mod folders;
-mod frame_gen_row;
 mod game_actions;
 mod game_page;
-mod game_perf;
 mod game_props;
 mod gamepad;
-mod gifts;
 #[cfg(test)]
 mod glass_proof;
-mod gpu_tuning;
 #[cfg(test)]
 mod historical_bug_proptests;
 #[cfg(all(test, windows))]
 mod host_recorder;
-mod hud_overlay;
-mod hw_sensors;
 mod image_cache;
 mod island;
 mod key_modal;
@@ -49,25 +39,9 @@ mod menus;
 mod music;
 mod music_pages;
 mod music_sound;
-mod native_autopilot;
 mod native_media;
 mod notice;
-#[cfg(test)]
-mod overlay_order_tests;
 mod palette;
-mod pc;
-mod pc_actions;
-mod pc_ai;
-mod pc_apps;
-mod pc_devices;
-mod pc_hdr;
-mod pc_menus;
-mod pc_state;
-mod pc_storage;
-mod pc_wp9_actions;
-#[cfg(test)]
-mod perf_bench;
-mod power_guard;
 mod report;
 mod select_bar;
 mod settings;
@@ -85,15 +59,9 @@ mod settings_stage_proof;
 mod settings_state;
 mod settings_stores;
 mod setup;
-mod setup_runtimes;
-mod shaders_board;
 mod shell;
 mod snip_editor;
 mod state;
-mod store;
-mod store_engine;
-mod store_media;
-mod store_page;
 mod video_decoder;
 mod web_host;
 mod whats_new;
@@ -108,9 +76,6 @@ struct CliArgs {
     pipe: Option<String>,
     parity_probe: Option<String>,
     probe_points: Option<String>,
-    native_autopilot: bool,
-    present_hud: Option<String>,
-    present_hud_secs: Option<u64>,
     bench_web_lifecycle: Option<String>,
     passthrough: Vec<String>,
 }
@@ -119,9 +84,6 @@ fn split_cli_args() -> CliArgs {
     let mut pipe = None;
     let mut parity_probe = None;
     let mut probe_points = None;
-    let mut native_autopilot = false;
-    let mut present_hud = None;
-    let mut present_hud_secs = None;
     let mut bench_web_lifecycle = None;
     let mut passthrough = Vec::new();
     let mut iter = std::env::args();
@@ -141,14 +103,6 @@ fn split_cli_args() -> CliArgs {
             probe_points = iter.next();
         } else if let Some(path) = arg.strip_prefix("--probe-points=") {
             probe_points = Some(path.to_string());
-        } else if arg == "--native-autopilot" {
-            native_autopilot = true;
-        } else if arg == "--present-hud" {
-            present_hud = iter.next();
-        } else if let Some(name) = arg.strip_prefix("--present-hud=") {
-            present_hud = Some(name.to_string());
-        } else if arg == "--present-hud-secs" {
-            present_hud_secs = iter.next().and_then(|v| v.parse().ok());
         } else if arg == "--bench-web-lifecycle" {
             bench_web_lifecycle = iter.next();
         } else if let Some(path) = arg.strip_prefix("--bench-web-lifecycle=") {
@@ -161,9 +115,6 @@ fn split_cli_args() -> CliArgs {
         pipe,
         parity_probe,
         probe_points,
-        native_autopilot,
-        present_hud,
-        present_hud_secs,
         bench_web_lifecycle,
         passthrough,
     }
@@ -297,7 +248,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let modal_open = s.palette_open || s.key_modal_open || s.downloads.open;
     if !modal_open && !ev.mods.alt && !ev.mods.shift {
-        for (idx, ch) in ['1', '2', '3', '4', '5', '6', '7'].into_iter().enumerate() {
+        for (idx, ch) in ['1', '2', '3'].into_iter().enumerate() {
             if ev.is_command(ch) {
                 tx.instant();
                 s.switch_room(state::Room::NAV_TABS[idx]);
@@ -310,10 +261,6 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             state::Room::Library => {
                 s.library_search_open = true;
                 tx.focus("library-search-input", false);
-                return true;
-            }
-            state::Room::Store => {
-                tx.focus("store-search-input", false);
                 return true;
             }
             state::Room::Discord => {
@@ -354,10 +301,6 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             Key::Left => {
                 if s.open_game_id.is_some() {
                     s.close_game_page();
-                    return true;
-                }
-                if s.store_game.is_some() {
-                    s.close_store_game();
                     return true;
                 }
                 return s.navigate_history(-1);
@@ -470,15 +413,9 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let intro = s.tick_boot_intro(now, tx);
     let art = s.tick_art(now, tx);
     s.tick_memory_sweep(now);
-    s.tick_audio_eq_polling_with_tx(now, Some(tx));
-    s.tick_controller_watch_with_tx(now, Some(tx));
-    let store = s.store_tick_with_tx(now, Some(tx));
     let wp4 = s.wp4_tick_with_tx(now, Some(tx));
     let hb = s.tick_shell_heartbeat(now, tx);
     let music = s.music_tick_with_tx(now, Some(tx));
-    let pg = s.tick_power_guard_with_tx(now, Some(tx));
-    let hw = s.tick_hw_sensors_with_tx(now, Some(tx));
-    let shaders = s.tick_shaders(now, tx);
     let typing = s.tick_discord_typing(now, tx);
     let web = s.poll_web_host();
     let bench = s.tick_web_lifecycle_bench(now, tx);
@@ -490,13 +427,9 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         || deck_hover
         || intro
         || art
-        || store
         || wp4
         || hb
         || music
-        || pg
-        || hw
-        || shaders
         || typing
         || web
         || bench
@@ -512,41 +445,6 @@ fn settle_setup_host(client: &exo_rpc::RpcClient, state: &mut AppState) {
     ) {
         state.pc.account = acct;
     }
-    if let Ok(about) = client.call_blocking::<_, exo_rpc::SystemAbout>(
-        exo_rpc::METHOD_SYSTEM_ABOUT,
-        &serde_json::json!({}),
-        timeout,
-    ) {
-        state.pc.system_about = Some(about);
-    }
-    if let Ok(drv) = client.call_blocking::<_, exo_rpc::DrivesReply>(
-        exo_rpc::METHOD_SYSTEM_DRIVES,
-        &serde_json::json!({ "space": false }),
-        timeout,
-    ) {
-        state.pc.drives = Some(drv);
-    }
-    if let Ok(t) = client.call_blocking::<_, exo_rpc::SystemTuningState>(
-        exo_rpc::METHOD_SYSTEM_TUNING,
-        &serde_json::json!({}),
-        timeout,
-    ) {
-        state.pc.tuning = Some(t);
-    }
-    if let Ok(hdr) = client.call_blocking::<_, exo_rpc::HdrState>(
-        exo_rpc::METHOD_HDR_STATE,
-        &serde_json::json!({}),
-        timeout,
-    ) {
-        state.pc.hdr = Some(hdr);
-    }
-    if let Ok(ai) = client.call_blocking::<_, exo_rpc::ExoAiState>(
-        exo_rpc::METHOD_EXO_AI_STATE,
-        &serde_json::json!({}),
-        timeout,
-    ) {
-        state.pc.exo_ai = Some(ai);
-    }
     if let Ok(backup) = client.call_blocking::<_, exo_rpc::BackupStatus>(
         exo_rpc::METHOD_BACKUP_STATUS,
         &serde_json::json!({}),
@@ -560,13 +458,6 @@ fn settle_setup_host(client: &exo_rpc::RpcClient, state: &mut AppState) {
         timeout,
     ) {
         state.pc.clients = Some(clients);
-    }
-    if let Ok(gp) =
-        client.call_blocking::<_, serde_json::Value>("gpu.profile", &serde_json::json!({}), timeout)
-    {
-        let (gpu_name, screen) = pc_actions::parse_gpu_profile_fields(&gp);
-        state.pc.gpu_short_name = gpu_name;
-        state.pc.screen_label = screen;
     }
 }
 
@@ -756,158 +647,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
         settle_setup_host(&client, &mut state);
     }
     match scene {
-        Some(sc) if sc.starts_with("store") => {
-            if let Ok(home) = client.call_blocking::<_, exo_rpc::StoreHome>(
-                exo_rpc::METHOD_STORE_HOME,
-                &serde_json::json!({}),
-                Duration::from_secs(10),
-            ) && home.ok
-            {
-                let mut urls = Vec::new();
-                for (i, h) in home.hero.iter().take(6).enumerate() {
-                    if let Some(a) = h.art.as_ref() {
-                        if i == 0
-                            && let Some(u) = a.best_hero()
-                        {
-                            urls.push(u.to_string());
-                        }
-                        if let Some(u) = a
-                            .capsule
-                            .as_deref()
-                            .or(a.header.as_deref())
-                            .or_else(|| a.best_hero())
-                        {
-                            urls.push(u.to_string());
-                        }
-                    }
-                }
-                for shelf in home.shelves.iter().take(2) {
-                    for tile in shelf.items.iter().take(12) {
-                        if let Some(u) = tile.art.as_ref().and_then(|a| a.best_poster()) {
-                            urls.push(u.to_string());
-                        }
-                    }
-                }
-                if let Some(ref cache_dir) = state.remote_cache_dir {
-                    for url in urls {
-                        let _ = exo_rpc::remote_art::fetch_cached_image(&url, cache_dir);
-                    }
-                    if let Some(first_hero) = home.hero.first() {
-                        let logo = exo_rpc::StoreArt::steam_url(&first_hero.app_id, "logo");
-                        let _ = exo_rpc::remote_art::fetch_cached_image(&logo, cache_dir);
-                    }
-                }
-                state.store_ensure_shelf_slots(home.shelves.len());
-                state.store_home = Some(home);
-            }
-            if let Ok(wish) = client.call_blocking::<_, exo_rpc::StoreWishlistReply>(
-                exo_rpc::METHOD_STORE_WISHLIST,
-                &serde_json::json!({ "action": "get" }),
-                Duration::from_secs(10),
-            ) && wish.message.is_none()
-            {
-                if let Some(ref cache_dir) = state.remote_cache_dir {
-                    for tile in wish.items.iter().take(12) {
-                        let url = tile
-                            .art
-                            .as_ref()
-                            .and_then(|a| a.best_poster())
-                            .map(ToString::to_string)
-                            .unwrap_or_else(|| {
-                                exo_rpc::StoreArt::steam_url(&tile.app_id, "poster")
-                            });
-                        let _ = exo_rpc::remote_art::fetch_cached_image(&url, cache_dir);
-                    }
-                }
-                state.store_ext.wishlist = wish.items;
-                state.store_ext.wishlist_loaded = true;
-            }
-            if sc == "store-search"
-                && let Ok(reply) = client.call_blocking::<_, exo_rpc::StoreSearchReply>(
-                    exo_rpc::METHOD_STORE_SEARCH,
-                    &serde_json::json!({ "query": "elden", "typed": true }),
-                    Duration::from_secs(10),
-                )
-                && reply.ok
-            {
-                if let Some(ref cache_dir) = state.remote_cache_dir {
-                    for tile in reply.items.iter().take(12) {
-                        let url = tile
-                            .art
-                            .as_ref()
-                            .and_then(|a| a.best_poster())
-                            .map(ToString::to_string)
-                            .unwrap_or_else(|| {
-                                exo_rpc::StoreArt::steam_url(&tile.app_id, "poster")
-                            });
-                        let _ = exo_rpc::remote_art::fetch_cached_image(&url, cache_dir);
-                    }
-                }
-                state.store_search_results = Some(reply.items);
-                state.store_ext.search_query_sent = "elden".into();
-            }
-            if sc == "store-game" || sc == "store-lightbox" {
-                let seed_tile = state
-                    .store_home
-                    .as_ref()
-                    .and_then(|h| h.hero.first().cloned());
-                let app_id = seed_tile
-                    .as_ref()
-                    .map(|t| t.app_id.clone())
-                    .unwrap_or_else(|| "1091500".into());
-                state.store_ext.seed = seed_tile;
-                if let Ok(g) = client.call_blocking::<_, exo_rpc::StoreGame>(
-                    exo_rpc::METHOD_STORE_GAME,
-                    &serde_json::json!({ "appId": app_id }),
-                    Duration::from_secs(10),
-                ) && g.ok
-                {
-                    if let Some(ref cache_dir) = state.remote_cache_dir {
-                        let logo = exo_rpc::StoreArt::steam_url(&g.app_id, "logo");
-                        let _ = exo_rpc::remote_art::fetch_cached_image(&logo, cache_dir);
-                        if let Some(ref a) = g.art
-                            && let Some(u) = a.best_hero()
-                        {
-                            let _ = exo_rpc::remote_art::fetch_cached_image(u, cache_dir);
-                        }
-                        if let Some(ref hdr) = g.header {
-                            let _ = exo_rpc::remote_art::fetch_cached_image(hdr, cache_dir);
-                        }
-                        for m in g.media.iter().take(4) {
-                            let _ = exo_rpc::remote_art::fetch_cached_image(&m.thumb, cache_dir);
-                        }
-                        for (i, shot) in g.screenshots.iter().take(8).enumerate() {
-                            if i == 0 {
-                                let _ = exo_rpc::remote_art::fetch_cached_image(shot, cache_dir);
-                            }
-                            let small = store_media::thumb_of_screenshot(shot);
-                            let _ = exo_rpc::remote_art::fetch_cached_image(&small, cache_dir);
-                        }
-                    }
-                    state.store_game = Some(g);
-                    state.store_sync_trailer_for_game();
-                    if sc == "store-lightbox" {
-                        state.store_open_lightbox(0);
-                    }
-                }
-                if let Ok(offers) = client.call_blocking::<_, exo_rpc::StoreOtherOffers>(
-                    exo_rpc::METHOD_STORE_GAME_OFFERS,
-                    &serde_json::json!({ "appId": app_id }),
-                    Duration::from_secs(10),
-                ) && offers.ok
-                {
-                    state.store_offers = Some(offers);
-                }
-                if let Ok(rev) = client.call_blocking::<_, exo_rpc::StoreRecentReviews>(
-                    exo_rpc::METHOD_STORE_GAME_REVIEWS,
-                    &serde_json::json!({ "appId": app_id }),
-                    Duration::from_secs(10),
-                ) && rev.ok
-                {
-                    state.store_ext.recent_reviews = Some(rev);
-                }
-            }
-        }
         Some(sc) if sc == "game" || sc.starts_with("game-") => {
             if let Ok(set) = client.call_blocking::<_, exo_rpc::LauncherSettings>(
                 exo_rpc::METHOD_SETTINGS_GET,
@@ -956,79 +695,13 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                     state.props_launch_opts.sync_invariants();
                     state.game_props = Some(props);
                 }
-                if let Ok(hdr) = client.call_blocking::<_, exo_rpc::HdrState>(
-                    exo_rpc::METHOD_HDR_STATE,
-                    &serde_json::json!({}),
-                    Duration::from_secs(5),
-                ) {
-                    state.pc.hdr = Some(hdr);
-                }
-                if let Ok(dlss) = client.call_blocking::<_, exo_rpc::DlssStatus>(
-                    exo_rpc::METHOD_DLSS_STATUS,
-                    &serde_json::json!({ "id": gid }),
-                    Duration::from_secs(8),
-                ) {
-                    state.game_page.dlss_loading = false;
-                    state.game_page.dlss = Some(dlss);
-                }
-                if let Ok(fg) = client.call_blocking::<_, exo_rpc::FrameGenMod>(
-                    exo_rpc::METHOD_DLSS_FRAME_GEN,
-                    &serde_json::json!({ "id": gid }),
-                    Duration::from_secs(6),
-                ) {
-                    state.game_page.frame_gen = Some(fg);
-                }
-                if let Ok(fg) = client.call_blocking::<_, exo_rpc::GameFrameGen>(
-                    exo_rpc::METHOD_GAME_FRAME_GEN,
-                    &serde_json::json!({ "id": gid }),
-                    Duration::from_secs(6),
-                ) {
-                    state.game_frame_gen = Some(fg);
-                }
                 if let Ok(gs) = client.call_blocking::<_, exo_rpc::GameSettingsState>(
                     exo_rpc::METHOD_GAME_SETTINGS,
                     &serde_json::json!({ "id": gid }),
                     Duration::from_secs(6),
-                ) {
-                    if let Some(ref wm) = gs.window_mode {
-                        state.game_display_mode = wm.clone();
-                    }
-                    state.game_page.settings = Some(gs);
-                }
-                if let Ok(ks) = client.call_blocking::<_, exo_rpc::KeepStatus>(
-                    exo_rpc::METHOD_KEEP_STATUS,
-                    &serde_json::json!({}),
-                    Duration::from_secs(5),
-                ) {
-                    state.game_page.keep_status = Some(ks);
-                }
-                if let Ok(sh) = client.call_blocking::<_, exo_rpc::ShaderStatus>(
-                    exo_rpc::METHOD_SHADERS_STATUS,
-                    &serde_json::json!({ "id": gid }),
-                    Duration::from_secs(5),
-                ) {
-                    state.game_page.shaders = Some(sh);
-                }
-                if let Ok(hg) = client.call_blocking::<_, exo_rpc::HdrGame>(
-                    exo_rpc::METHOD_HDR_GAME,
-                    &serde_json::json!({ "id": gid }),
-                    Duration::from_secs(5),
-                ) {
-                    state.game_page.hdr_game = Some(hg);
-                }
-                if let Ok(gg) = client.call_blocking::<_, exo_rpc::GpuGame>(
-                    exo_rpc::METHOD_GPU_GAME,
-                    &serde_json::json!({ "id": gid }),
-                    Duration::from_secs(5),
-                ) {
-                    state.game_page.gpu_game = Some(gg);
-                }
-                if let Ok(comp) = client.call_blocking::<_, exo_rpc::CompressStateReply>(
-                    exo_rpc::METHOD_COMPRESS_STATE,
-                    &serde_json::json!({ "id": gid, "estimate": false }),
-                    Duration::from_secs(5),
-                ) {
-                    state.game_page.compress = comp.compress;
+                ) && let Some(ref wm) = gs.window_mode
+                {
+                    state.game_display_mode = wm.clone();
                 }
                 if let Ok(prog) = client.call_blocking::<_, exo_rpc::InstallProgress>(
                     exo_rpc::METHOD_GAME_PROGRESS,
@@ -1092,20 +765,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
             ) {
                 state.pc.account = acct;
             }
-            if let Ok(hdr) = client.call_blocking::<_, exo_rpc::HdrState>(
-                exo_rpc::METHOD_HDR_STATE,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                state.pc.hdr = Some(hdr);
-            }
-            if let Ok(about) = client.call_blocking::<_, exo_rpc::SystemAbout>(
-                exo_rpc::METHOD_SYSTEM_ABOUT,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                state.pc.system_about = Some(about);
-            }
             if let Ok(status) = client.call_blocking::<_, exo_rpc::BackupStatus>(
                 exo_rpc::METHOD_BACKUP_STATUS,
                 &serde_json::json!({}),
@@ -1139,13 +798,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
             ) {
                 state.wp4.steam_account = Some(steam);
             }
-            if let Ok(sh) = client.call_blocking::<_, exo_rpc::ShadersAddonStatus>(
-                exo_rpc::METHOD_SHADERS_ADDON,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                state.wp4.shaders_present = sh.present;
-            }
             if let Ok(ov) = client.call_blocking::<_, exo_rpc::ExoAccountOverview>(
                 exo_rpc::METHOD_EXO_ACCOUNT_OVERVIEW,
                 &serde_json::json!({}),
@@ -1160,13 +812,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
             ) {
                 state.wp4.web_prefs = Some(wp.clone());
                 state.pc.web_preferences = Some(wp);
-            }
-            if let Ok(fps) = client.call_blocking::<_, exo_rpc::FpsCounterReply>(
-                exo_rpc::METHOD_FPS_COUNTER,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                state.pc.fps_counter_state = Some(fps);
             }
             if let Ok(val) = client.call_blocking::<_, serde_json::Value>(
                 exo_rpc::METHOD_APP_CHECK_UPDATE,
@@ -1193,602 +838,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                 .is_empty()
             {
                 state.wp4.riot_editing = true;
-            }
-        }
-        Some(sc) if sc == "pc" || sc.starts_with("pc-menu-") => {
-            if let Ok(ai) = client.call_blocking::<_, exo_rpc::ExoAiState>(
-                exo_rpc::METHOD_EXO_AI_STATE,
-                &serde_json::json!({}),
-                Duration::from_secs(6),
-            ) {
-                state.pc.exo_ai = Some(ai);
-            }
-            if let Ok(tune) = client.call_blocking::<_, exo_rpc::AutoTuneState>(
-                exo_rpc::METHOD_SYSTEM_TUNE,
-                &serde_json::json!({ "action": "status" }),
-                Duration::from_secs(6),
-            ) {
-                state.pc.auto_tune = Some(tune);
-            }
-            if let Ok(ap) = client.call_blocking::<_, exo_rpc::AutopilotState>(
-                exo_rpc::METHOD_AUTOPILOT_STATE,
-                &serde_json::json!({}),
-                Duration::from_secs(6),
-            ) {
-                state.pc.autopilot = Some(ap);
-            }
-            if let Ok(t) = client.call_blocking::<_, exo_rpc::SystemTuningState>(
-                exo_rpc::METHOD_SYSTEM_TUNING,
-                &serde_json::json!({}),
-                Duration::from_secs(8),
-            ) {
-                state.pc.tuning = Some(t);
-            }
-            if let Ok(h) = client.call_blocking::<_, exo_rpc::PcHealth>(
-                exo_rpc::METHOD_SYSTEM_HEALTH,
-                &serde_json::json!({}),
-                Duration::from_secs(8),
-            ) {
-                state.pc.health = Some(h);
-            }
-            if let Ok(ir) = client.call_blocking::<_, exo_rpc::InterruptsState>(
-                exo_rpc::METHOD_SYSTEM_INTERRUPTS,
-                &serde_json::json!({}),
-                Duration::from_secs(6),
-            ) {
-                state.pc.interrupts = Some(ir);
-            }
-            if let Ok(hdr) = client.call_blocking::<_, exo_rpc::HdrState>(
-                exo_rpc::METHOD_HDR_STATE,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                state.pc.hdr = Some(hdr);
-            }
-            if let Ok(tuning) = client.call_blocking::<_, exo_rpc::GpuManualTuningState>(
-                exo_rpc::METHOD_GPU_TUNING_STATE,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                state.pc.gpu_tuning_ui.sync_from_host(tuning, true);
-            }
-            if let Ok(v) = client.call_blocking::<_, serde_json::Value>(
-                exo_rpc::METHOD_SHADERS_ADDON,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                let present = v.get("present").and_then(|x| x.as_bool()).unwrap_or(false);
-                let can_compile = v.get("canCompile").and_then(|x| x.as_bool());
-                state.pc.shaders = Some(exo_rpc::ShadersAddonStatus {
-                    ok: v.get("ok").and_then(|x| x.as_bool()).unwrap_or(true),
-                    present,
-                    state: v.get("state").and_then(|x| x.as_str()).map(str::to_string),
-                    message: v
-                        .get("message")
-                        .and_then(|x| x.as_str())
-                        .map(str::to_string),
-                    can_compile,
-                    snapshot: None,
-                });
-                state.set_shaders_addon(&shaders_board::ShaderAddonNotice {
-                    present,
-                    can_compile,
-                    capability_reason: None,
-                });
-                if let Some(snap_val) = v.get("snapshot") {
-                    state.apply_shaders_snapshot_value(snap_val);
-                }
-                if present
-                    && state.pc.shaders_board.core.games.is_empty()
-                    && let Ok(sv) = client.call_blocking::<_, serde_json::Value>(
-                        exo_rpc::METHOD_SHADERS_CALL,
-                        &serde_json::json!({ "method": "snapshot", "params": {} }),
-                        Duration::from_secs(12),
-                    )
-                    && let Some(res_val) = sv.get("result")
-                {
-                    state.apply_shaders_snapshot_value(res_val);
-                }
-            }
-            if let Ok(rb) = client.call_blocking::<_, exo_rpc::ShaderRebuild>(
-                exo_rpc::METHOD_SHADERS_REBUILD,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                state.pc.shaders_rebuild = Some(rb);
-            }
-            if let Ok(est) = client.call_blocking::<_, exo_rpc::ShadersEstimatesReply>(
-                exo_rpc::METHOD_SHADERS_ESTIMATES,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) && est.ok
-            {
-                state.pc.shader_estimates = est.seconds;
-            }
-            if let Ok(sg) = client.call_blocking::<_, exo_rpc::ShadersPrepareGamesReply>(
-                exo_rpc::METHOD_SHADERS_PREPARE_GAMES,
-                &serde_json::json!({}),
-                Duration::from_secs(6),
-            ) {
-                state.pc.shader_games = sg.games;
-            }
-            if let Ok(about) = client.call_blocking::<_, exo_rpc::SystemAbout>(
-                exo_rpc::METHOD_SYSTEM_ABOUT,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                state.pc.system_about = Some(about);
-            }
-            if let Ok(gp) = client.call_blocking::<_, serde_json::Value>(
-                exo_rpc::METHOD_GPU_PROFILE,
-                &serde_json::json!({}),
-                Duration::from_secs(6),
-            ) {
-                let (gpu_name, screen) = pc_actions::parse_gpu_profile_fields(&gp);
-                state.pc.gpu_short_name = gpu_name;
-                state.pc.screen_label = screen;
-                if let Ok(parsed) = serde_json::from_value::<exo_rpc::GpuProfile>(gp) {
-                    state.pc.gpu_profile = Some(parsed);
-                }
-            }
-            if let Ok(gd) = client.call_blocking::<_, exo_rpc::DriverState>(
-                exo_rpc::METHOD_GPU_DRIVER,
-                &serde_json::json!({ "action": "status" }),
-                Duration::from_secs(6),
-            ) {
-                state.pc.gpu_driver = Some(gd);
-            }
-            if let Ok(disp) = client.call_blocking::<_, exo_rpc::DisplayState>(
-                exo_rpc::METHOD_GPU_DISPLAY,
-                &serde_json::json!({ "action": "state" }),
-                Duration::from_secs(6),
-            ) {
-                state.pc.display_state = Some(disp);
-            }
-            if let Ok(af) = client.call_blocking::<_, exo_rpc::Afmf3State>(
-                exo_rpc::METHOD_GPU_AFMF3,
-                &serde_json::json!({ "action": "status" }),
-                Duration::from_secs(5),
-            ) {
-                state.pc.afmf3 = Some(af);
-            }
-            if let Ok(ks) = client.call_blocking::<_, exo_rpc::KeepStatus>(
-                exo_rpc::METHOD_KEEP_STATUS,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                state.pc.keep_status = Some(ks);
-            }
-            if let Ok(ds) = client.call_blocking::<_, exo_rpc::DriversState>(
-                exo_rpc::METHOD_SYSTEM_DRIVERS,
-                &serde_json::json!({ "action": "status" }),
-                Duration::from_secs(8),
-            ) {
-                state.pc.drivers_state = Some(ds);
-            }
-            if let Ok(bu) = client.call_blocking::<_, exo_rpc::BiosUpdateReply>(
-                exo_rpc::METHOD_BIOS_UPDATE,
-                &serde_json::json!({ "action": "status" }),
-                Duration::from_secs(6),
-            ) {
-                state.pc.bios_staged = bu.staged;
-            }
-            if let Ok(rt) = client.call_blocking::<_, exo_rpc::RuntimesListReply>(
-                exo_rpc::METHOD_RUNTIMES_LIST,
-                &serde_json::json!({}),
-                Duration::from_secs(8),
-            ) && rt.ok
-            {
-                state.pc.runtimes = Some(rt.items);
-            }
-            if let Ok(pkgs) = client.call_blocking::<_, exo_rpc::AppsPackagesReply>(
-                exo_rpc::METHOD_APPS_PACKAGES,
-                &serde_json::json!({}),
-                Duration::from_secs(6),
-            ) && pkgs.ok
-            {
-                state.pc.windows_packages = pkgs.items;
-            }
-            if let Ok(cl) = client.call_blocking::<_, serde_json::Value>(
-                exo_rpc::METHOD_COMPRESS_LIST,
-                &serde_json::json!({}),
-                Duration::from_secs(6),
-            ) {
-                let (potential, saved) = pc_actions::parse_compress_totals(&cl);
-                state.pc.compress_potential_bytes = potential;
-                state.pc.compress_saved_bytes = saved;
-                if let Ok(parsed) = serde_json::from_value::<exo_rpc::CompressList>(cl) {
-                    state.pc.compress_list = Some(parsed);
-                }
-            }
-            if let Ok(drv) = client.call_blocking::<_, exo_rpc::DrivesReply>(
-                exo_rpc::METHOD_SYSTEM_DRIVES,
-                &serde_json::json!({ "space": false }),
-                Duration::from_secs(8),
-            ) {
-                state.pc.drives = Some(drv);
-            }
-            if let Ok(qos) = client.call_blocking::<_, exo_rpc::QosState>(
-                exo_rpc::METHOD_SYSTEM_QOS,
-                &serde_json::json!({}),
-                Duration::from_secs(6),
-            ) {
-                state.pc.qos_state = Some(qos);
-            }
-            if let Ok(ov) = client.call_blocking::<_, exo_rpc::OverlayAdvisorState>(
-                exo_rpc::METHOD_SYSTEM_OVERLAYS,
-                &serde_json::json!({}),
-                Duration::from_secs(6),
-            ) {
-                state.pc.overlays_state = Some(ov);
-            }
-            state.refresh_auto_tune_stages_if_idle();
-            if let Some(ref cache_dir) = state.remote_cache_dir {
-                let urls: Vec<String> = state
-                    .pc
-                    .shader_snap_games
-                    .iter()
-                    .filter_map(|sg| {
-                        state
-                            .games
-                            .iter()
-                            .find(|g| g.id == sg.id || g.title.eq_ignore_ascii_case(&sg.name))
-                    })
-                    .filter(|g| state.art_base.resolve_local_portrait(g).is_none())
-                    .filter_map(|g| g.cover_url.as_deref())
-                    .filter(|u| u.starts_with("https://"))
-                    .map(str::to_string)
-                    .collect();
-                for url in urls {
-                    let _ = exo_rpc::remote_art::fetch_cached_image(&url, cache_dir);
-                }
-            }
-        }
-        Some(sc) if sc == "pc-apps" || sc.starts_with("pc-apps-") => {
-            if let Ok(list) = client.call_blocking::<_, exo_rpc::AppsListReply>(
-                exo_rpc::METHOD_APPS_LIST,
-                &serde_json::json!({}),
-                Duration::from_secs(12),
-            ) {
-                let mut by_size: Vec<&exo_rpc::InstalledAppItem> = list.programs.iter().collect();
-                by_size.sort_by_key(|a| std::cmp::Reverse(a.bytes.unwrap_or(0)));
-                let ids: Vec<String> = by_size
-                    .into_iter()
-                    .take(100)
-                    .map(|p| p.id.clone())
-                    .collect();
-                if !ids.is_empty()
-                    && let Ok(ic) = client.call_blocking::<_, exo_rpc::AppsIconsReply>(
-                        exo_rpc::METHOD_APPS_ICONS,
-                        &serde_json::json!({ "ids": ids }),
-                        Duration::from_secs(12),
-                    )
-                {
-                    for (k, v) in ic.icons {
-                        if let Some(d) = v {
-                            state.pc.app_icons.insert(k, d);
-                        }
-                    }
-                }
-                state.pc.apps_list = Some(list);
-            }
-            if let Ok(st) = client.call_blocking::<_, exo_rpc::StartupListReply>(
-                exo_rpc::METHOD_STARTUP_LIST,
-                &serde_json::json!({}),
-                Duration::from_secs(10),
-            ) {
-                let mut wanted: Vec<String> = st
-                    .items
-                    .iter()
-                    .filter_map(|i| i.icon.clone())
-                    .chain(st.removed.iter().filter_map(|r| r.icon.clone()))
-                    .filter(|k| !k.is_empty() && !state.pc.app_icons.contains_key(k))
-                    .collect();
-                wanted.sort();
-                wanted.dedup();
-                if !wanted.is_empty()
-                    && let Ok(ic) = client.call_blocking::<_, exo_rpc::AppsIconsReply>(
-                        exo_rpc::METHOD_APPS_ICONS,
-                        &serde_json::json!({ "ids": wanted }),
-                        Duration::from_secs(10),
-                    )
-                {
-                    for (k, v) in ic.icons {
-                        if let Some(d) = v {
-                            state.pc.app_icons.insert(k, d);
-                        }
-                    }
-                }
-                state.pc.startup_list = Some(st);
-            }
-            if let Ok(tidy) = client.call_blocking::<_, exo_rpc::AppFind>(
-                exo_rpc::METHOD_APPS_TIDY,
-                &serde_json::json!({}),
-                Duration::from_secs(10),
-            ) && tidy.ok
-                && !tidy.items.is_empty()
-            {
-                let picks = tidy
-                    .items
-                    .iter()
-                    .filter(|i| i.selected)
-                    .map(|i| i.id)
-                    .collect();
-                state.pc.apps_tidy = Some(pc_state::RemovedAppEntry {
-                    id: "tidy".into(),
-                    name: "Left by programs that are gone".into(),
-                    find: Some(tidy),
-                    message: None,
-                    cleared_line: None,
-                    undo_token: None,
-                    undone: false,
-                    review_open: false,
-                    picks,
-                    error: None,
-                });
-            }
-            if let Ok(j) = client.call_blocking::<_, exo_rpc::JunkScanReply>(
-                exo_rpc::METHOD_JUNK_SCAN,
-                &serde_json::json!({}),
-                Duration::from_secs(8),
-            ) && j.ok
-            {
-                state.pc.junk_items = Some(j.items);
-            }
-            if let Ok(ic) = client.call_blocking::<_, exo_rpc::InstallerCacheReply>(
-                exo_rpc::METHOD_APPS_INSTALLER_CACHE,
-                &serde_json::json!({ "action": "scan" }),
-                Duration::from_secs(8),
-            ) && ic.ok
-            {
-                state.pc.installer_cache = Some(ic);
-            }
-            if let Ok(pkgs) = client.call_blocking::<_, exo_rpc::AppsPackagesReply>(
-                exo_rpc::METHOD_APPS_PACKAGES,
-                &serde_json::json!({}),
-                Duration::from_secs(6),
-            ) && pkgs.ok
-            {
-                state.pc.windows_packages = pkgs.items;
-            }
-            if let Ok(list) = client.call_blocking::<_, exo_rpc::AppsListReply>(
-                exo_rpc::METHOD_APPS_LIST,
-                &serde_json::json!({}),
-                Duration::from_secs(12),
-            ) {
-                let mut by_size: Vec<&exo_rpc::InstalledAppItem> = list.programs.iter().collect();
-                by_size.sort_by_key(|a| std::cmp::Reverse(a.bytes.unwrap_or(0)));
-                let missing: Vec<String> = by_size
-                    .into_iter()
-                    .take(100)
-                    .map(|p| p.id.clone())
-                    .filter(|id| !state.pc.app_icons.contains_key(id))
-                    .collect();
-                if !missing.is_empty()
-                    && let Ok(ic) = client.call_blocking::<_, exo_rpc::AppsIconsReply>(
-                        exo_rpc::METHOD_APPS_ICONS,
-                        &serde_json::json!({ "ids": missing }),
-                        Duration::from_secs(12),
-                    )
-                {
-                    for (k, v) in ic.icons {
-                        if let Some(d) = v {
-                            state.pc.app_icons.insert(k, d);
-                        }
-                    }
-                }
-                state.pc.apps_list = Some(list);
-            }
-        }
-        Some("pc-storage") => {
-            if let Ok(drv) = client.call_blocking::<_, exo_rpc::DrivesReply>(
-                exo_rpc::METHOD_SYSTEM_DRIVES,
-                &serde_json::json!({ "space": false }),
-                Duration::from_secs(10),
-            ) {
-                state.pc.drives = Some(drv);
-            }
-            if let Ok(cl) = client.call_blocking::<_, exo_rpc::CompressList>(
-                exo_rpc::METHOD_COMPRESS_LIST,
-                &serde_json::json!({}),
-                Duration::from_secs(8),
-            ) {
-                state.pc.compress_potential_bytes = cl.potential;
-                state.pc.compress_saved_bytes = cl.saved;
-                state.pc.compress_list = Some(cl);
-            }
-        }
-        Some(sc)
-            if sc == "pc-devices" || sc.starts_with("pc-devices-") || sc.starts_with("setup") =>
-        {
-            if let Ok(eq) = client.call_blocking::<_, exo_rpc::EqStateReply>(
-                exo_rpc::METHOD_EQ,
-                &serde_json::json!({ "action": "state" }),
-                Duration::from_secs(6),
-            ) {
-                state.apply_eq_state(eq);
-            }
-            let mut devices_list = None;
-            for attempt in 0..3 {
-                if let Ok(list) = client.call_blocking::<_, exo_rpc::DevicesListReply>(
-                    exo_rpc::METHOD_DEVICES_LIST,
-                    &serde_json::json!({}),
-                    Duration::from_secs(15),
-                ) && !list.devices.is_empty()
-                {
-                    devices_list = Some(list);
-                    break;
-                }
-                if attempt < 2 {
-                    std::thread::sleep(Duration::from_millis(400));
-                }
-            }
-            if let Some(list) = devices_list {
-                for dev in &list.devices {
-                    if let Ok(reply) = client.call_blocking::<_, exo_rpc::DevicesImageReply>(
-                        exo_rpc::METHOD_DEVICES_IMAGE,
-                        &serde_json::json!({
-                            "kind": dev.kind,
-                            "name": dev.name,
-                            "model": dev.model,
-                            "maker": dev.maker.as_deref().or(dev.brand.as_deref()),
-                            "color": dev.color,
-                            "layout": dev.layout,
-                        }),
-                        Duration::from_secs(8),
-                    ) && let Some(url) = reply.url
-                    {
-                        state.pc.device_images.insert(dev.id.clone(), url);
-                    }
-                }
-                let out_id = list
-                    .devices
-                    .iter()
-                    .find(|d| d.kind == "audio" && d.role.as_deref() == Some("output"))
-                    .or_else(|| {
-                        list.devices
-                            .iter()
-                            .find(|d| d.kind == "audio" && d.role.as_deref() != Some("input"))
-                    })
-                    .map(|d| d.id.clone());
-                let mic_id = list
-                    .devices
-                    .iter()
-                    .find(|d| d.kind == "audio" && d.role.as_deref() == Some("input"))
-                    .map(|d| d.id.clone());
-                let kb_id = list
-                    .devices
-                    .iter()
-                    .find(|d| d.kind == "keyboard" && d.lab)
-                    .or_else(|| list.devices.iter().find(|d| d.kind == "keyboard"))
-                    .map(|d| d.id.clone());
-                let pad_id = list
-                    .devices
-                    .iter()
-                    .find(|d| d.kind == "controller")
-                    .map(|d| d.id.clone());
-                if let Ok(aud) = client.call_blocking::<_, exo_rpc::AudioReadReply>(
-                    exo_rpc::METHOD_AUDIO_READ,
-                    &serde_json::json!({ "output": out_id, "mic": mic_id }),
-                    Duration::from_secs(5),
-                ) {
-                    state.pc.audio = Some(aud);
-                }
-                if let Some(ref oid) = out_id
-                    && let Ok(fmt) = client.call_blocking::<_, exo_rpc::AudioFormatsReply>(
-                        exo_rpc::METHOD_AUDIO_FORMATS,
-                        &serde_json::json!({ "id": oid }),
-                        Duration::from_secs(5),
-                    )
-                {
-                    state.pc.audio_ui.output_formats = Some(fmt);
-                }
-                if let Some(ref mid) = mic_id
-                    && let Ok(fmt) = client.call_blocking::<_, exo_rpc::AudioFormatsReply>(
-                        exo_rpc::METHOD_AUDIO_FORMATS,
-                        &serde_json::json!({ "id": mid }),
-                        Duration::from_secs(5),
-                    )
-                {
-                    state.pc.audio_ui.mic_formats = Some(fmt);
-                }
-                if let Some(ref pid) = pad_id {
-                    if let Ok(cread) = client.call_blocking::<_, exo_rpc::ControllerReadReply>(
-                        exo_rpc::METHOD_CONTROLLER_READ,
-                        &serde_json::json!({ "id": pid }),
-                        Duration::from_secs(5),
-                    ) {
-                        state.pc.controller_ui.read_id = Some(pid.clone());
-                        if let Some(ref st) = cread.settings {
-                            state.pc.controller_ui.pad_settings = st.clone();
-                        }
-                        if let Some(sound) = cread.sound {
-                            state.pc.controller_ui.sound_on = sound;
-                        }
-                        state.pc.controller_ui.read = Some(cread);
-                    }
-                    if let Ok(gp) = client.call_blocking::<_, exo_rpc::ControllerGameProfilesReply>(
-                        exo_rpc::METHOD_CONTROLLER_GAME_PROFILES,
-                        &serde_json::json!({}),
-                        Duration::from_secs(5),
-                    ) {
-                        state.pc.controller_ui.game_profiles = gp.profiles;
-                    }
-                    if let Ok(si) = client.call_blocking::<_, exo_rpc::SteamInputStateReply>(
-                        exo_rpc::METHOD_STEAM_INPUT_STATE,
-                        &serde_json::json!({}),
-                        Duration::from_secs(5),
-                    ) {
-                        state.pc.controller_ui.steam_input = Some(si);
-                    }
-                    if scene == Some("pc-devices-controller") {
-                        let _ = client.call_blocking::<_, serde_json::Value>(
-                            exo_rpc::METHOD_CONTROLLER_WATCH,
-                            &serde_json::json!({ "id": pid, "on": true }),
-                            Duration::from_secs(3),
-                        );
-                        for _ in 0..20 {
-                            if let Ok(slot) = live_pad.lock()
-                                && let Some(ref cs) = *slot
-                                && cs.id == *pid
-                            {
-                                state.pc.controller_ui.live = Some(cs.clone());
-                                break;
-                            }
-                            std::thread::sleep(Duration::from_millis(25));
-                        }
-                        let _ = client.call_blocking::<_, serde_json::Value>(
-                            exo_rpc::METHOD_CONTROLLER_WATCH,
-                            &serde_json::json!({ "id": pid, "on": false }),
-                            Duration::from_secs(3),
-                        );
-                    }
-                }
-                state.pc.audio_output_id = out_id;
-                state.pc.audio_mic_id = mic_id;
-                state.pc.keyboard_id = kb_id;
-                state.pc.devices = Some(list);
-                if scene == Some("pc-devices-mouse") {
-                    state.pc.mouse_panel_open = false;
-                    state.pc.mouse_panel_loading = false;
-                    state.pc.mouse_panel_error = None;
-                    if let Ok(reply) = client.call_blocking::<_, exo_rpc::MouseDataReply>(
-                        exo_rpc::METHOD_MOUSE_PROFILES_GET,
-                        &serde_json::json!({}),
-                        Duration::from_secs(3),
-                    ) && reply.ok
-                        && let Some(data) = reply.data
-                        && let Some(rules) = data.get("rules").and_then(|v| {
-                            serde_json::from_value::<
-                                Vec<exo_hid_devices::auto_profiles::GameProfileRule>,
-                            >(v.clone())
-                            .ok()
-                        })
-                        && !rules.is_empty()
-                    {
-                        state.pc.mouse_ui.game_rules = rules.clone();
-                        for r in rules {
-                            state.pc.mouse_ui.auto_engine.upsert_rule(r);
-                        }
-                    }
-                }
-            }
-            let kb_payload = match state.pc.keyboard_id.as_deref() {
-                Some(id) => serde_json::json!({ "id": id }),
-                None => serde_json::json!({}),
-            };
-            let kb_res = client.call_blocking::<_, exo_rpc::KeyboardReadReply>(
-                exo_rpc::METHOD_KEYBOARD_READ,
-                &kb_payload,
-                Duration::from_secs(5),
-            );
-            state.apply_keyboard_read_reply(kb_res.map_err(|e| e.to_string()));
-            if let Ok(b) = client.call_blocking::<_, exo_rpc::KeyboardBackupsReply>(
-                exo_rpc::METHOD_KEYBOARD_BACKUPS,
-                &kb_payload,
-                Duration::from_secs(5),
-            ) {
-                state.pc.keyboard_backups = b.backups;
             }
         }
         Some(sc) if sc == "music" || sc.starts_with("music-") => {
@@ -2074,20 +1123,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
             ) {
                 state.pc.account = acct;
             }
-            if let Ok(hdr) = client.call_blocking::<_, exo_rpc::HdrState>(
-                exo_rpc::METHOD_HDR_STATE,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                state.pc.hdr = Some(hdr);
-            }
-            if let Ok(about) = client.call_blocking::<_, exo_rpc::SystemAbout>(
-                exo_rpc::METHOD_SYSTEM_ABOUT,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                state.pc.system_about = Some(about);
-            }
             if let Ok(st) = client.call_blocking::<_, exo_rpc::CaptureStatusReply>(
                 exo_rpc::METHOD_CAPTURE_STATUS,
                 &serde_json::json!({}),
@@ -2372,39 +1407,6 @@ fn tray_icon_rgba() -> TrayIcon {
     TrayIcon::rgba(w, h, rgba)
 }
 
-fn select_device_by_kind(s: &mut AppState, kind: &str) {
-    s.switch_room(state::Room::Devices);
-    s.switch_pc_tab(pc_state::PcTab::Devices);
-    if let Some(id) =
-        s.pc.devices
-            .as_ref()
-            .and_then(|d| d.devices.iter().find(|item| item.kind == kind))
-            .map(|item| item.id.clone())
-    {
-        match kind {
-            "mouse" => s.open_mouse_page(id),
-            "controller" => {
-                s.pc.selected_device_id = Some(id.clone());
-                s.open_controller_page(id);
-            }
-            "audio" => {
-                s.pc.selected_device_id = Some(id);
-                s.open_audio_device_page();
-            }
-            "keyboard" => {
-                s.pc.selected_device_id = Some(id.clone());
-                s.pc.keyboard_id = Some(id);
-                if s.pc.keyboard.as_ref().is_none_or(|k| !k.ok) {
-                    s.reload_keyboard();
-                }
-            }
-            _ => {
-                s.pc.selected_device_id = Some(id);
-            }
-        }
-    }
-}
-
 fn open_game_props_tab(s: &mut AppState, tab: usize) {
     let target = s
         .open_game_id
@@ -2475,7 +1477,7 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
     }),
     ("whats-new", |s: &mut AppState| {
         s.switch_room(state::Room::Settings);
-        s.pc.settings_section = pc_state::SettingsSection::About;
+        s.pc.settings_section = settings_state::SettingsSection::About;
         if s.whats_new.current_version.is_none() {
             s.whats_new.current_version = Some("3.29.0".into());
         }
@@ -2652,20 +1654,6 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
             s.lib.picked.insert(id);
         }
     }),
-    ("library-gifts", |s: &mut AppState| {
-        s.switch_room(state::Room::Library);
-        if s.lib.gifts.is_empty() {
-            s.lib.gifts = vec![exo_rpc::StoreGift {
-                store: "steam".into(),
-                id: "demo-gift-1".into(),
-                title: "Hades II".into(),
-                image: None,
-                sender: Some("Alex".into()),
-                message: Some("Happy birthday!".into()),
-            }];
-        }
-        s.lib.gifts_open = true;
-    }),
     ("library-empty", |s: &mut AppState| {
         s.switch_room(state::Room::Library);
         s.games.clear();
@@ -2678,37 +1666,10 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
         s.refreshing = false;
         s.lib.library_error = Some("Couldn’t connect to Exo host".into());
     }),
-    ("store", |s: &mut AppState| {
-        s.switch_room(state::Room::Store)
-    }),
-    ("store-wishlist", |s: &mut AppState| {
-        s.switch_room(state::Room::Store);
-        s.store_tab = 1;
-    }),
-    ("store-search", |s: &mut AppState| {
-        s.switch_room(state::Room::Store);
-        s.store_query.text = "elden".into();
-        s.store_query.sync_invariants();
-    }),
-    ("store-game", |s: &mut AppState| {
-        s.room = state::Room::Store;
-        if s.store_game.is_none() {
-            s.open_store_game("1091500");
-        }
-    }),
-    ("store-lightbox", |s: &mut AppState| {
-        s.room = state::Room::Store;
-        if s.store_game.is_none() {
-            s.open_store_game("1091500");
-        }
-        s.store_open_lightbox(0);
-    }),
     ("tour", |s: &mut AppState| s.start_tour()),
     ("setup-welcome", |s: &mut AppState| s.setup_go(0)),
     ("setup-accounts", |s: &mut AppState| s.setup_go(1)),
-    ("setup-devices", |s: &mut AppState| s.setup_go(2)),
-    ("setup-pc", |s: &mut AppState| s.setup_go(3)),
-    ("setup-tour", |s: &mut AppState| s.setup_go(4)),
+    ("setup-tour", |s: &mut AppState| s.setup_go(2)),
     ("setup-done", |s: &mut AppState| s.setup_go_complete()),
     ("setup-coach", |s: &mut AppState| s.start_tour()),
     ("activate-key", |s: &mut AppState| s.key_modal_open = true),
@@ -2717,36 +1678,36 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
     }),
     ("settings-general", |s: &mut AppState| {
         s.switch_room(state::Room::Settings);
-        s.pc.settings_section = pc_state::SettingsSection::General;
+        s.pc.settings_section = settings_state::SettingsSection::General;
     }),
     ("settings-library", |s: &mut AppState| {
         s.switch_room(state::Room::Settings);
-        s.pc.settings_section = pc_state::SettingsSection::Library;
+        s.pc.settings_section = settings_state::SettingsSection::Library;
     }),
     ("settings-downloads", |s: &mut AppState| {
         s.switch_room(state::Room::Settings);
-        s.pc.settings_section = pc_state::SettingsSection::Downloads;
+        s.pc.settings_section = settings_state::SettingsSection::Downloads;
     }),
     ("settings-ingame", |s: &mut AppState| {
         s.switch_room(state::Room::Settings);
-        s.pc.settings_section = pc_state::SettingsSection::InGame;
+        s.pc.settings_section = settings_state::SettingsSection::InGame;
     }),
     ("settings-account", |s: &mut AppState| {
         s.switch_room(state::Room::Settings);
-        s.pc.settings_section = pc_state::SettingsSection::Account;
+        s.pc.settings_section = settings_state::SettingsSection::Account;
     }),
     ("settings-about", |s: &mut AppState| {
         s.switch_room(state::Room::Settings);
-        s.pc.settings_section = pc_state::SettingsSection::About;
+        s.pc.settings_section = settings_state::SettingsSection::About;
     }),
     ("settings-report", |s: &mut AppState| {
         s.switch_room(state::Room::Settings);
-        s.pc.settings_section = pc_state::SettingsSection::About;
+        s.pc.settings_section = settings_state::SettingsSection::About;
         s.wp4_open_report();
     }),
     ("settings-steam-signin", |s: &mut AppState| {
         s.switch_room(state::Room::Settings);
-        s.pc.settings_section = pc_state::SettingsSection::Library;
+        s.pc.settings_section = settings_state::SettingsSection::Library;
         if s.wp4.stores.is_empty() {
             s.wp4.stores.push(exo_rpc::StoreStatus {
                 store: "steam".into(),
@@ -2767,7 +1728,7 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
     }),
     ("settings-steam-password", |s: &mut AppState| {
         s.switch_room(state::Room::Settings);
-        s.pc.settings_section = pc_state::SettingsSection::Library;
+        s.pc.settings_section = settings_state::SettingsSection::Library;
         if s.wp4.stores.is_empty() {
             s.wp4.stores.push(exo_rpc::StoreStatus {
                 store: "steam".into(),
@@ -2786,7 +1747,7 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
     }),
     ("settings-steam-guard", |s: &mut AppState| {
         s.switch_room(state::Room::Settings);
-        s.pc.settings_section = pc_state::SettingsSection::Library;
+        s.pc.settings_section = settings_state::SettingsSection::Library;
         if s.wp4.stores.is_empty() {
             s.wp4.stores.push(exo_rpc::StoreStatus {
                 store: "steam".into(),
@@ -2840,61 +1801,6 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
             },
         });
     }),
-    ("pc", |s: &mut AppState| s.switch_room(state::Room::ExoAi)),
-    ("pc-menu-board", |s: &mut AppState| {
-        s.switch_room(state::Room::ExoAi);
-        s.pc.part_menu = Some(pc_state::PcPartMenu::Board);
-    }),
-    ("pc-menu-graphics", |s: &mut AppState| {
-        s.switch_room(state::Room::ExoAi);
-        s.pc.part_menu = Some(pc_state::PcPartMenu::Graphics);
-    }),
-    ("pc-gpu-tuning-nvidia", |s: &mut AppState| {
-        s.switch_room(state::Room::ExoAi);
-        s.pc.gpu_tuning_ui
-            .sync_from_host(gpu_tuning::demo_nvidia_state(), true);
-        s.pc.part_menu = Some(pc_state::PcPartMenu::Graphics);
-    }),
-    ("pc-gpu-tuning-amd", |s: &mut AppState| {
-        s.switch_room(state::Room::ExoAi);
-        s.pc.gpu_tuning_ui
-            .sync_from_host(gpu_tuning::demo_amd_rdna3_state(), true);
-        s.pc.part_menu = Some(pc_state::PcPartMenu::Graphics);
-    }),
-    ("pc-gpu-tuning-intel", |s: &mut AppState| {
-        s.switch_room(state::Room::ExoAi);
-        s.pc.gpu_tuning_ui
-            .sync_from_host(gpu_tuning::demo_intel_arc_state(false), true);
-        s.pc.part_menu = Some(pc_state::PcPartMenu::Graphics);
-    }),
-    ("pc-gpu-tuning-locked", |s: &mut AppState| {
-        s.switch_room(state::Room::ExoAi);
-        s.pc.gpu_tuning_ui
-            .sync_from_host(gpu_tuning::demo_locked_laptop_state(), true);
-        s.pc.part_menu = Some(pc_state::PcPartMenu::Graphics);
-    }),
-    ("pc-menu-display", |s: &mut AppState| {
-        s.switch_room(state::Room::ExoAi);
-        s.pc.part_menu = Some(pc_state::PcPartMenu::Display);
-    }),
-    ("pc-hdr-internal", |s: &mut AppState| {
-        s.switch_room(state::Room::ExoAi);
-        s.pc.hdr = Some(pc_hdr::demo_hdr_internal_state());
-        s.pc.part_menu = Some(pc_state::PcPartMenu::Display);
-    }),
-    ("pc-hdr-external", |s: &mut AppState| {
-        s.switch_room(state::Room::ExoAi);
-        s.pc.hdr = Some(pc_hdr::demo_hdr_external_state());
-        s.pc.part_menu = Some(pc_state::PcPartMenu::Display);
-    }),
-    ("game-hdr-cursor", |s: &mut AppState| {
-        s.switch_room(state::Room::Library);
-        s.pc.hdr = Some(pc_hdr::demo_hdr_external_state());
-        s.game_page.hdr_game = Some(pc_hdr::demo_hdr_game_cursor_fix());
-        if let Some(id) = s.games.first().map(|g| g.id.clone()) {
-            s.open_game_id = Some(id);
-        }
-    }),
     ("discord-voice-settings", |s: &mut AppState| {
         s.switch_room(state::Room::Discord);
         s.discord.settings_open = true;
@@ -2934,36 +1840,6 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
         s.discord.settings_ext.client.even_voices = true;
         s.discord.settings_ext.client.voice_target_lufs = -18;
         s.discord.settings_ext.client.mic_auto_gain = true;
-    }),
-    ("pc-apps", |s: &mut AppState| {
-        s.switch_room(state::Room::Apps);
-        s.switch_pc_tab(pc_state::PcTab::Apps);
-    }),
-    ("pc-apps-startup", |s: &mut AppState| {
-        s.switch_room(state::Room::Apps);
-        s.switch_pc_tab(pc_state::PcTab::Apps);
-        s.pc.apps_sub_tab = pc_state::AppsSubTab::Startup;
-    }),
-    ("pc-storage", |s: &mut AppState| {
-        s.switch_room(state::Room::ExoAi);
-        s.switch_pc_tab(pc_state::PcTab::Storage);
-        s.pc.exo_ai_storage_open = true;
-    }),
-    ("pc-devices", |s: &mut AppState| {
-        s.switch_room(state::Room::Devices);
-        s.switch_pc_tab(pc_state::PcTab::Devices);
-    }),
-    ("pc-devices-mouse", |s: &mut AppState| {
-        select_device_by_kind(s, "mouse");
-    }),
-    ("pc-devices-keyboard", |s: &mut AppState| {
-        select_device_by_kind(s, "keyboard");
-    }),
-    ("pc-devices-audio", |s: &mut AppState| {
-        select_device_by_kind(s, "audio");
-    }),
-    ("pc-devices-controller", |s: &mut AppState| {
-        select_device_by_kind(s, "controller");
     }),
     ("music", |s: &mut AppState| {
         s.switch_room(state::Room::Music)
@@ -3625,8 +2501,6 @@ fn run_parity_probe(
         "openGameId": rt.state.open_game_id,
         "propsOpen": rt.state.props_open,
         "gamePropsTab": rt.state.game_props_tab,
-        "storeTab": rt.state.store_tab,
-        "storeGameOpen": rt.state.store_has_page_open(),
         "paletteOpen": rt.state.palette_open,
         "captureMenuOpen": rt.state.capture_menu_open,
         "capturesOpen": rt.state.media.captures_open,
@@ -3639,10 +2513,6 @@ fn run_parity_probe(
         "tourStep": rt.state.setup.beat,
         "setupStage": rt.state.setup.stage,
         "settingsSection": format!("{:?}", rt.state.pc.settings_section),
-        "pcTab": format!("{:?}", rt.state.pc.pc_tab),
-        "pcPartMenu": rt.state.pc.part_menu.map(|m| format!("{m:?}")),
-        "appsSubTab": format!("{:?}", rt.state.pc.apps_sub_tab),
-        "selectedDeviceId": rt.state.pc.selected_device_id,
         "musicNav": format!("{:?}", rt.state.media.music_nav),
         "musicPanel": rt.state.media.music_panel.map(|p| format!("{p:?}")),
         "musicImmersion": rt.state.media.music_immersion,
@@ -3978,25 +2848,9 @@ fn main() {
         return;
     }
 
-    if let Some(ref target_exe) = cli.present_hud {
-        run_standalone_present_hud(target_exe, cli.present_hud_secs.unwrap_or(15));
-        return;
-    }
-
     let headless_flag = rune_args
         .iter()
         .any(|a| a == "--snap" || a == "--tree" || a == "--script" || a == "--headless");
-
-    let _native_autopilot = if !headless_flag {
-        let _ = native_autopilot::recover_orphaned_session();
-        if cli.native_autopilot {
-            Some(native_autopilot::NativeAutopilotGuard::start())
-        } else {
-            None
-        }
-    } else {
-        None
-    };
 
     let bench_web_out = cli.bench_web_lifecycle.clone();
     let mut spec = AppSpec::new(
@@ -4062,17 +2916,14 @@ fn main() {
             }
         })
         .on_close(|s, _| {
-            s.close_mouse_panel();
             s.close_web_surface();
         })
         .on_quit(|s, _| {
-            s.close_mouse_panel();
             s.close_web_surface();
         })
         .on_focus(|s, focused, _| s.set_window_focused(focused))
         .on_visibility(|s, visible, _| {
             WINDOW_VISIBLE.store(visible, std::sync::atomic::Ordering::Relaxed);
-            s.set_mouse_panel_window_visible(visible);
             s.set_web_host_window_visible(visible);
         });
 
@@ -4165,453 +3016,18 @@ fn main() {
             .ok();
     }
 
-    let _hud_overlay = if !headless_flag {
-        Some(app.overlay(
-            hud_overlay::configured_overlay(),
-            exo_present::HudState::default(),
-        ))
-    } else {
-        None
-    };
-
-    app.run();
-}
-
-fn run_standalone_present_hud(target_exe: &str, duration_secs: u64) {
-    let spec = AppSpec::new(
-        "Exo Present HUD",
-        (320.0, 120.0),
-        || (),
-        |_, _| rune::el().w_full().h_full().fill(exo_kit::TRANSPARENT),
-    );
-    let mut app = App::new(spec)
-        .windowless()
-        .keep_running()
-        .glass(exo_kit::EXO_GLASS_POLICY)
-        .max_backdrop_blurs(1);
-    let hud_handle = app.overlay(
-        hud_overlay::configured_overlay(),
-        exo_present::HudState::default(),
-    );
-    let app_handle = app.handle();
-    let target = target_exe.to_string();
-    std::thread::Builder::new()
-        .name("exo-present-hud-loop".into())
-        .spawn(move || {
-            let cfg = exo_present::TraceConfig {
-                session_name: "ExoPresentHudLive".into(),
-                enable_kernel_display: false,
-                flush_timer_secs: 1,
-                record_raw_samples: false,
-                record_diag: false,
-            };
-            let Ok(mut sess) = exo_present::LiveEtwSession::start(cfg) else {
-                app_handle.quit();
-                return;
-            };
-            let t0 = std::time::Instant::now();
-            let limit = Duration::from_secs(duration_secs.max(2));
-            let items = [exo_present::HudItem::Low, exo_present::HudItem::FrameTime];
-            let extras = exo_present::HudExtras::default();
-            while t0.elapsed() < limit {
-                let pids = exo_present::find_pids_by_name(&target);
-                if !pids.is_empty() {
-                    sess.watch(&pids);
-                }
-                let (_fg_pid, hmon) = exo_present::foreground_pid_and_monitor();
-                let metrics = sess.snapshot();
-                if metrics.frame_count > 0 {
-                    let line = exo_present::format_hud_line(&metrics, &items, &extras);
-                    hud_overlay::sync_overlay(
-                        &hud_handle,
-                        true,
-                        exo_present::HudPosition::Right,
-                        line,
-                        hmon,
-                        t0.elapsed().as_secs(),
-                    );
-                }
-                std::thread::sleep(Duration::from_millis(500));
-            }
-            hud_overlay::sync_overlay(
-                &hud_handle,
-                false,
-                exo_present::HudPosition::Right,
-                exo_present::HudLine::default(),
-                0,
-                0,
-            );
-            drop(sess);
-            app_handle.quit();
-        })
-        .ok();
     app.run();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gamepad::GamepadAction;
     use crate::media_state::MusicService;
-    use crate::state::{LibraryChip, LibrarySort, Room};
+    use crate::state::{LibrarySort, Room};
     use rune::{
         Cursor, Env, Mods, Runtime,
-        render::{KIND_BACKDROP_BLUR, KIND_GLYPH, KIND_LAYER, KIND_LAYER_END, KIND_LIQUID_GLASS},
+        render::{KIND_BACKDROP_BLUR, KIND_LAYER, KIND_LAYER_END, KIND_LIQUID_GLASS},
     };
-
-    #[test]
-    fn phase2_game_page_store_tour_key_modal_and_gamepad() {
-        let mut rt = Runtime::new(
-            AppState::default(),
-            shell::view,
-            (1280.0, 800.0),
-            Env::new(true, 1.0),
-        );
-        rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-        rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
-        rt.frame(0.0);
-
-        let blurs = rt
-            .instances
-            .iter()
-            .filter(|i| i.params[1] == KIND_BACKDROP_BLUR)
-            .count();
-        assert_eq!(blurs, 0);
-        let glass_shapes = rt.liquid_glass_frame().shapes.len();
-        assert!(
-            (2..=exo_kit::EXO_MAX_BACKDROP_BLURS).contains(&glass_shapes),
-            "expected 2..={} floating glass surfaces within EXO_MAX_BACKDROP_BLURS, got {glass_shapes}",
-            exo_kit::EXO_MAX_BACKDROP_BLURS
-        );
-        let glyphs = rt
-            .instances
-            .iter()
-            .filter(|i| i.params[1] == KIND_GLYPH)
-            .count();
-        assert!(
-            glyphs >= 10,
-            "expected rasterized glyph/icon instances, got {glyphs}"
-        );
-
-        let (tx, ty) = rt.find("tile-demo:cyberpunk").expect("Cyberpunk tile");
-        rt.pointer_down(tx, ty);
-        rt.pointer_up(tx, ty);
-        rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.open_game_id.as_deref(), Some("demo:cyberpunk"));
-
-        let (px, py) = rt.find("gp-prop-tab-1").expect("Installed files tab");
-        rt.pointer_down(px, py);
-        rt.pointer_up(px, py);
-        rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.game_props_tab, 1);
-
-        let mut tx_ctx = Tx::default();
-        assert!(on_key(
-            &mut rt.state,
-            &KeyEvent {
-                key: Key::Escape,
-                mods: Mods::default()
-            },
-            &mut tx_ctx
-        ));
-        assert!(rt.state.open_game_id.is_none());
-
-        rt.update(|s, tx| {
-            s.apply_gamepad_action(GamepadAction::Connected(true), tx);
-            s.set_window_focused(false);
-            s.apply_gamepad_action(GamepadAction::NextRoom, tx);
-        });
-        assert_eq!(rt.state.room, Room::Library);
-        rt.update(|s, tx| {
-            s.set_window_focused(true);
-            s.apply_gamepad_action(GamepadAction::NextRoom, tx);
-        });
-        rt.frame(2.0 / 60.0);
-        assert_eq!(rt.state.room, Room::Store);
-        assert!(rt.find("gamepad-bar").is_some());
-        rt.update(|s, tx| {
-            s.apply_gamepad_action(GamepadAction::Down, tx);
-        });
-        rt.frame(2.5 / 60.0);
-        assert!(rt.has_focus());
-        rt.update(|s, tx| {
-            s.open_palette(tx);
-        });
-        rt.frame(2.6 / 60.0);
-        let initial_idx = rt.state.palette_index;
-        rt.update(|s, tx| {
-            s.apply_gamepad_action(GamepadAction::Down, tx);
-        });
-        assert_ne!(rt.state.palette_index, initial_idx);
-        rt.update(|s, _| s.close_palette());
-        rt.frame(2.7 / 60.0);
-
-        let (hx, hy) = rt.find("store-hero-open").expect("Store hero button");
-        rt.pointer_down(hx, hy);
-        rt.pointer_up(hx, hy);
-        rt.frame(3.0 / 60.0);
-        assert!(rt.state.store_game.is_some());
-        assert!(rt.state.store_offers.is_some());
-
-        rt.update(|s, _| s.start_tour());
-        rt.frame(4.0 / 60.0);
-        assert_eq!(rt.state.setup.beat, Some(0));
-        assert_eq!(rt.state.room, Room::Library);
-        rt.state.setup_beat_skip();
-        assert_eq!(rt.state.setup.beat, Some(1));
-        rt.state.finish_tour();
-        assert!(rt.state.setup.beat.is_none());
-
-        rt.state.filters = vec![LibraryChip::Installed];
-        assert!(rt.state.filtered_games().iter().all(|g| g.installed));
-    }
-
-    #[test]
-    fn phase3_settings_and_this_pc_tabs_and_wooting() {
-        let mut rt = Runtime::new(
-            AppState::default(),
-            shell::view,
-            (1280.0, 800.0),
-            Env::new(true, 1.0),
-        );
-        rt.update(|s, _| s.switch_room(Room::Settings));
-        rt.frame(0.0);
-        let (x, y) = rt.find("set-start-win").expect("Start with Windows switch");
-        let before = rt.state.settings.start_with_windows;
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.settings.start_with_windows, !before);
-
-        rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-        rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
-        rt.update(|s, _| s.switch_room(Room::ExoAi));
-        rt.frame(2.0 / 60.0);
-        rt.settle_all();
-        rt.frame(2.2 / 60.0);
-        assert_eq!(rt.state.pc.pc_tab, pc_state::PcTab::ExoAi);
-        let glass_draws = rt
-            .instances
-            .iter()
-            .filter(|i| i.params[1] == KIND_LIQUID_GLASS)
-            .count();
-        assert!(
-            glass_draws <= 3,
-            "Exo AI room: {glass_draws} Liquid Glass draws, bound 3"
-        );
-
-        rt.settle_all();
-        rt.frame(2.5 / 60.0);
-        let (sx, sy) = rt.find("pc-tab-storage").expect("Storage button");
-        rt.pointer_down(sx, sy);
-        rt.pointer_up(sx, sy);
-        rt.frame(3.0 / 60.0);
-        assert!(rt.state.pc.exo_ai_storage_open);
-
-        let (ax, ay) = rt.find("nav-apps").expect("Apps nav tab");
-        rt.pointer_down(ax, ay);
-        rt.pointer_up(ax, ay);
-        rt.frame(4.0 / 60.0);
-        assert_eq!(rt.state.room, Room::Apps);
-
-        let (dx, dy) = rt.find("nav-devices").expect("Devices nav tab");
-        rt.pointer_down(dx, dy);
-        rt.pointer_up(dx, dy);
-        rt.frame(5.0 / 60.0);
-        assert_eq!(rt.state.room, Room::Devices);
-
-        let (wx, wy) = rt
-            .find("dev-card-dev:wooting")
-            .expect("Wooting device card");
-        rt.pointer_down(wx, wy);
-        rt.pointer_up(wx, wy);
-        rt.frame(6.0 / 60.0);
-        let act_before = rt
-            .state
-            .pc
-            .keyboard
-            .as_ref()
-            .and_then(|k| k.actuation_mm)
-            .unwrap_or(0.4);
-        step_slider(&mut rt, "kb-act-slider", rune::Key::Right, 7.0 / 60.0);
-        let act_after = rt
-            .state
-            .pc
-            .keyboard
-            .as_ref()
-            .and_then(|k| k.actuation_mm)
-            .unwrap_or(0.0);
-        assert!((act_after - (act_before + 0.1)).abs() < 0.01);
-    }
-
-    fn step_slider(rt: &mut Runtime<AppState>, key: &'static str, step: rune::Key, at: f64) {
-        rt.update(move |_, tx| tx.focus(key, true));
-        rt.frame(at);
-        rt.key(rune::KeyEvent {
-            key: step,
-            mods: rune::Mods::default(),
-        });
-        rt.frame(at);
-    }
-
-    #[test]
-    fn wooting_native_layouts_controls_and_error_recovery() {
-        let mut rt = Runtime::new(
-            AppState::default(),
-            shell::view,
-            (1280.0, 1400.0),
-            Env::new(true, 1.0),
-        );
-        rt.update(|s, _| {
-            s.switch_room(Room::Devices);
-            s.pc.selected_device_id = Some("dev:wooting".into());
-            if let Some(ref mut kb) = s.pc.keyboard {
-                kb.model = Some("Wooting 60HE v2".into());
-                kb.form_factor = Some("60".into());
-                kb.layout = Some("ANSI · Split spacebar".into());
-                kb.layout_code = Some("ansi-split".into());
-                kb.actuation_mm = Some(1.0);
-                kb.rapid_trigger = Some(true);
-                kb.rapid_trigger_mm = Some(0.15);
-                kb.rgb_brightness = Some(70);
-                kb.can_write = true;
-            }
-        });
-        rt.frame(0.0);
-
-        let (sx, sy) = rt
-            .find("kb-key-space-l")
-            .expect("60HE v2 left split spacebar");
-        assert!(rt.find("kb-key-fn-mid").is_some());
-        assert!(rt.find("kb-key-space-r").is_some());
-        rt.pointer_down(sx, sy);
-        rt.pointer_up(sx, sy);
-        rt.frame(1.0 / 60.0);
-        assert_eq!(
-            rt.state.pc.keyboard_selected_key.as_deref(),
-            Some("space-l")
-        );
-        assert!(rt.find("kb-key-inspect").is_some());
-
-        step_slider(&mut rt, "kb-rt-slider", rune::Key::Right, 2.0 / 60.0);
-        assert!(
-            (rt.state
-                .pc
-                .keyboard
-                .as_ref()
-                .and_then(|k| k.rapid_trigger_mm)
-                .unwrap_or(0.0)
-                - 0.20)
-                .abs()
-                < 0.005
-        );
-
-        step_slider(&mut rt, "kb-rgb-slider", rune::Key::Left, 3.0 / 60.0);
-        assert_eq!(
-            rt.state.pc.keyboard.as_ref().and_then(|k| k.rgb_brightness),
-            Some(65)
-        );
-
-        let snap = rt.state.pc.keyboard.clone();
-        rt.update(|s, _| {
-            if let Some(ref mut kb) = s.pc.keyboard {
-                kb.actuation_mm = Some(2.5);
-            }
-            s.apply_keyboard_write_reply(
-                snap.clone(),
-                Ok(exo_rpc::KeyboardReadReply {
-                    ok: false,
-                    message: Some("HID report rejected by firmware".into()),
-                    ..Default::default()
-                }),
-                "Failed",
-            );
-        });
-        rt.frame(4.0 / 60.0);
-        assert_eq!(
-            rt.state.pc.keyboard.as_ref().and_then(|k| k.actuation_mm),
-            Some(1.0)
-        );
-        assert_eq!(
-            rt.state.pc.keyboard_error.as_deref(),
-            Some("HID report rejected by firmware")
-        );
-        assert!(rt.find("kb-write-error").is_some());
-
-        rt.update(|s, _| {
-            s.pc.keyboard_error = None;
-            if let Some(ref mut kb) = s.pc.keyboard {
-                kb.model = Some("Wooting 80HE".into());
-                kb.form_factor = Some("80".into());
-                kb.layout_code = Some("ansi".into());
-            }
-        });
-        rt.frame(5.0 / 60.0);
-        assert!(rt.find("kb-key-led-bar").is_some());
-        assert!(rt.find("kb-key-mode").is_some());
-
-        rt.update(|s, _| {
-            if let Some(ref mut kb) = s.pc.keyboard {
-                kb.model = Some("Wooting Two HE".into());
-                kb.form_factor = Some("full".into());
-                kb.layout_code = Some("iso".into());
-            }
-        });
-        rt.frame(6.0 / 60.0);
-        assert!(rt.find("kb-key-a1").is_some());
-        assert!(rt.find("kb-key-a3").is_some());
-        assert!(rt.find("kb-key-iso-lt").is_some());
-
-        rt.update(|s, _| {
-            if let Some(ref mut kb) = s.pc.keyboard {
-                kb.model = Some("Wooting UwU".into());
-                kb.form_factor = Some("keypad3".into());
-                kb.layout_code = Some("keypad".into());
-                kb.has_rgb = false;
-                kb.has_rapid_trigger = true;
-            }
-        });
-        rt.frame(7.0 / 60.0);
-        assert!(rt.find("kb-key-uwu-k1").is_some());
-        assert!(rt.find("kb-rgb-up").is_none());
-
-        rt.update(|s, _| {
-            if let Some(ref mut kb) = s.pc.keyboard {
-                kb.model = Some("Wooting One".into());
-                kb.form_factor = Some("tkl".into());
-                kb.layout_code = Some("ansi".into());
-                kb.hall_effect = false;
-                kb.has_rapid_trigger = false;
-                kb.has_rgb = true;
-                kb.min_actuation_mm = Some(1.5);
-                kb.max_actuation_mm = Some(3.6);
-                kb.actuation_mm = Some(1.5);
-                kb.rapid_trigger = None;
-                kb.tachyon = None;
-                kb.can_write = false;
-                kb.message = Some("Close Wootility to edit".into());
-            }
-        });
-        rt.frame(8.0 / 60.0);
-        assert!(rt.find("kb-rt-toggle").is_none());
-        assert!(rt.find("kb-readonly-banner").is_some());
-        rt.update(|s, _| s.update_keyboard_settings(Some(0.2), None, None, None, None));
-        assert_eq!(
-            rt.state.pc.keyboard.as_ref().and_then(|k| k.actuation_mm),
-            Some(1.5)
-        );
-
-        rt.update(|s, _| {
-            s.apply_keyboard_read_reply(Ok(exo_rpc::KeyboardReadReply {
-                ok: false,
-                message: Some("Wooting keyboard not connected.".into()),
-                ..Default::default()
-            }));
-        });
-        rt.frame(9.0 / 60.0);
-        assert!(rt.find("kb-error-card").is_some());
-        assert!(rt.find("kb-retry").is_some());
-    }
 
     #[test]
     fn phase4_music_mini_player_and_captures_theater() {
@@ -5391,7 +3807,7 @@ mod tests {
         let mut s = AppState::default();
         s.switch_room(Room::Music);
         assert_eq!(s.room_dir, 1.0);
-        s.switch_room(Room::Store);
+        s.switch_room(Room::Discord);
         assert_eq!(s.room_dir, -1.0);
     }
 
@@ -5404,7 +3820,7 @@ mod tests {
             (1180.0_f32, state::MiniBarSlot::Compact),
         ] {
             let mut state = AppState::default();
-            state.switch_room(Room::ExoAi);
+            state.switch_room(Room::Settings);
             let mut rt = Runtime::new(state, shell::view, (vw, 800.0), Env::new(true, 1.0));
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
@@ -5413,7 +3829,6 @@ mod tests {
             let (nav, _) = rt.presented("nav-capsule").expect("nav");
             let (tools, _) = rt.presented("titlebar-tools").expect("tools");
             let (mini, _) = rt.presented("music-mini-player").expect("mini");
-            let (storage, _) = rt.presented("pc-tab-storage").expect("storage");
             assert!(
                 mini[1] + mini[3] <= 52.0,
                 "mini intruded below top bar at {vw}px: mini={mini:?}"
@@ -5425,10 +3840,6 @@ mod tests {
             assert!(
                 mini[0] + mini[2] <= tools[0],
                 "mini overlapped tools at {vw}px: mini={mini:?} tools={tools:?}"
-            );
-            assert!(
-                mini[1] + mini[3] < storage[1],
-                "mini overlapped Exo AI storage button at {vw}px: mini={mini:?} storage={storage:?}"
             );
         }
     }
@@ -5683,13 +4094,13 @@ mod tests {
             rt.frame(1.0 / 60.0);
         }
         assert!(rt.presented("exo-ctx-submenu").is_some());
-        let (store_x, store_y) = rt
-            .find("ctx-sub-room-nav-store")
-            .expect("ctx-sub-room-nav-store");
-        rt.pointer_down(store_x, store_y);
-        rt.pointer_up(store_x, store_y);
+        let (music_x, music_y) = rt
+            .find("ctx-sub-room-nav-music")
+            .expect("ctx-sub-room-nav-music");
+        rt.pointer_down(music_x, music_y);
+        rt.pointer_up(music_x, music_y);
         rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.room, Room::Store);
+        assert_eq!(rt.state.room, Room::Music);
         assert!(rt.state.context_menu.is_none());
 
         rt.update(|s, _| s.media.capture_status = None);
@@ -5834,7 +4245,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.open_dropdown.is_none());
 
-        rt.update(|s, _| s.pc.settings_section = pc_state::SettingsSection::General);
+        rt.update(|s, _| s.pc.settings_section = settings_state::SettingsSection::General);
         for _ in 0..20 {
             rt.frame(1.0 / 60.0);
         }
@@ -5953,7 +4364,7 @@ mod motion_audit {
     fn room_switch_recording(reduce_motion: bool) -> Recording {
         let mut r = make_run(reduce_motion);
         for (name, room) in [
-            ("to-store", Room::Store),
+            ("to-discord", Room::Discord),
             ("to-music", Room::Music),
             ("to-settings", Room::Settings),
             ("to-library", Room::Library),
@@ -6190,16 +4601,16 @@ mod motion_audit {
     #[test]
     fn reduce_motion_eliminates_spatial_travel_on_room_and_overlay_changes() {
         let mut r = make_run(true);
-        r.act("to-store", |rt| {
+        r.act("to-settings", |rt| {
             rt.update(|s, tx| {
                 tx.animated();
-                s.switch_room(Room::Store);
+                s.switch_room(Room::Settings);
             });
         });
-        let mut prev_pos: Option<[f32; 4]> = r.rt.presented("room-store").map(|(rect, _)| rect);
+        let mut prev_pos: Option<[f32; 4]> = r.rt.presented("room-settings").map(|(rect, _)| rect);
         for _ in 0..30 {
             r.step();
-            if let Some((rect, _)) = r.rt.presented("room-store") {
+            if let Some((rect, _)) = r.rt.presented("room-settings") {
                 if let Some(prev) = prev_pos {
                     assert!(
                         (rect[0] - prev[0]).abs() < 0.01 && (rect[1] - prev[1]).abs() < 0.01,
@@ -6301,184 +4712,6 @@ mod motion_audit {
     }
 
     #[test]
-    fn devices_mouse_card_opens_native_page_without_webview_and_exercises_controls() {
-        let mut rt = Runtime::new(
-            AppState::default(),
-            shell::view,
-            (1280.0, 2400.0),
-            Env::new(true, 1.0),
-        );
-        rt.state.switch_room(Room::Devices);
-        rt.frame(0.0);
-
-        let (mx, my) = rt.find("dev-card-dev:mouse").expect("mouse device card");
-        rt.pointer_down(mx, my);
-        rt.pointer_up(mx, my);
-        rt.frame(1.0 / 60.0);
-        rt.frame(2.0 / 60.0);
-
-        assert!(
-            !rt.state.pc.mouse_panel_open,
-            "native mouse page never opens WebView2"
-        );
-        assert_eq!(rt.state.pc.selected_device_id.as_deref(), Some("dev:mouse"));
-        assert!(rt.find("dev-back").is_some(), "native Devices back button");
-        assert!(
-            rt.find("mouse-poll-8000").is_some(),
-            "native polling rate selector"
-        );
-        assert!(
-            rt.find("mouse-save-flash").is_some(),
-            "native onboard flash save button"
-        );
-
-        assert_eq!(rt.state.pc.mouse_ui.total_writes, 0);
-        for i in 0..20 {
-            rt.frame((3 + i) as f64 / 60.0);
-        }
-        assert_eq!(
-            rt.state.pc.mouse_ui.total_writes, 0,
-            "20 redraws with no user change must cause 0 HID writes"
-        );
-
-        let (px, py) = rt.find("mouse-poll-8000").expect("8000 Hz button");
-        rt.pointer_down(px, py);
-        rt.pointer_up(px, py);
-        rt.frame(23.0 / 60.0);
-        assert_eq!(
-            rt.state.pc.mouse_ui.total_writes, 1,
-            "one user change must cause exactly one write batch"
-        );
-        for i in 0..20 {
-            rt.frame((24 + i) as f64 / 60.0);
-        }
-        assert_eq!(
-            rt.state.pc.mouse_ui.total_writes, 1,
-            "20 redraws after user change must cause 0 extra writes"
-        );
-        assert_eq!(
-            rt.state
-                .pc
-                .mouse_ui
-                .active_device()
-                .expect("active mouse")
-                .config
-                .polling_hz,
-            8000
-        );
-
-        let (fx, fy) = rt.find("mouse-mock-0").expect("Finalmouse mock switcher");
-        rt.pointer_down(fx, fy);
-        rt.pointer_up(fx, fy);
-        rt.frame(4.0 / 60.0);
-        let (tx, ty) = rt
-            .find("mouse-tmr-l-UltraClick")
-            .expect("native TMR-DS click mode selector");
-        rt.pointer_down(tx, ty);
-        rt.pointer_up(tx, ty);
-        rt.frame(5.0 / 60.0);
-        assert_eq!(
-            rt.state
-                .pc
-                .mouse_ui
-                .active_device()
-                .expect("active Finalmouse")
-                .config
-                .click_mode_left,
-            exo_hid_devices::drivers::ClickMode::UltraClick
-        );
-
-        let (rx, ry) = rt.find("mouse-mock-1").expect("Razer mock switcher");
-        rt.pointer_down(rx, ry);
-        rt.pointer_up(rx, ry);
-        rt.frame(6.0 / 60.0);
-        assert_eq!(
-            rt.state
-                .pc
-                .mouse_ui
-                .active_device()
-                .expect("active Razer")
-                .config
-                .sensor_rotation_deg,
-            -4
-        );
-        let writes_before_rot = rt.state.pc.mouse_ui.total_writes;
-        let (rotx, roty) = rt
-            .find("mouse-rot-plus")
-            .expect("Razer sensor rotation +1 button");
-        rt.pointer_down(rotx, roty);
-        rt.pointer_up(rotx, roty);
-        rt.frame(7.0 / 60.0);
-        assert_eq!(rt.state.pc.mouse_ui.total_writes, writes_before_rot + 1);
-        assert_eq!(
-            rt.state
-                .pc
-                .mouse_ui
-                .active_device()
-                .expect("active Razer")
-                .config
-                .sensor_rotation_deg,
-            -3
-        );
-        let (mrotx, mroty) = rt
-            .find("mouse-rot-minus")
-            .expect("Razer sensor rotation -1 button");
-        rt.pointer_down(mrotx, mroty);
-        rt.pointer_up(mrotx, mroty);
-        rt.frame(7.5 / 60.0);
-        assert_eq!(rt.state.pc.mouse_ui.total_writes, writes_before_rot + 2);
-        assert_eq!(
-            rt.state
-                .pc
-                .mouse_ui
-                .active_device()
-                .expect("active Razer")
-                .config
-                .sensor_rotation_deg,
-            -4
-        );
-
-        let glass_draws = rt
-            .instances
-            .iter()
-            .filter(|i| i.params[1] == rune::render::KIND_LIQUID_GLASS)
-            .count();
-        assert!(
-            glass_draws <= 3,
-            "native mouse view: {glass_draws} Liquid Glass draws, bound 3"
-        );
-
-        let (bx, by) = rt.find("dev-back").expect("back button");
-        rt.pointer_down(bx, by);
-        rt.pointer_up(bx, by);
-        rt.frame(8.0 / 60.0);
-        assert!(rt.state.pc.selected_device_id.is_none());
-        assert!(
-            rt.find("dev-card-dev:mouse").is_some(),
-            "back returns to Devices cards"
-        );
-
-        for cycle in 0..3 {
-            let t0 = std::time::Instant::now();
-            rt.state.open_mouse_page("dev:mouse".into());
-            rt.frame((9 + cycle * 2) as f64 / 60.0);
-            let open_ms = t0.elapsed().as_secs_f64() * 1000.0;
-            assert!(
-                !rt.state.pc.mouse_panel_open,
-                "cycle {cycle} never opens WebView2"
-            );
-            assert!(
-                open_ms < 250.0,
-                "native mouse open frame should stay fast, got {open_ms:.2} ms"
-            );
-            println!("native_mouse_cycle={cycle} open_frame_ms={open_ms:.3}");
-            assert!(rt.state.dismiss_top_layer());
-            rt.frame((10 + cycle * 2) as f64 / 60.0);
-            assert!(rt.state.pc.selected_device_id.is_none());
-        }
-    }
-
-    #[test]
     fn wp3_global_shortcuts_and_modal_holds() {
         let mut s = AppState::default();
         let mut tx = Tx::default();
@@ -6517,7 +4750,6 @@ mod motion_audit {
         ));
         assert!(s.library_search_open);
 
-        s.switch_room(Room::Store);
         s.switch_room(Room::Music);
         assert_eq!(s.room, Room::Music);
         assert!(on_key(
@@ -6528,7 +4760,7 @@ mod motion_audit {
             },
             &mut tx
         ));
-        assert_eq!(s.room, Room::Store);
+        assert_eq!(s.room, Room::Library);
         assert!(on_key(
             &mut s,
             &KeyEvent {
@@ -7013,7 +5245,7 @@ mod motion_audit {
 
     #[test]
     fn adaptive_glass_invariants() {
-        let over_black: [(&str, fn(&mut AppState)); 13] = [
+        let over_black: [(&str, fn(&mut AppState)); 9] = [
             ("discord-home", |s| {
                 s.discord = crate::discord_state::DiscordState::demo();
                 s.switch_room(Room::Discord);
@@ -7027,28 +5259,14 @@ mod motion_audit {
                 s.discord.active_channel_id = Some("vc-lounge".into());
             }),
             ("settings-general", |s| {
-                s.switch_room(Room::Devices);
+                s.switch_room(Room::Library);
                 s.open_settings();
-            }),
-            ("devices-overview", |s| {
-                s.switch_room(Room::Devices);
-            }),
-            ("devices-audio", |s| {
-                s.switch_room(Room::Devices);
-                s.pc.selected_device_id = Some("audio:out".into());
-                s.open_audio_device_page();
-            }),
-            ("exo-ai", |s| {
-                s.switch_room(Room::ExoAi);
             }),
             ("library-all-games", |s| {
                 s.library_all_games = true;
             }),
             ("library-empty", |s| {
                 s.games.clear();
-            }),
-            ("store-unloaded-hero", |s| {
-                s.switch_room(Room::Store);
             }),
             ("game-page-with-modal-scrim", |s| {
                 let first = s.games[0].id.clone();
@@ -7239,15 +5457,7 @@ mod motion_audit {
             rt.frame(t);
             assert_layers_balanced(&rt, "init");
 
-            let rooms = [
-                Room::Library,
-                Room::Store,
-                Room::Discord,
-                Room::Music,
-                Room::ExoAi,
-                Room::Devices,
-                Room::Settings,
-            ];
+            let rooms = [Room::Library, Room::Discord, Room::Music, Room::Settings];
             for room in rooms {
                 rt.update(|s, _| s.switch_room(room));
                 for _ in 0..4 {
@@ -7295,7 +5505,7 @@ mod motion_audit {
             rt.update(|s, _| s.switch_room(Room::Settings));
             t += 0.1;
             rt.frame(t);
-            for sec in pc_state::SettingsSection::TABS {
+            for sec in settings_state::SettingsSection::TABS {
                 let (sx, sy) = rt
                     .find(sec.key())
                     .unwrap_or_else(|| panic!("missing settings tab {}", sec.key()));
@@ -7330,54 +5540,6 @@ mod motion_audit {
             rt.frame(t);
             assert_layers_balanced(&rt, "tour-finished");
         }
-    }
-
-    #[test]
-    fn connected_open_mouse_page_and_devices_error_states() {
-        let mut state = AppState::with_demo_games();
-        state.status = state::HostStatus::Connected;
-        state.switch_room(Room::Devices);
-        let mut rt = Runtime::new(state, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
-        rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-        rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
-        rt.frame(0.0);
-
-        let (mx, my) = rt.find("dev-card-dev:mouse").expect("mouse card");
-        rt.pointer_down(mx, my);
-        rt.pointer_up(mx, my);
-        rt.frame(1.0 / 60.0);
-
-        assert!(rt.state.pc.mouse_panel_open);
-        assert!(rt.state.pc.mouse_panel_loading);
-        assert_eq!(rt.state.pc.selected_device_id.as_deref(), Some("dev:mouse"));
-        assert!(rt.find("room-devices-mouse").is_some());
-        assert!(rt.find("mouse-panel-slot").is_some());
-        assert!(rt.state.mouse_panel_should_be_visible());
-
-        rt.update(|s, tx| s.open_palette(tx));
-        rt.frame(2.0 / 60.0);
-        assert!(!rt.state.mouse_panel_should_be_visible());
-        assert!(rt.state.dismiss_top_layer());
-        rt.frame(3.0 / 60.0);
-        assert!(rt.state.mouse_panel_should_be_visible());
-
-        assert!(rt.state.dismiss_top_layer());
-        rt.frame(4.0 / 60.0);
-        assert!(!rt.state.pc.mouse_panel_open);
-        assert!(rt.state.pc.selected_device_id.is_none());
-
-        rt.update(|s, _| {
-            s.pc.devices_loading = false;
-            s.pc.devices_error = Some("pipe timeout".into());
-        });
-        rt.frame(5.0 / 60.0);
-        assert!(rt.find("devices-error-banner").is_some());
-        assert!(rt.find("devices-banner-retry").is_some());
-        assert!(rt.find("devices-retry").is_none());
-
-        rt.update(|s, _| s.pc.devices = None);
-        rt.frame(6.0 / 60.0);
-        assert!(rt.find("devices-retry").is_some());
     }
 
     #[test]
