@@ -247,7 +247,7 @@ internal static class AppleMusicNative
             return out;
           }
           function header(r, wide) {
-            var a = r.attributes || {}, desc = a.description && (a.description.standard || a.description.short) || a.editorialNotes && (a.editorialNotes.standard || a.editorialNotes.short) || a.artistBio || '';
+            var a = r.attributes || {}, desc = a.description && (a.description.standard || a.description.short) || a.editorialNotes && (a.editorialNotes.standard || a.editorialNotes.short) || '';
             var banner = a.editorialArtwork && (a.editorialArtwork.bannerUber || a.editorialArtwork.storeFlowcase || a.editorialArtwork.subscriptionHero);
             var sub = r.type.indexOf('albums') >= 0 ? [a.artistName, a.genreNames && a.genreNames[0], a.releaseDate && a.releaseDate.slice(0, 4)].filter(Boolean).join(' · ') : a.curatorName || '';
             var cat = catalogOf(r);
@@ -315,7 +315,7 @@ internal static class AppleMusicNative
             var viewNames = { 'latest-release': 'Latest release', 'full-albums': 'Albums', singles: 'Singles and EPs', 'top-music-videos': 'Music videos',
               'featured-playlists': 'Playlists', 'live-albums': 'Live albums', 'compilation-albums': 'Compilations', 'appears-on-albums': 'Appears on',
               'similar-artists': 'Similar artists' };
-            var main = api('/v1/catalog/' + SF + '/artists/' + encodeURIComponent(id), { views: 'top-songs', extend: 'artistBio,bornOrFormed,origin,editorialArtwork,hero', 'include[songs]': 'artists,albums' });
+            var main = api('/v1/catalog/' + SF + '/artists/' + encodeURIComponent(id), { views: 'top-songs', extend: 'bornOrFormed,origin,editorialArtwork,hero', 'include[songs]': 'artists,albums' });
             // The shelves come in a call of their own, so a view Apple renames never takes the page down.
             var more = tryApi('/v1/catalog/' + SF + '/artists/' + encodeURIComponent(id), { views: Object.keys(viewNames).join(','), 'omit[resource]': 'autos' });
             return Promise.all([main, more]).then(function (r) {
@@ -324,7 +324,6 @@ internal static class AppleMusicNative
               var v = a.views || {}, bv = b && b.views || {};
               var top = tracks(v['top-songs'] && v['top-songs'].data).slice(0, 20);
               var h = header(a, true), at = a.attributes || {};
-              h.about = plain(at.artistBio, 2000);
               h.facts = [at.origin ? 'From ' + s(at.origin, 120) : '', at.bornOrFormed ? (at.isGroup ? 'Formed ' : 'Born ') + dateText(at.bornOrFormed) : '',
                 at.genreNames && at.genreNames.length ? 'Genre ' + at.genreNames.slice(0, 3).join(', ') : ''].filter(Boolean);
               h.station = 'am:stations:ra.' + s(a.id, 100);

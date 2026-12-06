@@ -927,7 +927,6 @@ pub struct MediaStateInner {
     pub music_page_saved: Option<bool>,
     pub music_page_status: Option<(String, f64)>,
     pub music_page_failed: Option<String>,
-    pub music_about_expanded: bool,
     pub music_track_feedback: Option<(String, String, bool, f64)>,
     pub music_track_likes: HashMap<String, bool>,
     pub music_track_less: HashMap<String, bool>,
@@ -1162,7 +1161,6 @@ impl MediaState {
                 music_page_saved: None,
                 music_page_status: None,
                 music_page_failed: None,
-                music_about_expanded: false,
                 music_track_feedback: None,
                 music_track_likes: HashMap::new(),
                 music_track_less: HashMap::new(),
@@ -3819,7 +3817,6 @@ impl AppState {
             self.media.music_page_saved = None;
             self.media.music_page_status = None;
             self.media.music_page_failed = None;
-            self.media.music_about_expanded = false;
             self.media.music_track_likes.clear();
             self.media.music_track_less.clear();
             self.media.music_track_in_lib.clear();
@@ -3839,7 +3836,6 @@ impl AppState {
         self.media.music_page_error = None;
         self.media.music_page_removed.clear();
         self.media.music_page_saved = None;
-        self.media.music_about_expanded = false;
         self.load_music_current_nav();
     }
 
@@ -3851,7 +3847,6 @@ impl AppState {
             self.media.music_page_error = None;
             self.media.music_page_removed.clear();
             self.media.music_page_saved = None;
-            self.media.music_about_expanded = false;
             self.load_music_current_nav();
         }
     }

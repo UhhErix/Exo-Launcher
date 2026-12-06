@@ -294,8 +294,6 @@ pub struct PlayerHeader {
     pub url: Option<String>,
     #[serde(default, deserialize_with = "null_vec")]
     pub badges: Vec<String>,
-    #[serde(default)]
-    pub about: Option<String>,
     #[serde(default, deserialize_with = "null_vec")]
     pub facts: Vec<String>,
     #[serde(default)]
@@ -320,45 +318,6 @@ pub struct PlayerHeader {
     pub copyright: Vec<String>,
     #[serde(default)]
     pub duration_ms: Option<f64>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ArtistAboutCity {
-    #[serde(default)]
-    pub city: String,
-    #[serde(default)]
-    pub country: String,
-    #[serde(default)]
-    pub listeners: u64,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ArtistAboutLink {
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub url: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ArtistAbout {
-    #[serde(default)]
-    pub bio: String,
-    #[serde(default)]
-    pub followers: u64,
-    #[serde(default)]
-    pub listeners: u64,
-    #[serde(default)]
-    pub rank: u64,
-    #[serde(default)]
-    pub image: String,
-    #[serde(default, deserialize_with = "null_vec")]
-    pub cities: Vec<ArtistAboutCity>,
-    #[serde(default, deserialize_with = "null_vec")]
-    pub links: Vec<ArtistAboutLink>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -665,8 +624,6 @@ pub struct PlayerViewData {
     pub featuring: Vec<PlayerCard>,
     #[serde(default, deserialize_with = "null_vec")]
     pub discovered_on: Vec<PlayerCard>,
-    #[serde(default)]
-    pub about: Option<ArtistAbout>,
     #[serde(default, deserialize_with = "null_vec")]
     pub tags: Vec<PlayerOption>,
     #[serde(default)]

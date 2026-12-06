@@ -96,7 +96,7 @@ pub use game_types::{
     UninstallResponse,
 };
 pub use media_types::{
-    ArtistAbout, ArtistAboutCity, ArtistAboutLink, CaptureEditReply, CaptureHotkeys, CaptureItem,
+    CaptureEditReply, CaptureHotkeys, CaptureItem,
     CaptureItemReply, CaptureListReply, CaptureLiveState, CaptureReelReply, CaptureSaveImageReply,
     CaptureSendReply, CaptureSettingsDto, CaptureStatusReply, CaptureTextReply, CreditGroup,
     CreditPerson, JamMember, JamSession, LyricsLine, LyricsWord, MusicControlReply,

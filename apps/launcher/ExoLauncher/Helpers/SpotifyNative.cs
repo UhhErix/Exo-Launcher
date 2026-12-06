@@ -362,18 +362,6 @@ internal sealed class SpotifyNative
               return typeof v === 'string' ? (v === 'yes' || v === 'downloaded' ? true : v === 'downloading' || v === 'waiting' ? 'downloading' : false) : null;
             } catch (_) { return null; }
           }
-          // An artist's About: biography, followers, monthly listeners, world rank, top cities, links.
-          function about(ar) {
-            var p = ar.profile || {}, st = ar.stats || {};
-            var bio = s(p.biography && p.biography.text, 4000).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-            return { bio: bio, followers: Number(st.followers) || 0, listeners: Number(st.monthlyListeners) || 0, rank: Number(st.worldRank) || 0,
-              image: pick(ar.visuals && ar.visuals.gallery && ar.visuals.gallery.items && ar.visuals.gallery.items[0], 640),
-              cities: (st.topCities && st.topCities.items || []).slice(0, 5).map(function (c) {
-                return { city: s(c.city, 80), country: s(c.country, 8), listeners: Number(c.numberOfListeners) || 0 };
-              }),
-              links: (p.externalLinks && p.externalLinks.items || []).slice(0, 8).map(function (l) { return { name: s(l.name, 40), url: s(l.url, 300) }; })
-                .filter(function (l) { return l.name && /^https:\/\//.test(l.url); }) };
-          }
           function likedUri() { try { return String(api('LibraryLikedSongsUri')); } catch (_) { return ''; } }
           function option(o) { return o ? { id: s(String(o.id), 160), name: s(o.name, 60) } : null; }
           // The current Jam, refreshed from Spotify; its share link from the
@@ -625,7 +613,7 @@ internal sealed class SpotifyNative
                   appearsOn: cards(releases(rel.appearsOn), 20),
                   featuring: cards(rel.featuringV2 && rel.featuringV2.items, 20),
                   discoveredOn: cards(rel.discoveredOnV2 && rel.discoveredOnV2.items, 20),
-                  playlists: cards(ar.profile && ar.profile.playlistsV2 && ar.profile.playlistsV2.items, 20),
+                  };
                   about: about(ar) };
               });
             },

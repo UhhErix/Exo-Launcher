@@ -5129,39 +5129,6 @@ mod tests {
             "listen-along timer must schedule a wake_at"
         );
 
-        let mut s4 = AppState::default();
-        s4.room = Room::Music;
-        s4.media.music_room_state = MusicRoomState::Running;
-        s4.media.music_nav = MusicNav::Collection {
-            uri: "spotify:artist:solo".into(),
-            kind: "artist".into(),
-            title: "Solo".into(),
-            edit: false,
-        };
-        s4.media.music_page_data = Some(exo_rpc::PlayerViewData {
-            header: Some(exo_rpc::PlayerHeader {
-                uri: "spotify:artist:solo".into(),
-                title: "Solo".into(),
-                ..Default::default()
-            }),
-            about: Some(exo_rpc::ArtistAbout {
-                listeners: 1,
-                followers: 1,
-                cities: vec![exo_rpc::ArtistAboutCity {
-                    city: "London".into(),
-                    country: "GB".into(),
-                    listeners: 1,
-                }],
-                ..Default::default()
-            }),
-            ..Default::default()
-        });
-        let mut rt4 = Runtime::new(s4, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
-        rt4.frame(0.0);
-        let texts: Vec<String> = rt4.elements().into_iter().filter_map(|e| e.text).collect();
-        assert!(texts.iter().any(|t| t == "1 monthly listener"));
-        assert!(texts.iter().any(|t| t == "1 follower"));
-        assert!(texts.iter().any(|t| t == "1 listener"));
     }
 
     #[test]
@@ -5178,7 +5145,7 @@ mod tests {
 
     fn render_music_phase_b_proof_inner() {
         use exo_rpc::{
-            ArtistAbout, ArtistAboutCity, ArtistAboutLink, CreditGroup, CreditPerson, JamMember,
+            CreditGroup, CreditPerson, JamMember,
             JamSession, LyricsLine, LyricsWord, MusicPlayback, PlayerAlbumRef, PlayerArtist,
             PlayerDevice, PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser,
             PlayerHeader, PlayerTrack, PlayerViewData, SpotifyAudio, SpotifyEq, SpotifyEqFilter,
@@ -5393,21 +5360,6 @@ mod tests {
                 }),
                 tracks: sample_tracks(28),
                 total: Some(28),
-                about: Some(ArtistAbout {
-                    listeners: 1,
-                    followers: 1,
-                    bio: "Single-count plural verification.".into(),
-                    cities: vec![ArtistAboutCity {
-                        city: "London".into(),
-                        country: "GB".into(),
-                        listeners: 1,
-                    }],
-                    links: vec![ArtistAboutLink {
-                        name: "Website".into(),
-                        url: "https://example.com".into(),
-                    }],
-                    ..Default::default()
-                }),
                 ..Default::default()
             });
             pl
