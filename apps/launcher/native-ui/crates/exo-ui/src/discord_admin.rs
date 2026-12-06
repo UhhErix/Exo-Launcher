@@ -7541,9 +7541,38 @@ fn member_dialog_modal(s: &AppState) -> El {
     .material(Material::Raised)
     .width(w)
     .max_h(max_h)
-    .header(dc_modal_header_bar(title, "dc-memdlg-x", |s| {
-        s.discord.admin.member_dialog = None;
-    }))
+    .header(
+        col()
+            .w_full()
+            .child(
+                row()
+                    .w_full()
+                    .px(20.0)
+                    .py(14.0)
+                    .gap(10.0)
+                    .justify_between()
+                    .center_y()
+                    .child(
+                        text(title.clone())
+                            .font(type_title())
+                            .color(FG)
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .truncate(),
+                    )
+                    .child(
+                        IconBtn::plain(
+                            "dc-memdlg-x",
+                            "Close dialog",
+                            icon_close(16.0, fg_secondary()),
+                        )
+                        .compact()
+                        .on_press(|s: &mut AppState| s.discord.admin.member_dialog = None),
+                    ),
+            )
+            .child(el().w_full().h(1.0).fill(hairline())),
+    )
+    .body_padding(22.0, 18.0)
     .child(body)
     .footer(footer)
     .build()
