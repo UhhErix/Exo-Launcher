@@ -818,11 +818,11 @@ fn render_inline_text<'a>(
         reveal_spoilers,
     );
     let emoji_px = if jumbo_emoji {
-        40.0
+        48.0
     } else {
         (style.size * 1.35).clamp(16.0, 26.0)
     };
-    let ascent = if jumbo_emoji { 34.0 } else { emoji_px * 0.80 };
+    let ascent = if jumbo_emoji { 40.0 } else { emoji_px * 0.80 };
     let descent = if jumbo_emoji { 6.0 } else { emoji_px * 0.20 };
     let mut inline_imgs: Vec<(std::ops::Range<usize>, InlineImage)> = Vec::new();
     for em in &parsed.custom_emojis {

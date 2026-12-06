@@ -2,9 +2,9 @@ use crate::discord::DcFocus;
 use crate::discord::{avatar_box, avatar_box_animated};
 use crate::discord_admin::{ImageAnimSlot, image_is_multiframe};
 use crate::discord_chat_state::{
-    ChatDrawer, ComponentPress, ExpressionTab, FileTextEntry, GiftCardEntry, ImageMenuState,
-    InviteCardEntry, LightboxSlide, PendingAttachment, ProfileOpenRequest, ProfileTab,
-    extract_gift_codes, extract_invite_codes, extract_spotify_jam_url, is_text_preview_filename,
+    ChatDrawer, ComponentPress, FileTextEntry, GiftCardEntry, ImageMenuState, InviteCardEntry,
+    LightboxSlide, PendingAttachment, ProfileOpenRequest, ProfileTab, extract_gift_codes,
+    extract_invite_codes, extract_spotify_jam_url, is_text_preview_filename,
 };
 use crate::discord_md;
 use crate::discord_pickers;
@@ -17,9 +17,9 @@ use exo_kit::{
     RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, bad,
     fg_secondary, fg_tertiary, good, hairline, hover_fill, icon_arrow_up, icon_bell, icon_bell_off,
     icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_right, icon_chevron_up,
-    icon_close, icon_copy, icon_download, icon_edit, icon_external, icon_grid, icon_hash,
-    icon_inbox, icon_more_horiz, icon_paperclip, icon_phone, icon_pin, icon_plus, icon_reply,
-    icon_search, icon_smile, icon_sparkles, icon_user_plus, icon_users, material, placeholder_fill,
+    icon_close, icon_copy, icon_download, icon_edit, icon_external, icon_hash, icon_inbox,
+    icon_more_horiz, icon_paperclip, icon_phone, icon_pin, icon_plus, icon_reply, icon_search,
+    icon_smile, icon_sparkles, icon_user_plus, icon_users, material, placeholder_fill,
     popover_transition_from, pressed_fill, primary_button, quiet_button, raised, scrim_fill,
     selected_fill, text_scale, type_body, type_control, type_detail, type_label, type_page_title,
     type_section,
@@ -67,7 +67,7 @@ const MENU_ITEM_H: f32 = 36.0;
 const MENU_ITEM_PAD_X: f32 = 8.0;
 const HEADER_TOOL_PITCH: f32 = 40.0;
 const TYPING_H: f32 = 26.0;
-pub(crate) const PICKER_BOTTOM: f32 = CHAT_PAD_B + TYPING_H + COMPOSER_H + 14.0;
+pub(crate) const PICKER_BOTTOM: f32 = CHAT_PAD_B + TYPING_H + COMPOSER_H + 15.0;
 pub(crate) const HEADER_SEARCH_W: f32 = 218.0;
 const TIMELINE_FADE_TOP: f32 = 40.0;
 const EMBED_W: f32 = 520.0;
@@ -564,7 +564,7 @@ fn resolve_chat_embed_media_pixels(
             Some(ImageAnimSlot::Ready(clip)) => {
                 let nat = Some([clip.natural_w, clip.natural_h]);
                 let px = if clip.is_animated() {
-                    if s.discord_gif_should_play_msg(slot_key, msg_id)
+                    if s.discord_gif_should_play_msg(msg_id)
                         && s.bind_discord_chat_anim(slot_key, msg_id, &clip)
                     {
                         clip.pixels.clone()
@@ -582,7 +582,7 @@ fn resolve_chat_embed_media_pixels(
         }
     }
     let img = s.remote_image_sized(url, embed_media_request_dim(media, max_w), scale)?;
-    let px = if image_is_multiframe(&img) && !s.discord_gif_should_play_msg(slot_key, msg_id) {
+    let px = if image_is_multiframe(&img) && !s.discord_gif_should_play_msg(msg_id) {
         s.static_frame_pixels(&img)
     } else {
         img.pixels().clone()
@@ -608,8 +608,7 @@ fn render_inline_gif_tile(
 ) -> El {
     let max_dim = gw.max(320.0);
     let (cap_w, cap_h) = chat_anim_box_cap(gw, gh);
-    let reduce_or_manual = s.discord_reduce_motion() || !s.discord.settings_ext.user.gif_auto_play;
-    let should_play = s.discord_gif_should_play_msg(&gif_key, msg_id);
+    let should_play = s.discord_gif_should_play_msg(msg_id);
 
     let poster_status = gif
         .poster_url
@@ -641,15 +640,7 @@ fn render_inline_gif_tile(
     let lb_cap_c = lb_cap.clone();
     let save_menu = save_url.clone();
 
-    let action_label = if reduce_or_manual {
-        if should_play {
-            format!("Pause {}", gif.title)
-        } else {
-            format!("Play {}", gif.title)
-        }
-    } else {
-        format!("Open {}", gif.title)
-    };
+    let action_label = format!("Open {}", gif.title);
 
     let mut tile = el()
         .key(format!("dc-gif-tile-{gif_key}"))
@@ -666,11 +657,7 @@ fn render_inline_gif_tile(
         .cursor(Cursor::Pointer)
         .hit()
         .on_press(move |s: &mut AppState| {
-            let manual_mode =
-                s.discord_reduce_motion() || !s.discord.settings_ext.user.gif_auto_play;
-            if manual_mode {
-                s.toggle_discord_gif_play(&key_press);
-            } else if let Some(cid) = s.active_chat_channel_id() {
+            if let Some(cid) = s.active_chat_channel_id() {
                 s.open_channel_media_lightbox(
                     &cid,
                     Some(&key_press),
@@ -853,7 +840,7 @@ fn render_inline_gif_tile(
                         ),
                 ),
         );
-    } else if !should_play && reduce_or_manual {
+    } else if !should_play {
         tile = tile.child(
             el().key(format!("dc-gif-badge-{gif_key}"))
                 .pin(Some(8.0), Some(8.0), None, None)
@@ -997,7 +984,7 @@ fn embed_card(
                 Some(ImageAnimSlot::Ready(clip)) => {
                     decoded_size = Some([clip.natural_w, clip.natural_h]);
                     if clip.is_animated() {
-                        if s.discord_gif_should_play_msg(&slot_key, msg_id)
+                        if s.discord_gif_should_play_msg(msg_id)
                             && s.bind_discord_chat_anim(&slot_key, msg_id, &clip)
                         {
                             rendered_px = Some(clip.pixels.clone());
@@ -1015,7 +1002,7 @@ fn embed_card(
                     if let Some(img) = s.remote_image_sized(url, req_dim, scale) {
                         decoded_size = img.size();
                         let px = if image_is_multiframe(&img)
-                            && !s.discord_gif_should_play_msg(&slot_key, msg_id)
+                            && !s.discord_gif_should_play_msg(msg_id)
                         {
                             s.static_frame_pixels(&img)
                         } else {
@@ -1529,7 +1516,7 @@ fn render_attachment(
                 Some(ImageAnimSlot::Ready(clip)) => {
                     if clip.is_animated() {
                         let slot_key = format!("att-anim:{}", att.id);
-                        if s.discord_gif_should_play_msg(&slot_key, msg_id)
+                        if s.discord_gif_should_play_msg(msg_id)
                             && s.bind_discord_chat_anim(&slot_key, msg_id, &clip)
                         {
                             rendered_att_px = Some(clip.pixels.clone());
@@ -1544,9 +1531,8 @@ fn render_attachment(
                 Some(ImageAnimSlot::Loading | ImageAnimSlot::Failed) => {}
                 None => {
                     if let Some(img) = s.remote_image_sized(&url, box_w, scale) {
-                        let slot_key = format!("att-anim:{}", att.id);
                         let px = if image_is_multiframe(&img)
-                            && !s.discord_gif_should_play_msg(&slot_key, msg_id)
+                            && !s.discord_gif_should_play_msg(msg_id)
                         {
                             s.static_frame_pixels(&img)
                         } else {
@@ -2703,7 +2689,7 @@ fn hash_message_row_version(
         }
     }
     let jumbo_emoji = discord_md::is_custom_emoji_only_message(&msg.content);
-    let inline_em_dim = if jumbo_emoji { 40.0 } else { 22.0 };
+    let inline_em_dim = if jumbo_emoji { 48.0 } else { 22.0 };
     let inline_em_cdn = if jumbo_emoji { 96 } else { 48 };
     s.discord.chat.picker.emojis.is_some().hash(&mut h);
     hash_text_emojis(
@@ -2779,9 +2765,7 @@ fn hash_message_row_version(
             }
             let max_dim = box_w.max(320.0);
             let (cap_w, cap_h) = chat_anim_box_cap(box_w, box_h);
-            let gif_key = format!("att:{}", att.id);
-            s.discord_gif_should_play_msg(&gif_key, &msg.id)
-                .hash(&mut h);
+            s.discord_gif_should_play_msg(&msg.id).hash(&mut h);
             if let Some(ref p) = classified.poster_url {
                 let tag = match s.remote_image_status(p, max_dim, scale) {
                     RemoteImageStatus::Loaded(_) => 1u8,
@@ -2823,9 +2807,7 @@ fn hash_message_row_version(
             };
             if slot_tag.0 != 0 {
                 slot_tag.hash(&mut h);
-                let slot_key = format!("att-anim:{}", att.id);
-                s.discord_gif_should_play_msg(&slot_key, &msg.id)
-                    .hash(&mut h);
+                s.discord_gif_should_play_msg(&msg.id).hash(&mut h);
             } else {
                 s.remote_image_sized(url, box_w, scale)
                     .is_some()
@@ -2861,8 +2843,7 @@ fn hash_message_row_version(
             let max_dim = gw.max(320.0);
             let (cap_w, cap_h) = chat_anim_box_cap(gw, gh);
             let gif_key = format!("emb:{}:{emb_idx}", msg.id);
-            s.discord_gif_should_play_msg(&gif_key, &msg.id)
-                .hash(&mut h);
+            s.discord_gif_should_play_msg(&msg.id).hash(&mut h);
             let player_tag = s
                 .discord
                 .chat
@@ -2919,9 +2900,7 @@ fn hash_message_row_version(
                 let slot_tag = s.discord_chat_anim_slot_tag(url, cap_w, cap_h);
                 if slot_tag.0 != 0 {
                     slot_tag.hash(&mut h);
-                    let slot_key = format!("emb-img:{}:{emb_idx}", msg.id);
-                    s.discord_gif_should_play_msg(&slot_key, &msg.id)
-                        .hash(&mut h);
+                    s.discord_gif_should_play_msg(&msg.id).hash(&mut h);
                 } else {
                     let req_dim = embed_media_request_dim(media, max_w);
                     s.remote_image_sized(url, req_dim, scale)
@@ -2961,9 +2940,7 @@ fn hash_message_row_version(
                 let slot_tag = s.discord_chat_anim_slot_tag(url, cap_w, cap_h);
                 if slot_tag.0 != 0 {
                     slot_tag.hash(&mut h);
-                    let slot_key = format!("emb-thumb:{}:{emb_idx}", msg.id);
-                    s.discord_gif_should_play_msg(&slot_key, &msg.id)
-                        .hash(&mut h);
+                    s.discord_gif_should_play_msg(&msg.id).hash(&mut h);
                 } else {
                     let req_dim = embed_media_request_dim(media, max_w);
                     s.remote_image_sized(url, req_dim, scale)
@@ -2982,17 +2959,13 @@ fn hash_message_row_version(
         }
     }
     if (msg.flags & 4) == 0 && s.discord.settings_ext.user.inline_embed_media {
-        for (lidx, link_gif) in
-            exo_rpc::remote_art::extract_plain_gif_links(&msg.content, &msg.embeds)
-                .iter()
-                .enumerate()
+        for link_gif in
+            exo_rpc::remote_art::extract_plain_gif_links(&msg.content, &msg.embeds).iter()
         {
             let (gw, gh) = gif_box_dims(link_gif.width, link_gif.height);
             let max_dim = gw.max(320.0);
             let (cap_w, cap_h) = chat_anim_box_cap(gw, gh);
-            let gif_key = format!("link:{}:{lidx}", msg.id);
-            s.discord_gif_should_play_msg(&gif_key, &msg.id)
-                .hash(&mut h);
+            s.discord_gif_should_play_msg(&msg.id).hash(&mut h);
             if let Some(ref p) = link_gif.poster_url {
                 let tag = match s.remote_image_status(p, max_dim, scale) {
                     RemoteImageStatus::Loaded(_) => 1u8,
@@ -4680,40 +4653,14 @@ pub fn timeline_and_composer(
             .child(middle)
             .child(
                 composer_action(
-                    "dc-composer-gif",
-                    "Open GIF picker",
-                    text("GIF")
-                        .font(rune::TextStyle {
-                            weight: 700.0,
-                            ..type_detail()
-                        })
-                        .color(window_glyph_ink()),
-                )
-                .expanded(picker_open && s.discord.chat.picker.tab == ExpressionTab::Gif)
-                .on_press(|s: &mut AppState| {
-                    s.open_expression_picker_for_composer(ExpressionTab::Gif);
-                }),
-            )
-            .child(
-                composer_action(
-                    "dc-composer-sticker",
-                    "Open sticker picker",
-                    icon_grid(18.0, window_glyph_ink()),
-                )
-                .expanded(picker_open && s.discord.chat.picker.tab == ExpressionTab::Sticker)
-                .on_press(|s: &mut AppState| {
-                    s.open_expression_picker_for_composer(ExpressionTab::Sticker);
-                }),
-            )
-            .child(
-                composer_action(
                     "dc-composer-emoji",
-                    "Add emoji",
+                    "Open expressions",
                     icon_smile(18.0, window_glyph_ink()),
                 )
-                .expanded(picker_open && s.discord.chat.picker.tab == ExpressionTab::Emoji)
+                .expanded(picker_open)
                 .on_press(|s: &mut AppState| {
-                    s.open_expression_picker_for_composer(ExpressionTab::Emoji);
+                    let tab = s.discord.chat.picker.tab;
+                    s.open_expression_picker_for_composer(tab);
                 }),
             );
         composer = composer.child(
@@ -6257,6 +6204,48 @@ mod tests {
     }
 
     #[test]
+    fn one_composer_button_opens_a_picker_that_carries_every_expression_tab() {
+        let mut rt = Runtime::new(
+            AppState::default(),
+            shell::view,
+            (1440.0, 900.0),
+            Env::new(true, 1.0),
+        );
+        rt.update(|s, _| {
+            s.switch_room(Room::Discord);
+            s.status = crate::state::HostStatus::Connected;
+            s.open_discord_guild("g-exo");
+        });
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let keys: Vec<String> = rt.elements().into_iter().filter_map(|e| e.key).collect();
+        assert!(
+            keys.iter().any(|k| k == "dc-composer-emoji"),
+            "the composer keeps one expression button"
+        );
+        assert!(
+            !keys
+                .iter()
+                .any(|k| k == "dc-composer-gif" || k == "dc-composer-sticker"),
+            "GIF and sticker composer buttons are gone"
+        );
+
+        rt.update(|s, _| {
+            s.open_expression_picker_for_composer(crate::discord_chat_state::ExpressionTab::Emoji)
+        });
+        rt.frame(2.0 / 60.0);
+        let picker_keys: Vec<String> = rt.elements().into_iter().filter_map(|e| e.key).collect();
+        for tab in ["dc-exp-gif", "dc-exp-sticker", "dc-exp-emoji"] {
+            assert!(
+                picker_keys.iter().any(|k| k == tab),
+                "one picker carries the {tab} tab"
+            );
+        }
+    }
+
+    #[test]
     fn chat_menus_focus_in_and_dismiss_on_escape_and_more_opens_context_menu() {
         let mut rt = Runtime::new(
             AppState::default(),
@@ -6380,7 +6369,7 @@ mod tests {
     }
 
     #[test]
-    fn inline_gif_respects_reduce_motion_focus_player_cap_and_retry() {
+    fn inline_gif_plays_only_on_hover_ignores_clicks_and_respects_focus_player_cap_and_retry() {
         use super::{DiscordAttachment, DiscordEmbed, timeline_and_composer};
         use crate::discord_chat_state::{MAX_INLINE_GIF_PLAYERS, compile_lottie_static_shape};
         use crate::image_cache::{CacheRoom, bucket_dim};
@@ -6484,25 +6473,57 @@ mod tests {
             rt.find("dc-gif-badge-att:att-gif-1").is_some(),
             "reduce motion should show the GIF badge on .gif attachment still"
         );
-        assert!(!rt.state.discord_gif_should_play("emb:msg-gif-1:0"));
+        assert!(!rt.state.discord_gif_should_play());
 
         let (gx, gy) = rt
             .find("dc-gif-tile-emb:msg-gif-1:0")
             .expect("gifv tile mounted");
         rt.pointer_move(gx, gy);
-        rt.pointer_down(gx, gy);
-        rt.pointer_up(gx, gy);
         rt.frame(2.0 / 60.0);
         assert!(
-            rt.state.discord_gif_should_play("emb:msg-gif-1:0"),
-            "pressing a GIF under reduce motion should start inline playback"
+            !rt.state.discord_gif_should_play_msg("msg-gif-1"),
+            "reduce motion keeps GIFs still even while hovered"
+        );
+
+        rt.update(|st, _| st.settings.reduce_motion = false);
+        rt.frame(2.5 / 60.0);
+        assert!(
+            rt.state.discord_gif_should_play_msg("msg-gif-1"),
+            "hovering a message starts its GIF"
+        );
+
+        rt.pointer_move(-10.0, -10.0);
+        rt.frame(3.0 / 60.0);
+        assert!(
+            !rt.state.discord_gif_should_play_msg("msg-gif-1"),
+            "leaving the message stops its GIF on the first frame"
+        );
+
+        rt.pointer_move(gx, gy);
+        rt.pointer_down(gx, gy);
+        rt.pointer_up(gx, gy);
+        rt.frame(3.2 / 60.0);
+        assert!(
+            rt.state.discord_gif_should_play_msg("msg-gif-1"),
+            "a click never toggles GIF playback"
+        );
+        assert!(
+            !rt.state.discord.chat.links.lightbox_slides.is_empty(),
+            "clicking a GIF opens the media viewer"
+        );
+        rt.update(|st, _| st.close_discord_lightbox());
+        rt.pointer_move(-10.0, -10.0);
+        rt.frame(3.4 / 60.0);
+        assert!(
+            !rt.state.discord_gif_should_play_msg("msg-gif-1"),
+            "a click must not leave playback running"
         );
 
         rt.update(|st, _| st.set_window_focused(false));
-        rt.frame(3.0 / 60.0);
+        rt.frame(3.6 / 60.0);
         assert!(
-            !rt.state.discord_gif_should_play("emb:msg-gif-1:0"),
-            "unfocusing window must pause inline GIF playback"
+            !rt.state.discord_gif_should_play(),
+            "unfocusing the window must pause inline GIF playback"
         );
 
         rt.update(|st, _| {
@@ -8458,6 +8479,7 @@ mod tests {
         s.switch_room(crate::state::Room::Discord);
         s.open_discord_guild("g-anim");
         s.open_discord_channel("ch-anim");
+        s.discord.chat.hovered_message_id = Some("m-1".into());
 
         let mut rt = rune::Runtime::new(
             s,
@@ -8498,8 +8520,8 @@ mod tests {
             }
             assert_eq!(
                 rt.state.discord.chat.gif_pool.borrow().anims.len(),
-                3,
-                "all 3 visible embeds must bind into shared gif_pool.anims"
+                1,
+                "only the hovered message's embed binds into shared gif_pool.anims"
             );
         }
 
@@ -8522,7 +8544,7 @@ mod tests {
         }
         assert_eq!(
             rt.stats.commits, commits_before,
-            "stepping 3 animated channel embeds must trigger zero view commits"
+            "stepping the hovered animated embed must trigger zero view commits"
         );
         assert!(
             wake_steps <= 22,
@@ -8560,7 +8582,7 @@ mod tests {
         });
         rt.frame(1.0 / 60.0);
         rt.frame(0.06);
-        assert_eq!(rt.state.discord.chat.gif_pool.borrow().anims.len(), 3);
+        assert_eq!(rt.state.discord.chat.gif_pool.borrow().anims.len(), 1);
 
         rt.update(|st, _| st.set_window_focused(false));
         rt.frame(0.1);
@@ -8585,7 +8607,7 @@ mod tests {
         });
         rt.frame(1.0 / 60.0);
         rt.frame(0.06);
-        assert_eq!(rt.state.discord.chat.gif_pool.borrow().anims.len(), 3);
+        assert_eq!(rt.state.discord.chat.gif_pool.borrow().anims.len(), 1);
 
         rt.update(|st, _| st.switch_room(crate::state::Room::Library));
         rt.frame(1.0 / 60.0);

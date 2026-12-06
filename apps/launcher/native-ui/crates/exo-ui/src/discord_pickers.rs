@@ -26,6 +26,10 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
+const PICKER_INSET_R: f32 = 16.0;
+const EMOJI_CELL: f32 = 48.0;
+const EMOJI_GLYPH: f32 = 40.0;
+
 fn picker_pop_transition() -> Transition {
     let enter = Transition::offset(0.0, 6.0).combined(Transition::opacity());
     let exit = Transition::offset(0.0, 4.0).combined(Transition::opacity());
@@ -1066,9 +1070,9 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
     };
 
     let (avail_w, avail_h) = dc_window_bounds(s);
-    let picker_w = scaled(420.0).min(avail_w);
-    let picker_h = scaled(430.0).min((avail_h - 64.0).max(260.0));
-    let inner_w = (picker_w - 24.0).max(200.0);
+    let picker_w = scaled(498.0).min(avail_w);
+    let picker_h = scaled(486.0).min((avail_h - 64.0).max(260.0));
+    let inner_w = (picker_w - 32.0).max(200.0);
 
     let dialog_label = if for_reaction.is_some() {
         "Add reaction"
@@ -1084,13 +1088,13 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
             .pin(
                 None,
                 None,
-                Some(crate::discord_chat::CHAT_PAD_R),
+                Some(crate::discord_chat::CHAT_PAD_R + PICKER_INSET_R),
                 Some(crate::discord_chat::PICKER_BOTTOM),
             )
             .w(picker_w)
             .h(picker_h)
-            .padding(12.0)
-            .gap(10.0)
+            .padding(16.0)
+            .gap(12.0)
             .continuous_corners()
             .hit()
             .cursor(Cursor::Default)
@@ -1300,7 +1304,7 @@ fn emoji_footer_bar(s: &AppState, scale: f32) -> El {
     if let Some(ch) = glyph {
         left = left.child(text(ch).font(type_body()).color(FG));
     } else if let Some((cid, animated)) = custom_preview {
-        let animate = animated && s.discord_emoji_should_animate(true);
+        let animate = animated && s.discord_emoji_should_animate(false);
         let img = if animate {
             s.remote_image_sized(&emoji_cdn_url(&cid, true, 48), 22.0, scale)
                 .or_else(|| s.remote_image_sized(&emoji_cdn_url(&cid, false, 48), 22.0, scale))
@@ -1461,16 +1465,16 @@ fn render_emoji_virtual_row(
         EmojiVirtualRow::Header { key, title } => row()
             .key(key.clone())
             .w_full()
-            .h(24.0)
-            .pt(6.0)
-            .center_y()
+            .h(EMOJI_CELL)
+            .items_end()
+            .pb(8.0)
             .child(text(title.clone()).font(type_label()).color(fg_secondary())),
         EmojiVirtualRow::Unicode {
             key,
             is_fav_section,
             items,
         } => {
-            let mut r = row().key(key.clone()).w_full().pb(4.0).gap(4.0);
+            let mut r = row().key(key.clone()).w_full().h(EMOJI_CELL);
             for &(name, ch) in items {
                 let is_fav = s
                     .discord
@@ -1495,7 +1499,7 @@ fn render_emoji_virtual_row(
             is_fav_section,
             items,
         } => {
-            let mut r = row().key(key.clone()).w_full().pb(4.0).gap(4.0);
+            let mut r = row().key(key.clone()).w_full().h(EMOJI_CELL);
             for em in items {
                 let is_fav = s
                     .discord
@@ -1545,7 +1549,7 @@ fn custom_emoji_tile(
 
     let mut btn = el()
         .key(format!("dc-cem-{prefix}-{}", em.id))
-        .size(34.0, 34.0)
+        .size(EMOJI_CELL, EMOJI_CELL)
         .radius(8.0)
         .role("button")
         .label(emoji_aria_label(&em_name))
@@ -1561,10 +1565,10 @@ fn custom_emoji_tile(
         .hit()
         .motion(MOTION_OUT);
 
-    match emoji_image_status(s, &em.id, em.animated, is_hovered, 26.0, 48, scale) {
+    match emoji_image_status(s, &em.id, em.animated, is_hovered, EMOJI_GLYPH, 96, scale) {
         RemoteImageStatus::Loaded(img) => {
             btn = btn.child(
-                el().size(26.0, 26.0)
+                el().size(EMOJI_GLYPH, EMOJI_GLYPH)
                     .pixels_fit(img.pixels(), SurfaceFit::Fit),
             );
         }
@@ -1644,7 +1648,7 @@ fn custom_emoji_tile(
 }
 
 fn emoji_tab_body(s: &AppState, reacting_msg_id: Option<&str>, inner_w: f32, scale: f32) -> El {
-    let cols = ((inner_w + 4.0) / 38.0).floor().clamp(4.0, 10.0) as usize;
+    let cols = (inner_w / EMOJI_CELL).floor().clamp(4.0, 10.0) as usize;
     let rows = Rc::new(build_emoji_virtual_rows(s, cols));
     if rows.is_empty() {
         return el()
@@ -1683,7 +1687,7 @@ fn emoji_tab_body(s: &AppState, reacting_msg_id: Option<&str>, inner_w: f32, sca
                 .growth(GrowthSpec::default())
                 .virtual_rows(
                     count,
-                    38.0,
+                    EMOJI_CELL,
                     move |_: &AppState, i| Cow::Owned(rows_for_keys[i].key().to_string()),
                     move |s: &AppState, i| {
                         render_emoji_virtual_row(
@@ -1720,7 +1724,7 @@ fn unicode_emoji_tile(
         .label(emoji_aria_label(name))
         .focusable(true)
         .dc_focus(8.0)
-        .size(34.0, 34.0)
+        .size(EMOJI_CELL, EMOJI_CELL)
         .radius(8.0)
         .hover(hover_fill())
         .press(pressed_fill())
@@ -1758,7 +1762,7 @@ fn unicode_emoji_tile(
         .on_secondary_press(move |s: &mut AppState, _, _| {
             s.toggle_emoji_favorite(&fav_key);
         })
-        .child(text(ch).font(type_body()).color(FG));
+        .child(text(ch).font(TextStyle::new(EMOJI_GLYPH, 400.0)).color(FG));
     if is_fav {
         tile = tile.child(
             el().pin(None, Some(2.0), Some(2.0), None)

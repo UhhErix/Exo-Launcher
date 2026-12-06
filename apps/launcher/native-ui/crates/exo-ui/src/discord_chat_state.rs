@@ -279,26 +279,6 @@ impl DiscordGifPool {
         }
     }
 
-    pub fn retain_only_keys(&mut self, keep: &HashSet<String>) {
-        let drop_players: Vec<String> = self
-            .players
-            .keys()
-            .filter(|k| !keep.contains(*k))
-            .cloned()
-            .collect();
-        for k in drop_players {
-            if let Some(old) = self.players.remove(&k) {
-                old.player.pause();
-            }
-        }
-        self.anims.retain(|k, _| keep.contains(k));
-        self.animated_gif_lru.retain(|(k, _, _)| keep.contains(k));
-        if self.anims.is_empty() {
-            self.anim_epoch = None;
-            self.anim_next_tick = None;
-        }
-    }
-
     pub fn acquire_inline_player(
         &mut self,
         key: &str,
@@ -461,18 +441,6 @@ impl DiscordGifPool {
             Some(PlayerState::Failed(_)) => 5,
             Some(_) => 6,
         }
-    }
-
-    pub fn pause_inline(&mut self, key: &str) {
-        if let Some(entry) = self.players.remove(key) {
-            entry.player.pause();
-        }
-        self.anims.remove(key);
-        if self.anims.is_empty() {
-            self.anim_epoch = None;
-            self.anim_next_tick = None;
-        }
-        self.animated_gif_lru.retain(|(k, _, _)| k != key);
     }
 
     pub fn remove_inline(&mut self, key: &str) {
@@ -1875,7 +1843,6 @@ pub struct DiscordChatState {
     pub highlighted_message_id: Option<String>,
     pub hovered_message_id: Option<String>,
     pub unread_marker: HashMap<String, String>,
-    pub gif_manual_play: HashSet<String>,
     pub gif_state_rev: u64,
     pub gif_pool: RefCell<DiscordGifPool>,
     pub chat_anim_clips: RefCell<HashMap<String, ImageAnimSlot>>,
@@ -1934,7 +1901,6 @@ impl DiscordChatState {
             highlighted_message_id: None,
             hovered_message_id: None,
             unread_marker: HashMap::new(),
-            gif_manual_play: HashSet::new(),
             gif_state_rev: 0,
             gif_pool: RefCell::new(DiscordGifPool::default()),
             chat_anim_clips: RefCell::new(HashMap::new()),
@@ -4441,17 +4407,11 @@ impl AppState {
         self.settings.reduce_motion || self.discord.settings_ext.reduce_motion
     }
 
-    pub fn discord_gif_auto_play(&self) -> bool {
+    pub fn discord_gif_should_play(&self) -> bool {
         self.room == Room::Discord
             && self.chrome.window_focused
             && !self.discord_reduce_motion()
             && self.discord.settings_ext.user.gif_auto_play
-    }
-
-    pub fn discord_gif_should_play(&self, gif_key: &str) -> bool {
-        self.room == Room::Discord
-            && self.chrome.window_focused
-            && (self.discord_gif_auto_play() || self.discord.chat.gif_manual_play.contains(gif_key))
     }
 
     pub fn discord_msg_is_visible(&self, msg_id: &str) -> bool {
@@ -4472,8 +4432,10 @@ impl AppState {
         list[start..end].iter().any(|m| m.id == msg_id)
     }
 
-    pub fn discord_gif_should_play_msg(&self, gif_key: &str, msg_id: &str) -> bool {
-        self.discord_gif_should_play(gif_key) && self.discord_msg_is_visible(msg_id)
+    pub fn discord_gif_should_play_msg(&self, msg_id: &str) -> bool {
+        self.discord_gif_should_play()
+            && self.discord.chat.hovered_message_id.as_deref() == Some(msg_id)
+            && self.discord_msg_is_visible(msg_id)
     }
 
     pub fn discord_chat_anim_cache_key(url: &str, max_w: u32, max_h: u32) -> String {
@@ -4609,11 +4571,11 @@ impl AppState {
     }
 
     pub fn discord_sticker_should_animate(&self, hovered: bool) -> bool {
-        let mode = self.discord.settings_ext.user.animate_stickers;
         self.room == Room::Discord
             && self.chrome.window_focused
-            && mode != 2
-            && (hovered || (mode == 0 && !self.discord_reduce_motion()))
+            && hovered
+            && self.discord.settings_ext.user.animate_stickers != 2
+            && !self.discord_reduce_motion()
     }
 
     pub fn discord_avatar_should_animate(&self, hovered_or_focused: bool) -> bool {
@@ -4703,15 +4665,6 @@ impl AppState {
         false
     }
 
-    pub fn toggle_discord_gif_play(&mut self, key: &str) {
-        if self.discord.chat.gif_manual_play.remove(key) {
-            self.discord.chat.gif_pool.borrow_mut().pause_inline(key);
-        } else {
-            self.discord.chat.gif_manual_play.insert(key.to_string());
-        }
-        self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
-    }
-
     pub fn retry_discord_gif(
         &mut self,
         key: &str,
@@ -4742,13 +4695,11 @@ impl AppState {
 
     pub fn pause_all_discord_gifs(&mut self) {
         self.discord.chat.gif_pool.borrow_mut().clear_all();
-        self.discord.chat.gif_manual_play.clear();
         self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
     }
 
     pub fn clear_discord_gif_players(&mut self) {
         self.discord.chat.gif_pool.borrow_mut().clear_all();
-        self.discord.chat.gif_manual_play.clear();
         self.discord.chat.visible_message_range = None;
         self.discord.chat.hovered_message_id = None;
         self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
@@ -4805,13 +4756,21 @@ impl AppState {
                     .borrow_mut()
                     .clear_picker_player();
             }
-            if !self.discord_gif_auto_play() {
-                let manual = self.discord.chat.gif_manual_play.clone();
-                self.discord
-                    .chat
-                    .gif_pool
-                    .borrow_mut()
-                    .retain_only_keys(&manual);
+            let hovered: HashSet<&str> = self
+                .discord
+                .chat
+                .hovered_message_id
+                .as_deref()
+                .into_iter()
+                .collect();
+            if self
+                .discord
+                .chat
+                .gif_pool
+                .borrow_mut()
+                .prune_outside_messages(&hovered)
+            {
+                changed = true;
             }
             let next_anim_wake = self.discord.chat.gif_pool.borrow_mut().step_anims(now);
             let waker: Option<rune::Waker> = None;

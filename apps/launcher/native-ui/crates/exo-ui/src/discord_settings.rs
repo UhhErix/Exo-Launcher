@@ -1267,43 +1267,9 @@ fn account_page(s: &AppState) -> Vec<Group> {
                     }),
             ),
         ),
-        value_row(
-            "Username",
-            username,
-            Some(
-                set_btn("dc-set-edit-uname", "Edit", None)
-                    .label("Edit username")
-                    .on_press(|s: &mut AppState| {
-                        s.open_external_url("https://discord.com/settings")
-                    }),
-            ),
-        ),
-        value_row(
-            "Email",
-            email.clone(),
-            Some(
-                set_btn(
-                    "dc-set-edit-email",
-                    if email != "None" { "Edit" } else { "Add" },
-                    None,
-                )
-                .label("Edit email")
-                .on_press(|s: &mut AppState| s.open_external_url("https://discord.com/settings")),
-            ),
-        ),
-        value_row(
-            "Phone number",
-            phone.clone(),
-            Some(
-                set_btn(
-                    "dc-set-edit-phone",
-                    if phone != "None" { "Edit" } else { "Add" },
-                    None,
-                )
-                .label("Edit phone number")
-                .on_press(|s: &mut AppState| s.open_external_url("https://discord.com/settings")),
-            ),
-        ),
+        value_row("Username", username, None),
+        value_row("Email", email.clone(), None),
+        value_row("Phone number", phone.clone(), None),
     ]);
     groups.push(group("Account", account_rows));
 
@@ -1364,28 +1330,10 @@ fn account_page(s: &AppState) -> Vec<Group> {
     groups.push(group(
         "Password and security",
         vec![
-            SetRow::new("Password")
-                .control(
-                    set_btn("dc-set-edit-pass", "Edit", None)
-                        .label("Edit password")
-                        .on_press(|s: &mut AppState| {
-                            s.open_external_url("https://discord.com/settings")
-                        }),
-                )
-                .build(),
             value_row(
                 "Multi-factor authentication",
                 if mfa_on { "On" } else { "Off" },
-                Some(
-                    set_btn(
-                        "dc-set-edit-mfa",
-                        if mfa_on { "Manage" } else { "Set up" },
-                        None,
-                    )
-                    .on_press(|s: &mut AppState| {
-                        s.open_external_url("https://discord.com/settings")
-                    }),
-                ),
+                None,
             ),
             SetRow::new("Logged-in devices")
                 .control(
@@ -1547,24 +1495,7 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
         ),
     ));
 
-    vec![
-        Group::card("User profile", None, rows_of(rows)),
-        group(
-            "Server profiles",
-            vec![
-                SetRow::new("Per-server profiles")
-                    .detail(Some(
-                        "Edit server nicknames and server profiles in Discord.",
-                    ))
-                    .control(
-                        set_btn("dc-prof-open-discord", "Open in Discord", None).on_press(
-                            |s: &mut AppState| s.open_external_url("https://discord.com/settings"),
-                        ),
-                    )
-                    .build(),
-            ],
-        ),
-    ]
+    vec![Group::card("User profile", None, rows_of(rows))]
 }
 
 const MISSING_FROM_INSTALL: &str = "Missing from this install. Reinstall Exo to repair it.";
@@ -3902,7 +3833,10 @@ mod tests {
         assert!(rt.find("dc-prof-tab-srv").is_none());
         assert!(rt.find("dc-prof-nick").is_none());
         assert!(rt.find("dc-prof-dname").is_some());
-        assert!(rt.find("dc-prof-open-discord").is_some());
+        assert!(
+            rt.find("dc-prof-open-discord").is_none(),
+            "Exo never links out to Discord"
+        );
     }
 
     #[test]
