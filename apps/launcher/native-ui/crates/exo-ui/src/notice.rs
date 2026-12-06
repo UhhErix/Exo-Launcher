@@ -42,13 +42,6 @@ pub enum NoticeActionKind {
         page: String,
     },
     InstallAppUpdate,
-    DownloadNewerUpscalers {
-        notice_id: u64,
-    },
-    CancelPowerGuardShutdown,
-    ReenableSystemEq {
-        notice_key: String,
-    },
     OpenSteamDownloads,
 }
 
@@ -817,13 +810,6 @@ impl AppState {
             }
             NoticeActionKind::InstallAppUpdate => {
                 self.start_app_update_install();
-            }
-            NoticeActionKind::DownloadNewerUpscalers { notice_id } => {
-                self.dismiss_notice(notice_id);
-            }
-            NoticeActionKind::CancelPowerGuardShutdown => {}
-            NoticeActionKind::ReenableSystemEq { notice_key } => {
-                self.dismiss_notice_by_key(&notice_key);
             }
             NoticeActionKind::OpenSteamDownloads => {
                 #[cfg(windows)]

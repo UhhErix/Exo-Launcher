@@ -3770,10 +3770,6 @@ mod tests {
                     Box::new(|s| s.settings.achievement_banners.to_string()),
                 ),
                 (
-                    "set-fps-counter",
-                    Box::new(|s| s.settings.fps_counter.to_string()),
-                ),
-                (
                     "cap-set-call",
                     Box::new(|s| {
                         s.media

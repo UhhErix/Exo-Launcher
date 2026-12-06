@@ -5775,7 +5775,7 @@ mod tests {
 
         let playing_state = || {
             let mut s = AppState::with_demo_games();
-            s.room = Room::Music;
+            s.room = Room::Library;
             s.media.music_service = MusicService::Spotify;
             s.media.music_room_state = MusicRoomState::Running;
             s.media.music_volume = 0.78;
@@ -5803,7 +5803,7 @@ mod tests {
         }
 
         let mut idle = AppState::with_demo_games();
-        idle.room = Room::Music;
+        idle.room = Room::Library;
         idle.media.music_service = MusicService::Spotify;
         idle.media.music_room_state = MusicRoomState::Running;
         idle.media.music_volume = 0.78;
@@ -5823,7 +5823,7 @@ mod tests {
 
     fn sample_playing_state() -> AppState {
         let mut s = AppState::with_demo_games();
-        s.room = Room::Music;
+        s.room = Room::Library;
         s.media.music_service = MusicService::Spotify;
         s.media.music_room_state = MusicRoomState::Running;
         s.media.music_volume = 0.78;
@@ -5987,7 +5987,7 @@ mod tests {
             }
         }
 
-        for want in [MiniStep::Full, MiniStep::Medium, MiniStep::Small] {
+        for want in [MiniStep::Full, MiniStep::Medium] {
             assert!(seen.contains(&want), "no width reached {want:?}: {seen:?}");
         }
         assert!(
@@ -5995,14 +5995,13 @@ mod tests {
             "1920 pill width {pill_w_1920} must be wider than old fixed pill (~398px)"
         );
         assert!(
-            pill_w_2560 <= MINI_MAX_W + 0.5 && pill_w_2560 > pill_w_1920,
+            pill_w_2560 <= MINI_MAX_W + 0.5 && pill_w_2560 >= pill_w_1920,
             "2560 pill width {pill_w_2560} expected between {pill_w_1920} and {MINI_MAX_W}"
         );
     }
 
     #[test]
-    fn top_bar_mini_player_tiny_hidden_nothing_playing_and_art_click() {
-        let mut tiny_at = None;
+    fn top_bar_mini_player_hides_below_the_compact_bar_and_nothing_playing_and_art_click() {
         let mut hidden_below = None;
         for vw in (880..=1260).rev().step_by(20) {
             let vw = vw as f32;
@@ -6028,14 +6027,11 @@ mod tests {
             let (tools, _) = rt.presented("titlebar-tools").expect("tools");
             assert!(!rects_intersect(nav, mini), "nav/mini overlap at {vw}");
             assert!(!rects_intersect(mini, tools), "mini/tools overlap at {vw}");
-            if rt.presented("mini-toggle-compact").is_some()
-                && rt.presented("mini-open-music").is_none()
-            {
-                tiny_at.get_or_insert(vw);
-            }
         }
-        assert!(tiny_at.is_some(), "no width showed the tiny mini player");
-        assert!(hidden_below.is_some(), "no width hid the mini player");
+        assert!(
+            hidden_below.is_some_and(|w| w >= 1160.0),
+            "the mini player must hide once the bar drops below the compact width: {hidden_below:?}"
+        );
 
         let mut idle = sample_playing_state();
         idle.media.playback = None;

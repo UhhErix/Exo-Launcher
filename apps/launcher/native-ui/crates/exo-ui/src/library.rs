@@ -4654,13 +4654,20 @@ mod tests {
                             }
                         }
                     }
-                    let (x, y) = rt.find("gp-perf-upscalers").expect("a panel row");
-                    rt.pointer_move(x, y);
+                    let row = proof
+                        .text_contrasts(&mut rt, size, exo_kit::TOP_BAR_H)
+                        .into_iter()
+                        .find(|t| t.path.contains("gp-panels"))
+                        .expect("a panel row");
+                    rt.pointer_move(
+                        row.rect[0] + row.rect[2] * 0.5,
+                        row.rect[1] + row.rect[3] * 0.5,
+                    );
                     settle(&mut rt);
                     let hovered: Vec<_> = proof
                         .text_contrasts(&mut rt, size, exo_kit::TOP_BAR_H)
                         .into_iter()
-                        .filter(|t| t.path.contains("gp-perf-upscalers"))
+                        .filter(|t| t.path.contains("gp-panels"))
                         .collect();
                     assert!(hovered.len() >= 2, "the hovered row's words are measured");
                     for text in hovered {

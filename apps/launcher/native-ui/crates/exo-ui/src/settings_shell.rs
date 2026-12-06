@@ -560,15 +560,6 @@ impl Choice {
         }
     }
 
-    pub fn role(mut self, role: &'static str) -> Self {
-        self.role = role;
-        self
-    }
-
-    pub fn checked(self) -> Self {
-        self
-    }
-
     fn width(&self) -> f32 {
         (self.label.chars().count() as f32 * CHAR_W * text_scale() + 2.0 * CHIP_PAD_X + 2.0)
             .max(CHIP_MIN_W)
@@ -689,7 +680,7 @@ pub(crate) mod tests {
 
     pub(crate) fn app_settings(section: SettingsSection) -> AppState {
         let mut s = AppState::default();
-        s.switch_room(Room::Library);
+        s.switch_room(Room::Music);
         s.pc.settings_section = section;
         s.open_settings();
         s

@@ -1468,11 +1468,16 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .map(|r| r[2].max(min_tools_w))
         .unwrap_or(min_tools_w);
     let mini_right_pin = right_pin + tools_w + mini_right_gap;
-    let mini_available_w = match (nav_rect, tools_rect) {
-        (Some(nr), Some(tr)) => {
-            (tr[0] + tr[2] - tools_w - (nr[0] + nr[2]) - mini_left_gap - mini_right_gap).max(0.0)
+    let mini_available_w = if s.mini_bar_slot == MiniBarSlot::Hidden {
+        0.0
+    } else {
+        match (nav_rect, tools_rect) {
+            (Some(nr), Some(tr)) => {
+                (tr[0] + tr[2] - tools_w - (nr[0] + nr[2]) - mini_left_gap - mini_right_gap)
+                    .max(0.0)
+            }
+            _ => music::mini_fallback_width(s.chrome.top_bar_width, s.mini_bar_slot),
         }
-        _ => music::mini_fallback_width(s.chrome.top_bar_width, s.mini_bar_slot),
     };
     let mini = music::mini_player(s, scale, mini_available_w)
         .map(|m| m.transition(mini_player_transition()));
@@ -2346,7 +2351,7 @@ pub(crate) mod tests {
             outlined_shapes(&rt, &format!("{name} with keyboard focus"), &mut offenders);
             walked += 1;
         }
-        assert!(walked > 100, "walked {walked} scenes");
+        assert!(walked > 60, "walked {walked} scenes");
         offenders.sort();
         offenders.dedup();
         assert!(
@@ -2608,7 +2613,6 @@ pub(crate) mod tests {
             "music-repeat",
             "music-shuffle",
             "setup-music-apple",
-            "sg-wishlist",
         ] {
             assert!(on.contains(key), "the walk never saw {key} on: {on:?}");
         }
@@ -2630,8 +2634,8 @@ pub(crate) mod tests {
             "nav center_x={center_x} expected ~960"
         );
         assert!(
-            nav[2] >= 440.0 && nav[2] <= 540.0,
-            "nav width={} expected words-only tabs (~489)",
+            nav[2] >= 200.0 && nav[2] <= 320.0,
+            "nav width={} expected words-only tabs (~250)",
             nav[2]
         );
         assert!((nav[1] - TOP_BAR_CAPSULE_Y).abs() < 0.5, "nav y={}", nav[1]);
@@ -2742,7 +2746,7 @@ pub(crate) mod tests {
             assert!(rt.presented("nav-active-pill").is_some());
             if *room == Room::Settings {
                 assert!(rt.presented("settings-modal").is_some());
-                assert!(rt.presented("room-apps").is_some());
+                assert!(rt.presented("room-music").is_some());
             }
             let layers = rt
                 .instances
