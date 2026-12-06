@@ -8012,6 +8012,19 @@ fn channel_settings_modal(s: &AppState) -> El {
     .build()
 }
 
+const DC_SERVER_SHEET_W: f32 = 1400.0;
+const DC_SERVER_SHEET_H: f32 = 1296.0;
+const DC_NAV_ROW_H: f32 = 36.0;
+const DC_NAV_RADIUS: f32 = 6.0;
+
+fn dc_nav_ground() -> rune::Color {
+    hex(0x161616, 1.0)
+}
+
+fn dc_nav_selected() -> rune::Color {
+    hex(0x232325, 1.0)
+}
+
 fn server_settings_modal(s: &AppState) -> El {
     let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ad = &s.discord.admin;
@@ -8023,12 +8036,12 @@ fn server_settings_modal(s: &AppState) -> El {
     let mut nav = col()
         .role("tablist")
         .focus_group()
-        .w(212.0)
+        .w(264.0)
         .h_full()
-        .py(14.0)
-        .px(12.0)
-        .gap(3.0)
-        .border_sides([0.0, 1.0, 0.0, 0.0], hairline())
+        .py(20.0)
+        .px(20.0)
+        .gap(4.0)
+        .fill(dc_nav_ground())
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
@@ -8052,13 +8065,17 @@ fn server_settings_modal(s: &AppState) -> El {
             .press_on_down()
             .press_scale(ROW_PRESS_SCALE)
             .w_full()
-            .h(30.0)
+            .h(DC_NAV_ROW_H)
             .px(10.0)
             .center_y()
-            .radius(RADIUS_SMALL)
-            .fill(if active { selected_fill() } else { TRANSPARENT })
+            .radius(DC_NAV_RADIUS)
+            .fill(if active {
+                dc_nav_selected()
+            } else {
+                TRANSPARENT
+            })
             .hover(if active {
-                selected_fill()
+                dc_nav_selected()
             } else {
                 hover_fill()
             })
@@ -8386,7 +8403,7 @@ fn server_settings_modal(s: &AppState) -> El {
         }
     }
 
-    let (w, max_h) = dc_modal_size(s, 880.0, 640.0);
+    let (w, max_h) = dc_modal_size(s, DC_SERVER_SHEET_W, DC_SERVER_SHEET_H);
     let body_h = (max_h - 68.0).max(260.0);
     let header = col()
         .w_full()
