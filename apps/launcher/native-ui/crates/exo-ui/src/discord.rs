@@ -46,11 +46,10 @@ use crate::media_state::can_listen_along;
 use crate::state::{AppState, ContextMenuTarget, RemoteImageStatus};
 use exo_kit::{
     ART_RING_GAP, ART_RING_WIDTH, Btn, COLUMN_GAP, CONTROL_GAP, CONTROL_H, CUTOUT_W, PAGE_BOTTOM,
-    PAGE_TOP, PAGE_X, PRESENCE_DOT, RADIUS_FIELD, RADIUS_TAG, SearchField, Tabs, Tone,
-    art_selection, compact_scroll_fade, control_fill, control_hover, count_pill, count_pill_on,
-    cutout, fg_on_art, fg_quiet, hairline_strong, icon_sliders, live_tag, page_scroll_fade,
-    status_dot, type_count, type_dialog_title, type_menu, type_row_title, unread_dot,
-    unread_dot_on, voice_speaking, window_glyph_ink,
+    PAGE_X, PRESENCE_DOT, RADIUS_FIELD, RADIUS_TAG, SearchField, Tabs, Tone, art_selection,
+    compact_scroll_fade, control_fill, control_hover, count_pill, count_pill_on, cutout, fg_on_art,
+    fg_quiet, icon_sliders, live_tag, page_scroll_fade, status_dot, type_count, type_menu,
+    type_panel_title, type_row_title, unread_dot, unread_dot_on, voice_speaking, window_glyph_ink,
 };
 use exo_kit::{
     BG, ExoScrollBar, FG, FOCUS_RING_OFFSET, Ground, IconBtn, MENU_PAD, MENU_ROW_H, MENU_ROW_PAD_X,
@@ -60,8 +59,8 @@ use exo_kit::{
     icon_check, icon_chevron_down, icon_chevron_right, icon_close, icon_folder, icon_gamepad,
     icon_grid, icon_hash, icon_headphones, icon_headphones_off, icon_home, icon_lock, icon_mic,
     icon_mic_off, icon_more_horiz, icon_music, icon_phone, icon_phone_off, icon_plus, icon_refresh,
-    icon_search, icon_sparkles, icon_trophy, icon_user_plus, icon_users, icon_video, icon_volume,
-    material, placeholder_fill, popover_transition_for, popover_transition_from, pressed_fill,
+    icon_sparkles, icon_trophy, icon_user_plus, icon_users, icon_video, icon_volume, material,
+    placeholder_fill, popover_transition_for, popover_transition_from, pressed_fill,
     primary_button, qr_code_view, quiet_button, srgb, status_offline, type_body, type_control,
     type_detail, type_label, type_page_title, type_section, type_title, warn,
 };
@@ -82,25 +81,37 @@ use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub(crate) const RAIL_W: f32 = 88.0;
+pub(crate) const RAIL_W: f32 = 72.0;
 pub(crate) const RAIL_FACE: f32 = 40.0;
-pub(crate) const RAIL_PAD_X: f32 = 24.0;
-const RAIL_GAP: f32 = 14.0;
-const RAIL_SELECTED_SCALE: f32 = 1.05;
-const RAIL_RING_ROOM: f32 = 8.0;
+pub(crate) const RAIL_PAD_X: f32 = 16.0;
+const RAIL_GAP: f32 = 8.0;
+const RAIL_SELECTED_SCALE: f32 = 1.0;
+const RAIL_RING_ROOM: f32 = 0.0;
 const RAIL_RULE_W: f32 = 24.0;
 const RAIL_FOLDER_HEAD: f32 = 28.0;
 const RAIL_FOLDER_PAD: f32 = 6.0;
 const RAIL_LIST_KEY: &str = "dc-rail-list";
-pub(crate) const LIST_W: f32 = 264.0;
-pub(crate) const COLUMN_TOP: f32 = PAGE_TOP - TOP_BAR_H;
-pub(crate) const MAIN_GAP: f32 = 24.0;
+const RAIL_BOTTOM_ROOM: f32 = 66.0;
+pub(crate) const LIST_W: f32 = 302.0;
+const SIDE_W: f32 = LIST_W + 1.0;
+pub(crate) const COLUMN_TOP: f32 = 0.0;
+pub(crate) const MAIN_GAP: f32 = 0.0;
 pub(crate) const MEMBERS_W: f32 = 236.0;
-const ME_PAD_TOP: f32 = 14.0;
-const ME_PAD_BOTTOM: f32 = 18.0;
-const ME_ROW_H: f32 = 44.0;
-pub(crate) const LIST_ROW_PAD: f32 = 10.0;
-const DM_ROW_H: f32 = 50.0;
+const ME_PAD_TOP: f32 = 8.0;
+const ME_ROW_H: f32 = 42.0;
+const ME_PANEL_H: f32 = 58.0;
+const ME_ROW_W: f32 = 184.0;
+const ME_CTRL_GAP: f32 = 0.0;
+const HEADER_H: f32 = 49.0;
+const NAV_TOP: f32 = 8.0;
+const NAV_FIRST_H: f32 = 48.0;
+const LIST_LABEL_H: f32 = 24.0;
+const LIST_LABEL_TOP: f32 = 25.0;
+const USER_PANEL_W: f32 = 359.0;
+const USER_PANEL_INSET: f32 = 8.0;
+const USER_PANEL_LINE: u32 = 0x1e1e20;
+pub(crate) const LIST_ROW_PAD: f32 = 8.0;
+const DM_ROW_H: f32 = 44.0;
 const DM_AVATAR: f32 = 32.0;
 const DM_TIME_TOP: f32 = 9.0;
 const NAV_ROW_H: f32 = 40.0;
@@ -121,10 +132,13 @@ const ACTIVE_TILE_MIN_H: f32 = 150.0;
 const ACTIVE_TILE_MAX_H: f32 = 210.0;
 const TILE_ACTION_ROOM: f32 = 132.0;
 const ACTIVE_STACK_GAP: f32 = 6.0;
-const CHANNEL_ROW_H: f32 = 34.0;
+const CHANNEL_ROW_H: f32 = 32.0;
+const CHANNEL_ROW_GAP: f32 = 2.0;
+const CHANNEL_ICON: f32 = 20.0;
 const CHANNEL_UNREAD_DOT: f32 = 7.0;
-const CATEGORY_H: f32 = 22.0;
-const CATEGORY_TOP: f32 = 18.0;
+const HUB_TOP: f32 = 13.0;
+const CATEGORY_H: f32 = 38.0;
+const CATEGORY_LABEL_H: f32 = 24.0;
 const VOICE_MEMBER_H: f32 = 32.0;
 const VOICE_MEMBER_INDENT: f32 = 36.0;
 const VOICE_AVATAR: f32 = 24.0;
@@ -211,18 +225,22 @@ fn tnum(mut ts: TextStyle) -> TextStyle {
 
 pub(crate) fn apply_sidebar_row(node: El, active: bool) -> El {
     let mut out = node
-        .radius(RADIUS_FIELD)
-        .fill(if active { control_fill() } else { TRANSPARENT })
-        .hover(if active {
-            control_hover()
+        .radius(RADIUS_SMALL)
+        .fill(if active {
+            crate::discord_look::row_selected()
         } else {
-            hover_fill()
+            TRANSPARENT
         })
-        .press(pressed_fill())
+        .hover(if active {
+            crate::discord_look::row_selected()
+        } else {
+            crate::discord_look::row_hover()
+        })
+        .press(crate::discord_look::row_hover())
         .press_scale(ROW_PRESS_SCALE)
         .hover_motion(MOTION_IN, MOTION_OUT)
         .motion(MOTION_OUT)
-        .dc_focus(RADIUS_FIELD)
+        .dc_focus(RADIUS_SMALL)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hit()
@@ -1582,7 +1600,7 @@ fn server_rail(s: &AppState, sc: f32, scale: f32) -> El {
 
     let home = rail_badges(
         rail_button("dc-place-home", "Home", home_active, sc)
-            .fill(control_fill())
+            .fill(crate::discord_look::row_hover())
             .help("Home")
             .on_press(|s: &mut AppState| s.open_discord_place(DiscordPlace::Home))
             .child(icon_home(20.0, glyph(home_active)))
@@ -1667,7 +1685,7 @@ fn server_rail(s: &AppState, sc: f32, scale: f32) -> El {
                             .unwrap_or_else(el),
                         Some(ServerStripEntry::Add) => {
                             rail_button("dc-band-add-server", "Add a server", false, sc)
-                                .fill(control_fill())
+                                .fill(crate::discord_look::row_hover())
                                 .help("Add a server")
                                 .on_press(|s: &mut AppState| {
                                     s.notice = Some("Join or create a server in Discord.".into());
@@ -1681,7 +1699,7 @@ fn server_rail(s: &AppState, sc: f32, scale: f32) -> El {
         );
 
     let inbox = rail_button("dc-band-inbox", "Inbox", s.discord.inbox_open, sc)
-        .fill(control_fill())
+        .fill(crate::discord_look::row_hover())
         .help("Inbox")
         .on_press(|s: &mut AppState| {
             if s.discord.inbox_open {
@@ -1700,7 +1718,7 @@ fn server_rail(s: &AppState, sc: f32, scale: f32) -> El {
         .w(RAIL_W)
         .h_full()
         .pt(COLUMN_TOP)
-        .pb(ME_PAD_BOTTOM)
+        .pb(RAIL_BOTTOM_ROOM)
         .gap(RAIL_GAP)
         .on_key(|s: &mut AppState, ev, tx| handle_rail_key(s, ev, tx))
         .child(el().pl(RAIL_PAD_X).child(home))
@@ -1708,7 +1726,7 @@ fn server_rail(s: &AppState, sc: f32, scale: f32) -> El {
             el().ml(RAIL_PAD_X + (RAIL_FACE * sc - RAIL_RULE_W) * 0.5)
                 .w(RAIL_RULE_W)
                 .h(1.0)
-                .fill(hairline_strong())
+                .fill(crate::discord_look::divider())
                 .a11y_hidden(),
         )
         .child(list)
@@ -1774,13 +1792,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
             .unwrap_or_else(|| status_label(st).to_string())
     };
 
-    let mut stack = col()
-        .key("dc-me-panel")
-        .w_full()
-        .pt(ME_PAD_TOP)
-        .pb(ME_PAD_BOTTOM)
-        .gap(ME_PAD_TOP)
-        .border_sides([1.0, 0.0, 0.0, 0.0], hairline());
+    let mut stack = col().key("dc-me-panel").w(USER_PANEL_W).gap(ME_PAD_TOP);
     if let Some(dock) = discord_voice::call_dock(s) {
         stack = stack.child(dock);
     }
@@ -1792,19 +1804,19 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .expanded(s.discord.status_menu_open)
         .cursor(Cursor::Pointer)
         .focusable(true)
-        .w_full()
+        .w(ME_ROW_W)
         .min_w(0.0)
         .h(ME_ROW_H * sc)
-        .px(LIST_ROW_PAD)
+        .px(0.0)
         .gap(12.0)
         .center_y()
-        .radius(RADIUS_FIELD)
-        .clip_rounded(RADIUS_FIELD)
+        .radius(RADIUS_SMALL)
+        .clip_rounded(RADIUS_SMALL)
         .hover(hover_fill())
         .press(pressed_fill())
         .press_scale(ROW_PRESS_SCALE)
         .hover_motion(MOTION_IN, MOTION_OUT)
-        .dc_focus(RADIUS_FIELD)
+        .dc_focus(RADIUS_SMALL)
         .hit()
         .press_on_down()
         .on_press(|s: &mut AppState| s.open_discord_status_menu())
@@ -1818,8 +1830,8 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
             me.and_then(|m| m.avatar.as_deref()),
             look,
             name,
-            36.0,
-            18.0,
+            32.0,
+            16.0,
             Some(st),
             me.is_some_and(|m| s.discord.speaking.contains(&m.id)),
             BG,
@@ -1837,17 +1849,10 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
                     FG,
                 ))
                 .child(
-                    row()
-                        .gap(4.0)
-                        .center_y()
-                        .min_w(0.0)
-                        .child(
-                            text(subtitle)
-                                .font(type_label())
-                                .color(fg_secondary())
-                                .truncate(),
-                        )
-                        .child(icon_chevron_down(16.0, fg_secondary())),
+                    text(subtitle)
+                        .font(type_label())
+                        .color(fg_secondary())
+                        .truncate(),
                 ),
         );
 
@@ -1901,15 +1906,94 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
     )
     .on_press(|s: &mut AppState| s.open_discord_settings(DiscordSettingsPage::Account));
 
-    stack.child(identity).child(
-        row()
-            .key("dc-me-controls")
-            .w_full()
-            .gap(CONTROL_GAP)
-            .center_y()
-            .child(mute)
-            .child(deafen)
-            .child(settings),
+    let input_opts = el()
+        .key("dc-me-input-options")
+        .role("button")
+        .label("Input Options")
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .hit()
+        .press_on_down()
+        .size(24.0, 32.0)
+        .radius(RADIUS_SMALL)
+        .hover(crate::discord_look::row_hover())
+        .press(pressed_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
+        .dc_focus(RADIUS_SMALL)
+        .help("Input Options")
+        .center()
+        .on_press(|s: &mut AppState| {
+            s.load_discord_audio();
+            s.open_context_menu(
+                ContextMenuTarget::DiscordAudioQuick { input: true },
+                0.0,
+                0.0,
+            );
+        })
+        .child(icon_chevron_down(12.0, fg_secondary()));
+    let output_opts = el()
+        .key("dc-me-output-options")
+        .role("button")
+        .label("Output Options")
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .hit()
+        .press_on_down()
+        .size(24.0, 32.0)
+        .radius(RADIUS_SMALL)
+        .hover(crate::discord_look::row_hover())
+        .press(pressed_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
+        .dc_focus(RADIUS_SMALL)
+        .help("Output Options")
+        .center()
+        .on_press(|s: &mut AppState| {
+            s.load_discord_audio();
+            s.open_context_menu(
+                ContextMenuTarget::DiscordAudioQuick { input: false },
+                0.0,
+                0.0,
+            );
+        })
+        .child(icon_chevron_down(12.0, fg_secondary()));
+
+    stack.child(
+        el().key("dc-me-surface")
+            .w(USER_PANEL_W)
+            .h(ME_PANEL_H)
+            .px(1.0)
+            .py(1.0)
+            .radius(RADIUS_SMALL)
+            .fill(exo_kit::tokens::hex(USER_PANEL_LINE, 1.0))
+            .clip_rounded(RADIUS_SMALL)
+            .child(
+                row()
+                    .w(USER_PANEL_W - 2.0)
+                    .h(ME_PANEL_H - 2.0)
+                    .radius(RADIUS_SMALL)
+                    .fill(BG)
+                    .px(USER_PANEL_INSET - 1.0)
+                    .py(USER_PANEL_INSET - 1.0)
+                    .gap(0.0)
+                    .center_y()
+                    .child(identity)
+                    .child(el().grow(1.0))
+                    .child(
+                        row()
+                            .key("dc-me-controls")
+                            .pl(8.0)
+                            .pr(13.0)
+                            .gap(ME_CTRL_GAP)
+                            .center_y()
+                            .child(mute)
+                            .child(input_opts)
+                            .child(deafen)
+                            .child(output_opts)
+                            .child(settings),
+                    ),
+            ),
     )
 }
 
@@ -2130,17 +2214,20 @@ fn dm_row(s: &AppState, dm: &DiscordDm, active: bool, sc: f32, scale: f32) -> El
 fn list_label(title: impl Into<String>, action: Option<El>) -> El {
     row()
         .w_full()
-        .px(LIST_ROW_PAD)
-        .pt(22.0)
-        .pb(6.0)
+        .h(LIST_LABEL_TOP + LIST_LABEL_H)
+        .pl(LIST_ROW_PAD)
+        .pr(12.0)
+        .items_end()
         .justify_between()
-        .center_y()
         .child(
-            text(title.into())
-                .font(type_section())
-                .color(fg_secondary()),
+            row().h(LIST_LABEL_H).min_w(0.0).center_y().child(
+                text(title.into())
+                    .font(type_section())
+                    .color(fg_secondary())
+                    .truncate(),
+            ),
         )
-        .children(action)
+        .children(action.map(|a| row().h(LIST_LABEL_H).items_end().child(a)))
 }
 
 fn nav_row(key: &'static str, label: &'static str, icon: El, active: bool, count: i64) -> El {
@@ -2202,11 +2289,10 @@ fn dm_find(s: &AppState) -> El {
             .role("button")
             .label("Find or start a chat")
             .w_full()
-            .h(CONTROL_H)
-            .pl(14.0)
-            .pr(14.0)
-            .gap(9.0)
-            .center_y()
+            .h(32.0)
+            .px(14.0)
+            .center()
+            .fill(exo_kit::tokens::hex(0x262628, 1.0))
             .cursor(Cursor::Text)
             .focusable(true)
             .hit()
@@ -2221,7 +2307,6 @@ fn dm_find(s: &AppState) -> El {
         Material::Control,
         Ground::Void,
     )
-    .child(icon_search(16.0, fg_tertiary()))
     .child(
         text("Find or start a chat")
             .font(TextStyle {
@@ -2234,21 +2319,37 @@ fn dm_find(s: &AppState) -> El {
 }
 
 fn list_column(top: El, body: El, s: &AppState, sc: f32, scale: f32, key: &'static str) -> El {
-    col()
+    row()
         .key("dc-list")
-        .w(LIST_W)
+        .w(SIDE_W)
         .h_full()
         .pt(COLUMN_TOP)
         .child(
+            el().key("dc-side-rule")
+                .w(1.0)
+                .h_full()
+                .fill(crate::discord_look::divider()),
+        )
+        .child(
             col()
                 .key(key)
-                .w_full()
-                .grow(1.0)
+                .w(LIST_W)
+                .h_full()
                 .min_h(0.0)
                 .child(top)
                 .child(body),
         )
-        .child(me_panel(s, sc, scale))
+        .child(
+            el().key("dc-me-dock")
+                .w(USER_PANEL_W)
+                .pin(
+                    Some(USER_PANEL_INSET - RAIL_W),
+                    None,
+                    None,
+                    Some(USER_PANEL_INSET),
+                )
+                .child(me_panel(s, sc, scale)),
+        )
 }
 
 fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
@@ -2285,7 +2386,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
 
     let on_home = s.discord.place == DiscordPlace::Home;
     let friends_on = on_home && !s.discord.shop_open && !show_requests;
-    let mut nav = col().w_full().pt(14.0).gap(2.0).child(
+    let mut nav = col().w_full().px(LIST_ROW_PAD).pt(NAV_TOP).gap(0.0).child(
         nav_row(
             "dc-nav-friends",
             "Friends",
@@ -2293,6 +2394,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
             friends_on,
             0,
         )
+        .h(NAV_FIRST_H)
         .on_press(|s: &mut AppState| {
             s.discord.requests_open = false;
             if s.discord.shop_open {
@@ -2351,7 +2453,11 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
         None
     };
 
-    let mut list = col().w_full().pb(8.0).gap(2.0);
+    let mut list = col()
+        .w_full()
+        .px(LIST_ROW_PAD)
+        .pb(RAIL_BOTTOM_ROOM)
+        .gap(0.0);
     if !pinned.is_empty() {
         list = list.child(list_label("Pinned", None));
         for dm in &pinned {
@@ -2370,11 +2476,11 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
         list = list.child(
             col()
                 .w_full()
-                .gap(2.0)
+                .gap(0.0)
                 .growth(GrowthSpec::default())
                 .virtual_rows(
                     count,
-                    DM_ROW_H * sc + 2.0,
+                    DM_ROW_H * sc,
                     move |_s: &AppState, i| Cow::Owned(format!("dc-dm-{}", ids_key[i])),
                     move |s: &AppState, i| {
                         let Some(id) = ids_build.get(i) else {
@@ -2408,9 +2514,15 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
 
     let top = col()
         .w_full()
-        .child(dm_find(s))
+        .child(
+            el().w_full()
+                .h(HEADER_H)
+                .px(LIST_ROW_PAD)
+                .pt(ME_PAD_TOP)
+                .child(dm_find(s)),
+        )
         .child(nav)
-        .child(list_label(
+        .child(el().w_full().pl(LIST_ROW_PAD).child(list_label(
             if show_requests {
                 "Message requests"
             } else if pinned.is_empty() {
@@ -2419,7 +2531,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
                 "Conversations"
             },
             Some(new_dm),
-        ));
+        )));
     let body = col()
         .key("dc-dm-scroll")
         .grow(1.0)
@@ -2499,7 +2611,7 @@ fn guild_channel_head_row(
             .w_full()
             .h(CHANNEL_ROW_H * sc)
             .px(LIST_ROW_PAD)
-            .gap(10.0)
+            .gap(8.0)
             .center_y(),
         active,
     )
@@ -2533,7 +2645,7 @@ fn guild_channel_head_row(
         }
     })
     .child(
-        el().size(16.0, 16.0)
+        el().size(CHANNEL_ICON, CHANNEL_ICON)
             .center()
             .opacity(if ch.muted && !active {
                 MUTED_ALPHA
@@ -2635,7 +2747,7 @@ fn guild_voice_member_row(
             .h(VOICE_MEMBER_H * sc)
             .pl(VOICE_MEMBER_INDENT)
             .pr(LIST_ROW_PAD)
-            .gap(10.0)
+            .gap(8.0)
             .center_y(),
         false,
     )
@@ -2708,11 +2820,11 @@ fn guild_nav_row(
             .w_full()
             .h(CHANNEL_ROW_H * sc)
             .px(LIST_ROW_PAD)
-            .gap(10.0)
+            .gap(8.0)
             .center_y(),
         active,
     )
-    .child(el().size(16.0, 16.0).center().child(icon))
+    .child(el().size(CHANNEL_ICON, CHANNEL_ICON).center().child(icon))
     .child(
         text(label)
             .font(if active {
@@ -2735,7 +2847,6 @@ enum ChannelRailRow {
     NavEvents,
     NavBrowse,
     NavMembers,
-    NavDivider,
     Category(usize),
     Channel(usize),
     VoiceMember { ch_idx: usize, mem_idx: usize },
@@ -2748,7 +2859,6 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
     let tree_body = if let Some(chans) = s.discord.channels_by_guild.get(&guild.id) {
         let mut flat: Vec<ChannelRailRow> = Vec::new();
         if let Some(ref rows) = chans.rows {
-            let any_row = rows.guide || rows.events || rows.browse || rows.members;
             if rows.guide {
                 flat.push(ChannelRailRow::NavGuide);
             }
@@ -2760,9 +2870,6 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
             }
             if rows.members {
                 flat.push(ChannelRailRow::NavMembers);
-            }
-            if any_row {
-                flat.push(ChannelRailRow::NavDivider);
             }
         }
 
@@ -2825,18 +2932,19 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
 
         col()
             .w_full()
-            .pt(6.0)
-            .pb(8.0)
+            .px(LIST_ROW_PAD)
+            .pt(HUB_TOP)
+            .pb(RAIL_BOTTOM_ROOM)
+            .gap(CHANNEL_ROW_GAP)
             .growth(GrowthSpec::default())
             .virtual_rows(
                 count,
-                CHANNEL_ROW_H * sc,
+                CHANNEL_ROW_H * sc + CHANNEL_ROW_GAP,
                 move |s: &AppState, i| match flat_k.get(i) {
                     Some(ChannelRailRow::NavGuide) => Cow::Borrowed("dc-guild-guide"),
                     Some(ChannelRailRow::NavEvents) => Cow::Borrowed("dc-guild-events"),
                     Some(ChannelRailRow::NavBrowse) => Cow::Borrowed("dc-guild-browse"),
                     Some(ChannelRailRow::NavMembers) => Cow::Borrowed("dc-guild-members"),
-                    Some(ChannelRailRow::NavDivider) => Cow::Borrowed("dc-guild-nav-div"),
                     Some(ChannelRailRow::Category(ci)) => s
                         .discord
                         .channels_by_guild
@@ -2939,9 +3047,6 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                             )
                             .on_press(|s: &mut AppState| s.open_discord_server_page(PAGE_MEMBERS))
                         }
-                        Some(ChannelRailRow::NavDivider) => {
-                            el().w_full().h(1.0).my(10.0).fill(hairline())
-                        }
                         Some(ChannelRailRow::Category(ci)) => {
                             let Some(ch) = chans.channels.get(*ci) else {
                                 return el();
@@ -2961,17 +3066,17 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                 .cursor(Cursor::Pointer)
                                 .w_full()
                                 .h(CATEGORY_H * sc)
-                                .mt(CATEGORY_TOP)
-                                .px(LIST_ROW_PAD)
-                                .gap(6.0)
-                                .center_y()
-                                .radius(RADIUS_TAG)
-                                .hover(hover_fill())
+                                .pl(0.0)
+                                .pr(LIST_ROW_PAD)
+                                .gap(2.0)
+                                .items_end()
+                                .radius(RADIUS_SMALL)
+                                .hover(crate::discord_look::row_hover())
                                 .press(pressed_fill())
                                 .press_scale(ROW_PRESS_SCALE)
                                 .hover_motion(MOTION_IN, MOTION_OUT)
                                 .motion(MOTION_OUT)
-                                .dc_focus(RADIUS_TAG)
+                                .dc_focus(RADIUS_SMALL)
                                 .hit()
                                 .press_on_down()
                                 .on_press(move |s: &mut AppState| s.toggle_discord_category(&cid))
@@ -2992,16 +3097,17 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                         );
                                     }
                                 })
-                                .child(if collapsed {
-                                    icon_chevron_right(16.0, fg_secondary())
+                                .child(row().h(CATEGORY_LABEL_H).center_y().child(if collapsed {
+                                    icon_chevron_right(12.0, fg_tertiary())
                                 } else {
-                                    icon_chevron_down(16.0, fg_secondary())
-                                })
+                                    icon_chevron_down(12.0, fg_tertiary())
+                                }))
                                 .child(
-                                    text(ch.name.clone())
+                                    text(ch.name.to_uppercase())
                                         .font(type_section())
-                                        .color(fg_secondary())
+                                        .color(fg_tertiary())
                                         .grow(1.0)
+                                        .h(CATEGORY_LABEL_H)
                                         .truncate(),
                                 )
                                 .children(chans.can_manage.then(|| {
@@ -3015,6 +3121,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                         .press_scale(PRESS_SCALE)
                                         .size(24.0, 24.0)
                                         .radius(RADIUS_SMALL)
+                                        .mb(4.0)
                                         .hover(hover_fill())
                                         .press(pressed_fill())
                                         .hover_motion(MOTION_IN, MOTION_OUT)
@@ -3096,13 +3203,18 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                 },
             )
     } else {
-        col().w_full().pt(4.0).px(8.0).pb(8.0).child(
-            text("Loading channels…")
-                .font(type_detail())
-                .color(fg_secondary())
-                .px(12.0)
-                .py(12.0),
-        )
+        col()
+            .w_full()
+            .pt(HUB_TOP)
+            .px(LIST_ROW_PAD)
+            .pb(RAIL_BOTTOM_ROOM)
+            .child(
+                text("Loading channels…")
+                    .font(type_detail())
+                    .color(fg_secondary())
+                    .px(12.0)
+                    .py(12.0),
+            )
     };
 
     let srv_ctx = ContextMenuTarget::DiscordServer {
@@ -3158,10 +3270,9 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
         .cursor(Cursor::Pointer)
         .grow(1.0)
         .min_w(0.0)
-        .px(4.0)
-        .py(2.0)
-        .ml(-4.0)
-        .gap(2.0)
+        .h(32.0)
+        .gap(6.0)
+        .center_y()
         .radius(RADIUS_TAG)
         .hover(hover_fill())
         .press(pressed_fill())
@@ -3175,25 +3286,20 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
         .on_secondary_press(move |s: &mut AppState, p, _| {
             s.open_context_menu(srv_ctx.clone(), p.x, p.y);
         })
+        .child(guild_face(s, guild, 18.0, 4.5, scale))
         .child(
             row()
-                .gap(6.0)
+                .gap(4.0)
                 .center_y()
                 .min_w(0.0)
                 .child(
                     text(guild.name.clone())
-                        .font(type_dialog_title())
+                        .font(type_panel_title())
                         .color(FG)
                         .truncate(),
                 )
-                .child(icon_chevron_down(16.0, FG)),
-        )
-        .children((!meta.is_empty()).then(|| {
-            text(meta.clone())
-                .font(type_detail())
-                .color(if on_art { fg_on_art() } else { fg_tertiary() })
-                .truncate()
-        }));
+                .child(icon_chevron_down(14.0, fg_secondary())),
+        );
 
     let invite = IconBtn::quiet(
         "dc-server-invite",
@@ -3225,6 +3331,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
 
     let head_row = row()
         .w_full()
+        .h(32.0)
         .gap(CONTROL_GAP)
         .items_end()
         .child(name_btn)
@@ -3254,7 +3361,13 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                 el().pin(Some(14.0), None, Some(12.0), Some(11.0))
                     .child(head_row),
             ),
-        None => el().w_full().px(LIST_ROW_PAD).pb(4.0).child(head_row),
+        None => el()
+            .w_full()
+            .h(HEADER_H)
+            .px(LIST_ROW_PAD)
+            .pb(ME_PAD_TOP)
+            .items_end()
+            .child(head_row),
     };
 
     let body = col()
@@ -7139,7 +7252,8 @@ mod tests {
         let (home, _) = rt.presented("dc-place-home").expect("home");
         assert!(
             ((home[0] + home[2] * 0.5) - (super::RAIL_PAD_X + super::RAIL_FACE * 0.5)).abs() <= 0.5
-                && ((home[1] + home[3] * 0.5) - (exo_kit::PAGE_TOP + super::RAIL_FACE * 0.5)).abs()
+                && ((home[1] + home[3] * 0.5) - (exo_kit::TOP_BAR_H + super::RAIL_FACE * 0.5))
+                    .abs()
                     <= 0.5,
             "home is the first circle at the page origin: {home:?}"
         );
@@ -7164,8 +7278,9 @@ mod tests {
         assert!(add[1] > hw[1], "Add a server follows the servers");
         let (list, _) = rt.presented("dc-dm-sidebar").expect("list column");
         assert!(
-            (list[0] - super::RAIL_W).abs() <= 0.5 && (list[2] - super::LIST_W).abs() <= 0.5,
-            "list column follows the rail: {list:?}"
+            (list[0] - (super::RAIL_W + 1.0)).abs() <= 0.5
+                && (list[2] - super::LIST_W).abs() <= 0.5,
+            "list column follows the rail divider: {list:?}"
         );
     }
 
@@ -7221,7 +7336,7 @@ mod tests {
             ring >= 1,
             "the selected server must draw the white art ring"
         );
-        let (rail, _) = rt.presented("dc-rail-list").expect("rail list");
+        let (rail, _) = rt.presented("dc-rail").expect("rail");
         let (tile, _) = rt.presented("dc-guild-tile-g-exo").expect("tile");
         assert!(
             tile[0] - exo_kit::ART_RING_GAP - exo_kit::ART_RING_WIDTH >= rail[0]
@@ -7364,10 +7479,15 @@ mod tests {
         let (me_trigger, _) = rt.presented("dc-me-trigger").expect("dc-me-trigger");
         let (dm_first, _) = rt.presented("dc-dm-dm-ada").expect("dc-dm-dm-ada");
         assert!(
-            (me_trigger[0] - dm_first[0]).abs() <= 1.0,
-            "me-trigger x={} missed first DM x={}",
-            me_trigger[0],
-            dm_first[0]
+            (me_trigger[0] - 2.0 * super::USER_PANEL_INSET).abs() <= 1.0,
+            "me-trigger x={} must sit 8px inside the floating user panel",
+            me_trigger[0]
+        );
+        assert!(
+            (dm_first[0] - (super::RAIL_W + 1.0 + super::LIST_ROW_PAD)).abs() <= 1.0,
+            "first DM x={} must inset {} from the sidebar edge",
+            dm_first[0],
+            super::LIST_ROW_PAD
         );
     }
 
