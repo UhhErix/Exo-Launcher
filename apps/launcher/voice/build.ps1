@@ -39,12 +39,12 @@ if ($needMsvc) {
 }
 
 if ($Targets -contains 'dave') {
-    # libdave v1.2.2/cpp (commit 6396c90a). Exo's one change to libdave (dave-exporter.patch): daveSessionExportSecret, MLS's
+    # libdave v1.3.0/cpp (commit b5463c44). Exo's one change to libdave (dave-exporter.patch): daveSessionExportSecret, MLS's
     # exporter (RFC 9420 8.5), which keys the call relay's messages to the call's own group, and its test in libdave's suite.
     $dave = Join-Path $src 'libdave'
-    $daveArchive = Get-SourcePin 'exo/voice/libdave/6396c90aedbb9a6ee117ea9ce1ce9832af6a3375/source.tar.gz' 133044 `
-        '77ffc3c41e78697b275adabb83c9433ddbe7d09b46ffc6c27de847d4449f312d' (Join-Path $downloads 'libdave-source.tar.gz')
-    Initialize-Source $daveArchive '77ffc3c41e78697b275adabb83c9433ddbe7d09b46ffc6c27de847d4449f312d' $dave @((Join-Path $here 'dave-exporter.patch'))
+    $daveArchive = Get-SourcePin 'exo/voice/libdave/b5463c443df74db75a713c775b09a847621e6d62/source.tar.gz' 148178 `
+        '2e01ec2fb5f0f47852198d17da49605b8800bc9712397068acbb3046306ed23d' (Join-Path $downloads 'libdave-source.tar.gz')
+    Initialize-Source $daveArchive '2e01ec2fb5f0f47852198d17da49605b8800bc9712397068acbb3046306ed23d' $dave @((Join-Path $here 'dave-exporter.patch'))
     $cpp = Join-Path $dave 'cpp'
 
     # libdave's dependencies (OpenSSL 3, mlspp from its overlay port), from its own manifest, except OpenSSL: libdave pins

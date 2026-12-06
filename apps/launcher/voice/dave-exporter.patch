@@ -1,8 +1,8 @@
 diff --git a/cpp/includes/dave/dave.h b/cpp/includes/dave/dave.h
-index 1421eea..d7f1a3e 100644
+index f0c02a6..ad35088 100644
 --- a/cpp/includes/dave/dave.h
 +++ b/cpp/includes/dave/dave.h
-@@ -257,6 +257,25 @@ DAVE_EXPORT void daveSessionGetLastEpochAuthenticator(DAVESessionHandle session,
+@@ -261,6 +261,25 @@ DAVE_EXPORT void daveSessionGetLastEpochAuthenticator(DAVESessionHandle session,
                                                        uint8_t** authenticator,
                                                        size_t* length);
  
@@ -29,7 +29,7 @@ index 1421eea..d7f1a3e 100644
   * @brief Sets the external sender credentials for the session
   * @param session Session handle
 diff --git a/cpp/includes/dave/dave_interfaces.h b/cpp/includes/dave/dave_interfaces.h
-index 0cce30d..731e645 100644
+index 370d824..4eff4ba 100644
 --- a/cpp/includes/dave/dave_interfaces.h
 +++ b/cpp/includes/dave/dave_interfaces.h
 @@ -104,6 +104,10 @@ public:
@@ -42,9 +42,9 @@ index 0cce30d..731e645 100644
 +
      virtual void SetExternalSender(std::vector<uint8_t> const& externalSenderPackage) noexcept = 0;
  
-     virtual std::optional<std::vector<uint8_t>> ProcessProposals(
+     // Users the signaling layer has announced as connected to the call. The local user is always
 diff --git a/cpp/src/bindings_capi.cpp b/cpp/src/bindings_capi.cpp
-index 15c8b14..30cc8c9 100644
+index 2651bd9..ab3d2ac 100644
 --- a/cpp/src/bindings_capi.cpp
 +++ b/cpp/src/bindings_capi.cpp
 @@ -154,6 +154,26 @@ void daveSessionGetLastEpochAuthenticator(DAVESessionHandle sessionHandle,
@@ -75,10 +75,10 @@ index 15c8b14..30cc8c9 100644
                                    const uint8_t* externalSender,
                                    size_t length)
 diff --git a/cpp/src/mls/session.cpp b/cpp/src/mls/session.cpp
-index 543e1ef..fe279c0 100644
+index 1fcbbb3..7724468 100644
 --- a/cpp/src/mls/session.cpp
 +++ b/cpp/src/mls/session.cpp
-@@ -110,6 +110,21 @@ std::vector<uint8_t> Session::GetLastEpochAuthenticator() const noexcept
+@@ -116,6 +116,21 @@ std::vector<uint8_t> Session::GetLastEpochAuthenticator() const noexcept
      return std::move(currentState_->epoch_authenticator().as_vec());
  }
  
@@ -101,10 +101,10 @@ index 543e1ef..fe279c0 100644
  try {
      if (currentState_) {
 diff --git a/cpp/src/mls/session.h b/cpp/src/mls/session.h
-index f0d2cc5..cf03ccf 100644
+index c645245..7ab7520 100644
 --- a/cpp/src/mls/session.h
 +++ b/cpp/src/mls/session.h
-@@ -55,6 +55,10 @@ public:
+@@ -59,6 +59,10 @@ public:
  
      virtual std::vector<uint8_t> GetLastEpochAuthenticator() const noexcept override;
  
@@ -116,10 +116,10 @@ index f0d2cc5..cf03ccf 100644
        std::vector<uint8_t> const& externalSenderPackage) noexcept override;
  
 diff --git a/cpp/test/mls_session_tests.cpp b/cpp/test/mls_session_tests.cpp
-index a38380c..d6162b8 100644
+index 1cb345b..7f01cd4 100644
 --- a/cpp/test/mls_session_tests.cpp
 +++ b/cpp/test/mls_session_tests.cpp
-@@ -119,6 +119,55 @@ TEST_F(MlsSessionTests, SessionJoinViaCommitAndWelcome)
+@@ -283,6 +283,55 @@ TEST_F(MlsSessionTests, SessionJoinViaCommitAndWelcome)
      EXPECT_EQ(authenticatorA, authenticatorB);
  }
  
@@ -138,11 +138,7 @@ index a38380c..d6162b8 100644
 +
 +    EXPECT_TRUE(a.session->ExportSecret(label, {}, 32).empty());
 +
-+    auto first = ProposeAddAndCommit(externalSender, a, b);
-+    ASSERT_TRUE(first.has_value());
-+    auto firstRoster = a.session->ProcessCommit(first->commit);
-+    ASSERT_NE(std::get_if<RosterMap>(&firstRoster), nullptr);
-+    ASSERT_TRUE(b.session->ProcessWelcome(first->welcome, {kUserA, kUserB}).has_value());
++    ASSERT_TRUE(EstablishGroup(externalSender, a, b));
 +
 +    auto epochOneA = a.session->ExportSecret(label, {}, 32);
 +    auto epochOneB = b.session->ExportSecret(label, {}, 32);
@@ -155,16 +151,20 @@ index a38380c..d6162b8 100644
 +    EXPECT_TRUE(a.session->ExportSecret("Discord Secure Frames v0", {}, 32).empty());
 +
 +    // c joins: everyone moves to epoch 2 and a new secret
-+    auto proposal = externalSender.ProposeAdd(1, c.session->GetMarshalledKeyPackage());
-+    auto commitWelcome = a.session->ProcessProposals(proposal, {kUserA, kUserB, kUserC});
++    auto proposeAddC = externalSender.ProposeAdd(1, c.session->GetMarshalledKeyPackage());
++    a.Recognize({kUserC});
++    b.Recognize({kUserC});
++    auto commitWelcome = a.session->ProcessProposals(proposeAddC);
 +    ASSERT_TRUE(commitWelcome.has_value());
-+    b.session->ProcessProposals(proposal, {kUserA, kUserB, kUserC});
++    ASSERT_TRUE(b.session->ProcessProposals(proposeAddC).has_value());
 +    auto [commit, welcome] = externalSender.SplitCommitWelcome(*commitWelcome);
 +    auto rosterA = a.session->ProcessCommit(commit);
 +    auto rosterB = b.session->ProcessCommit(commit);
 +    ASSERT_NE(std::get_if<RosterMap>(&rosterA), nullptr);
 +    ASSERT_NE(std::get_if<RosterMap>(&rosterB), nullptr);
-+    ASSERT_TRUE(c.session->ProcessWelcome(welcome, {kUserA, kUserB, kUserC}).has_value());
++
++    c.Recognize({kUserA, kUserB});
++    ASSERT_TRUE(c.session->ProcessWelcome(welcome).has_value());
 +
 +    auto epochTwoA = a.session->ExportSecret(label, {}, 32);
 +    EXPECT_EQ(epochTwoA, b.session->ExportSecret(label, {}, 32));
