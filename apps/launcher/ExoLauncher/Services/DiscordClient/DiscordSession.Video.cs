@@ -161,6 +161,7 @@ internal sealed partial class DiscordSession
             if (key is not null) _expectedStreamDeletes++;
         }
         _liveStart = null;
+        lock (_voiceGate) { _livePreviewTimer?.Dispose(); _livePreviewTimer = null; }
         if (capture is not null)
         {
             capture.Retiring = true;
@@ -182,6 +183,35 @@ internal sealed partial class DiscordSession
     }
 
     internal Task<string?> GoLivePreviewAsync(int width) => _liveCapture?.PreviewAsync(width) ?? Task.FromResult<string?>(null);
+
+    /// <summary>Discord's stream preview: a JPEG of the picture on screen, posted for the stream's key when it goes live and again every five minutes, so the call's tile and Discord's own client show what is being shared before anyone watches.</summary>
+    private Timer? _livePreviewTimer;
+    private int _livePreviewSent;
+
+    private void StartStreamPreview()
+    {
+        lock (_voiceGate)
+        {
+            if (_liveKey is null) return;
+            _livePreviewTimer?.Dispose();
+            _livePreviewTimer = new Timer(_ => _ = SendStreamPreviewAsync(), null, TimeSpan.Zero, TimeSpan.FromMinutes(5));
+        }
+    }
+
+    private async Task SendStreamPreviewAsync()
+    {
+        string key;
+        GoLiveCapture capture;
+        lock (_voiceGate)
+        {
+            if (_liveKey is null || _liveCapture is null) return;
+            (key, capture) = (_liveKey, _liveCapture);
+        }
+        if (await capture.PreviewAsync(1024).ConfigureAwait(false) is not { } picture) return;
+        var reply = await Rest.PostStreamPreviewAsync(key, picture, CancellationToken.None).ConfigureAwait(false);
+        if (reply.Error is not null) { AppLog.Info("Discord video: your stream's preview picture wasn't taken: " + reply.Error); return; }
+        if (Interlocked.Exchange(ref _livePreviewSent, 1) == 0) AppLog.Info("Discord video: your stream's preview picture is up.");
+    }
 
     // A Go Live capture's frames go to the stream, and to your own tile while it shows; its end ends the stream, unless
     // it is being replaced by one in another codec.
@@ -299,6 +329,7 @@ internal sealed partial class DiscordSession
             live = new VoiceConnection(_liveEndpoint, _liveServer, channel, Cache.Me.Id, _voiceSession, _liveToken, listening: true, screen: true)
             {
                 EncodesH265 = App.Services.Settings.Current.DiscordGoLiveHevc && _liveCapture?.HevcSupported == true,
+                StreamPlan = _liveCapture is { } planned ? (planned.Width, planned.Height, planned.Fps, Math.Max(planned.Bitrate, _liveMost)) : null,
             };
             _live = live;
             (title, sound) = (_liveTitle, _liveSound);
@@ -319,6 +350,7 @@ internal sealed partial class DiscordSession
                 _ = live.SpeakingAsync(2);
                 if (sound is { } app) live.StartSoundshare(app);
                 capture.Keyframe();
+                StartStreamPreview();
                 Event?.Invoke("discord.golive", new { state = "live", title });
             }
             else if (state == "disconnected") StopGoLive("Your stream ended: Discord closed it.");

@@ -255,7 +255,7 @@ internal sealed class VoiceConnection : IAsyncDisposable
                 if (resume && _transport is not null)
                     await SendJsonAsync(7, new { server_id = _serverId, session_id = _sessionId, token = _token, seq_ack = _seqAck }).ConfigureAwait(false);
                 else
-                    await SendJsonAsync(0, Identify(_serverId, _channelId, _userId, _sessionId, _token, _videoType, DaveSession.MaxVersion)).ConfigureAwait(false);
+                    await SendJsonAsync(0, Identify(_serverId, _channelId, _userId, _sessionId, _token, _videoType, OfferDave)).ConfigureAwait(false);
                 break;
             case 6:
                 _acked = true;
@@ -360,6 +360,7 @@ internal sealed class VoiceConnection : IAsyncDisposable
         }
         _dave.AssignSsrc(_ssrc);
         if (_videoSsrc != 0) _dave.AssignSsrc(_videoSsrc, _hevc ? Dave.CodecH265 : Dave.CodecH264);
+        if (_screen && StreamPlan is { } planned) await AnnounceAsync(planned).ConfigureAwait(false);
         await SendJsonAsync(1, new
         {
             protocol = "udp",
@@ -382,6 +383,7 @@ internal sealed class VoiceConnection : IAsyncDisposable
         var version = d.TryGetProperty("dave_protocol_version", out var v) && v.ValueKind == JsonValueKind.Number ? v.GetUInt16() : (ushort)0;
         if (_screen || _listening)
             AppLog.Info($"Discord video: {(_screen ? "your stream's" : "the watched stream's")} connection is up (video codec {(d.TryGetProperty("video_codec", out var codec) ? codec.GetString() : "none")}, DAVE {version}).");
+        if (_screen) AppLog.Info("Discord video: your stream's connection offers " + (OfferDave == 0 ? "no DAVE: its frames go as they are, as an open Go Live sender's do" : "DAVE") + ".");
         UseCodec(d);
         _dave!.OnSessionDescription(version);
         if (_audio is null)
@@ -1032,9 +1034,21 @@ internal sealed class VoiceConnection : IAsyncDisposable
     /// <summary>(user, RTP time, keyframe, Annex B frame, video-orientation byte: bit 2 flip, bits 0-1 quarter turns).</summary>
     internal event Action<string, uint, bool, byte[], int, bool>? Frame;
 
+    /// <summary>The most a stream's picture announces to Discord: its own clients announce 10 Mbit/s whatever the encoder's plan.</summary>
+    internal const int StreamMost = 10_000_000;
+
+    /// <summary>Go Live: the picture announced at READY, before the capture's first frame.</summary>
+    internal (int Width, int Height, int Fps, int Bitrate)? StreamPlan { get; set; }
+
     /// <summary>Turns this client's own video on (with its size, frame rate and top bit rate) or off (op 12).</summary>
-    internal Task SetVideoAsync(int width, int height, int fps, int maxBitrate = 8_000_000) =>
-        SendJsonAsync(12, Video(_ssrc, _videoSsrc, _rtxSsrc, _streamType ?? _videoType, width, height, fps, maxBitrate));
+    internal Task SetVideoAsync(int width, int height, int fps, int maxBitrate = 8_000_000)
+    {
+        if (width > 0) StreamPlan = (width, height, fps, maxBitrate);
+        return AnnounceAsync((width, height, fps, maxBitrate));
+    }
+
+    private Task AnnounceAsync((int Width, int Height, int Fps, int Bitrate) plan) =>
+        SendJsonAsync(12, Video(_ssrc, _videoSsrc, _rtxSsrc, _streamType ?? _videoType, plan.Width, plan.Height, plan.Fps, plan.Bitrate));
 
     /// <summary>op 0 IDENTIFY as Discord's client sends it (RTCControlSocket.identify): with the channel, and the video's type.</summary>
     internal static object Identify(string serverId, string channelId, string userId, string sessionId, string token, string videoType, ushort daveVersion) => new
@@ -1056,7 +1070,7 @@ internal sealed class VoiceConnection : IAsyncDisposable
                 new
                 {
                     type, rid = "100", ssrc = video, active = true, quality = 100, rtx_ssrc = rtx,
-                    max_bitrate = maxBitrate, max_framerate = fps, max_resolution = new { type = "fixed", width, height },
+                    max_bitrate = Math.Clamp(maxBitrate, 100_000, StreamMost), max_framerate = fps, max_resolution = new { type = "fixed", width, height },
                 },
             },
         };
@@ -1110,6 +1124,11 @@ internal sealed class VoiceConnection : IAsyncDisposable
     /// <summary>Go Live: Exo Capture can encode HEVC, so the stream's connection offers to send H.265. Set before Start.</summary>
     internal bool EncodesH265 { get; set; }
 
+    /// <summary>The DAVE version a connection offers: none on Go Live's own, whose group holds only this client and so never gets an epoch to key frames with (its frames then leave in the clear, which is what a stream server takes from it).</summary>
+    internal static ushort DaveOffer(string videoType) => videoType == "screen" ? (ushort)0 : DaveSession.MaxVersion;
+
+    private ushort OfferDave => DaveOffer(_videoType);
+
     // The codec the server picked for this client's video (SESSION_DESCRIPTION, then SESSION_UPDATE when a viewer changes
     // what everyone can play): true for H.265. Only Go Live follows it; a call's camera is always H.264.
     private volatile bool _hevc;
@@ -1143,6 +1162,7 @@ internal sealed class VoiceConnection : IAsyncDisposable
             if (_videoSsrc != 0) _dave?.AssignSsrc(_videoSsrc, hevc ? Dave.CodecH265 : Dave.CodecH264);
         }
         AppLog.Info($"Discord video: your stream's codec is {(hevc ? "H.265" : "H.264")} (the server says {codec.GetString()}).");
+        if (StreamPlan is { } plan) _ = AnnounceAsync(plan);
         CodecChosen?.Invoke(hevc);
     }
 

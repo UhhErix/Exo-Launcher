@@ -174,10 +174,19 @@ public sealed class GoLiveTests
     public void GoLiveIdentifiesAsAScreenWithItsChannel()
     {
         var identify = System.Text.Json.JsonSerializer.SerializeToElement(
-            Services.DiscordClient.Voice.VoiceConnection.Identify("1001", "1000", "7", "s", "t", "screen", 1));
+            Services.DiscordClient.Voice.VoiceConnection.Identify("1001", "1000", "7", "s", "t", "screen",
+                Services.DiscordClient.Voice.VoiceConnection.DaveOffer("screen")));
         Assert.Equal("1000", identify.GetProperty("channel_id").GetString());
         Assert.Equal("1001", identify.GetProperty("server_id").GetString());
-        Assert.Equal(1, identify.GetProperty("max_dave_protocol_version").GetInt32());
+        // A Go Live connection offers no DAVE: its group holds only this client, so the server never starts an epoch on it
+        // and every frame would leave in the clear while the server was told to expect keys (its receiver reports stayed at 0).
+        Assert.Equal(0, Services.DiscordClient.Voice.VoiceConnection.DaveOffer("screen"));
+        Assert.Equal(0, identify.GetProperty("max_dave_protocol_version").GetInt32());
+        // A call's connection keeps its end-to-end encryption, and DAVE's own maximum is what it offers.
+        Assert.Equal(Services.DiscordClient.Voice.VoiceConnection.DaveOffer("video"),
+            System.Text.Json.JsonSerializer.SerializeToElement(
+                Services.DiscordClient.Voice.VoiceConnection.Identify("1001", "1000", "7", "s", "t", "video",
+                    Services.DiscordClient.Voice.VoiceConnection.DaveOffer("video"))).GetProperty("max_dave_protocol_version").GetInt32());
         var stream = identify.GetProperty("streams")[0];
         Assert.Equal("screen", stream.GetProperty("type").GetString());
         Assert.Equal("100", stream.GetProperty("rid").GetString());
@@ -187,10 +196,19 @@ public sealed class GoLiveTests
             Services.DiscordClient.Voice.VoiceConnection.Video(1, 2, 3, "video", 1920, 1080, 60, 12_000_000));
         var sent = on.GetProperty("streams")[0];
         Assert.Equal("video", sent.GetProperty("type").GetString());
+        Assert.Equal(1u, on.GetProperty("audio_ssrc").GetUInt32());
+        Assert.Equal(2u, on.GetProperty("video_ssrc").GetUInt32());
+        Assert.Equal(3u, on.GetProperty("rtx_ssrc").GetUInt32());
         Assert.Equal(2u, sent.GetProperty("ssrc").GetUInt32());
         Assert.Equal(3u, sent.GetProperty("rtx_ssrc").GetUInt32());
         Assert.True(sent.GetProperty("active").GetBoolean());
         Assert.Equal(1080, sent.GetProperty("max_resolution").GetProperty("height").GetInt32());
+        // What a stream announces is what Discord's server takes: a plan above 10 Mbit/s (1080p60 asks 12, 4K asks 40) is
+        // announced at 10, as Discord's own clients do, so the server doesn't refuse the stream over its top bit rate.
+        Assert.Equal(10_000_000, sent.GetProperty("max_bitrate").GetInt64());
+        var quad = System.Text.Json.JsonSerializer.SerializeToElement(
+            Services.DiscordClient.Voice.VoiceConnection.Video(1, 2, 3, "video", 3840, 2160, 60, 40_000_000));
+        Assert.Equal(10_000_000, quad.GetProperty("streams")[0].GetProperty("max_bitrate").GetInt64());
         var off = System.Text.Json.JsonSerializer.SerializeToElement(
             Services.DiscordClient.Voice.VoiceConnection.Video(1, 2, 3, "screen", 0, 0, 0, 0));
         Assert.Equal(0u, off.GetProperty("video_ssrc").GetUInt32());
