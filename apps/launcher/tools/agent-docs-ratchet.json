@@ -1,9 +1,9 @@
 {
-  "notEnforcedRows": 8,
+  "notEnforcedRows": 9,
   "hexLiterals": 50,
-  "totalBytes": 57720,
+  "totalBytes": 57810,
   "bytes": {
-    "AGENTS.md": 23386,
+    "AGENTS.md": 23476,
     "DESIGN.md": 1039,
     "../../AGENTS.md": 410,
     "../../CLAUDE.md": 80,
