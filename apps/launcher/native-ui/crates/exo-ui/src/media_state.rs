@@ -202,18 +202,6 @@ impl MusicService {
         }
     }
 
-    pub fn has_browse(self) -> bool {
-        self == Self::Apple
-    }
-
-    pub fn has_radio(self) -> bool {
-        self == Self::Apple
-    }
-
-    pub fn has_explore(self) -> bool {
-        self == Self::YouTube
-    }
-
     pub fn has_recent(self) -> bool {
         matches!(self, Self::Apple | Self::Spotify)
     }
@@ -456,8 +444,6 @@ pub enum MusicNav {
         uri: Option<String>,
         title: Option<String>,
     },
-    Radio,
-    Explore,
     Search,
     Collection {
         uri: String,
@@ -3851,8 +3837,6 @@ impl AppState {
                 }
                 (p, uri.clone(), false)
             }
-            MusicNav::Radio => (json!({ "view": "radio" }), None, false),
-            MusicNav::Explore => (json!({ "view": "explore" }), None, false),
             MusicNav::Search => {
                 let q = self.media.music_search_edit.text.trim().to_string();
                 if q.is_empty() {

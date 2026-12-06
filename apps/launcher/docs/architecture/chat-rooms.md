@@ -62,9 +62,9 @@ Each room: what it is for, the data Exo already has, what it maps to on Discord,
 ### Jam (not built)
 
 - **For:** listening together across music services, with lyrics and a shared queue.
-- **Exo has:** listen along (`listenAlong.ts`, `listenSync.ts`: song, position, drift correction, the user's own service finds it), Discord's Listening activity and the call's song relay, the Music room's player and lyrics, the Jam box for Spotify's Jam.
+- **Exo has:** listen along (`listenAlong.ts`, `listenSync.ts`: song, position, drift correction, the user's own service finds it), Discord's Listening activity and the call's song relay, the Music room's player and lyrics.
 - **Discord maps to:** the Listening activity and, in a call, the encrypted call relay.
-- **Needs:** the shared queue. Spotify's Jam owns its queue and no other service has one, so across services it would be an Exo list (up to ten items: title, artist, each service's id), a leader, and a new `jam` section on the friend link or the call relay, every listener resolving each item on their own service (`MusicMatch.cs`). That protocol wants two PCs to try it on and a decision about who may add to it.
+- **Needs:** the shared queue. No service gives Exo one, so across services it would be an Exo list (up to ten items: title, artist, each service's id), a leader, and a new `jam` section on the friend link or the call relay, every listener resolving each item on their own service (`MusicMatch.cs`). That protocol wants two PCs to try it on and a decision about who may add to it.
 - **Privacy, when built:** per jam and by joining only, nothing standing; only titles and artists, as listen along sends today.
 - **Not building:** audio relayed between PCs (each plays its own copy on its own account), writing into anyone's Spotify queue, a queue that survives the jam. Why not first: Home's Listening block already does the one-press part, and the queue is the large piece.
 
@@ -87,7 +87,7 @@ Each room: what it is for, the data Exo already has, what it maps to on Discord,
 ## Phases
 
 1. **This slice:** Play with Games, Party and Clips, the `prep` section and its switch, `discord.shareClip`.
-2. **Home leads and catches you up:** the Lobby already is Exo's own view; add Catch me up above it (deterministic, from what the session holds), and the status words on the band's chips. Jam as a place inside Play once its queue has a protocol.
+2. **Home leads and catches you up:** the Lobby already is Exo's own view; add Catch me up above it (deterministic, from what the session holds), and the status words on the band's chips.
 3. **Server places:** a server's page keeps Discord's channels and members, and gains its gatherings (voice channels as parties, events as the calendar of the place), still calm: no counts.
 4. **Retire only what a room replaces,** one at a time and only with the owner's word. The conversation view (messages, threads, search) stays: nothing in Exo draws a better one yet.
 

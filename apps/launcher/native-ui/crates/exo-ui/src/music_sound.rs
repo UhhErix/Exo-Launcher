@@ -1819,11 +1819,10 @@ pub(crate) fn music_menus_overlay(s: &AppState) -> Vec<El> {
             )
         }
         MusicMenu::MorePanels => {
-            let mut panels = vec![MusicPanel::ListenAlong];
-            if svc.has_devices() {
-                panels.push(MusicPanel::Devices);
+            let mut panels = vec![MusicPanel::Sound];
+            if s.media.music_listen_along.status != ListenAlongStatus::Off {
+                panels.insert(0, MusicPanel::ListenAlong);
             }
-            panels.push(MusicPanel::Sound);
             let mut entries: Vec<MenuEntry<AppState>> = panels
                 .into_iter()
                 .map(|p| {

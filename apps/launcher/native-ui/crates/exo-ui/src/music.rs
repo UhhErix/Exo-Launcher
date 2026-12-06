@@ -938,15 +938,6 @@ pub(crate) fn songs_label(s: &AppState) -> &'static str {
 fn nav_tabs(s: &AppState) -> Vec<(&'static str, &'static str)> {
     let svc = s.media.music_service;
     let mut tabs = vec![("home", "Home")];
-    if svc.has_explore() {
-        tabs.push(("explore", "Explore"));
-    }
-    if svc.has_browse() {
-        tabs.push(("new", "New"));
-    }
-    if svc.has_radio() {
-        tabs.push(("radio", "Radio"));
-    }
     let core: Vec<_> = CORE_TABS
         .iter()
         .copied()
@@ -965,9 +956,6 @@ fn selected_tab(s: &AppState, tabs: &[(&'static str, &'static str)]) -> &'static
     let wanted = match &s.media.music_nav {
         MusicNav::Home => Some("home"),
         MusicNav::Songs => Some("songs"),
-        MusicNav::Explore => Some("explore"),
-        MusicNav::Browse { uri: None, .. } => Some("new"),
-        MusicNav::Radio => Some("radio"),
         MusicNav::Library => {
             let filter = s.media.music_library_filter.as_str();
             let core = CORE_TABS
@@ -998,12 +986,6 @@ fn pick_tab(s: &mut AppState, tab: &str) {
     match tab {
         "home" => s.music_reset_nav(MusicNav::Home),
         "songs" => s.music_reset_nav(MusicNav::Songs),
-        "explore" => s.music_reset_nav(MusicNav::Explore),
-        "new" => s.music_reset_nav(MusicNav::Browse {
-            uri: None,
-            title: None,
-        }),
-        "radio" => s.music_reset_nav(MusicNav::Radio),
         "library" => s.music_show_library(Some(String::new())),
         other => {
             let filter = core_filter(s, other);
@@ -1203,7 +1185,7 @@ fn room_page(s: &AppState, f: Frame) -> El {
                 crate::music_pages::rows_skeleton("music-search-wait", 6)
             }
         }
-        MusicNav::Explore | MusicNav::Browse { .. } | MusicNav::Radio => {
+        MusicNav::Browse { .. } => {
             if let Some(ref err) = s.media.music_page_error {
                 detail_message(err.clone(), bad())
             } else if let Some(ref data) = s.media.music_page_data {
@@ -1239,8 +1221,6 @@ pub(crate) fn back_label(s: &AppState) -> String {
         Some(MusicNav::Library) => "Library".to_string(),
         Some(MusicNav::Songs) => songs_label(s).to_string(),
         Some(MusicNav::Search) => "Search".to_string(),
-        Some(MusicNav::Radio) => "Radio".to_string(),
-        Some(MusicNav::Explore) => "Explore".to_string(),
         Some(MusicNav::Browse { title, .. }) => title.clone().unwrap_or_else(|| "New".into()),
         Some(MusicNav::Discography { .. }) => "Discography".to_string(),
         Some(MusicNav::Collection { title, .. }) => title.clone(),

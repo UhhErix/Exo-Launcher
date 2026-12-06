@@ -1253,7 +1253,6 @@ pub(crate) fn browse_page(s: &AppState, f: Frame, data: &PlayerViewData) -> El {
         _ => None,
     };
     let empty = match &s.media.music_nav {
-        MusicNav::Radio => "No stations yet",
         MusicNav::Browse { uri: None, .. } => "Nothing new yet",
         _ => "Nothing here yet",
     };
