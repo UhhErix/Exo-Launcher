@@ -1,4 +1,3 @@
-using ExoLauncher.Services.Account;
 using System.Diagnostics;
 using ExoLauncher.Adapters;
 using ExoLauncher.Helpers;
@@ -74,7 +73,6 @@ public sealed class AppServices
     public void Initialize()
     {
         Settings.Load();
-        AccountSyncRuntime.Start(Settings, () => Store);
         // Always overwrite settings.json version with the running build (not a stale 1.0.0).
         Settings.SyncAppVersion(AppVersion);
         // An update kept for after a game is ready again when the game ends (UpdateFlow).

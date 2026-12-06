@@ -62,31 +62,26 @@ internal static class PlayerData
     /// <summary>How a file reaches the player's other PCs (the account sync), or why it stays on this PC.</summary>
     internal static class Sync
     {
-        internal const string Settings = "the synced part of the settings item (AccountSyncMap.SyncedSettings), uiPrefs one key at a time";
-        internal const string Log = "an item per entry, merged by entry id";
-        internal const string Cover = "a cover item per game and its picture when it fits one item";
-        internal const string Wishlist = "a wish item per game, a removal as a deletion";
-        internal const string Choice = "a choice item, newest wins";
         internal const string ThisPc = "this PC only";
     }
 
     internal static readonly PlayerFile[] Files =
     [
-        new("settings.json", Shape.JsonObject, Small, Sync.Settings, ["settings.json@PathHelper", "settings.json@LauncherBackup"]),
-        new("playtime.json", Shape.JsonObject, Large, Sync.Log + " (playtime)", ["playtime.json@PlaytimeService", "playtime.json@LauncherBackup"]),
-        new("reported-hours.json", Shape.JsonObject, Small, Sync.Log + " (playtime-seed)", ["reported-hours.json@ReportedHours"]),
-        new("riot-ledger/*.jsonl", Shape.JsonLines, Large, Sync.Log + " (riot-ledger)", ["riot-ledger/unassigned.jsonl@RiotLedger"],
+        new("settings.json", Shape.JsonObject, Small, Sync.ThisPc, ["settings.json@PathHelper", "settings.json@LauncherBackup"]),
+        new("playtime.json", Shape.JsonObject, Large, Sync.ThisPc + " (playtime)", ["playtime.json@PlaytimeService", "playtime.json@LauncherBackup"]),
+        new("reported-hours.json", Shape.JsonObject, Small, Sync.ThisPc + " (playtime-seed)", ["reported-hours.json@ReportedHours"]),
+        new("riot-ledger/*.jsonl", Shape.JsonLines, Large, Sync.ThisPc + " (riot-ledger)", ["riot-ledger/unassigned.jsonl@RiotLedger"],
             Match: @"^riot-ledger/(?:[0-9a-f]{20}|unassigned)\.jsonl\z"),
-        new("riot-id.txt", Shape.RiotId, 1024, Sync.Choice + " (riot-id)", ["riot-id.txt@RiotIdStore"]),
+        new("riot-id.txt", Shape.RiotId, 1024, Sync.ThisPc + " (riot-id)", ["riot-id.txt@RiotIdStore"]),
         new("riot-matches.json", Shape.JsonObject, Large, Sync.ThisPc + ": accumulated Riot match durations read on this PC", ["riot-matches.json@RiotLocalMatchHistory"]),
         new("exo-imported-lifetime.json", Shape.JsonObject, Small, Sync.ThisPc + ": the tracker.gg hours from before the ledger, which become a Riot ID's ledger seed when that ID is used", ["exo-imported-lifetime.json@RiotLedger"]),
         new("window-placement.json", Shape.JsonObject, Small, Sync.ThisPc + ": the window's place on this PC's screens", ["window-placement.json@WindowPlacementStore"]),
         new("notes/notes.json", Shape.JsonObject, Small, Sync.ThisPc + ": notes stay on this PC", []),
-        new("covers/custom-cover-*", Shape.Picture, GameCoverImageStore.MaxBytes, Sync.Cover, [], ChosenBySettings: true),
+        new("covers/custom-cover-*", Shape.Picture, GameCoverImageStore.MaxBytes, Sync.ThisPc, [], ChosenBySettings: true),
         new("covers/folder-art-*", Shape.Picture, FolderArtStore.MaxBytes, Sync.ThisPc + ": a folder picture is too big for one item; the folder itself syncs with the settings", [], ChosenBySettings: true),
         new("installed-games.json", Shape.JsonObject, Small, Sync.ThisPc + ": the games' folders are this PC's", ["installed-games.json@InstalledGameCatalog"]),
-        new("store/wishlist-v2.json", Shape.JsonArray, Small, Sync.Wishlist, ["wishlist-v2.json@StoreService"]),
-        new("web-client-preferences.json", Shape.JsonObject, 64 * 1024, Sync.Choice + " (music-service); the permission answers stay on this PC", ["web-client-preferences.json@WebClientPreferences"]),
+        new("store/wishlist-v2.json", Shape.JsonArray, Small, Sync.ThisPc, ["wishlist-v2.json@StoreService"]),
+        new("web-client-preferences.json", Shape.JsonObject, 64 * 1024, Sync.ThisPc + " (music-service); the permission answers stay on this PC", ["web-client-preferences.json@WebClientPreferences"]),
         new("keyboard-backups/*.json", Shape.JsonObject, Small, Sync.ThisPc + ": Wooting keyboard profile backups saved on this PC", []),
         new("game-settings/window-modes.json", Shape.JsonObject, Small, Sync.ThisPc + ": each game's window mode, which fits this PC's screens", ["window-modes.json@GameSettings"]),
         new("game-settings/*.json", Shape.Json, Small, Sync.ThisPc + ": what Optimize changed in this PC's game files, to put back", ["kept.json@GameSettings", ".on.json@GameSettings", ".nvidia.json@GameSettings", "minecraft-jvm.json@GameSettings", "minecraft-mods.json@GameSettings", "game-settings/sync.json@CompetitiveSync"], OfThisMachine: true),
@@ -109,34 +104,32 @@ internal static class PlayerData
         new("startup-removed/*/*", Shape.Shortcut, Small, Sync.ThisPc, []),
     ];
 
-    /// <summary>One of the page's choices and where it belongs: <paramref name="Syncs"/> to every PC of the player's, or to this PC, and why.</summary>
-    internal sealed record UiPref(string Key, bool Syncs, string Why);
+    /// <summary>One of the page's choices, kept on this PC, and why.</summary>
+    internal sealed record UiPref(string Key, string Why);
 
     /// <summary>
     /// The page's own choices Exo keeps in settings.json (AppSettings.UiPrefs, ui/src/lib/uiPrefs.ts), each at most
     /// <see cref="MaxUiPrefBytes"/> of JSON. A key not listed is refused, so a choice never lands somewhere a backup misses.
-    /// Every one is backed up; only the choices about the player sync, one key at a time (AccountSyncMap). A choice about this
-    /// PC's hardware stays on it: another PC must never install a driver or pick a device because this one did.
+    /// Every one is backed up. A choice about this PC's hardware stays on this PC: a backup restored on another PC must
+    /// never install a driver or pick a device because this one did.
     /// </summary>
     internal static readonly UiPref[] UiPrefs =
     [
-        new("discord", Syncs: true, "Discord's look, text size and streamer mode: how the player likes Discord"),
-        new("discordCamera", Syncs: false, "the camera chosen for Discord: a device id of this PC"),
-        new("discordPerformance", Syncs: true, "Discord's Performance mode: a look the player chose"),
-        new("driverBranch", Syncs: false, "Game Ready or Studio: decides the driver Exo installs on this PC's GPU"),
-        new("wearing", Syncs: false, "the headphones worn on this PC's jack"),
-        new("shadersOrder", Syncs: true, "the order the player wants games' shaders built in"),
-        new("goLiveQuality", Syncs: false, "Go Live's resolution and rate, which fit this PC's screen and upload"),
-        new("goLivePreview", Syncs: true, "whether the player's own stream shows as a tile: a look"),
-        new("voiceChat", Syncs: true, "whether the call's chat panel shows: a look"),
-        new("discordPinnedDms", Syncs: true, "pinned Discord DM channel ids, in pinned order"),
-        new("tourSeen", Syncs: true, "whether the player completed or skipped the guided tour"),
-        new("setupProgress", Syncs: false, "per-PC setup stage states: pending, done or skipped, comma separated"),
+        new("discord", "Discord's look, text size and streamer mode: how the player likes Discord"),
+        new("discordCamera", "the camera chosen for Discord: a device id of this PC"),
+        new("discordPerformance", "Discord's Performance mode: a look the player chose"),
+        new("driverBranch", "Game Ready or Studio: decides the driver Exo installs on this PC's GPU"),
+        new("wearing", "the headphones worn on this PC's jack"),
+        new("shadersOrder", "the order the player wants games' shaders built in"),
+        new("goLiveQuality", "Go Live's resolution and rate, which fit this PC's screen and upload"),
+        new("goLivePreview", "whether the player's own stream shows as a tile: a look"),
+        new("voiceChat", "whether the call's chat panel shows: a look"),
+        new("discordPinnedDms", "pinned Discord DM channel ids, in pinned order"),
+        new("tourSeen", "whether the player completed or skipped the guided tour"),
+        new("setupProgress", "per-PC setup stage states: pending, done or skipped, comma separated"),
     ];
 
     internal static readonly string[] UiPrefKeys = [.. UiPrefs.Select(pref => pref.Key)];
-
-    internal static bool UiPrefSyncs(string key) => UiPrefs.Any(pref => pref.Key == key && pref.Syncs);
 
     internal const int MaxUiPrefBytes = 16 * 1024;
 
@@ -192,7 +185,7 @@ internal static class PlayerData
     internal static readonly NotPlayers[] NotPlayerData =
     [
         // Tokens, keys and sign-ins, sealed for this Windows user: never in a plain backup.
-        new("account-session.bin", "AccountSessionStore", Why.Secret, "the Exo account session token, sealed with DPAPI"),
+        new("account-session.bin", "LegacyProfileDataCleanup", Why.Retired, "the Exo account session token, sealed with DPAPI"),
         new("auth.json", "GogAuthService", Why.Secret, "GOG's sign-in tokens as Exo keeps them"),
         new("credentials.json", "GogAuthService", Why.Secret, "GOG's refresh token for gogdl"),
         new("gogdl/credentials.json", "GogAuthService", Why.Secret, "gogdl's own copy of the GOG tokens"),
@@ -270,8 +263,6 @@ internal static class PlayerData
         // This PC's own state, or Windows, driver and client values with what they held before: a Windows reinstall resets
         // them, so the way back means nothing on a new install. Optimize's undo data is different: games' files outlive Windows.
         new("-layout.json", "MouseCore", Why.ThisPc, "the mouse's interrupt layout before Exo spread it"),
-        new("account-sync-pending.json", "AccountSyncHost", Why.ThisPc, "changes waiting for a sign-in to sync"),
-        new("account-sync.json", "AccountSyncHost,AccountSyncStore", Why.ThisPc, "the sync queue and cursor for the account"),
         new("afmf3-preview.json", "Afmf3Preview", Why.ThisPc, "the AMD driver values before the AFMF preview"),
         new("amd-games.json", "RadeonProfileService", Why.ThisPc, "AMD per-game values before Exo set them"),
         new("amd-profile.json", "RadeonProfileService", Why.ThisPc, "AMD global values before Exo set them"),
@@ -287,7 +278,7 @@ internal static class PlayerData
         new("queue.jsonl", "Telemetry", Why.ThisPc, "telemetry events waiting to be sent"),
         new("sent.jsonl", "Telemetry", Why.ThisPc, "telemetry events already sent"),
         new("crash-report-limit.json", "CrashReportLimiter", Why.ThisPc, "how many crash reports went out today"),
-        new("device-id.txt", "AccountDevice", Why.ThisPc, "legacy per-folder device id read to map earlier sessions onto this PC"),
+        new("device-id.txt", "LegacyProfileDataCleanup", Why.Retired, "legacy per-folder device id, deleted and never read"),
         new("display-links.json", "DisplayLink", Why.ThisPc, "what was learned about this PC's screens and cables"),
         new("download-intents.json", "LaunchOrchestrator", Why.ThisPc, "downloads queued on this PC"),
         new("epic-quiet.json", "EpicQuietSettings", Why.ThisPc, "Epic's settings before Exo quieted them"),

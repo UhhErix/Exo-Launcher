@@ -7,16 +7,31 @@ using ExoLauncher.Models;
 namespace ExoLauncher.Services;
 
 /// <summary>
-/// Settings > Game stores: who each store Exo signs into is signed in as, and
-/// switching or signing out with the store tool's own commands. Only display
-/// names and one-way keys reach the page; account names, ids and tokens stay
-/// here and are never logged.
+/// Settings > Game stores: who each store Exo signs into is signed in as, and switching or signing out with the store
+/// tool's own commands. Only display names and one-way keys reach the page; account names, ids and tokens stay here.
 /// </summary>
 public sealed partial class WebHostBridge
 {
     private static readonly TimeSpan SteamExitWait = TimeSpan.FromSeconds(30);
     private readonly SemaphoreSlim _accountsGate = new(1, 1);
     private const string EpicBrowserBusy = "Epic sign-in is still closing. Try again in a moment.";
+
+    /// <summary>auth.nativeProviders: the sign-ins Exo can do natively for the stores, Discord and music, and whether this PC has a client ID for each.</summary>
+    private object AuthNativeProviders()
+    {
+        var providers = NativeAuthProviders.LoadStatuses(PathHelper.AppDataDir);
+        return new
+        {
+            providers = providers.Select(p => new
+            {
+                provider = p.Provider,
+                displayName = p.DisplayName,
+                flow = p.Flow,
+                available = p.Available,
+                note = p.Note,
+            }).ToArray(),
+        };
+    }
 
     private object AccountsList()
     {

@@ -1,5 +1,4 @@
 use crate::clients_gate::clients_step_view;
-use crate::settings_account::account_step_view;
 use crate::settings_state::{backup_day_label, clients_offered, today_utc_ymd};
 use crate::state::{AppState, HostStatus, Room};
 use exo_kit::{
@@ -22,7 +21,7 @@ use exo_rpc::METHOD_SETTINGS_SET;
 use exo_rpc::{METHOD_BACKUP_STATUS, METHOD_CLIENTS_STATUS};
 
 pub const STAGES: usize = 4;
-pub const STAGE_TITLES: [&str; STAGES] = ["Welcome", "Accounts and stores", "Live tour", "Done"];
+pub const STAGE_TITLES: [&str; STAGES] = ["Welcome", "Privacy and stores", "Live tour", "Done"];
 const ACCOUNT_STAGE: usize = 1;
 const TOUR_STAGE: usize = 2;
 const DONE_STAGE: usize = 3;
@@ -219,7 +218,6 @@ impl AppState {
                 self.load_backup_and_clients();
                 self.wp4_load_backup_status();
                 self.wp4_load_clients_status(false);
-                self.wp4_load_account_overview();
             }
             _ => {}
         }
@@ -229,8 +227,8 @@ impl AppState {
         if self.setup.stage == ACCOUNT_STAGE && stage > ACCOUNT_STAGE {
             #[cfg(windows)]
             self.call_host_async(
-                "exoAccount.markAsked",
-                json!({}),
+                "settings.set",
+                json!({ "privacyChoiceMade": true }),
                 |_, _: Result<serde_json::Value, String>| {},
             );
         }
@@ -952,6 +950,26 @@ fn setup_apps_card(s: &AppState) -> El {
     card
 }
 
+fn privacy_switch(key: &'static str, label: &'static str, on: bool, setting: &'static str) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .items_center()
+        .gap(12.0)
+        .py(6.0)
+        .child(text(label).font(type_body()).color(FG).grow(1.0))
+        .child(
+            exo_kit::Switch::new(key, label, on).on_press(move |s: &mut AppState| {
+                let next = match setting {
+                    "sendUsageData" => !s.settings.send_usage_data,
+                    "sendCrashReports" => !s.settings.send_crash_reports,
+                    _ => !s.settings.send_diagnostic_logs,
+                };
+                s.set_bool_setting(setting, next);
+            }),
+        )
+}
+
 fn accounts(s: &AppState) -> El {
     let found = store_ids(s);
     let mut list = col().w_full();
@@ -977,12 +995,20 @@ fn accounts(s: &AppState) -> El {
         .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
         .child(
             col()
-                .key("setup-account-card")
+                .key("setup-privacy-card")
                 .w_full()
                 .padding(18.0)
-                .gap(10.0)
-                .child(text("Exo account").font(type_body()).color(FG))
-                .child(account_step_view(s)),
+                .gap(6.0)
+                .child(text("Privacy").font(type_body()).color(FG))
+                .child(
+                    text("Exo sends nothing unless you turn it on. Each switch is also in Settings, About, Privacy.")
+                        .font(type_detail())
+                        .color(fg_secondary())
+                        .wrap(),
+                )
+                .child(privacy_switch("set-setup-privacy-usage", "Usage data", s.settings.send_usage_data, "sendUsageData"))
+                .child(privacy_switch("set-setup-privacy-crash", "Crash reports", s.settings.send_crash_reports, "sendCrashReports"))
+                .child(privacy_switch("set-setup-privacy-logs", "Diagnostic logs", s.settings.send_diagnostic_logs, "sendDiagnosticLogs")),
         );
 
     if let Some(restore) = setup_restore_card(s) {

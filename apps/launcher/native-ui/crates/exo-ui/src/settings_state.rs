@@ -2,22 +2,12 @@ use crate::events::{EventRegistry, HostEventKind};
 use crate::state::{AppState, HostStatus};
 use exo_rpc::{
     AccountsProgressEvent, ActionResult, BackupActionReply, BackupStatus, BackupStoppedEvent,
-    ClientsStatus, ComponentsFailedEvent, ExoAccountFileReply, ExoAccountHeldItem,
-    ExoAccountOutcome, ExoAccountOverview, ExoAccountPasskeyStatus, ExoAccountProbe,
-    ExoAccountSession, ExoAccountSessionsReply, ExoAccountState, HostEvent, LauncherSettings,
-    METHOD_ACCOUNTS_EPIC_REMOVE, METHOD_ACCOUNTS_LIST, METHOD_ACHIEVEMENTS_PREVIEW,
-    METHOD_APP_CHECK_UPDATE, METHOD_APP_INSTALL_UPDATE, METHOD_APP_OPEN_LOGS,
-    METHOD_APP_REPAIR_CACHE, METHOD_AUTH_NATIVE_PROVIDERS, METHOD_BACKUP_DECLINE,
-    METHOD_BACKUP_EXPORT, METHOD_BACKUP_IMPORT, METHOD_BACKUP_NOW, METHOD_BACKUP_RESTORE,
-    METHOD_BACKUP_STATUS, METHOD_CLIENTS_FIX, METHOD_CLIENTS_STATUS,
-    METHOD_EXO_ACCOUNT_CHANGE_PASSWORD, METHOD_EXO_ACCOUNT_CODE_CONFIRMED,
-    METHOD_EXO_ACCOUNT_CREATE, METHOD_EXO_ACCOUNT_DELETE, METHOD_EXO_ACCOUNT_EXPORT,
-    METHOD_EXO_ACCOUNT_NEW_RECOVERY_CODE, METHOD_EXO_ACCOUNT_OVERVIEW,
-    METHOD_EXO_ACCOUNT_PASSKEY_DELETE, METHOD_EXO_ACCOUNT_PASSKEY_REGISTER,
-    METHOD_EXO_ACCOUNT_PASSKEY_SIGN_IN, METHOD_EXO_ACCOUNT_PASSKEY_STATUS,
-    METHOD_EXO_ACCOUNT_PROBE, METHOD_EXO_ACCOUNT_RESET, METHOD_EXO_ACCOUNT_REVOKE,
-    METHOD_EXO_ACCOUNT_SAVE_CODE, METHOD_EXO_ACCOUNT_SESSIONS, METHOD_EXO_ACCOUNT_SIGN_IN,
-    METHOD_EXO_ACCOUNT_SIGN_OUT, METHOD_EXO_ACCOUNT_SYNC, METHOD_PLAYTIME_IMPORT_RIOT_EXPORT,
+    ClientsStatus, ComponentsFailedEvent, HostEvent, LauncherSettings, METHOD_ACCOUNTS_EPIC_REMOVE,
+    METHOD_ACCOUNTS_LIST, METHOD_ACHIEVEMENTS_PREVIEW, METHOD_APP_CHECK_UPDATE,
+    METHOD_APP_INSTALL_UPDATE, METHOD_APP_OPEN_LOGS, METHOD_APP_REPAIR_CACHE,
+    METHOD_AUTH_NATIVE_PROVIDERS, METHOD_BACKUP_DECLINE, METHOD_BACKUP_EXPORT,
+    METHOD_BACKUP_IMPORT, METHOD_BACKUP_NOW, METHOD_BACKUP_RESTORE, METHOD_BACKUP_STATUS,
+    METHOD_CLIENTS_FIX, METHOD_CLIENTS_STATUS, METHOD_PLAYTIME_IMPORT_RIOT_EXPORT,
     METHOD_PLAYTIME_RIOT_REFRESH, METHOD_PLAYTIME_SET_RIOT_BASELINE, METHOD_REPORT_PREVIEW,
     METHOD_REPORT_SEND, METHOD_SETTINGS_GET, METHOD_SETTINGS_SET, METHOD_SHELL_OPEN_URL,
     METHOD_SHELL_PICK_FOLDER, METHOD_SHELL_SHOW_STORE, METHOD_SHELL_WINDOW_FOCUS,
@@ -38,12 +28,10 @@ use std::collections::{HashMap, HashSet};
 pub const RIOT_PRIVACY_URL: &str = "https://privacy.riotgames.com";
 pub const PRIVACY_URL: &str = "https://getexo.app/privacy";
 pub const SUPPORT_URL: &str = "https://www.buymeacoffee.com/UhhErix";
-pub const RECOVERY_CODE_LENGTH: usize = 24;
 pub const MAX_REPORT_MESSAGE: usize = 4000;
 pub const MAX_REPORT_CONTACT: usize = 200;
 pub const MAX_URL_REPORT_MESSAGE: usize = 1500;
 pub const INSTALLER_WAIT_SECS: f64 = 30.0;
-pub const ACCOUNT_PROBE_INTERVAL_SECS: f64 = 300.0;
 pub const CLIENTS_POLL_INTERVAL_SECS: f64 = 3.0;
 pub const ACHIEVEMENT_TIERS: [&str; 5] = ["common", "rare", "epic", "legendary", "completion"];
 
@@ -54,28 +42,20 @@ pub enum SettingsSection {
     Downloads,
     InGame,
     Capture,
-    Account,
     About,
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
         Self::General,
         Self::Library,
         Self::Downloads,
         Self::InGame,
         Self::Capture,
-        Self::Account,
         Self::About,
     ];
 
-    pub const TABS: [Self; 5] = [
-        Self::General,
-        Self::Library,
-        Self::InGame,
-        Self::Account,
-        Self::About,
-    ];
+    pub const TABS: [Self; 4] = [Self::General, Self::Library, Self::InGame, Self::About];
 
     pub fn tab(self) -> Self {
         match self {
@@ -92,7 +72,6 @@ impl SettingsSection {
             Self::Downloads => "set-sec-downloads",
             Self::InGame => "set-sec-ingame",
             Self::Capture => "set-sec-capture",
-            Self::Account => "set-sec-account",
             Self::About => "set-sec-about",
         }
     }
@@ -101,7 +80,6 @@ impl SettingsSection {
 pub struct SettingsHostState {
     pub settings_section: SettingsSection,
     pub settings_query: TextEdit,
-    pub account: ExoAccountState,
     pub update_check: Option<UpdateCheckReply>,
     pub update_progress: Option<UpdateProgress>,
     pub checking_update: bool,
@@ -117,11 +95,6 @@ impl SettingsHostState {
         Self {
             settings_section: SettingsSection::General,
             settings_query: TextEdit::default(),
-            account: ExoAccountState {
-                signed_in: true,
-                email: Some("player@getexo.app".into()),
-                account_asked: true,
-            },
             update_check: Some(UpdateCheckReply {
                 ok: true,
                 already_latest: true,
@@ -146,7 +119,6 @@ impl SettingsHostState {
         Self {
             settings_section: SettingsSection::General,
             settings_query: TextEdit::default(),
-            account: ExoAccountState::default(),
             update_check: None,
             update_progress: None,
             checking_update: false,
@@ -214,7 +186,7 @@ pub struct SettingsIndexEntry {
 impl SettingsIndexEntry {
     pub fn reveal_key(&self) -> String {
         self.scroll_key.map(str::to_string).unwrap_or_else(|| {
-            if SETTINGS_KEYED_ROWS.contains(&self.id) || self.id.starts_with("about-account-") {
+            if SETTINGS_KEYED_ROWS.contains(&self.id) {
                 format!("{}-label", self.id)
             } else {
                 format!("set-label-{}", self.label)
@@ -229,6 +201,9 @@ pub const SETTINGS_KEYED_ROWS: &[&str] = &[
     "general-backup-file",
     "about-privacy-sent",
     "about-privacy-delete",
+    "about-privacy-usage",
+    "about-privacy-crash",
+    "about-privacy-logs",
     "library-riot-id",
     "library-riot-hours",
     "library-get-store",
@@ -616,75 +591,28 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         ],
     },
     SettingsIndexEntry {
-        id: "about-account-signin",
-        label: "Sign in to Exo",
-        section: SettingsSection::Account,
-        page_label: "Account",
-        scroll_key: Some("set-acct-email"),
-        keywords: &["sign in", "log in", "create account", "sync", "exo account"],
+        id: "about-privacy-usage",
+        label: "Usage data",
+        section: SettingsSection::About,
+        page_label: "About and privacy",
+        scroll_key: None,
+        keywords: &["telemetry", "app data", "privacy"],
     },
     SettingsIndexEntry {
-        id: "about-account-sync",
-        label: "Sync",
-        section: SettingsSection::Account,
-        page_label: "Account",
+        id: "about-privacy-crash",
+        label: "Crash reports",
+        section: SettingsSection::About,
+        page_label: "About and privacy",
         scroll_key: None,
-        keywords: &["exo account", "cloud sync", "sign in", "sign out"],
+        keywords: &["crash", "freeze", "reports", "privacy"],
     },
     SettingsIndexEntry {
-        id: "about-account-password",
-        label: "Change password",
-        section: SettingsSection::Account,
-        page_label: "Account",
+        id: "about-privacy-logs",
+        label: "Diagnostic logs",
+        section: SettingsSection::About,
+        page_label: "About and privacy",
         scroll_key: None,
-        keywords: &["security", "password", "exo account"],
-    },
-    SettingsIndexEntry {
-        id: "about-account-passkeys",
-        label: "Passkeys",
-        section: SettingsSection::Account,
-        page_label: "Account",
-        scroll_key: None,
-        keywords: &[
-            "passkey",
-            "windows hello",
-            "security key",
-            "biometric",
-            "sign in",
-            "exo account",
-        ],
-    },
-    SettingsIndexEntry {
-        id: "about-account-recovery",
-        label: "Replace recovery code",
-        section: SettingsSection::Account,
-        page_label: "Account",
-        scroll_key: None,
-        keywords: &["recovery code", "backup code", "security"],
-    },
-    SettingsIndexEntry {
-        id: "about-account-sessions",
-        label: "Signed-in PCs",
-        section: SettingsSection::Account,
-        page_label: "Account",
-        scroll_key: None,
-        keywords: &["sessions", "devices", "exo account"],
-    },
-    SettingsIndexEntry {
-        id: "about-account-export",
-        label: "Export data",
-        section: SettingsSection::Account,
-        page_label: "Account",
-        scroll_key: None,
-        keywords: &["your data", "download data", "exo account"],
-    },
-    SettingsIndexEntry {
-        id: "about-account-delete",
-        label: "Delete account",
-        section: SettingsSection::Account,
-        page_label: "Account",
-        scroll_key: None,
-        keywords: &["remove account", "your data", "exo account"],
+        keywords: &["logs", "diagnostics", "privacy"],
     },
     SettingsIndexEntry {
         id: "about-privacy-sent",
@@ -847,249 +775,6 @@ pub fn backup_day_label(day: &str, today_ymd: &str) -> String {
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
     format!("{} {}, {}", MONTHS[(month - 1) as usize], date, year)
-}
-
-pub fn format_unix_timestamp(seconds: i64) -> String {
-    if seconds <= 0 {
-        return String::new();
-    }
-    let ymd = unix_days_to_ymd(seconds.div_euclid(86_400));
-    let tod = seconds.rem_euclid(86_400);
-    let h = tod / 3600;
-    let m = (tod % 3600) / 60;
-    let day = backup_day_label(&ymd, "");
-    format!("{day}, {h:02}:{m:02} UTC")
-}
-
-pub fn account_session_label(session: &ExoAccountSession) -> String {
-    let named = session
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|name| !name.is_empty());
-    if session.this_pc {
-        match named {
-            Some(name) => format!("{name} (This PC)"),
-            None => "This PC".to_string(),
-        }
-    } else {
-        named.unwrap_or("Another PC").to_string()
-    }
-}
-
-pub fn normalize_recovery_code(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        if ch.is_whitespace() || ch == '-' {
-            continue;
-        }
-        let upper = ch.to_ascii_uppercase();
-        match upper {
-            'O' => out.push('0'),
-            'I' | 'L' => out.push('1'),
-            other => out.push(other),
-        }
-    }
-    out
-}
-
-pub fn recovery_code_confirmed(typed: &str, code: &str) -> bool {
-    let entered = normalize_recovery_code(typed);
-    entered.len() == RECOVERY_CODE_LENGTH && entered == normalize_recovery_code(code)
-}
-
-pub fn held_sentences(held: &[ExoAccountHeldItem]) -> Vec<String> {
-    let mut order: Vec<(String, String)> = Vec::new();
-    let mut counts: HashMap<(String, String), usize> = HashMap::new();
-    for item in held {
-        let kind = item.key.split('/').next().unwrap_or(&item.key).to_string();
-        let pair = (kind, item.reason.clone());
-        let entry = counts.entry(pair.clone()).or_insert(0);
-        if *entry == 0 {
-            order.push(pair);
-        }
-        *entry += 1;
-    }
-    order
-        .into_iter()
-        .map(|(kind, reason)| {
-            let count = counts[&(kind.clone(), reason.clone())];
-            let (one, many) = match kind.as_str() {
-                "cover-image" => ("cover image", "cover images"),
-                "cover" => ("cover choice", "cover choices"),
-                "settings" => ("setting", "settings"),
-                "playtime" => ("playtime entry", "playtime entries"),
-                "playtime-seed" => ("starting playtime", "starting playtimes"),
-                "riot-ledger" => ("Riot hours entry", "Riot hours entries"),
-                "collection" => ("collection", "collections"),
-                _ => ("item", "items"),
-            };
-            let noun = if count == 1 { one } else { many };
-            if reason == "too-large" {
-                if count == 1 {
-                    format!("1 {noun} is too large to sync. It stays on this PC.")
-                } else {
-                    format!("{count} {noun} are too large to sync. They stay on this PC.")
-                }
-            } else if count == 1 {
-                format!("1 {noun} was not accepted by the service. It stays on this PC.")
-            } else {
-                format!("{count} {noun} were not accepted by the service. They stay on this PC.")
-            }
-        })
-        .collect()
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum AccountScreen {
-    #[default]
-    Choose,
-    Create,
-    SignIn,
-    Reset,
-    NewCode,
-    Code,
-    Offline,
-    SignedIn,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct AccountFlowState {
-    pub screen: AccountScreen,
-    pub busy: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AccountAnswer {
-    Code,
-    NoCode,
-    SignedIn,
-    Offline,
-    Refused,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AccountFlowEvent {
-    Open(AccountScreen),
-    Submit,
-    Answer(AccountAnswer),
-    Confirm,
-    SignedOut,
-}
-
-pub fn next_account_flow(state: AccountFlowState, event: AccountFlowEvent) -> AccountFlowState {
-    if state.screen == AccountScreen::Code {
-        return match event {
-            AccountFlowEvent::Confirm => AccountFlowState {
-                screen: AccountScreen::SignedIn,
-                busy: false,
-            },
-            _ => state,
-        };
-    }
-    if state.screen == AccountScreen::SignedIn {
-        return state;
-    }
-    if state.busy {
-        return match event {
-            AccountFlowEvent::Answer(ans) => AccountFlowState {
-                screen: match ans {
-                    AccountAnswer::Code => AccountScreen::Code,
-                    AccountAnswer::NoCode => AccountScreen::NewCode,
-                    AccountAnswer::SignedIn => AccountScreen::SignedIn,
-                    AccountAnswer::Offline => AccountScreen::Offline,
-                    AccountAnswer::Refused => state.screen,
-                },
-                busy: false,
-            },
-            _ => state,
-        };
-    }
-    match event {
-        AccountFlowEvent::Submit => match state.screen {
-            AccountScreen::Create
-            | AccountScreen::SignIn
-            | AccountScreen::Reset
-            | AccountScreen::NewCode => AccountFlowState {
-                screen: state.screen,
-                busy: true,
-            },
-            _ => state,
-        },
-        AccountFlowEvent::SignedOut => match state.screen {
-            AccountScreen::NewCode | AccountScreen::Offline => AccountFlowState {
-                screen: AccountScreen::Choose,
-                busy: false,
-            },
-            _ => state,
-        },
-        AccountFlowEvent::Open(to) => {
-            if state.screen == AccountScreen::NewCode {
-                if to == AccountScreen::Reset {
-                    return AccountFlowState {
-                        screen: AccountScreen::Reset,
-                        busy: false,
-                    };
-                }
-                return state;
-            }
-            match state.screen {
-                AccountScreen::Choose
-                | AccountScreen::Create
-                | AccountScreen::SignIn
-                | AccountScreen::Reset
-                | AccountScreen::Offline => AccountFlowState {
-                    screen: to,
-                    busy: false,
-                },
-                _ => state,
-            }
-        }
-        AccountFlowEvent::Answer(_) | AccountFlowEvent::Confirm => state,
-    }
-}
-
-pub fn first_account_screen(code_pending: bool) -> AccountScreen {
-    if code_pending {
-        AccountScreen::NewCode
-    } else {
-        AccountScreen::Choose
-    }
-}
-
-pub fn account_gate_due(
-    overview: Option<&ExoAccountOverview>,
-    later_this_run: bool,
-    code_on_other_screen: bool,
-) -> bool {
-    let Some(ov) = overview else {
-        return false;
-    };
-    if later_this_run {
-        return false;
-    }
-    if !ov.signed_in {
-        return true;
-    }
-    ov.code_pending && !code_on_other_screen
-}
-
-pub fn account_sheet_open(
-    was_open: bool,
-    overview: Option<&ExoAccountOverview>,
-    later_this_run: bool,
-    codes_on_screen: usize,
-    requests: usize,
-) -> bool {
-    let busy = codes_on_screen > 0 || requests > 0;
-    if was_open && busy {
-        return true;
-    }
-    account_gate_due(overview, later_this_run, busy)
-}
-
-pub fn later_ends(probe: &ExoAccountProbe) -> bool {
-    probe.reachable && !probe.game_running
 }
 
 pub fn clients_heading(status: &ClientsStatus) -> &'static str {
@@ -1574,22 +1259,6 @@ pub enum SteamSignInMode {
     Password,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum AccountSecurityForm {
-    #[default]
-    None,
-    Password,
-    Recovery,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum AccountSignedOutMode {
-    #[default]
-    SignIn,
-    Create,
-    Reset,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ReportPhase {
     #[default]
@@ -1664,46 +1333,7 @@ pub struct SettingsUiState {
     pub caches_error: Option<String>,
     pub update_note: Option<StoreNote>,
 
-    pub account_overview: Option<ExoAccountOverview>,
-    pub account_passkeys: Option<ExoAccountPasskeyStatus>,
-    pub account_passkey_busy: bool,
-    pub account_passkey_note: Option<String>,
-    pub account_passkey_error: Option<String>,
-    pub account_passkey_reauth_needed: bool,
-    pub account_passkey_reauth_pw: TextEdit,
     pub native_auth_providers: Option<Vec<NativeAuthProviderStatus>>,
-    pub account_recovery_code: Option<String>,
-    pub account_recovery_typed: TextEdit,
-    pub account_recovery_note: Option<String>,
-    pub account_recovery_finishing: bool,
-    pub account_recovery_failed: bool,
-    pub account_sync_error: Option<String>,
-    pub account_sign_out_confirm: bool,
-    pub account_security_form: AccountSecurityForm,
-    pub account_current_pass: TextEdit,
-    pub account_new_pass: TextEdit,
-    pub account_code_pass: TextEdit,
-    pub account_security_error: Option<String>,
-    pub account_security_note: Option<String>,
-    pub account_security_busy: bool,
-    pub account_sessions_open: bool,
-    pub account_sessions: Option<Vec<ExoAccountSession>>,
-    pub account_sessions_note: Option<String>,
-    pub account_session_confirm_remove: Option<String>,
-    pub passkey_confirm_remove: Option<String>,
-    pub account_export_note: Option<String>,
-    pub account_delete_open: bool,
-    pub account_delete_pass: TextEdit,
-    pub account_delete_error: Option<String>,
-    pub account_delete_busy: bool,
-    pub account_signed_out_mode: AccountSignedOutMode,
-    pub account_email: TextEdit,
-    pub account_password: TextEdit,
-    pub account_reset_code: TextEdit,
-    pub account_show_pass: bool,
-    pub account_form_error: Option<String>,
-    pub account_form_offline: bool,
-    pub account_form_busy: bool,
 
     pub privacy_viewing: bool,
     pub privacy_payloads: Option<Vec<String>>,
@@ -1719,24 +1349,6 @@ pub struct SettingsUiState {
     pub report_showing_excerpt: bool,
     pub report_phase: ReportPhase,
     pub report_error: Option<String>,
-
-    pub account_sheet_was_open: bool,
-    pub account_later_this_run: bool,
-    pub account_sheet_requests: usize,
-    pub account_probe_next_at: Option<f64>,
-    pub flow: AccountFlowState,
-    pub flow_email: TextEdit,
-    pub flow_password: TextEdit,
-    pub flow_reset_code: TextEdit,
-    pub flow_show_pass: bool,
-    pub flow_email_error: Option<String>,
-    pub flow_password_error: Option<String>,
-    pub flow_form_error: Option<String>,
-    pub flow_taken_sign_in: bool,
-    pub flow_locked_until: Option<f64>,
-    pub flow_code: Option<String>,
-    pub flow_offline_from: AccountScreen,
-    pub flow_reset_from: AccountScreen,
 
     pub web_prefs: Option<WebClientOptions>,
     pub web_prefs_saving: bool,
@@ -1817,51 +1429,14 @@ impl Default for SettingsUiState {
             caches_done: false,
             caches_error: None,
             update_note: None,
-            account_overview: None,
-            account_passkeys: None,
-            account_passkey_busy: false,
-            account_passkey_note: None,
-            account_passkey_error: None,
-            account_passkey_reauth_needed: false,
-            account_passkey_reauth_pw: TextEdit::new(""),
             native_auth_providers: None,
-            account_recovery_code: None,
-            account_recovery_typed: TextEdit::new(""),
-            account_recovery_note: None,
-            account_recovery_finishing: false,
-            account_recovery_failed: false,
-            account_sync_error: None,
-            account_sign_out_confirm: false,
-            account_security_form: AccountSecurityForm::None,
-            account_current_pass: TextEdit::new("").secure(),
-            account_new_pass: TextEdit::new("").secure(),
-            account_code_pass: TextEdit::new("").secure(),
-            account_security_error: None,
-            account_security_note: None,
-            account_security_busy: false,
-            account_sessions_open: false,
-            account_sessions: None,
-            account_sessions_note: None,
-            account_session_confirm_remove: None,
-            passkey_confirm_remove: None,
-            account_export_note: None,
-            account_delete_open: false,
-            account_delete_pass: TextEdit::new("").secure(),
-            account_delete_error: None,
-            account_delete_busy: false,
-            account_signed_out_mode: AccountSignedOutMode::SignIn,
-            account_email: TextEdit::new(""),
-            account_password: TextEdit::new("").secure(),
-            account_reset_code: TextEdit::new(""),
-            account_show_pass: false,
-            account_form_error: None,
-            account_form_offline: false,
-            account_form_busy: false,
+
             privacy_viewing: false,
             privacy_payloads: None,
             privacy_failed: false,
             privacy_confirming: false,
             privacy_message: None,
+
             report_open: false,
             report_message: TextEdit::new(""),
             report_attach_logs: true,
@@ -1870,23 +1445,7 @@ impl Default for SettingsUiState {
             report_showing_excerpt: false,
             report_phase: ReportPhase::Editing,
             report_error: None,
-            account_sheet_was_open: false,
-            account_later_this_run: false,
-            account_sheet_requests: 0,
-            account_probe_next_at: None,
-            flow: AccountFlowState::default(),
-            flow_email: TextEdit::new(""),
-            flow_password: TextEdit::new("").secure(),
-            flow_reset_code: TextEdit::new(""),
-            flow_show_pass: false,
-            flow_email_error: None,
-            flow_password_error: None,
-            flow_form_error: None,
-            flow_taken_sign_in: false,
-            flow_locked_until: None,
-            flow_code: None,
-            flow_offline_from: AccountScreen::Create,
-            flow_reset_from: AccountScreen::SignIn,
+
             web_prefs: None,
             web_prefs_saving: false,
             web_prefs_error: None,
@@ -1910,7 +1469,6 @@ pub fn register_wp4_events(reg: &mut EventRegistry) {
     reg.on(HostEventKind::AccountsProgress, on_accounts_progress);
     reg.on(HostEventKind::BackupStopped, on_backup_stopped);
     reg.on(HostEventKind::ComponentsFailed, on_components_failed);
-    reg.on(HostEventKind::ExoAccountChanged, on_exo_account_changed);
 }
 
 fn on_accounts_progress(s: &mut AppState, ev: HostEvent) -> bool {
@@ -1952,29 +1510,9 @@ fn on_components_failed(s: &mut AppState, ev: HostEvent) -> bool {
     true
 }
 
-fn on_exo_account_changed(s: &mut AppState, _ev: HostEvent) -> bool {
-    s.wp4_load_account_overview();
-    true
-}
-
 impl AppState {
     pub fn wp4_now_secs(&self) -> f64 {
         self.notice_clock()
-    }
-
-    pub fn wp4_is_account_sheet_open(&self) -> bool {
-        if self.setup.open || self.status == HostStatus::Standalone {
-            return false;
-        }
-        let codes = usize::from(self.wp4.account_recovery_code.is_some())
-            + usize::from(self.wp4.flow_code.is_some());
-        account_sheet_open(
-            self.wp4.account_sheet_was_open,
-            self.wp4.account_overview.as_ref(),
-            self.wp4.account_later_this_run,
-            codes,
-            self.wp4.account_sheet_requests,
-        )
     }
 
     pub fn wp4_is_clients_gate_open(&self) -> bool {
@@ -2024,16 +1562,6 @@ impl AppState {
             }
         }
 
-        if let Some(until) = self.wp4.flow_locked_until {
-            if now >= until {
-                self.wp4.flow_locked_until = None;
-                redraw = true;
-            } else {
-                schedule((now.floor() + 1.0).min(until));
-                redraw = true;
-            }
-        }
-
         let installing = self.pc.clients.as_ref().is_some_and(|c| c.epic.installing);
         if installing {
             let started = *self.wp4.clients_installer_started_at.get_or_insert(now);
@@ -2060,40 +1588,6 @@ impl AppState {
             redraw = true;
         }
 
-        if self.wp4.account_later_this_run {
-            let next = *self
-                .wp4
-                .account_probe_next_at
-                .get_or_insert(now + ACCOUNT_PROBE_INTERVAL_SECS);
-            if now >= next {
-                let after = now + ACCOUNT_PROBE_INTERVAL_SECS;
-                self.wp4.account_probe_next_at = Some(after);
-                self.wp4_probe_account_service();
-                schedule(after);
-            } else {
-                schedule(next);
-            }
-        } else {
-            self.wp4.account_probe_next_at = None;
-        }
-
-        let open_now = self.wp4_is_account_sheet_open();
-        if open_now != self.wp4.account_sheet_was_open {
-            self.wp4.account_sheet_was_open = open_now;
-            if open_now {
-                let code_pending = self
-                    .wp4
-                    .account_overview
-                    .as_ref()
-                    .is_some_and(|o| o.code_pending);
-                self.wp4.flow = AccountFlowState {
-                    screen: first_account_screen(code_pending),
-                    busy: false,
-                };
-            }
-            redraw = true;
-        }
-
         if let (Some(due), Some(t)) = (next_wake, tx) {
             t.wake_at(due);
         }
@@ -2102,7 +1596,6 @@ impl AppState {
 
     pub fn wp4_warm_startup(&mut self) {
         self.wp4_reload_settings();
-        self.wp4_load_account_overview();
         self.wp4_load_clients_status(false);
         self.wp4_load_backup_status();
         self.wp4_load_stores_matrix();
@@ -2116,7 +1609,6 @@ impl AppState {
         self.wp4_load_stores_matrix();
         self.wp4_load_store_accounts();
         self.wp4_load_steam_account();
-        self.wp4_load_account_overview();
         self.wp4_load_native_auth_providers();
         self.wp4_load_web_prefs();
         if self.wp4.riot_draft.text.is_empty()
@@ -2135,19 +1627,6 @@ impl AppState {
         {
             self.wp4.riot_editing = true;
         }
-    }
-
-    pub fn wp4_clear_typed_passwords(&mut self) {
-        for typed in [
-            &mut self.wp4.account_current_pass,
-            &mut self.wp4.account_new_pass,
-            &mut self.wp4.account_code_pass,
-            &mut self.wp4.account_delete_pass,
-            &mut self.wp4.account_passkey_reauth_pw,
-        ] {
-            *typed = TextEdit::new("").secure();
-        }
-        self.wp4.account_passkey_reauth_needed = false;
     }
 
     pub fn wp4_jump_to_setting(&mut self, entry: &'static SettingsIndexEntry) {
@@ -3172,27 +2651,6 @@ impl AppState {
         self.wp4.caches_done = true;
     }
 
-    pub fn wp4_load_account_overview(&mut self) {
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountOverview>(
-                METHOD_EXO_ACCOUNT_OVERVIEW,
-                &json!({}),
-                move |res| {
-                    if let Ok(ov) = res {
-                        handle.update(move |s, _| {
-                            s.pc.account.signed_in = ov.signed_in;
-                            s.pc.account.email = ov.email.clone();
-                            s.pc.account.account_asked = ov.account_asked;
-                            s.wp4.account_overview = Some(ov);
-                            s.wp4_load_account_passkeys();
-                        });
-                    }
-                },
-            );
-        }
-    }
-
     pub fn wp4_load_native_auth_providers(&mut self) {
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
@@ -3207,798 +2665,6 @@ impl AppState {
                     }
                 },
             );
-        }
-    }
-
-    pub fn wp4_load_account_passkeys(&mut self) {
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountPasskeyStatus>(
-                METHOD_EXO_ACCOUNT_PASSKEY_STATUS,
-                &json!({}),
-                move |res| {
-                    if let Ok(st) = res {
-                        handle.update(move |s, _| {
-                            s.wp4.account_passkeys = Some(st);
-                        });
-                    }
-                },
-            );
-        }
-    }
-
-    pub fn wp4_account_passkey_register(&mut self) {
-        if self.wp4.account_passkey_busy {
-            return;
-        }
-        self.wp4.account_passkey_busy = true;
-        self.wp4.account_passkey_error = None;
-        self.wp4.account_passkey_note = None;
-        let owner_hwnd = self.pc.owner_hwnd;
-        let password = if self.wp4.account_passkey_reauth_needed {
-            let pw = self.wp4.account_passkey_reauth_pw.text.clone();
-            if pw.is_empty() {
-                self.wp4.account_passkey_busy = false;
-                self.wp4.account_passkey_error =
-                    Some("Enter your account password to confirm adding a passkey.".into());
-                return;
-            }
-            Some(pw)
-        } else {
-            None
-        };
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            let payload = match password {
-                Some(pw) => json!({ "ownerHwnd": owner_hwnd, "password": pw }),
-                None => json!({ "ownerHwnd": owner_hwnd }),
-            };
-            rpc.call::<_, ExoAccountOutcome>(
-                METHOD_EXO_ACCOUNT_PASSKEY_REGISTER,
-                &payload,
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.wp4.account_passkey_busy = false;
-                        match res {
-                            Ok(r) if r.ok => {
-                                s.wp4.account_passkey_reauth_needed = false;
-                                s.wp4.account_passkey_reauth_pw = TextEdit::new("").secure();
-                                s.wp4.account_passkey_note = Some(
-                                    "Passkey added. Password and recovery code remain available."
-                                        .into(),
-                                );
-                                s.wp4_load_account_passkeys();
-                            }
-                            Ok(r) if r.error.as_deref() == Some("reauth-required") => {
-                                s.wp4.account_passkey_reauth_needed = true;
-                                s.wp4.account_passkey_error = Some(r.message);
-                            }
-                            Ok(r) => s.wp4.account_passkey_error = Some(r.message),
-                            Err(err) => {
-                                eprintln!("exo-ui: passkey register failed: {err}");
-                                s.wp4.account_passkey_error =
-                                    Some("Couldn’t add a passkey. Try again.".into());
-                            }
-                        }
-                    });
-                },
-            );
-            return;
-        }
-        let _ = (owner_hwnd, password);
-        self.wp4.account_passkey_busy = false;
-    }
-
-    pub fn wp4_account_passkey_delete(&mut self, id: String) {
-        if self.wp4.account_passkey_busy {
-            return;
-        }
-        self.wp4.account_passkey_busy = true;
-        self.wp4.account_passkey_error = None;
-        self.wp4.account_passkey_note = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountOutcome>(
-                METHOD_EXO_ACCOUNT_PASSKEY_DELETE,
-                &json!({ "id": id }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.wp4.account_passkey_busy = false;
-                        match res {
-                            Ok(r) if r.ok => {
-                                s.wp4.account_passkey_note = Some("Passkey removed.".into());
-                                s.wp4_load_account_passkeys();
-                            }
-                            Ok(r) => s.wp4.account_passkey_error = Some(r.message),
-                            Err(err) => {
-                                eprintln!("exo-ui: passkey delete failed: {err}");
-                                s.wp4.account_passkey_error =
-                                    Some("Couldn’t remove that passkey. Try again.".into());
-                            }
-                        }
-                    });
-                },
-            );
-            return;
-        }
-        let _ = id;
-        self.wp4.account_passkey_busy = false;
-    }
-
-    pub fn wp4_account_passkey_sign_in(&mut self) {
-        if self.wp4.account_form_busy {
-            return;
-        }
-        self.wp4.account_form_error = None;
-        self.wp4.account_form_offline = false;
-        self.wp4.account_form_busy = true;
-        let owner_hwnd = self.pc.owner_hwnd;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountOutcome>(
-                METHOD_EXO_ACCOUNT_PASSKEY_SIGN_IN,
-                &json!({ "ownerHwnd": owner_hwnd }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.wp4.account_form_busy = false;
-                        match res {
-                            Ok(r) if r.ok => s.wp4_load_account_overview(),
-                            Ok(r) => {
-                                s.wp4.account_form_offline = r.offline;
-                                s.wp4.account_form_error = Some(if r.message.is_empty() {
-                                    "Passkey sign-in didn't finish. You can use your password instead.".into()
-                                } else {
-                                    r.message
-                                });
-                            }
-                            Err(err) => {
-                                eprintln!("exo-ui: passkey sign-in failed: {err}");
-                                s.wp4.account_form_error = Some(
-                                    "Passkey sign-in didn’t finish. You can use your password instead."
-                                        .into(),
-                                );
-                            }
-                        }
-                    });
-                },
-            );
-            return;
-        }
-        let _ = owner_hwnd;
-        self.wp4.account_form_busy = false;
-    }
-
-    pub fn wp4_account_sync_now(&mut self) {
-        self.wp4.account_sync_error = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountOverview>(METHOD_EXO_ACCOUNT_SYNC, &json!({}), move |res| {
-                handle.update(move |s, _| match res {
-                    Ok(ov) => s.wp4.account_overview = Some(ov),
-                    Err(err) => {
-                        eprintln!("exo-ui: account sync failed: {err}");
-                        s.wp4.account_sync_error = Some("Exo couldn’t sync. Try again.".into());
-                    }
-                });
-            });
-        }
-    }
-
-    pub fn wp4_account_sign_out(&mut self) {
-        self.wp4.account_sign_out_confirm = false;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountOutcome>(METHOD_EXO_ACCOUNT_SIGN_OUT, &json!({}), move |res| {
-                handle.update(move |s, _| {
-                    if let Err(err) = res {
-                        eprintln!("exo-ui: account sign out failed: {err}");
-                        s.push_notice(
-                            "Couldn’t sign out. Try again.",
-                            crate::state::NoticeTone::Bad,
-                        );
-                    }
-                    s.wp4_load_account_overview();
-                });
-            });
-        }
-    }
-
-    pub fn wp4_account_change_password(&mut self) {
-        if self.wp4.account_security_busy {
-            return;
-        }
-        let current = self.wp4.account_current_pass.text.clone();
-        let next = self.wp4.account_new_pass.text.clone();
-        self.wp4.account_security_error = None;
-        self.wp4.account_security_note = None;
-        if next.chars().count() < 12 {
-            self.wp4.account_security_error = Some("Use at least 12 characters.".into());
-            return;
-        }
-        self.wp4.account_security_busy = true;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountOutcome>(
-                METHOD_EXO_ACCOUNT_CHANGE_PASSWORD,
-                &json!({ "current": current, "password": next }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.wp4.account_security_busy = false;
-                        match res {
-                            Ok(r) if r.ok => {
-                                s.wp4.account_current_pass = TextEdit::new("").secure();
-                                s.wp4.account_new_pass = TextEdit::new("").secure();
-                                s.wp4.account_security_form = AccountSecurityForm::None;
-                                s.wp4.account_security_note =
-                                    Some("Password changed. Other PCs were signed out.".into());
-                            }
-                            Ok(r) => {
-                                s.wp4.account_security_error = Some(if r.message.is_empty() {
-                                    "The password was not changed. Try again.".into()
-                                } else {
-                                    r.message
-                                });
-                            }
-                            Err(err) => {
-                                eprintln!("exo-ui: change password failed: {err}");
-                                s.wp4.account_security_error =
-                                    Some("The password wasn’t changed. Try again.".into());
-                            }
-                        }
-                    });
-                },
-            );
-            return;
-        }
-        self.wp4.account_security_busy = false;
-    }
-
-    pub fn wp4_account_new_recovery_code(&mut self) {
-        if self.wp4.account_security_busy {
-            return;
-        }
-        let password = self.wp4.account_code_pass.text.clone();
-        if password.is_empty() {
-            return;
-        }
-        self.wp4.account_security_error = None;
-        self.wp4.account_security_busy = true;
-        self.wp4.account_sheet_requests += 1;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountOutcome>(
-                METHOD_EXO_ACCOUNT_NEW_RECOVERY_CODE,
-                &json!({ "password": password }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.wp4.account_security_busy = false;
-                        s.wp4.account_sheet_requests =
-                            s.wp4.account_sheet_requests.saturating_sub(1);
-                        match res {
-                            Ok(r) if r.ok => {
-                                if let Some(code) = r.recovery_code.filter(|c| !c.is_empty()) {
-                                    s.wp4.account_code_pass = TextEdit::new("").secure();
-                                    s.wp4.account_security_form = AccountSecurityForm::None;
-                                    s.wp4.account_recovery_code = Some(code);
-                                    s.wp4.account_recovery_typed = TextEdit::new("");
-                                    s.wp4.account_recovery_note = None;
-                                    s.wp4.account_recovery_failed = false;
-                                } else {
-                                    s.wp4.account_security_error =
-                                        Some("A new code couldn’t be created. Try again.".into());
-                                }
-                            }
-                            Ok(r) => {
-                                s.wp4.account_security_error = Some(if r.message.is_empty() {
-                                    "A new code couldn’t be created. Try again.".into()
-                                } else {
-                                    r.message
-                                });
-                            }
-                            Err(err) => {
-                                eprintln!("exo-ui: new recovery code failed: {err}");
-                                s.wp4.account_security_error =
-                                    Some("A new code couldn’t be created. Try again.".into());
-                            }
-                        }
-                    });
-                },
-            );
-            return;
-        }
-        self.wp4.account_security_busy = false;
-        self.wp4.account_sheet_requests = self.wp4.account_sheet_requests.saturating_sub(1);
-    }
-
-    pub fn wp4_load_account_sessions(&mut self) {
-        self.wp4.account_session_confirm_remove = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountSessionsReply>(
-                METHOD_EXO_ACCOUNT_SESSIONS,
-                &json!({}),
-                move |res| {
-                    handle.update(move |s, _| match res {
-                        Ok(reply) => {
-                            if !reply.ok {
-                                s.wp4.account_sessions_note = reply.message;
-                                s.wp4.account_sessions = Some(Vec::new());
-                            } else {
-                                s.wp4.account_sessions = Some(reply.sessions);
-                            }
-                        }
-                        Err(err) => {
-                            eprintln!("exo-ui: load account sessions failed: {err}");
-                            s.wp4.account_sessions = Some(Vec::new());
-                            s.wp4.account_sessions_note =
-                                Some("Couldn’t load signed-in PCs. Try again.".into());
-                        }
-                    });
-                },
-            );
-        }
-    }
-
-    pub fn wp4_revoke_account_session(&mut self, device: String) {
-        self.wp4.account_session_confirm_remove = None;
-        self.wp4.account_sessions_note = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountOutcome>(
-                METHOD_EXO_ACCOUNT_REVOKE,
-                &json!({ "device": device }),
-                move |res| {
-                    handle.update(move |s, _| match res {
-                        Ok(r) if r.ok => {
-                            s.wp4.account_sessions_note = Some("That PC was signed out.".into());
-                            s.wp4_load_account_sessions();
-                            s.wp4_load_account_overview();
-                        }
-                        Ok(r) => {
-                            s.wp4.account_sessions_note = Some(if r.message.is_empty() {
-                                "That PC was not signed out. Try again.".into()
-                            } else {
-                                r.message
-                            });
-                        }
-                        Err(err) => {
-                            eprintln!("exo-ui: revoke account session failed: {err}");
-                            s.wp4.account_sessions_note =
-                                Some("That PC wasn’t signed out. Try again.".into());
-                        }
-                    });
-                },
-            );
-        }
-    }
-
-    pub fn wp4_export_account_data(&mut self) {
-        self.wp4.account_export_note = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountFileReply>(METHOD_EXO_ACCOUNT_EXPORT, &json!({}), move |res| {
-                handle.update(move |s, _| match res {
-                    Ok(r) if r.cancelled => {}
-                    Ok(r) if r.ok => s.wp4.account_export_note = Some("Saved.".into()),
-                    Ok(r) => {
-                        s.wp4.account_export_note = Some(
-                            r.message
-                                .unwrap_or_else(|| "The file wasn’t saved. Try again.".into()),
-                        );
-                    }
-                    Err(err) => {
-                        eprintln!("exo-ui: export account data failed: {err}");
-                        s.wp4.account_export_note =
-                            Some("The file wasn’t saved. Try again.".into());
-                    }
-                });
-            });
-        }
-    }
-
-    pub fn wp4_delete_account(&mut self) {
-        if self.wp4.account_delete_busy {
-            return;
-        }
-        let password = self.wp4.account_delete_pass.text.clone();
-        if password.is_empty() {
-            return;
-        }
-        self.wp4.account_delete_busy = true;
-        self.wp4.account_delete_error = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountOutcome>(
-                METHOD_EXO_ACCOUNT_DELETE,
-                &json!({ "password": password }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.wp4.account_delete_busy = false;
-                        match res {
-                            Ok(r) if r.ok => {
-                                s.wp4.account_delete_pass = TextEdit::new("").secure();
-                                s.wp4.account_delete_open = false;
-                                s.wp4_load_account_overview();
-                            }
-                            Ok(r) => {
-                                s.wp4.account_delete_error = Some(if r.message.is_empty() {
-                                    "The account was not deleted. Try again.".into()
-                                } else {
-                                    r.message
-                                });
-                            }
-                            Err(err) => {
-                                eprintln!("exo-ui: delete account failed: {err}");
-                                s.wp4.account_delete_error =
-                                    Some("The account wasn’t deleted. Try again.".into());
-                            }
-                        }
-                    });
-                },
-            );
-            return;
-        }
-        self.wp4.account_delete_busy = false;
-    }
-
-    pub fn wp4_account_signed_out_submit(&mut self) {
-        if self.wp4.account_form_busy {
-            return;
-        }
-        let email = self.wp4.account_email.text.trim().to_string();
-        let password = self.wp4.account_password.text.clone();
-        let code = self.wp4.account_reset_code.text.trim().to_string();
-        if email.is_empty() || password.is_empty() {
-            return;
-        }
-        let mode = self.wp4.account_signed_out_mode;
-        if (mode == AccountSignedOutMode::Create || mode == AccountSignedOutMode::Reset)
-            && password.chars().count() < 12
-        {
-            self.wp4.account_form_error = Some("Use at least 12 characters.".into());
-            return;
-        }
-        self.wp4.account_form_error = None;
-        self.wp4.account_form_offline = false;
-        self.wp4.account_form_busy = true;
-        self.wp4.account_sheet_requests += 1;
-        let (method, params) = match mode {
-            AccountSignedOutMode::Create => (
-                METHOD_EXO_ACCOUNT_CREATE,
-                json!({ "email": email, "password": password }),
-            ),
-            AccountSignedOutMode::SignIn => (
-                METHOD_EXO_ACCOUNT_SIGN_IN,
-                json!({ "email": email, "password": password }),
-            ),
-            AccountSignedOutMode::Reset => (
-                METHOD_EXO_ACCOUNT_RESET,
-                json!({ "email": email, "code": code, "password": password }),
-            ),
-        };
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountOutcome>(method, &params, move |res| {
-                handle.update(move |s, _| {
-                    s.wp4.account_form_busy = false;
-                    s.wp4.account_sheet_requests = s.wp4.account_sheet_requests.saturating_sub(1);
-                    match res {
-                        Ok(r) if r.ok => {
-                            s.wp4.account_password = TextEdit::new("").secure();
-                            if let Some(issued) = r.recovery_code.filter(|c| !c.is_empty()) {
-                                s.wp4.account_recovery_code = Some(issued);
-                                s.wp4.account_recovery_typed = TextEdit::new("");
-                                s.wp4.account_recovery_note = None;
-                                s.wp4.account_recovery_failed = false;
-                            } else {
-                                s.wp4_load_account_overview();
-                            }
-                        }
-                        Ok(r) => {
-                            s.wp4.account_form_offline = r.offline;
-                            s.wp4.account_form_error = Some(if r.message.is_empty() {
-                                "Exo couldn’t reach your account. Try again.".into()
-                            } else {
-                                r.message
-                            });
-                        }
-                        Err(err) => {
-                            eprintln!("exo-ui: account signed-out submit failed: {err}");
-                            s.wp4.account_form_error =
-                                Some("Exo couldn’t reach your account. Try again.".into());
-                        }
-                    }
-                });
-            });
-            return;
-        }
-        let _ = (method, params);
-        self.wp4.account_form_busy = false;
-        self.wp4.account_sheet_requests = self.wp4.account_sheet_requests.saturating_sub(1);
-    }
-
-    pub fn wp4_save_recovery_code_file(&mut self, code: String) {
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountFileReply>(
-                METHOD_EXO_ACCOUNT_SAVE_CODE,
-                &json!({ "code": code }),
-                move |res| {
-                    handle.update(move |s, _| match res {
-                        Ok(r) if r.cancelled => {}
-                        Ok(r) if r.ok => s.wp4.account_recovery_note = Some("Saved.".into()),
-                        Ok(r) => {
-                            s.wp4.account_recovery_note = Some(
-                                r.message
-                                    .unwrap_or_else(|| "The file wasn't saved. Try again.".into()),
-                            );
-                        }
-                        Err(_) => {
-                            s.wp4.account_recovery_note =
-                                Some("The file wasn't saved. Try again.".into());
-                        }
-                    });
-                },
-            );
-            return;
-        }
-        let _ = code;
-        self.wp4.account_recovery_note = Some("Saved.".into());
-    }
-
-    pub fn wp4_confirm_recovery_code(&mut self, for_settings: bool) {
-        let code = if for_settings {
-            self.wp4.account_recovery_code.as_deref()
-        } else {
-            self.wp4.flow_code.as_deref()
-        };
-        let Some(code) = code else {
-            return;
-        };
-        if !recovery_code_confirmed(&self.wp4.account_recovery_typed.text, code)
-            || self.wp4.account_recovery_finishing
-        {
-            return;
-        }
-        self.wp4.account_recovery_finishing = true;
-        self.wp4.account_recovery_failed = false;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ActionResult>(
-                METHOD_EXO_ACCOUNT_CODE_CONFIRMED,
-                &json!({}),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.wp4.account_recovery_finishing = false;
-                        match res {
-                            Ok(r) if r.ok => {
-                                s.wp4.account_recovery_typed = TextEdit::new("");
-                                s.wp4.account_recovery_note = None;
-                                if for_settings {
-                                    s.wp4.account_recovery_code = None;
-                                } else {
-                                    s.wp4.flow_code = None;
-                                    s.wp4.flow =
-                                        next_account_flow(s.wp4.flow, AccountFlowEvent::Confirm);
-                                }
-                                s.wp4_load_account_overview();
-                            }
-                            _ => s.wp4.account_recovery_failed = true,
-                        }
-                    });
-                },
-            );
-            return;
-        }
-        self.wp4.account_recovery_finishing = false;
-        if for_settings {
-            self.wp4.account_recovery_code = None;
-        } else {
-            self.wp4.flow_code = None;
-            self.wp4.flow = next_account_flow(self.wp4.flow, AccountFlowEvent::Confirm);
-        }
-    }
-
-    pub fn wp4_flow_open(&mut self, to: AccountScreen) {
-        self.wp4.flow_email_error = None;
-        self.wp4.flow_password_error = None;
-        self.wp4.flow_form_error = None;
-        self.wp4.flow_locked_until = None;
-        if to == AccountScreen::Reset && self.wp4.flow.screen == AccountScreen::NewCode {
-            self.wp4.flow_reset_from = AccountScreen::NewCode;
-            if self.wp4.flow_email.text.trim().is_empty()
-                && let Some(ref em) = self
-                    .wp4
-                    .account_overview
-                    .as_ref()
-                    .and_then(|o| o.email.clone())
-            {
-                self.wp4.flow_email = TextEdit::new(em.trim());
-            }
-        } else if to == AccountScreen::Reset {
-            self.wp4.flow_reset_from = AccountScreen::SignIn;
-        }
-        self.wp4.flow = next_account_flow(self.wp4.flow, AccountFlowEvent::Open(to));
-    }
-
-    pub fn wp4_flow_submit(&mut self) {
-        if self.wp4.flow.busy {
-            return;
-        }
-        if let Some(until) = self.wp4.flow_locked_until
-            && self.wp4_now_secs() < until
-        {
-            return;
-        }
-        let screen = self.wp4.flow.screen;
-        let email = self.wp4.flow_email.text.trim().to_string();
-        let password = self.wp4.flow_password.text.clone();
-        let code = self.wp4.flow_reset_code.text.trim().to_string();
-        self.wp4.flow_email_error = None;
-        self.wp4.flow_password_error = None;
-        self.wp4.flow_form_error = None;
-
-        if (screen == AccountScreen::Create || screen == AccountScreen::Reset)
-            && password.chars().count() < 12
-        {
-            self.wp4.flow_password_error = Some("Use at least 12 characters.".into());
-            return;
-        }
-        let (method, params, expects_code) = match screen {
-            AccountScreen::Create => (
-                METHOD_EXO_ACCOUNT_CREATE,
-                json!({ "email": email, "password": password }),
-                true,
-            ),
-            AccountScreen::SignIn => (
-                METHOD_EXO_ACCOUNT_SIGN_IN,
-                json!({ "email": email, "password": password }),
-                false,
-            ),
-            AccountScreen::Reset => (
-                METHOD_EXO_ACCOUNT_RESET,
-                json!({ "email": email, "code": code, "password": password }),
-                true,
-            ),
-            AccountScreen::NewCode => (
-                METHOD_EXO_ACCOUNT_NEW_RECOVERY_CODE,
-                json!({ "password": password }),
-                true,
-            ),
-            _ => return,
-        };
-        self.wp4.flow = next_account_flow(self.wp4.flow, AccountFlowEvent::Submit);
-        self.wp4.account_sheet_requests += 1;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountOutcome>(method, &params, move |res| {
-                handle.update(move |s, _| {
-                    s.wp4.account_sheet_requests = s.wp4.account_sheet_requests.saturating_sub(1);
-                    match res {
-                        Ok(outcome) => {
-                            if !outcome.ok {
-                                if outcome.offline {
-                                    s.wp4.flow_offline_from = screen;
-                                    s.wp4.flow = next_account_flow(
-                                        s.wp4.flow,
-                                        AccountFlowEvent::Answer(AccountAnswer::Offline),
-                                    );
-                                    return;
-                                }
-                                match outcome.error.as_deref() {
-                                    Some("locked") => {
-                                        let wait = outcome.retry_after_seconds.unwrap_or(60) as f64;
-                                        s.wp4.flow_locked_until = Some(s.wp4_now_secs() + wait);
-                                    }
-                                    Some("bad-email") => {
-                                        s.wp4.flow_email_error = Some(outcome.message);
-                                    }
-                                    Some("bad-password") | Some("common-password") => {
-                                        s.wp4.flow_password_error = Some(outcome.message);
-                                    }
-                                    Some("email-taken") => {
-                                        s.wp4.flow_taken_sign_in = true;
-                                        s.wp4.flow_email_error = Some(outcome.message);
-                                    }
-                                    _ => s.wp4.flow_form_error = Some(outcome.message),
-                                }
-                                s.wp4.flow = next_account_flow(
-                                    s.wp4.flow,
-                                    AccountFlowEvent::Answer(AccountAnswer::Refused),
-                                );
-                            } else {
-                                s.wp4.flow_password = TextEdit::new("").secure();
-                                if expects_code {
-                                    if let Some(rc) =
-                                        outcome.recovery_code.filter(|c| !c.is_empty())
-                                    {
-                                        s.wp4.flow_code = Some(rc);
-                                        s.wp4.account_recovery_typed = TextEdit::new("");
-                                        s.wp4.account_recovery_note = None;
-                                        s.wp4.account_recovery_failed = false;
-                                        s.wp4.flow = next_account_flow(
-                                            s.wp4.flow,
-                                            AccountFlowEvent::Answer(AccountAnswer::Code),
-                                        );
-                                    } else {
-                                        s.wp4.flow = next_account_flow(
-                                            s.wp4.flow,
-                                            AccountFlowEvent::Answer(AccountAnswer::NoCode),
-                                        );
-                                    }
-                                } else {
-                                    s.wp4.flow = next_account_flow(
-                                        s.wp4.flow,
-                                        AccountFlowEvent::Answer(AccountAnswer::SignedIn),
-                                    );
-                                    s.wp4_load_account_overview();
-                                }
-                            }
-                        }
-                        Err(_) => {
-                            s.wp4.flow_form_error = Some(
-                                "Exo's account service didn't answer. Try again in a moment."
-                                    .into(),
-                            );
-                            s.wp4.flow = next_account_flow(
-                                s.wp4.flow,
-                                AccountFlowEvent::Answer(AccountAnswer::Refused),
-                            );
-                        }
-                    }
-                });
-            });
-            return;
-        }
-        let _ = (method, params, expects_code);
-        self.wp4.account_sheet_requests = self.wp4.account_sheet_requests.saturating_sub(1);
-        self.wp4.flow = next_account_flow(
-            self.wp4.flow,
-            AccountFlowEvent::Answer(AccountAnswer::Offline),
-        );
-    }
-
-    pub fn wp4_flow_sign_out(&mut self) {
-        if self.wp4.flow.busy {
-            return;
-        }
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountOutcome>(METHOD_EXO_ACCOUNT_SIGN_OUT, &json!({}), move |res| {
-                handle.update(move |s, _| {
-                    if res.is_ok() {
-                        s.wp4.flow = next_account_flow(s.wp4.flow, AccountFlowEvent::SignedOut);
-                        s.wp4_load_account_overview();
-                    } else {
-                        s.wp4.flow_form_error = Some(
-                            "Exo's account service didn't answer. Try again in a moment.".into(),
-                        );
-                    }
-                });
-            });
-            return;
-        }
-        self.wp4.flow = next_account_flow(self.wp4.flow, AccountFlowEvent::SignedOut);
-    }
-
-    pub fn wp4_continue_without_account(&mut self) {
-        self.wp4.account_later_this_run = true;
-        self.wp4.account_probe_next_at = Some(self.wp4_now_secs() + ACCOUNT_PROBE_INTERVAL_SECS);
-    }
-
-    pub fn wp4_probe_account_service(&mut self) {
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, ExoAccountProbe>(METHOD_EXO_ACCOUNT_PROBE, &json!({}), move |res| {
-                if let Ok(probe) = res
-                    && later_ends(&probe)
-                {
-                    handle.update(move |s, _| {
-                        s.wp4.account_later_this_run = false;
-                        s.wp4_load_account_overview();
-                    });
-                }
-            });
         }
     }
 
@@ -4468,6 +3134,10 @@ impl AppState {
             "keepAwakeDownloads" => self.settings.keep_awake_downloads = value,
             "autoUpdateGames" => self.settings.auto_update_games = value,
             "achievementBanners" => self.settings.achievement_banners = value,
+            "sendUsageData" => self.settings.send_usage_data = value,
+            "sendCrashReports" => self.settings.send_crash_reports = value,
+            "sendDiagnosticLogs" => self.settings.send_diagnostic_logs = value,
+            "privacyChoiceMade" => self.settings.privacy_choice_made = value,
             _ => {}
         }
         #[cfg(windows)]
@@ -4541,113 +3211,6 @@ mod tests {
         assert_eq!(backup_day_label("2026-11-23", "2026-11-23"), "Today");
         assert_eq!(backup_day_label("2026-11-08", "2026-11-23"), "Nov 8, 2026");
         assert_eq!(backup_day_label("invalid", "2026-11-23"), "invalid");
-    }
-
-    #[test]
-    fn recovery_code_normalizes_ambiguous_chars_and_separators() {
-        let code = "ABCD-EFGH-2345-6789-0101-WXYZ";
-        assert!(recovery_code_confirmed(
-            "abcd efgh 2345 6789 oioi wxyz",
-            code
-        ));
-        assert!(!recovery_code_confirmed("short", code));
-    }
-
-    #[test]
-    fn account_flow_locks_code_screen_until_confirm() {
-        let s = AccountFlowState {
-            screen: AccountScreen::Code,
-            busy: false,
-        };
-        assert_eq!(
-            next_account_flow(s, AccountFlowEvent::Open(AccountScreen::Choose)).screen,
-            AccountScreen::Code
-        );
-        assert_eq!(
-            next_account_flow(s, AccountFlowEvent::SignedOut).screen,
-            AccountScreen::Code
-        );
-        assert_eq!(
-            next_account_flow(s, AccountFlowEvent::Confirm).screen,
-            AccountScreen::SignedIn
-        );
-    }
-
-    #[test]
-    fn account_sheet_gate_holds_while_code_pending_or_signed_out() {
-        let out = ExoAccountOverview {
-            signed_in: false,
-            ..Default::default()
-        };
-        assert!(account_sheet_open(false, Some(&out), false, 0, 0));
-        assert!(!account_sheet_open(false, Some(&out), true, 0, 0));
-
-        let pending = ExoAccountOverview {
-            signed_in: true,
-            code_pending: true,
-            ..Default::default()
-        };
-        assert!(account_sheet_open(false, Some(&pending), false, 0, 0));
-        assert!(!account_sheet_open(false, Some(&pending), false, 1, 0));
-        assert!(account_sheet_open(true, Some(&pending), false, 1, 0));
-    }
-
-    #[test]
-    fn account_session_label_matches_react_for_this_pc_and_other_pcs() {
-        let this_named = ExoAccountSession {
-            device: "11111111111111111111111111111111".into(),
-            this_pc: true,
-            name: Some("ERIX".into()),
-            ..Default::default()
-        };
-        let this_unnamed = ExoAccountSession {
-            device: "11111111111111111111111111111111".into(),
-            this_pc: true,
-            name: Some("   ".into()),
-            ..Default::default()
-        };
-        let other_named = ExoAccountSession {
-            device: "22222222222222222222222222222222".into(),
-            this_pc: false,
-            name: Some("LAPTOP".into()),
-            ..Default::default()
-        };
-        let other_unnamed = ExoAccountSession {
-            device: "33333333333333333333333333333333".into(),
-            this_pc: false,
-            name: None,
-            ..Default::default()
-        };
-        assert_eq!(account_session_label(&this_named), "ERIX (This PC)");
-        assert_eq!(account_session_label(&this_unnamed), "This PC");
-        assert_eq!(account_session_label(&other_named), "LAPTOP");
-        assert_eq!(account_session_label(&other_unnamed), "Another PC");
-    }
-
-    #[test]
-    fn held_sentences_groups_by_type_and_reason() {
-        let items = vec![
-            ExoAccountHeldItem {
-                key: "cover-image/1".into(),
-                reason: "too-large".into(),
-            },
-            ExoAccountHeldItem {
-                key: "cover-image/2".into(),
-                reason: "too-large".into(),
-            },
-            ExoAccountHeldItem {
-                key: "settings/main".into(),
-                reason: "refused".into(),
-            },
-        ];
-        let lines = held_sentences(&items);
-        assert_eq!(
-            lines,
-            vec![
-                "2 cover images are too large to sync. They stay on this PC.",
-                "1 setting was not accepted by the service. It stays on this PC.",
-            ]
-        );
     }
 
     #[test]

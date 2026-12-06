@@ -266,9 +266,12 @@ internal sealed partial class RuneHostSession
             StartGameServices();
             if (!PackagedSmoke.Enabled)
             {
+                ExoLauncher.Helpers.Telemetry.Consent = () => services.Settings.Current.SendUsageData;
+                ExoLauncher.Helpers.CrashReport.Consent = () => services.Settings.Current.SendCrashReports;
+                ExoLauncher.Helpers.CrashReport.DiagnosticLogsConsent = () => services.Settings.Current.SendDiagnosticLogs;
                 Telemetry.Start();
                 Telemetry.Track("app.start", ("startup_ms", (long)(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds));
-                PendingReports.SendOnLaunch(TimeSpan.FromSeconds(15));
+                if (ExoLauncher.Helpers.CrashReport.Consent()) PendingReports.SendOnLaunch(TimeSpan.FromSeconds(15));
                 _ = Task.Run(() =>
                 {
                     try { Adapters.StoreWindowHider.CollapseOrphanSurfaces(); } catch { }

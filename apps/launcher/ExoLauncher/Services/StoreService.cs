@@ -375,7 +375,6 @@ internal sealed partial class StoreService : IDisposable
     /// </summary>
     internal IReadOnlyList<WishItem>? Wish(string appId, string name, bool add)
     {
-        List<WishItem> trimmed = [];
         lock (_gate)
         {
             if (LoadWishlistLocked() is not { } current) return null;
@@ -384,56 +383,18 @@ internal sealed partial class StoreService : IDisposable
             if (add) list.Insert(0, new WishItem(appId, name, DateTimeOffset.UtcNow));
             if (list.Count > MaxWishlist)
             {
-                trimmed = list.GetRange(MaxWishlist, list.Count - MaxWishlist);
                 list.RemoveRange(MaxWishlist, list.Count - MaxWishlist);
             }
             // Shown only once it is on disk: a full disk or a lock must not leave a game on screen that the next start loses.
             if (!Write(WishFile, list)) return null;
             _wishlist = list;
         }
-        Account.AccountSyncHooks.Wished(appId, name, DateTimeOffset.UtcNow, add);
-        // Wishes the limit dropped are removals too: without them the other PCs keep (and send back) what this one forgot.
-        foreach (var dropped in trimmed) Account.AccountSyncHooks.Wished(dropped.AppId, dropped.Name, DateTimeOffset.UtcNow, add: false);
         if (add) _ = Task.Run(async () =>
         {
             try { await CheckWishlistAsync(CancellationToken.None).ConfigureAwait(false); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or ObjectDisposedException) { AppLog.Debug("Store: wishlist check failed: " + ex.Message); }
         });
         return Wishlist();
-    }
-
-    /// <summary>
-    /// A wish from the player's other PC (the account sync): a game added there joins this list with its own date, one removed
-    /// there leaves it. Nothing is synced back, and a game already here keeps its prices and the sale last announced.
-    /// </summary>
-    internal void ApplySyncedWish(string value)
-    {
-        var node = System.Text.Json.Nodes.JsonNode.Parse(value)?.AsObject() ?? throw new FormatException("Not a wish.");
-        var appId = node["appId"]?.GetValue<string>() is { Length: > 0 and <= 32 } id && id.All(char.IsAsciiDigit) ? id : throw new FormatException("A wish has no game.");
-        WishItem? added = null;
-        if (node["removed"]?.GetValue<bool>() != true)
-        {
-            var name = node["name"]?.GetValue<string>() ?? "";
-            if (!DateTimeOffset.TryParse(node["addedAt"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at))
-                at = DateTimeOffset.UtcNow;
-            added = new WishItem(appId, name.Length > 300 ? name[..300] : name, at);
-        }
-        lock (_gate)
-        {
-            // Said, not swallowed: the sync logs that this wish was not applied.
-            if (LoadWishlistLocked() is not { } list) throw new IOException("The wishlist could not be read, so a wish from another PC was not applied.");
-            var here = list.FindIndex(w => w.AppId == appId);
-            if (added is null ? here < 0 : here >= 0) return;
-            if (added is null) list.RemoveAt(here);
-            else
-            {
-                list.Add(added);
-                list.Sort((a, b) => b.AddedAt.CompareTo(a.AddedAt));
-                if (list.Count > MaxWishlist) list.RemoveRange(MaxWishlist, list.Count - MaxWishlist);
-            }
-            Write(WishFile, list);
-        }
-        Raise("wishlist");
     }
 
     /// <summary>Steam prices for the wishlist; a game on sale below the price last announced raises <see cref="SaleFound"/> once. Without <paramref name="raise"/> the caller shows the list itself.</summary>

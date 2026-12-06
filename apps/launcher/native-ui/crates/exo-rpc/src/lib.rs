@@ -143,16 +143,13 @@ use serde_json::value::RawValue;
 use serde_json::{Value, json};
 pub use settings_types::{
     AccountsProgressEvent, AmazonAccountInfo, BackupActionReply, BackupStoppedEvent,
-    ComponentsFailedEvent, EpicAccountsInfo, EpicAddedAccount, ExoAccountFileReply,
-    ExoAccountHeldItem, ExoAccountOutcome, ExoAccountOverview, ExoAccountPasskeyRow,
-    ExoAccountPasskeyStatus, ExoAccountProbe, ExoAccountSession, ExoAccountSessionsReply,
-    ExoAccountSyncState, GogAccountInfo, JunkCleanReply, JunkItem, JunkScanReply, LeftoverSummary,
-    NativeAuthProviderStatus, NativeAuthProvidersReply, PickFolderReply, ReplacedApp,
-    ReplacedRemoveReply, ReplacedScanReply, ReportPreviewReply, ReportSendReply, RiotAccountEntry,
-    RiotAccountsInfo, RiotBaseline, RiotBaselineReply, RiotExportImport, RiotHoursRefresh,
-    ShadersEventPayload, SteamAccountEntry, SteamAccountReply, SteamAccountsInfo, SteamSignInStep,
-    StoreAccounts, StoreLocalCheck, StoreStatus, StoresAuthReply, TelemetrySentReply,
-    WebClientOptions,
+    ComponentsFailedEvent, EpicAccountsInfo, EpicAddedAccount, GogAccountInfo, JunkCleanReply,
+    JunkItem, JunkScanReply, LeftoverSummary, NativeAuthProviderStatus, NativeAuthProvidersReply,
+    PickFolderReply, ReplacedApp, ReplacedRemoveReply, ReplacedScanReply, ReportPreviewReply,
+    ReportSendReply, RiotAccountEntry, RiotAccountsInfo, RiotBaseline, RiotBaselineReply,
+    RiotExportImport, RiotHoursRefresh, ShadersEventPayload, SteamAccountEntry, SteamAccountReply,
+    SteamAccountsInfo, SteamSignInStep, StoreAccounts, StoreLocalCheck, StoreStatus,
+    StoresAuthReply, TelemetrySentReply, WebClientOptions,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -163,14 +160,14 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 pub use types::{
     ACTION_REASON_TEST_INSTANCE, ActionResult, ArtBase, CapLabActionReply, CapLabArmMetrics,
-    CapLabStatus, ExoAccountState, FolderArtReply, FrameCapBackend, FrameCapStutter,
-    FrameCapStutterBreakdown, FrameCapSuggestion, FrameCapTier, FrameGenRoute, Game, GameExtras,
-    GameFrameCap, GameFrameGen, GameGetReply, GameProperties, GamePropertySetReply, GameVariant,
-    HostContract, HostEvent, InstallProgress, KeyPreview, LauncherSettings, LibraryFolder,
-    LibraryPayload, LibraryRefreshAllReply, PickPathReply, RiotAccounts, RiotSavedAccount,
-    StoreAccountsReply, StoreArt, StoreGame, StoreHome, StoreLowest, StoreMedia, StoreOffer,
-    StoreOtherOffers, StoreRecentReviews, StoreSearchReply, StoreShelf, StoreSpec, StoreTile,
-    StoreWishlistReply, UninstallReply,
+    CapLabStatus, FolderArtReply, FrameCapBackend, FrameCapStutter, FrameCapStutterBreakdown,
+    FrameCapSuggestion, FrameCapTier, FrameGenRoute, Game, GameExtras, GameFrameCap, GameFrameGen,
+    GameGetReply, GameProperties, GamePropertySetReply, GameVariant, HostContract, HostEvent,
+    InstallProgress, KeyPreview, LauncherSettings, LibraryFolder, LibraryPayload,
+    LibraryRefreshAllReply, PickPathReply, RiotAccounts, RiotSavedAccount, StoreAccountsReply,
+    StoreArt, StoreGame, StoreHome, StoreLowest, StoreMedia, StoreOffer, StoreOtherOffers,
+    StoreRecentReviews, StoreSearchReply, StoreShelf, StoreSpec, StoreTile, StoreWishlistReply,
+    UninstallReply,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -266,11 +263,10 @@ pub const METHOD_DISCORD_USER_SETTINGS: &str = "discord.userSettings";
 pub const METHOD_DISCORD_VIEW: &str = "discord.view";
 pub const METHOD_DISCORD_VOICE: &str = "discord.voice";
 pub const METHOD_FRIENDS_BADGE: &str = "friends.badge";
-pub const METHOD_EXO_ACCOUNT_SIGN_OUT: &str = "exoAccount.signOut";
+
 pub const METHOD_BACKUP_STATUS: &str = "backup.status";
 pub const METHOD_CLIENTS_STATUS: &str = "clients.status";
-pub const METHOD_EXO_ACCOUNT_STATE: &str = "exoAccount.state";
-pub const METHOD_EXO_ACCOUNT_SYNC: &str = "exoAccount.sync";
+
 pub const METHOD_LIBRARY_GET: &str = "library.get";
 pub const METHOD_LIBRARY_REFRESH: &str = "library.refresh";
 pub const METHOD_GAME_GET: &str = "game.get";
@@ -334,23 +330,7 @@ pub const METHOD_BACKUP_IMPORT: &str = "backup.import";
 pub const METHOD_BACKUP_RESTORE: &str = "backup.restore";
 pub const METHOD_BACKUP_DECLINE: &str = "backup.decline";
 pub const METHOD_CLIENTS_FIX: &str = "clients.fix";
-pub const METHOD_EXO_ACCOUNT_OVERVIEW: &str = "exoAccount.overview";
-pub const METHOD_EXO_ACCOUNT_CREATE: &str = "exoAccount.create";
-pub const METHOD_EXO_ACCOUNT_SIGN_IN: &str = "exoAccount.signIn";
-pub const METHOD_EXO_ACCOUNT_RESET: &str = "exoAccount.reset";
-pub const METHOD_EXO_ACCOUNT_CHANGE_PASSWORD: &str = "exoAccount.changePassword";
-pub const METHOD_EXO_ACCOUNT_NEW_RECOVERY_CODE: &str = "exoAccount.newRecoveryCode";
-pub const METHOD_EXO_ACCOUNT_SAVE_CODE: &str = "exoAccount.saveCode";
-pub const METHOD_EXO_ACCOUNT_CODE_CONFIRMED: &str = "exoAccount.codeConfirmed";
-pub const METHOD_EXO_ACCOUNT_SESSIONS: &str = "exoAccount.sessions";
-pub const METHOD_EXO_ACCOUNT_REVOKE: &str = "exoAccount.revoke";
-pub const METHOD_EXO_ACCOUNT_EXPORT: &str = "exoAccount.export";
-pub const METHOD_EXO_ACCOUNT_DELETE: &str = "exoAccount.delete";
-pub const METHOD_EXO_ACCOUNT_PROBE: &str = "exoAccount.probe";
-pub const METHOD_EXO_ACCOUNT_PASSKEY_STATUS: &str = "exoAccount.passkeyStatus";
-pub const METHOD_EXO_ACCOUNT_PASSKEY_REGISTER: &str = "exoAccount.passkeyRegister";
-pub const METHOD_EXO_ACCOUNT_PASSKEY_SIGN_IN: &str = "exoAccount.passkeySignIn";
-pub const METHOD_EXO_ACCOUNT_PASSKEY_DELETE: &str = "exoAccount.passkeyDelete";
+
 pub const METHOD_PLAYTIME_IMPORT_RIOT_EXPORT: &str = "playtime.importRiotExport";
 pub const METHOD_PLAYTIME_SET_RIOT_BASELINE: &str = "playtime.setRiotBaseline";
 pub const METHOD_REPORT_PREVIEW: &str = "report.preview";
@@ -460,9 +440,6 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_DISCORD_VIEW,
     METHOD_DISCORD_VOICE,
     METHOD_FRIENDS_BADGE,
-    METHOD_EXO_ACCOUNT_SIGN_OUT,
-    METHOD_EXO_ACCOUNT_STATE,
-    METHOD_EXO_ACCOUNT_SYNC,
     METHOD_ACCOUNTS_LIST,
     METHOD_ACCOUNTS_SWITCH,
     METHOD_LIBRARY_FOLDER_ART,
@@ -523,23 +500,6 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_BACKUP_RESTORE,
     METHOD_BACKUP_DECLINE,
     METHOD_CLIENTS_FIX,
-    METHOD_EXO_ACCOUNT_OVERVIEW,
-    METHOD_EXO_ACCOUNT_CREATE,
-    METHOD_EXO_ACCOUNT_SIGN_IN,
-    METHOD_EXO_ACCOUNT_RESET,
-    METHOD_EXO_ACCOUNT_CHANGE_PASSWORD,
-    METHOD_EXO_ACCOUNT_NEW_RECOVERY_CODE,
-    METHOD_EXO_ACCOUNT_SAVE_CODE,
-    METHOD_EXO_ACCOUNT_CODE_CONFIRMED,
-    METHOD_EXO_ACCOUNT_SESSIONS,
-    METHOD_EXO_ACCOUNT_REVOKE,
-    METHOD_EXO_ACCOUNT_EXPORT,
-    METHOD_EXO_ACCOUNT_DELETE,
-    METHOD_EXO_ACCOUNT_PROBE,
-    METHOD_EXO_ACCOUNT_PASSKEY_STATUS,
-    METHOD_EXO_ACCOUNT_PASSKEY_REGISTER,
-    METHOD_EXO_ACCOUNT_PASSKEY_SIGN_IN,
-    METHOD_EXO_ACCOUNT_PASSKEY_DELETE,
     METHOD_PLAYTIME_IMPORT_RIOT_EXPORT,
     METHOD_PLAYTIME_SET_RIOT_BASELINE,
     METHOD_REPORT_PREVIEW,
@@ -1899,7 +1859,6 @@ fn parse_event(
         "app.updateState" => Ok(serde_json::from_str::<AppUpdateStateEvent>(data_raw)
             .map(HostEvent::AppUpdateState)
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "exoAccount.changed" => Ok(HostEvent::ExoAccountChanged),
         "autopilot.report" => Ok(serde_json::from_str::<AutopilotReportEvent>(data_raw)
             .map(HostEvent::AutopilotReport)
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
@@ -2457,10 +2416,6 @@ mod tests {
             (
                 br#"{"event":"app.updateState","data":{"state":"downloading"}}"#,
                 |ev| matches!(ev, HostEvent::AppUpdateState(u) if u.state == "downloading"),
-            ),
-            (
-                br#"{"event":"exoAccount.changed","data":{}}"#,
-                |ev| matches!(ev, HostEvent::ExoAccountChanged),
             ),
             (
                 br#"{"event":"autopilot.report","data":{"game":"steam:10","title":"Halo"}}"#,

@@ -2,7 +2,8 @@ use crate::settings_shell::{Group, SetRow, controls, group, row_note};
 use crate::settings_state::{BackupOp, PRIVACY_URL, backup_day_label, today_utc_ymd};
 use crate::state::AppState;
 use exo_kit::{
-    Btn, ExoScrollBar, FG, PAGE_SCROLL_FADE_BOTTOM, divider, fg_secondary, type_detail, type_mono,
+    Btn, ExoScrollBar, FG, PAGE_SCROLL_FADE_BOTTOM, Switch, divider, fg_secondary, type_detail,
+    type_mono,
 };
 use rune::{El, ScrollFade, ScrollSpec, col, text};
 
@@ -184,6 +185,60 @@ pub fn privacy_section(s: &AppState) -> Group {
     let viewing = s.wp4.privacy_viewing;
 
     let mut rows = vec![
+        SetRow::new("Usage data")
+            .key("about-privacy-usage")
+            .detail(Some(
+                "Anonymous app events, checked and scrubbed on this PC before they are queued: what opened and ran, never what you played or typed. Off until you turn it on",
+            ))
+            .highlight(hi("about-privacy-usage"))
+            .control(
+                Switch::new(
+                    "set-privacy-usage",
+                    "Usage data",
+                    s.settings.send_usage_data,
+                )
+                .on_press(|s: &mut AppState| {
+                    let next = !s.settings.send_usage_data;
+                    s.set_bool_setting("sendUsageData", next);
+                }),
+            )
+            .build(),
+        SetRow::new("Crash reports")
+            .key("about-privacy-crash")
+            .detail(Some(
+                "When part of Exo stops or fails, a report of the error with the version and Windows build. Off until you turn it on",
+            ))
+            .highlight(hi("about-privacy-crash"))
+            .control(
+                Switch::new(
+                    "set-privacy-crash",
+                    "Crash reports",
+                    s.settings.send_crash_reports,
+                )
+                .on_press(|s: &mut AppState| {
+                    let next = !s.settings.send_crash_reports;
+                    s.set_bool_setting("sendCrashReports", next);
+                }),
+            )
+            .build(),
+        SetRow::new("Diagnostic logs")
+            .key("about-privacy-logs")
+            .detail(Some(
+                "The log lines around an error, scrubbed here, sent only inside a crash report. Exo has no separate log upload, and the log itself stays on this PC",
+            ))
+            .highlight(hi("about-privacy-logs"))
+            .control(
+                Switch::new(
+                    "set-privacy-logs",
+                    "Diagnostic logs",
+                    s.settings.send_diagnostic_logs,
+                )
+                .on_press(|s: &mut AppState| {
+                    let next = !s.settings.send_diagnostic_logs;
+                    s.set_bool_setting("sendDiagnosticLogs", next);
+                }),
+            )
+            .build(),
         SetRow::new("What's sent")
             .key("about-privacy-sent")
             .detail(Some("Every report Exo has sent, exactly as it was sent"))

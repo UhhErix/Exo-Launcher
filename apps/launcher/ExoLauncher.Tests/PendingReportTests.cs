@@ -9,6 +9,7 @@ namespace ExoLauncher.Tests;
 /// that grows without bound, a corrupt file that stops the start. Each test uses a temporary folder, a fixed clock and a
 /// fixed identity, never the real AppDataDir.
 /// </summary>
+    [Collection("Telemetry")]
 public sealed class PendingReportTests : IDisposable
 {
     private static readonly DateTime Now = new(2026, 11, 5, 19, 50, 0, DateTimeKind.Utc);
@@ -22,10 +23,20 @@ public sealed class PendingReportTests : IDisposable
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "exo-pending-" + Guid.NewGuid().ToString("N"));
 
-    public PendingReportTests() => Directory.CreateDirectory(_dir);
+    private readonly Func<bool> _consent = CrashReport.Consent;
+    private readonly Func<bool> _logs = CrashReport.DiagnosticLogsConsent;
+
+    public PendingReportTests()
+    {
+        Directory.CreateDirectory(_dir);
+        CrashReport.Consent = static () => true;
+        CrashReport.DiagnosticLogsConsent = static () => true;
+    }
 
     public void Dispose()
     {
+        CrashReport.Consent = _consent;
+        CrashReport.DiagnosticLogsConsent = _logs;
         try { DeletionGate.DeleteDirectory(_dir, recursive: true); } catch { /* best-effort */ }
     }
 

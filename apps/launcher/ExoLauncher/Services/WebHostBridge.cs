@@ -90,7 +90,6 @@ public sealed partial class WebHostBridge
         _services.Library.LibraryUpdated += SteamOverlaySoon;
         InstalledSizeCache.MeasurementUpdated += OnLibraryUpdated;
         ExoComponents.FailedTwice += OnComponentFailed;
-        Account.AccountSessionStore.Changed += OnAccountChanged;
         _runStatePoll = new System.Threading.Timer(_ => PollRunStates(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         ForegroundWatcher.WindowActivity += OnWindowActivity;
         _services.Library.LibraryUpdated += OnLibraryChangedForGames;
@@ -329,7 +328,6 @@ public sealed partial class WebHostBridge
         _services.Library.LibraryUpdated -= SteamOverlaySoon;
         InstalledSizeCache.MeasurementUpdated -= OnLibraryUpdated;
         ExoComponents.FailedTwice -= OnComponentFailed;
-        Account.AccountSessionStore.Changed -= OnAccountChanged;
         // Static events: a bridge left subscribed would keep posting to its page, and stay alive with it.
         if (_discordEvents)
         {
@@ -726,27 +724,6 @@ public sealed partial class WebHostBridge
                 "game.autoUpdate" => GameAutoUpdate(paramsEl, hasParams),
                 "game.progress" => GameProgress(paramsEl, hasParams),
                 "stores.auth" => await StoresAuthAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.state" => ExoAccountState(),
-                "exoAccount.create" => await ExoAccountCreateAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.signIn" => await ExoAccountSignInAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.markAsked" => ExoAccountMarkAsked(),
-                "exoAccount.saveCode" => await ExoAccountSaveCodeAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.overview" => ExoAccountOverview(),
-                "exoAccount.sync" => await ExoAccountSyncAsync().ConfigureAwait(true),
-                "exoAccount.sessions" => await ExoAccountSessionsAsync().ConfigureAwait(true),
-                "exoAccount.revoke" => await ExoAccountRevokeAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.changePassword" => await ExoAccountChangePasswordAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.newRecoveryCode" => await ExoAccountNewRecoveryCodeAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.export" => await ExoAccountExportAsync().ConfigureAwait(true),
-                "exoAccount.delete" => await ExoAccountDeleteAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.signOut" => await ExoAccountSignOutAsync().ConfigureAwait(true),
-                "exoAccount.reset" => await ExoAccountResetAsync(paramsEl, hasParams).ConfigureAwait(true),
-            "exoAccount.probe" => await ExoAccountProbeAsync().ConfigureAwait(true),
-            "exoAccount.codeConfirmed" => ExoAccountCodeConfirmed(),
-            "exoAccount.passkeyStatus" => await ExoAccountPasskeyStatusAsync().ConfigureAwait(true),
-            "exoAccount.passkeyRegister" => await ExoAccountPasskeyRegisterAsync(paramsEl, hasParams).ConfigureAwait(true),
-            "exoAccount.passkeySignIn" => await ExoAccountPasskeySignInAsync(paramsEl, hasParams).ConfigureAwait(true),
-            "exoAccount.passkeyDelete" => await ExoAccountPasskeyDeleteAsync(paramsEl, hasParams).ConfigureAwait(true),
             "auth.nativeProviders" => AuthNativeProviders(),
                 "stores.outages" => StoresOutages(),
                 "stores.playOffline" => await StoresPlayOfflineAsync(paramsEl, hasParams).ConfigureAwait(true),
@@ -2413,6 +2390,10 @@ public sealed partial class WebHostBridge
         {
             appVersion,
             reduceMotion = s.ReduceMotion,
+            sendUsageData = s.SendUsageData,
+            sendCrashReports = s.SendCrashReports,
+            sendDiagnosticLogs = s.SendDiagnosticLogs,
+            privacyChoiceMade = s.PrivacyChoiceMade,
             startMaximized = s.StartMaximized,
             startWithWindows = s.StartWithWindows,
             framelessPinTop = s.FramelessPinTop,
@@ -2466,6 +2447,7 @@ public sealed partial class WebHostBridge
         // copyPortableIntoLibrary, allowResize, checkForUpdates,
         // libraryShowInstalled, libraryShowOwned) are ignored if an older UI sends them.
         bool? onboard = null;
+        bool? sendUsageData = null, sendCrashReports = null, sendDiagnosticLogs = null, privacyChoiceMade = null;
         bool? startMaximized = null;
         bool? framelessPinTop = null, framelessPinSide = null;
         bool? showLibraryTools = null;
@@ -2486,6 +2468,10 @@ public sealed partial class WebHostBridge
             }
         }
 
+        PrivacyFlag(p, "sendUsageData", ref sendUsageData);
+        PrivacyFlag(p, "sendCrashReports", ref sendCrashReports);
+        PrivacyFlag(p, "sendDiagnosticLogs", ref sendDiagnosticLogs);
+        PrivacyFlag(p, "privacyChoiceMade", ref privacyChoiceMade);
         if (p.TryGetProperty("onboardingComplete", out var ob) &&
             (ob.ValueKind is JsonValueKind.True or JsonValueKind.False))
             onboard = ob.GetBoolean();
@@ -2551,7 +2537,12 @@ public sealed partial class WebHostBridge
             hdrSdrGamma: hdrSdrGamma,
             discordQuietWhilePlaying: discordQuietWhilePlaying,
             frameGenEverywhere: frameGenEverywhere,
-            graphicsFeaturesBestSettings: graphicsFeaturesBestSettings);
+            graphicsFeaturesBestSettings: graphicsFeaturesBestSettings,
+            sendUsageData: sendUsageData,
+            sendCrashReports: sendCrashReports,
+            sendDiagnosticLogs: sendDiagnosticLogs,
+            privacyChoiceMade: privacyChoiceMade);
+        if (sendUsageData is not null) Telemetry.ConsentChanged();
         if (showLibraryTools is { } tools && tools != previousShowLibraryTools)
             RefreshLibraryAfterToolsToggle();
         ApplyDownloadSettings(p);
@@ -2584,21 +2575,6 @@ public sealed partial class WebHostBridge
             var (fromUiPrefs, remaining) = WebClientPreferences.ExtractMusicServiceFromUiPrefs(uiPrefs);
             requestedMusicService ??= fromUiPrefs;
             if (remaining.Count > 0) _services.Settings.SetUiPrefs(remaining);
-        }
-        // A choice the page kept before Exo did, moved once: it never counts as a newer change than the account's.
-        if (p.TryGetProperty("uiPrefsMoved", out var moved) && moved.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var pref in moved.EnumerateObject())
-            {
-                if (pref.Name is WebClientPreferences.UiPrefMusicServiceKey or "musicService")
-                {
-                    if (pref.Value.ValueKind == JsonValueKind.String && WebClientPreferences.Read().MusicService is null &&
-                        WebClientPreferences.TryNormalizeMusicService(pref.Value.GetString()) is { } movedService)
-                        WebClientPreferences.ApplySyncedMusicService(movedService);
-                    continue;
-                }
-                _services.Settings.MoveUiPref(pref.Name, pref.Value);
-            }
         }
         if (requestedMusicService is not null)
         {

@@ -4,6 +4,11 @@ namespace ExoLauncher.Services;
 
 public sealed partial class WebHostBridge
 {
+    private static void PrivacyFlag(JsonElement p, string name, ref bool? target)
+    {
+        if (p.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False) target = value.GetBoolean();
+    }
+
     private void ApplyAchievementSettings(JsonElement p)
     {
         if (p.TryGetProperty("achievementBanners", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False)

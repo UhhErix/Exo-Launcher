@@ -13,7 +13,7 @@ public sealed class ExoWireCodecTests
     [Fact]
     public void SchemaTablesAreSortedInvertibleAndContainHotEntries()
     {
-        Assert.True(ExoWireSchema.Methods.Length >= 200);
+        Assert.True(ExoWireSchema.Methods.Length >= 150);
         Assert.True(ExoWireSchema.Events.Length > 50);
         Assert.NotEqual(0UL, ExoWireSchema.SchemaHash);
         Assert.NotEqual(ExoWireSchema.UnknownId, ExoWireSchema.MethodLibraryGet);

@@ -1,7 +1,7 @@
 use crate::media_state::MusicService;
 use crate::settings_shell::tests::{app_settings, settled};
 use crate::settings_state::SettingsSection;
-use crate::settings_state::{AccountSignedOutMode, BackupOp, BackupOutcome, StoreNote};
+use crate::settings_state::{BackupOp, BackupOutcome, StoreNote};
 use crate::state::{AppState, HostStatus};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
@@ -31,7 +31,6 @@ pub(crate) fn connected(section: SettingsSection) -> AppState {
     s.status = HostStatus::Connected;
     s.settings.app_version = Some("4.2.0".into());
     s.settings.onboarding_complete = Some(true);
-    s.wp4.account_later_this_run = true;
     s
 }
 
@@ -120,48 +119,6 @@ pub(crate) fn ingame_ready() -> AppState {
         "folder".into(),
         "That folder didn’t open. Try again.".into(),
     ));
-    s
-}
-
-pub(crate) fn signed_out() -> AppState {
-    let mut s = connected(SettingsSection::Account);
-    s.wp4.account_overview = Some(host_json!({"signedIn": false, "accountAsked": true}));
-    s.wp4.account_passkeys = Some(host_json!({"supported": true, "passkeys": []}));
-    s.wp4.account_form_error = Some(STALE.into());
-    s
-}
-
-fn signed_out_filled() -> AppState {
-    let mut s = signed_out();
-    s.wp4.account_email = rune::TextEdit::new("juniper@example.com");
-    s.wp4.account_password = rune::TextEdit::new("correct horse battery");
-    s
-}
-
-fn signed_out_busy() -> AppState {
-    let mut s = signed_out_filled();
-    s.wp4.account_form_busy = true;
-    s
-}
-
-pub(crate) fn sync_error() -> AppState {
-    let mut s = connected(SettingsSection::Account);
-    s.wp4.account_overview = Some(host_json!({
-        "signedIn": true, "email": "juniper@example.com", "accountAsked": true,
-        "sync": {"signedOut": true}
-    }));
-    s.wp4.account_sync_error = Some("Exo couldn’t sync. Try again.".into());
-    s.wp4.account_export_note = Some("The file wasn’t saved. Try again.".into());
-    s.wp4.account_passkey_note = Some(STALE.into());
-    s.wp4.account_passkeys = Some(host_json!({
-        "supported": true,
-        "passkeys": [{"id": "pk1", "label": "Windows Hello"}]
-    }));
-    s.wp4.account_sessions_open = true;
-    s.wp4.account_sessions = Some(host_json!([
-        {"device": "d1", "name": "Desk PC", "thisPc": true},
-        {"device": "d2", "name": "Travel laptop"}
-    ]));
     s
 }
 
@@ -318,12 +275,11 @@ fn check(page: Page) {
 
 fn fingerprint(s: &AppState) -> String {
     format!(
-        "{:?} {:?} {} {:?} {} {:?}",
+        "{:?} {:?} {} {:?} {:?}",
         s.wp4.backup_busy,
         s.open_dropdown,
         s.wp4.backup_confirm_import,
         s.media.captures_ui.settings_open_choice,
-        s.wp4.account_form_busy,
         s.media.captures_ui.listening_hotkey,
     )
 }
@@ -541,110 +497,6 @@ fn in_game_controls_act_and_capture_says_why_while_it_is_being_read() {
 }
 
 #[test]
-fn signed_out_account_acts_and_names_what_is_missing() {
-    const MODE: Snap = |s| format!("{:?}", s.wp4.account_signed_out_mode);
-    const CLEARED: Snap = |s| format!("{:?}", s.wp4.account_form_error);
-    const SHOWN: Snap = |s| s.wp4.account_show_pass.to_string();
-    check(Page {
-        name: "Account signed out",
-        build: signed_out,
-        acts: &[
-            ("set-acct-toggle-mode", MODE),
-            ("set-acct-forgot", MODE),
-            ("set-acct-passkey-signin", CLEARED),
-            ("set-acct-pass-reveal", SHOWN),
-        ],
-        opens_a_web_page: &[],
-        guarded: &[],
-        disabled: &[("set-acct-submit", "Enter your email and password")],
-    });
-    check(Page {
-        name: "Account signed out, filled in",
-        build: signed_out_filled,
-        acts: &[
-            ("set-acct-toggle-mode", MODE),
-            ("set-acct-forgot", MODE),
-            ("set-acct-passkey-signin", CLEARED),
-            ("set-acct-submit", CLEARED),
-            ("set-acct-pass-reveal", SHOWN),
-        ],
-        opens_a_web_page: &[],
-        guarded: &[],
-        disabled: &[],
-    });
-    check(Page {
-        name: "Account signing in",
-        build: signed_out_busy,
-        acts: &[("set-acct-toggle-mode", MODE), ("set-acct-forgot", MODE)],
-        opens_a_web_page: &[],
-        guarded: &[],
-        disabled: &[
-            ("set-acct-pass-reveal", "Contacting Exo’s account service…"),
-            (
-                "set-acct-passkey-signin",
-                "Contacting Exo’s account service…",
-            ),
-            ("set-acct-submit", "Contacting Exo’s account service…"),
-        ],
-    });
-    let mut rt = settled(signed_out(), SIZE);
-    let mut at = 1.0;
-    press(&mut rt, "set-acct-forgot", &mut at);
-    assert_eq!(
-        rt.state.wp4.account_signed_out_mode,
-        AccountSignedOutMode::Reset
-    );
-    assert!(words(&rt).contains("Enter your email, recovery code and new password"));
-}
-
-#[test]
-fn account_with_a_sync_error_every_control_acts() {
-    check(Page {
-        name: "Account sync error",
-        build: sync_error,
-        acts: &[
-            ("set-acct-signout", |s| {
-                s.wp4.account_sign_out_confirm.to_string()
-            }),
-            ("set-acct-sync-now", |s| {
-                format!("{:?}", s.wp4.account_sync_error)
-            }),
-            ("set-acct-pass-toggle", |s| {
-                format!("{:?}", s.wp4.account_security_form)
-            }),
-            ("set-acct-passkey-add", |s| {
-                format!("{:?}", s.wp4.account_passkey_note)
-            }),
-            ("set-acct-passkey-remove-pk1", |s| {
-                format!("{:?}", s.wp4.passkey_confirm_remove)
-            }),
-            ("set-acct-rec-toggle", |s| {
-                format!("{:?}", s.wp4.account_security_form)
-            }),
-            ("set-acct-sessions-toggle", |s| {
-                s.wp4.account_sessions_open.to_string()
-            }),
-            ("set-acct-rev-d2", |s| {
-                format!("{:?}", s.wp4.account_session_confirm_remove)
-            }),
-            ("set-acct-export", |s| {
-                format!("{:?}", s.wp4.account_export_note)
-            }),
-            ("set-acct-delete-toggle", |s| {
-                s.wp4.account_delete_open.to_string()
-            }),
-        ],
-        opens_a_web_page: &[],
-        guarded: &[],
-        disabled: &[],
-    });
-    let rt = settled(sync_error(), SIZE);
-    let said = words(&rt);
-    assert!(said.contains("Your session ended. Sign in again to keep syncing."));
-    assert!(said.contains("Exo couldn’t sync. Try again."));
-}
-
-#[test]
 fn about_and_privacy_every_control_acts() {
     check(Page {
         name: "About and privacy",
@@ -655,6 +507,15 @@ fn about_and_privacy_every_control_acts() {
             ("set-about-report", |s| s.wp4.report_open.to_string()),
             ("set-about-copy-details", |s| {
                 s.wp4.about_details_copied_until.is_some().to_string()
+            }),
+            ("set-privacy-usage", |s| {
+                s.settings.send_usage_data.to_string()
+            }),
+            ("set-privacy-crash", |s| {
+                s.settings.send_crash_reports.to_string()
+            }),
+            ("set-privacy-logs", |s| {
+                s.settings.send_diagnostic_logs.to_string()
             }),
             ("set-privacy-view", |s| s.wp4.privacy_viewing.to_string()),
             ("set-privacy-delete", |s| {
@@ -696,22 +557,6 @@ fn confirms() -> Vec<(&'static str, Build, &'static str, &'static str, Snap, Sna
             "epic-rem",
             |s| s.wp4.epic_confirm_remove.is_some().to_string(),
             |s| format!("{:?}", s.wp4.epic_remove_error),
-        ),
-        (
-            "sign out",
-            sync_error,
-            "set-acct-signout",
-            "set-signout",
-            |s| s.wp4.account_sign_out_confirm.to_string(),
-            |s| s.wp4.account_sign_out_confirm.to_string(),
-        ),
-        (
-            "sign out another PC",
-            sync_error,
-            "set-acct-rev-d2",
-            "set-acct-rev",
-            |s| s.wp4.account_session_confirm_remove.is_some().to_string(),
-            |s| s.wp4.account_session_confirm_remove.is_some().to_string(),
         ),
     ]
 }
@@ -758,9 +603,7 @@ fn destructive_settings_ask_first_and_escape_keeps_settings_open() {
         rt.pointer_up(x, y);
         step(&mut rt, &mut at);
         assert_eq!(asking(&rt.state), "false", "{name}: still asking");
-        if name != "sign out" && name != "sign out another PC" {
-            assert_ne!(before, acted(&rt.state), "{name}: confirming did nothing");
-        }
+        assert_ne!(before, acted(&rt.state), "{name}: confirming did nothing");
     }
 }
 
@@ -820,8 +663,6 @@ fn settings_names_start_with_the_visible_label() {
         library_with_stores,
         library_without_stores,
         ingame_ready,
-        signed_out,
-        sync_error,
         about,
     ] {
         let rt = settled(build(), (1280.0, 3000.0));

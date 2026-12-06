@@ -71,8 +71,6 @@ internal static class WebClientPreferences
     internal static WebClientOptions Save(JsonElement patch)
     {
         var next = Commit(patch);
-        // The service is the player's choice on every PC; the permission answers stay on this one.
-        if (patch.TryGetProperty("musicService", out _) && next.MusicService is { } service) Account.AccountSyncHooks.MusicServiceChosen(service);
         return next;
     }
 
@@ -112,14 +110,6 @@ internal static class WebClientPreferences
         }
         PublishChanged();
         return next;
-    }
-
-    /// <summary>The music service chosen on the player's other PC: saved here, with no sync back.</summary>
-    internal static void ApplySyncedMusicService(string service)
-    {
-        if (Read().MusicService == service) return;
-        using var patch = JsonDocument.Parse(JsonSerializer.Serialize(new { musicService = service }));
-        Commit(patch.RootElement);
     }
 
     internal const string UiPrefMusicServiceKey = "exo.musicWebService";

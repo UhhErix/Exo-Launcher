@@ -45,7 +45,6 @@ mod palette;
 mod report;
 mod select_bar;
 mod settings;
-mod settings_account;
 #[cfg(all(test, windows))]
 mod settings_call_tests;
 #[cfg(test)]
@@ -459,13 +458,6 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 #[cfg(windows)]
 fn settle_setup_host(client: &exo_rpc::RpcClient, state: &mut AppState) {
     let timeout = Duration::from_secs(8);
-    if let Ok(acct) = client.call_blocking::<_, exo_rpc::ExoAccountState>(
-        exo_rpc::METHOD_EXO_ACCOUNT_STATE,
-        &serde_json::json!({}),
-        timeout,
-    ) {
-        state.pc.account = acct;
-    }
     if let Ok(backup) = client.call_blocking::<_, exo_rpc::BackupStatus>(
         exo_rpc::METHOD_BACKUP_STATUS,
         &serde_json::json!({}),
@@ -771,13 +763,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
             ) {
                 state.settings = set;
             }
-            if let Ok(acct) = client.call_blocking::<_, exo_rpc::ExoAccountState>(
-                exo_rpc::METHOD_EXO_ACCOUNT_STATE,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                state.pc.account = acct;
-            }
             if let Ok(status) = client.call_blocking::<_, exo_rpc::BackupStatus>(
                 exo_rpc::METHOD_BACKUP_STATUS,
                 &serde_json::json!({}),
@@ -810,13 +795,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                 Duration::from_secs(5),
             ) {
                 state.wp4.steam_account = Some(steam);
-            }
-            if let Ok(ov) = client.call_blocking::<_, exo_rpc::ExoAccountOverview>(
-                exo_rpc::METHOD_EXO_ACCOUNT_OVERVIEW,
-                &serde_json::json!({}),
-                Duration::from_secs(6),
-            ) {
-                state.wp4.account_overview = Some(ov);
             }
             if let Ok(wp) = client.call_blocking::<_, exo_rpc::WebClientOptions>(
                 exo_rpc::METHOD_WEB_PREFERENCES_GET,
@@ -1128,13 +1106,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                 Duration::from_secs(5),
             ) {
                 state.settings = set;
-            }
-            if let Ok(acct) = client.call_blocking::<_, exo_rpc::ExoAccountState>(
-                exo_rpc::METHOD_EXO_ACCOUNT_STATE,
-                &serde_json::json!({}),
-                Duration::from_secs(5),
-            ) {
-                state.pc.account = acct;
             }
             if let Ok(st) = client.call_blocking::<_, exo_rpc::CaptureStatusReply>(
                 exo_rpc::METHOD_CAPTURE_STATUS,
@@ -1725,10 +1696,6 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
         s.switch_room(state::Room::Settings);
         s.pc.settings_section = settings_state::SettingsSection::InGame;
     }),
-    ("settings-account", |s: &mut AppState| {
-        s.switch_room(state::Room::Settings);
-        s.pc.settings_section = settings_state::SettingsSection::Account;
-    }),
     ("settings-about", |s: &mut AppState| {
         s.switch_room(state::Room::Settings);
         s.pc.settings_section = settings_state::SettingsSection::About;
@@ -1798,25 +1765,6 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
             ..Default::default()
         });
         s.wp4.steam_guard.set_value("A2B");
-    }),
-    ("account-sheet", |s: &mut AppState| {
-        s.status = state::HostStatus::Connected;
-        s.wp4.account_overview = Some(exo_rpc::ExoAccountOverview {
-            signed_in: false,
-            ..Default::default()
-        });
-        s.wp4.account_later_this_run = false;
-    }),
-    ("account-sheet-create", |s: &mut AppState| {
-        s.status = state::HostStatus::Connected;
-        s.wp4.account_overview = Some(exo_rpc::ExoAccountOverview {
-            signed_in: false,
-            ..Default::default()
-        });
-        s.wp4.account_later_this_run = false;
-        s.wp4_flow_open(settings_state::AccountScreen::Create);
-        s.wp4.flow_email = rune::TextEdit::new("player@example.com");
-        s.wp4.flow_password = rune::TextEdit::new("correcthorsebatterystaple").secure();
     }),
     ("clients-gate", |s: &mut AppState| {
         s.status = state::HostStatus::Connected;
@@ -3400,6 +3348,10 @@ mod tests {
         assert_eq!(
             rt.state.discord.voice_ui.panel,
             discord_voice_state::VoicePanel::Audio
+        );
+        assert!(
+            rt.find("dc-audio-close").is_some(),
+            "the audio panel shows its close control"
         );
     }
 

@@ -258,124 +258,6 @@ pub struct SteamSignInStep {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ExoAccountHeldItem {
-    #[serde(default)]
-    pub key: String,
-    #[serde(default)]
-    pub reason: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExoAccountSyncState {
-    #[serde(default)]
-    pub last_sync_at: Option<String>,
-    #[serde(default)]
-    pub pending: u32,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub held: Vec<ExoAccountHeldItem>,
-    #[serde(default)]
-    pub signed_out: bool,
-    #[serde(default)]
-    pub push_stopped: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExoAccountOverview {
-    #[serde(default)]
-    pub signed_in: bool,
-    #[serde(default)]
-    pub code_pending: bool,
-    #[serde(default)]
-    pub session_ended: bool,
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub account_id: Option<String>,
-    #[serde(default)]
-    pub account_asked: bool,
-    #[serde(default)]
-    pub sync: ExoAccountSyncState,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExoAccountOutcome {
-    #[serde(default)]
-    pub ok: bool,
-    #[serde(default)]
-    pub message: String,
-    #[serde(default)]
-    pub error: Option<String>,
-    #[serde(default)]
-    pub retry_after_seconds: Option<u64>,
-    #[serde(default)]
-    pub offline: bool,
-    #[serde(default)]
-    pub recovery_code: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExoAccountSession {
-    #[serde(default)]
-    pub device: String,
-    #[serde(default)]
-    pub created: i64,
-    #[serde(default)]
-    pub last_used: i64,
-    #[serde(default)]
-    pub current: bool,
-    #[serde(default)]
-    pub this_pc: bool,
-    #[serde(default)]
-    pub name: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExoAccountSessionsReply {
-    #[serde(default)]
-    pub ok: bool,
-    #[serde(default)]
-    pub message: Option<String>,
-    #[serde(default)]
-    pub error: Option<String>,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub sessions: Vec<ExoAccountSession>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExoAccountPasskeyRow {
-    #[serde(default)]
-    pub id: String,
-    #[serde(default)]
-    pub label: String,
-    #[serde(default)]
-    pub created: i64,
-    #[serde(default)]
-    pub last_used: i64,
-    #[serde(default)]
-    pub flagged: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExoAccountPasskeyStatus {
-    #[serde(default)]
-    pub supported: bool,
-    #[serde(default)]
-    pub api_version: u32,
-    #[serde(default)]
-    pub platform_available: bool,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub passkeys: Vec<ExoAccountPasskeyRow>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct NativeAuthProviderStatus {
     #[serde(default)]
     pub provider: String,
@@ -394,26 +276,6 @@ pub struct NativeAuthProviderStatus {
 pub struct NativeAuthProvidersReply {
     #[serde(default, deserialize_with = "null_as_default")]
     pub providers: Vec<NativeAuthProviderStatus>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExoAccountProbe {
-    #[serde(default)]
-    pub reachable: bool,
-    #[serde(default)]
-    pub game_running: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExoAccountFileReply {
-    #[serde(default)]
-    pub ok: bool,
-    #[serde(default)]
-    pub cancelled: bool,
-    #[serde(default)]
-    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -681,26 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn deserializes_exo_account_overview_and_replaced_apps() {
-        let json = r#"{
-            "signedIn": true,
-            "codePending": false,
-            "sessionEnded": false,
-            "email": "player@example.com",
-            "accountAsked": true,
-            "sync": {
-                "lastSyncAt": "2026-11-23T00:00:00Z",
-                "pending": 0,
-                "held": [{"key": "cover-image/abc", "reason": "too-large"}],
-                "signedOut": false,
-                "pushStopped": false
-            }
-        }"#;
-        let overview: ExoAccountOverview = serde_json::from_str(json).expect("overview");
-        assert!(overview.signed_in);
-        assert_eq!(overview.sync.held.len(), 1);
-        assert_eq!(overview.sync.held[0].reason, "too-large");
-
+    fn deserializes_replaced_apps() {
         let rep_json = r#"{
             "ok": true,
             "cleared": 0,

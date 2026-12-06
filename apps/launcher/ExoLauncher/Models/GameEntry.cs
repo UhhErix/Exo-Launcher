@@ -367,16 +367,18 @@ public sealed class AppSettings
     /// <summary>
     /// The choices the page makes and Exo keeps for it (Discord's look and streamer mode, the driver branch, the headphones
     /// worn, the Shaders order, Go Live's quality, ...), by key. Only the keys in <see cref="ExoLauncher.Services.PlayerData.UiPrefKeys"/>
-    /// are kept; each syncs on its own (AccountSyncMap).
+    /// are kept.
     /// </summary>
     public Dictionary<string, System.Text.Json.JsonElement> UiPrefs { get; set; } = new(StringComparer.Ordinal);
-    /// <summary>
-    /// UiPrefs keys moved in from the page's old storage on the update that moved them (this PC only). They stay out of the
-    /// synced settings until the account has been read in full: the account's value wins over a moved one, and a moved one
-    /// goes up only where the account has none (SettingsService.SettleMovedUiPrefs).
-    /// </summary>
-    public List<string> UiPrefsMoved { get; set; } = [];
     public string AppVersion { get; set; } = "1.0.0";
+    /// <summary>Usage data is sent only after the player turns it on, in Settings › About › Privacy or the first run's privacy step.</summary>
+    public bool SendUsageData { get; set; }
+    /// <summary>Crash, freeze and error reports are sent only after the player turns them on; while off, one is only logged on this PC.</summary>
+    public bool SendCrashReports { get; set; }
+    /// <summary>A crash report may carry the scrubbed log lines around the error; Exo has no separate log upload.</summary>
+    public bool SendDiagnosticLogs { get; set; }
+    /// <summary>The player has answered the first run's privacy step, so it is not asked again.</summary>
+    public bool PrivacyChoiceMade { get; set; }
     /// <summary>Optional override; null = auto <c>%LOCALAPPDATA%\ExoLauncher\Games</c>.</summary>
     public string? DefaultInstallRoot { get; set; }
     /// <summary>Always true — in-app update checks on start.</summary>
@@ -391,8 +393,6 @@ public sealed class AppSettings
     public Dictionary<string, string> LastPlayed { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>True after the first-run launcher setup flow.</summary>
     public bool OnboardingComplete { get; set; }
-    /// <summary>The account step has been shown on this PC (an upgrader is asked once).</summary>
-    public bool AccountAsked { get; set; }
     /// <summary>Per-game launch extras (args / cwd / admin). Never applied to anti-cheat titles.</summary>
     public Dictionary<string, GameLaunchOverride> LaunchOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>

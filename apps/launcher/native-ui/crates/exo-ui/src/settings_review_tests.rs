@@ -1,7 +1,7 @@
 use crate::downloads::DownloadsList;
 use crate::settings_host_tests::{
-    SIZE, about, general, ingame_ready, library_with_stores, library_without_stores, press,
-    signed_out, step, sync_error, words,
+    SIZE, about, general, ingame_ready, library_with_stores, library_without_stores, press, step,
+    words,
 };
 use crate::settings_shell::tests::settled;
 use crate::settings_state::SettingsSection;
@@ -117,7 +117,7 @@ fn search_lists_exactly_the_rows_its_pages_show() {
         s.media.music_service = crate::media_state::MusicService::Apple;
         s
     }
-    let states: [Build; 10] = [
+    let states: [Build; 8] = [
         general,
         apple_music,
         library_without_stores,
@@ -126,8 +126,6 @@ fn search_lists_exactly_the_rows_its_pages_show() {
         ingame_ready,
         quiet_ingame,
         no_capture,
-        signed_out,
-        sync_error,
     ];
     for (n, build) in states.into_iter().enumerate() {
         let home = build().pc.settings_section.tab();
@@ -144,67 +142,6 @@ fn search_lists_exactly_the_rows_its_pages_show() {
             );
         }
     }
-    let mut s = signed_out();
-    s.pc.settings_query = TextEdit::new("account");
-    let (rt, _) = opened(s);
-    let said = words(&rt);
-    assert!(said.contains("Sign in to Exo"));
-    assert!(!said.contains("Delete account"));
-}
-
-#[test]
-fn typed_passwords_and_open_questions_do_not_survive_cancel_or_close() {
-    fn typed() -> TextEdit {
-        TextEdit::new("hunter2 hunter2").secure()
-    }
-    fn empty_and_secure(s: &AppState) {
-        for (name, edit) in [
-            ("current", &s.wp4.account_current_pass),
-            ("new", &s.wp4.account_new_pass),
-            ("recovery", &s.wp4.account_code_pass),
-            ("delete", &s.wp4.account_delete_pass),
-            ("passkey", &s.wp4.account_passkey_reauth_pw),
-        ] {
-            assert!(edit.text.is_empty(), "{name} kept what was typed");
-            assert!(edit.is_secure(), "{name} is shown in the clear");
-        }
-    }
-    fn filled(s: &mut AppState) {
-        s.wp4.account_current_pass = typed();
-        s.wp4.account_new_pass = typed();
-        s.wp4.account_code_pass = typed();
-        s.wp4.account_delete_pass = typed();
-        s.wp4.account_passkey_reauth_pw = typed();
-    }
-    for toggle in [
-        "set-acct-pass-toggle",
-        "set-acct-rec-toggle",
-        "set-acct-delete-toggle",
-    ] {
-        let (mut rt, mut at) = opened(sync_error());
-        press(&mut rt, toggle, &mut at);
-        rt.update(|s, _| filled(s));
-        press(&mut rt, toggle, &mut at);
-        empty_and_secure(&rt.state);
-    }
-    let mut s = sync_error();
-    filled(&mut s);
-    s.wp4.backup_confirm_import = true;
-    s.wp4.privacy_confirming = true;
-    s.wp4.account_sign_out_confirm = true;
-    s.wp4.epic_confirm_remove = Some("e1".into());
-    s.wp4.account_session_confirm_remove = Some("d2".into());
-    s.wp4.passkey_confirm_remove = Some("pk1".into());
-    s.wp4.download_hours_open = true;
-    s.media.captures_ui.settings_open_choice = Some("days".into());
-    s.close_settings();
-    empty_and_secure(&s);
-    assert!(!s.wp4.backup_confirm_import && !s.wp4.privacy_confirming);
-    assert!(!s.wp4.account_sign_out_confirm && !s.wp4.download_hours_open);
-    assert_eq!(s.wp4.epic_confirm_remove, None);
-    assert_eq!(s.wp4.account_session_confirm_remove, None);
-    assert_eq!(s.wp4.passkey_confirm_remove, None);
-    assert_eq!(s.media.captures_ui.settings_open_choice, None);
 }
 
 #[test]
@@ -314,24 +251,6 @@ fn the_right_click_capture_menu_says_why_replay_cannot_be_saved() {
     assert!(!words(&rt).contains("Ctrl+Alt+F10"));
 }
 
-#[test]
-fn the_passkey_password_is_named_like_the_row_that_shows_it() {
-    let mut s = sync_error();
-    s.wp4.account_passkey_reauth_needed = true;
-    let (rt, _) = opened(s);
-    assert!(words(&rt).contains("Confirm account password"));
-    assert!(
-        rt.elements()
-            .iter()
-            .any(|e| e.label.as_deref() == Some("Confirm account password"))
-    );
-    assert!(
-        !rt.elements()
-            .iter()
-            .any(|e| e.label.as_deref() == Some("Account password"))
-    );
-}
-
 fn downloads() -> AppState {
     let mut s = AppState::with_demo_games();
     s.downloads.open = true;
@@ -415,13 +334,11 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         });
         s
     }
-    let scenes: [(&str, Build); 17] = [
+    let scenes: [(&str, Build); 15] = [
         ("settings general", general),
         ("settings library", library_with_stores),
         ("settings no stores", library_without_stores),
         ("settings capture", ingame_ready),
-        ("settings signed out", signed_out),
-        ("settings account", sync_error),
         ("settings about", about),
         ("settings search", searching),
         ("downloads", downloads),
@@ -434,7 +351,7 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         ("palette", palette),
         ("volume", volume),
     ];
-    const SURFACES: [&str; 11] = [
+    const SURFACES: [&str; 10] = [
         "settings-modal",
         "downloads-sheet",
         "captures-sheet",
@@ -445,7 +362,6 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         "mini-volume-popover",
         "notice-stack",
         "update-sheet",
-        "exo-account-sheet",
     ];
     let mut seen = std::collections::BTreeSet::new();
     let scenes = scenes.into_iter().chain([("notice", notices as Build)]);

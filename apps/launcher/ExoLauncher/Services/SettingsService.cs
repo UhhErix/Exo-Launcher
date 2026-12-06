@@ -1,4 +1,3 @@
-using ExoLauncher.Services.Account;
 using System.Text.Json;
 using System.Collections.Frozen;
 using ExoLauncher.Helpers;
@@ -318,7 +317,7 @@ public sealed class SettingsService
     /// replacement succeeds. A failed write cannot change the meaning of a retry
     /// or roll back a different writer's successful change.
     /// </summary>
-    private bool TryCommitMutation(Action<AppSettings> mutate, out string? error, bool fromSync = false)
+    private bool TryCommitMutation(Action<AppSettings> mutate, out string? error)
     {
         error = null;
         lock (_persistenceGate)
@@ -328,7 +327,6 @@ public sealed class SettingsService
                 AppLog.Info("Settings: a change after the restore is not written; the restored settings.json stays.");
                 return true;
             }
-            AppSettings before;
             AppSettings candidate;
             lock (_stateGate)
             {
@@ -338,7 +336,6 @@ public sealed class SettingsService
                     AppLog.Warn(error);
                     return false;
                 }
-                before = Clone(_current);
                 candidate = Clone(_current);
             }
 
@@ -367,14 +364,6 @@ public sealed class SettingsService
                 _current = committed;
                 _revision++;
             }
-            if (!fromSync)
-            {
-                var changedKeys = AccountSyncRules.ChangedKeys(
-                    AccountSyncMap.SettingsValue(before).ToJsonString(),
-                    AccountSyncMap.SettingsValue(committed).ToJsonString());
-                if (changedKeys.Count > 0)
-                    AccountSyncHooks.SettingsSaved(committed, changedKeys);
-            }
             // The settings file is the commit point. A stale advisory marker
             // cannot override that explicit value on the next load.
             TryReconcileOnboardingMarker(committed.OnboardingComplete, out _);
@@ -382,9 +371,9 @@ public sealed class SettingsService
         return true;
     }
 
-    private void CommitMutation(Action<AppSettings> mutate, bool fromSync = false)
+    private void CommitMutation(Action<AppSettings> mutate)
     {
-        if (!TryCommitMutation(mutate, out var error, fromSync))
+        if (!TryCommitMutation(mutate, out var error))
             throw new InvalidOperationException(error ?? "Could not save settings.");
     }
 
@@ -513,7 +502,11 @@ public sealed class SettingsService
         bool? discordNoiseSuppression = null,
         bool? discordQuietWhilePlaying = null,
         bool? frameGenEverywhere = null,
-        bool? graphicsFeaturesBestSettings = null)
+        bool? graphicsFeaturesBestSettings = null,
+        bool? sendUsageData = null,
+        bool? sendCrashReports = null,
+        bool? sendDiagnosticLogs = null,
+        bool? privacyChoiceMade = null)
     {
         CommitMutation(settings =>
         {
@@ -522,6 +515,10 @@ public sealed class SettingsService
             if (defaultInstallRoot is not null)
                 settings.DefaultInstallRoot = string.IsNullOrWhiteSpace(defaultInstallRoot) ? null : defaultInstallRoot;
             if (onboardingComplete is not null) settings.OnboardingComplete = onboardingComplete.Value;
+            if (sendUsageData is not null) settings.SendUsageData = sendUsageData.Value;
+            if (sendCrashReports is not null) settings.SendCrashReports = sendCrashReports.Value;
+            if (sendDiagnosticLogs is not null) settings.SendDiagnosticLogs = sendDiagnosticLogs.Value;
+            if (privacyChoiceMade is not null) settings.PrivacyChoiceMade = privacyChoiceMade.Value;
 
             if (startMaximized is not null)
                 settings.StartMaximized = startMaximized.Value;
@@ -581,45 +578,7 @@ public sealed class SettingsService
             {
                 if (value.ValueKind is System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined) settings.UiPrefs.Remove(key);
                 else settings.UiPrefs[key] = value.Clone();
-                // A choice made now is the player's newest: it syncs like any other.
-                settings.UiPrefsMoved.Remove(key);
             }
-        });
-    }
-
-    /// <summary>
-    /// A page choice an older Exo kept in the page's own storage, moved in on the first start after the update. It lands only
-    /// where this PC has no value for the key, and it is marked moved: it stays out of the synced settings until
-    /// <see cref="SettleMovedUiPrefs"/>, so a months-old value never counts as a newer change than the account's. False when
-    /// it was not taken (this PC had a value); throws, saving nothing, when the key is unknown or the value too large.
-    /// </summary>
-    public bool MoveUiPref(string key, System.Text.Json.JsonElement value)
-    {
-        CheckUiPref(key, value);
-        var taken = false;
-        CommitMutation(settings =>
-        {
-            if (settings.UiPrefs.ContainsKey(key)) return;
-            settings.UiPrefs[key] = value.Clone();
-            if (PlayerData.UiPrefSyncs(key) && !settings.UiPrefsMoved.Contains(key)) settings.UiPrefsMoved.Add(key);
-            taken = true;
-        });
-        return taken;
-    }
-
-    /// <summary>
-    /// The account has been read in full: each moved choice the account holds takes the account's value, and the rest are no
-    /// longer held back, so they go up with the next settings save. Nothing to do when nothing was moved.
-    /// </summary>
-    public void SettleMovedUiPrefs(string? accountSettings)
-    {
-        if (Current.UiPrefsMoved.Count == 0) return;
-        var account = Account.AccountSyncMap.UiPrefsIn(accountSettings);
-        CommitMutation(settings =>
-        {
-            foreach (var key in settings.UiPrefsMoved)
-                if (account.TryGetValue(key, out var value)) settings.UiPrefs[key] = value;
-            settings.UiPrefsMoved.Clear();
         });
     }
 
@@ -640,15 +599,6 @@ public sealed class SettingsService
         {
             apply(settings);
         });
-    }
-
-    internal void ApplySynced(Action<AppSettings> apply)
-    {
-        ArgumentNullException.ThrowIfNull(apply);
-        CommitMutation(settings =>
-        {
-            apply(settings);
-        }, fromSync: true);
     }
 
     /// <summary>The anti-cheat the user accepted the risk of for this game's upscaler files, or null.</summary>
@@ -1071,7 +1021,10 @@ public sealed class SettingsService
         TextSize = source.TextSize,
         Background = source.Background,
         UiPrefs = new Dictionary<string, System.Text.Json.JsonElement>(source.UiPrefs, StringComparer.Ordinal),
-        UiPrefsMoved = source.UiPrefsMoved.Distinct(StringComparer.Ordinal).ToList(),
+        SendUsageData = source.SendUsageData,
+        SendCrashReports = source.SendCrashReports,
+        SendDiagnosticLogs = source.SendDiagnosticLogs,
+        PrivacyChoiceMade = source.PrivacyChoiceMade,
         AppVersion = source.AppVersion,
         DefaultInstallRoot = source.DefaultInstallRoot,
         CheckForUpdates = source.CheckForUpdates,
@@ -1095,7 +1048,6 @@ public sealed class SettingsService
         HdrGameScreens = CopyStrings(source.HdrGameScreens),
 
         OnboardingComplete = source.OnboardingComplete,
-        AccountAsked = source.AccountAsked,
         LaunchOverrides = CopyLaunchOverrides(source.LaunchOverrides),
         CustomCoverImages = NormalizeCustomCoverImages(source.CustomCoverImages),
         ShowLibraryTools = source.ShowLibraryTools,
