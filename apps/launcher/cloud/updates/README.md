@@ -58,15 +58,12 @@ Without it Only My Voice would get a 404, so the mirror must have run for 3.25.0
 
 **GPL tools (Legendary, gogdl, Nile; OptiScaler until 2026-11-26):** the binaries of the first three are mirrored as pinned. Their corresponding source for each
 pinned tag (`codeload.github.com/<owner>/<repo>/tar.gz/refs/tags/<tag>`) goes to R2 bucket `exo-source` for getexo.app/source,
-with `node source-mirror.mjs --launcher <checkout> --rev <rev>`. Exo's own copyleft add-ons and the bundled OBS hook source go
-there with `node addon-source.mjs` (below). Whether the bucket exists now is for `wrangler r2 bucket list` to say: this page
+with `node source-mirror.mjs --launcher <checkout> --rev <rev>`. The bundled OBS hook source goes there with
+`node addon-source.mjs` (below). Whether the bucket exists now is for `wrangler r2 bucket list` to say: this page
 used to say it did not (only `exo-source-backup`), and exo-site's `wrangler.toml` binds `exo-source`.
 
-**Exo's own add-ons' source (`addon-source.mjs`):** Exo Mouse (AGPL-3.0-or-later, `mouse/`) and Exo Shaders (GPL-3.0-or-later,
-`shaders/`, the commit `Build-Release.ps1` prints) are built from committed
-trees into `<name>-<launcher version>.tar.gz` (deterministic: the commit's time, a fixed gzip header), each with its licence file
-and an `EXO-SOURCE.txt` naming the commit; `fetch-obs --tag 32.2.2` adds OBS Studio's tag archive (the one step that reads the
-network). `build` and `fetch-obs` write `artifacts/source/` only; `upload --dir artifacts/source` prints its plan, and with `--yes`
+**Bundled source (`addon-source.mjs`):** `fetch-obs --tag 32.2.2` adds OBS Studio's tag archive (the one step that reads the
+network) into `<name>-<launcher version>.tar.gz` (deterministic: a fixed gzip header), with its licence files. `build` and `fetch-obs` write `artifacts/source/` only; `upload --dir artifacts/source` prints its plan, and with `--yes`
 puts the archives and then the merged `source/index.json` (the tools' entries stay; a release already listed with other bytes is
 refused). Exo Shield is not here: since 3.26.0 it is Exo's own (`shield/`), and earlier releases' GPL archives of it stay in the
 index. Exo Capture is not here: since 3.18.0 it is under its own unpublished terms.

@@ -1,6 +1,6 @@
 name: Launcher CI
 
-# Every pull request and every push to main: contracts, Exo Mouse and icon checks, comment ratchet, Cloud Worker tests, and Windows .NET tests.
+# Every pull request and every push to main: contracts, icon checks, comment ratchet, Cloud Worker tests, and Windows .NET tests.
 
 on:
   # Every pull request, with no path filter: `test` is a required check, so a PR that skipped it could never merge.
@@ -16,8 +16,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  contracts-and-mouse:
-    name: Contracts & Exo Mouse
+  contracts-and-icons:
+    name: Contracts & icons
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -37,23 +37,22 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: apps/launcher/mouse/package-lock.json
+          cache-dependency-path: apps/launcher/tools/package-lock.json
 
-      - id: mouse-nm-cache
+      - id: tools-nm-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: apps/launcher/mouse/node_modules
-          key: ${{ runner.os }}-node24-mouse-nm-${{ hashFiles('apps/launcher/mouse/package-lock.json') }}
+          path: apps/launcher/tools/node_modules
+          key: ${{ runner.os }}-node24-tools-nm-${{ hashFiles('apps/launcher/tools/package-lock.json') }}
 
-      - name: Install Exo Mouse dependencies
-        if: steps.mouse-nm-cache.outputs.cache-hit != 'true'
-        run: npm ci --prefix mouse --no-audit --no-fund --prefer-offline
+      - name: Install tools dependencies
+        if: steps.tools-nm-cache.outputs.cache-hit != 'true'
+        run: npm ci --prefix tools --no-audit --no-fund --prefer-offline
 
-      - name: Run contract and Exo Mouse checks
+      - name: Run contract checks
         run: |
           node tools/check-contracts.mjs
           node --test tools/check-contracts.test.mjs
-          npm run -s check --prefix mouse
 
       - name: Verify the icon set
         run: node tools/gen-icons.mjs --verify
@@ -79,17 +78,17 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: apps/launcher/mouse/package-lock.json
+          cache-dependency-path: apps/launcher/tools/package-lock.json
 
-      - id: mouse-nm-cache
+      - id: tools-nm-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: apps/launcher/mouse/node_modules
-          key: ${{ runner.os }}-node24-mouse-nm-${{ hashFiles('apps/launcher/mouse/package-lock.json') }}
+          path: apps/launcher/tools/node_modules
+          key: ${{ runner.os }}-node24-tools-nm-${{ hashFiles('apps/launcher/tools/package-lock.json') }}
 
-      - name: Install Exo Mouse dependencies (TypeScript AST scanner)
-        if: steps.mouse-nm-cache.outputs.cache-hit != 'true'
-        run: npm ci --prefix mouse --no-audit --no-fund --prefer-offline
+      - name: Install tools dependencies (TypeScript AST scanner)
+        if: steps.tools-nm-cache.outputs.cache-hit != 'true'
+        run: npm ci --prefix tools --no-audit --no-fund --prefer-offline
 
       - name: Comment ratchet tests and check
         run: |
@@ -169,13 +168,13 @@ jobs:
 
   ui-and-cloud:
     name: UI & Cloud Workers
-    needs: [contracts-and-mouse, comment-ratchet, cloud-workers]
+    needs: [contracts-and-icons, comment-ratchet, cloud-workers]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: All contract, Exo Mouse, comment ratchet, and Cloud Worker checks passed
-        run: echo "Contracts, Exo Mouse, Comment ratchet, and Cloud Worker tests succeeded."
+      - name: All contract, icon, comment ratchet, and Cloud Worker checks passed
+        run: echo "Contracts, icons, comment ratchet, and Cloud Worker tests succeeded."
 
   test:
     runs-on: windows-latest
@@ -209,17 +208,17 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: apps/launcher/mouse/package-lock.json
+          cache-dependency-path: apps/launcher/tools/package-lock.json
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: apps/launcher/global.json
 
-      - id: web-nm-cache
+      - id: tools-nm-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: apps/launcher/mouse/node_modules
-          key: ${{ runner.os }}-node24-mouse-nm-${{ hashFiles('apps/launcher/mouse/package-lock.json') }}
+          path: apps/launcher/tools/node_modules
+          key: ${{ runner.os }}-node24-tools-nm-${{ hashFiles('apps/launcher/tools/package-lock.json') }}
 
       - id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -229,9 +228,9 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
 
-      - name: Install Exo Mouse
-        if: steps.web-nm-cache.outputs.cache-hit != 'true'
-        run: npm ci --prefix mouse --no-audit --no-fund --prefer-offline
+      - name: Install tools dependencies
+        if: steps.tools-nm-cache.outputs.cache-hit != 'true'
+        run: npm ci --prefix tools --no-audit --no-fund --prefer-offline
 
       - name: .NET tests
         run: dotnet test ExoLauncher.Tests/ExoLauncher.Tests.csproj -p:Platform=x64 -nologo
