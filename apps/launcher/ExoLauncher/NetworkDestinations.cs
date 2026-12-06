@@ -32,7 +32,6 @@ internal static class NetworkDestinations
     internal const string Gog = "GOG (gameplay.gog.com, api.gog.com, gamesdb.gog.com, galaxy-library.gog.com)";
     internal const string SteamAccount = "Steam sign-in and your account's library (api.steampowered.com)";
     internal const string SteamProfile = "Steam public game list (steamcommunity.com)";
-    internal const string SteamWebsiteFamily = "Steam Family's shared games with the Steam website sign-in (api.steampowered.com)";
     internal const string TrackerGg = "tracker.gg";
     internal const string RiotHours = "Riot hours (riot.getexo.app, on Exo's Cloudflare account, pd.*.a.pvp.net, valorant-api.com)";
     internal const string PcGamingWiki = "PCGamingWiki";
@@ -89,9 +88,7 @@ internal static class NetworkDestinations
 
         // EpicPlaytime: the playtime endpoint.
         new("library-service.live.use1a.on.epicgames.com", EpicServices),
-        // StoreGifts: a one-time exchange code that signs the hidden gifts page in to Epic's store.
-        new("account-public-service-prod.ol.epicgames.com", EpicServices),
-        // StoreGifts: the exchange code goes to Epic's sign-in page (www.epicgames.com/id/exchange).
+        // LegendaryCli: Epic's own sign-in page and the authorization-code redirect it returns to.
         new("www.epicgames.com", EpicServices),
 
         // EpicNewLauncherInstaller: Epic's new launcher's installer, for the Game clients card's Fix and for Settings > Epic >
@@ -138,8 +135,6 @@ internal static class NetworkDestinations
         new("api.steampowered.com", CoverArt),
         // SteamWebApi (Services/SteamSignIn): Exo's own Steam sign-in, then the account's games, Steam Family and achievements with its token.
         new("api.steampowered.com", SteamAccount),
-        // SteamCommunityGames: without Exo's Steam sign-in, the Steam website sign-in's token (SteamWebsiteToken) reads the same library and family.
-        new("api.steampowered.com", SteamWebsiteFamily),
         // AchievementWatch: a game's global unlock percentages, by app id, when its watch starts.
         new("api.steampowered.com", SteamAchievementStats),
         new("*.epicgames.com", CoverArt),
@@ -297,7 +292,7 @@ internal static class NetworkDestinations
         new("openal.org", Installers),
         new("us.download.nvidia.com", Installers),
 
-        // Exo's relay: sealed messages between the Exo apps in one Discord call, and between friends' Exo apps (relay/README.md).
+        // Exo's relay: sealed messages between the Exo apps in one Discord call (relay/README.md).
         new("exo-relay.exo-erix.workers.dev", ExoRelay),
     ];
 

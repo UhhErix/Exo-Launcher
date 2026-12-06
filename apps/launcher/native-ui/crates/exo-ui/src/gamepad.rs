@@ -192,7 +192,6 @@ pub fn bar_view(s: &AppState) -> El {
         || s.key_modal_open
         || s.downloads.open
         || s.open_game_id.is_some()
-        || s.whats_new.mode.is_some()
         || s.whats_new.sheet_open;
 
     let bar_transition = Transition::offset(0.0, 8.0)

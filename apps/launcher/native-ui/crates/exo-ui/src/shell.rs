@@ -273,7 +273,6 @@ impl AppState {
         let modal = self.palette_open
             || self.key_modal_open
             || self.downloads.open
-            || self.whats_new.mode.is_some()
             || self.whats_new.sheet_open
             || self.capture_menu_open
             || self.library_more_open
@@ -369,7 +368,6 @@ impl AppState {
             || self.palette_open
             || self.key_modal_open
             || self.downloads.open
-            || self.whats_new.mode.is_some()
             || self.whats_new.sheet_open
             || self.capture_menu_open
             || self.library_more_open
@@ -650,7 +648,6 @@ impl AppState {
         self.track_room_telemetry(self.room);
         self.sync_chrome_layout();
         self.load_store_outages();
-        self.hydrate_version_from_settings_json();
         self.startup_check_update();
     }
 
@@ -756,7 +753,6 @@ pub(crate) fn modal_scrim_active(s: &AppState) -> bool {
     s.palette_open
         || s.key_modal_open
         || s.downloads.open
-        || s.whats_new.mode.is_some()
         || s.whats_new.sheet_open
         || s.wp4.report_open
         || s.wp4_is_account_sheet_open()
@@ -946,7 +942,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let has_modal_scrim = s.palette_open
         || s.key_modal_open
         || s.downloads.open
-        || s.whats_new.mode.is_some()
         || s.whats_new.sheet_open
         || s.wp4.report_open
         || s.wp4_is_account_sheet_open()
@@ -1733,9 +1728,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     if s.palette_open {
         over.extend(palette::layers(s, scale));
-    }
-    if s.whats_new.mode.is_some() {
-        over.extend(whats_new::whats_new_layers(s));
     }
     if s.whats_new.sheet_open {
         over.extend(whats_new::update_sheet_layers(s));

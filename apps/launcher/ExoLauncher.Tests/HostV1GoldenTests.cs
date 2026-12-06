@@ -122,7 +122,6 @@ public sealed partial class HostV1GoldenTests
 
     private static AppSettings FixedSettings() => new()
     {
-        WhatsNewSeen = "3.29.0",
         ReduceMotion = false,
         StartMaximized = true,
         StartWithWindows = false,

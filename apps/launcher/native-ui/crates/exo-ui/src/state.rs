@@ -626,7 +626,6 @@ pub enum PaletteTarget {
     PlaySelected(String),
     InstallSelected(String),
     OpenDownloads,
-    OpenWhatsNew,
     DiscordDm(String),
     DiscordServer(String),
     DiscordChannel {
@@ -3657,10 +3656,6 @@ impl AppState {
             }
             return true;
         }
-        if self.whats_new.mode.is_some() {
-            self.close_whats_new();
-            return true;
-        }
         if self.web_host.is_open() {
             self.close_web_surface();
             return true;
@@ -5407,7 +5402,6 @@ mod library_sort_and_confirm_tests {
                 activity: Some(format!("Game {}", i % 10)),
                 activity_type: Some(0),
                 rich: None,
-                prep: None,
             });
             if s.apply_host_event(ev) {
                 library_discord_redraws += 1;
@@ -5640,7 +5634,6 @@ mod library_sort_and_confirm_tests {
     fn leaving_library_reaches_idle_without_stuck_room_prune_wake() {
         let mut s = AppState::with_demo_games();
         s.clock_secs = 1.0;
-        s.whats_new.auto_shown = true;
         s.lib.last_rescan_secs = 10_000.0;
         s.switch_room(Room::Discord);
         assert!(s.room_left_at.contains_key(&CacheRoom::Library));

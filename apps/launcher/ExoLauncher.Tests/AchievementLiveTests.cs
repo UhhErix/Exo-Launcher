@@ -62,26 +62,4 @@ public sealed class AchievementLiveTests
         Assert.Empty(AchievementWatch.NewlyUnlocked(Read("a", AchievementCoverageStatus.Unavailable), Read("a", AchievementCoverageStatus.Complete, Row("b", true))));
     }
 
-    [Theory]
-    [InlineData("GET /achievements HTTP/1.1\r\nHost: 127.0.0.1:9364", "Page")]
-    [InlineData("GET /achievements?sound=1 HTTP/1.1\r\nhost: localhost:9364\r\nUser-Agent: OBS", "Page")]
-    [InlineData("GET /achievements/events HTTP/1.1\r\nHost: 127.0.0.1:9364", "Events")]
-    [InlineData("GET /Geist-Variable.woff2 HTTP/1.1\r\nHost: 127.0.0.1:9364", "Asset")]
-    [InlineData("GET /sounds/common.wav HTTP/1.1\r\nHost: 127.0.0.1:9364", "Asset")]
-    [InlineData("GET /sounds/rare.wav HTTP/1.1\r\nHost: localhost:9364", "Asset")]
-    [InlineData("GET /sounds/completion.wav HTTP/1.1\r\nHost: 127.0.0.1:9364", "Asset")]
-    [InlineData("GET /sounds/other.wav HTTP/1.1\r\nHost: 127.0.0.1:9364", "NotFound")]
-    [InlineData("GET /sounds/rare.wav HTTP/1.1\r\nHost: evil.example:9364", "Refused")]
-    [InlineData("GET /sounds/../../settings.json HTTP/1.1\r\nHost: 127.0.0.1:9364", "NotFound")]
-    [InlineData("GET /sample-icon.png HTTP/1.1\r\nHost: 127.0.0.1:9364", "NotFound")]
-    [InlineData("GET /achievements HTTP/1.1\r\nHost: evil.example:9364", "Refused")]
-    [InlineData("GET /achievements HTTP/1.1\r\nHost: 127.0.0.1", "Refused")]
-    [InlineData("GET /achievements HTTP/1.1", "Refused")]
-    [InlineData("GET /achievements HTTP/1.1\r\nHost: 127.0.0.1:9364\r\nHost: evil.example", "Refused")]
-    [InlineData("POST /achievements HTTP/1.1\r\nHost: 127.0.0.1:9364", "NotFound")]
-    [InlineData("GET /banner.html HTTP/1.1\r\nHost: 127.0.0.1:9364", "NotFound")]
-    [InlineData("GET /../settings.json HTTP/1.1\r\nHost: 127.0.0.1:9364", "NotFound")]
-    [InlineData("nonsense", "NotFound")]
-    public void The_loopback_page_answers_only_its_own_paths_on_its_own_host(string head, string route) =>
-        Assert.Equal(route, AchievementSource.RouteOf(head).ToString());
 }

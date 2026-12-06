@@ -9,8 +9,8 @@ namespace ExoLauncher.Services;
 /// - one lookup at a time per key: everyone asking meanwhile shares it, and one caller leaving doesn't stop it;
 /// - an answer is kept for its period, on disk too when the check names a file, so a restart doesn't ask again;
 /// - an answer older than its period shows at once while it is asked again (<c>fresh</c>, an update, waits for it);
-/// - a lookup that fails keeps the last good answer and tries again soon: never sooner than 5 minutes, then twice as long
-///   each time, up to the period or 5 minutes whichever is longer (before, some checks asked again on every showing);
+/// - a lookup that fails keeps the last good answer and tries again soon: never sooner than 5 minutes, then twice as
+///   long each time, up to the period or 5 minutes when the period is shorter;
 /// - a source that says to slow down (a 429 or 503: <see cref="Backoff"/>) is left alone for its Retry-After, an hour
 ///   when it gives none, a day at most.
 /// </summary>

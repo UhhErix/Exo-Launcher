@@ -1,9 +1,6 @@
-using System.Text;
-using System.Text.Json;
 using ExoLauncher.Adapters;
 using ExoLauncher.Models;
 using ExoLauncher.Services;
-using ExoLauncher.Services.SteamSignIn;
 using SharedApp = ExoLauncher.Adapters.SteamFamilyLibrary.SharedApp;
 using Shares = ExoLauncher.Adapters.SteamFamilyLibrary.Shares;
 
@@ -193,51 +190,5 @@ public sealed class SteamFamilyMergeTests
         Assert.True(lent is { FamilyShared: true, SharedBy: "Sam", CanInstall: true, EntitlementState: EntitlementState.Owned });
         Assert.Equal("Shared by Sam through Steam Family. Installs through Steam.", lent.LaunchNote);
         Assert.Null(rows.Single(row => row.Id == "steam:10").SharedBy);
-    }
-
-    [Theory]
-    [InlineData("""{"success":1,"data":{"webapi_token":"abc.def.ghi"}}""", "abc.def.ghi")]
-    [InlineData("""{"success":1,"data":{}}""", null)]
-    [InlineData("""{"success":1,"data":{"webapi_token":""}}""", null)]
-    [InlineData("""{"success":1,"data":[]}""", null)]
-    [InlineData("<html>sign in</html>", null)]
-    [InlineData("", null)]
-    public void TheStoresAsyncConfigGivesItsTokenOrNothing(string body, string? expected) =>
-        Assert.Equal(expected, SteamWebsiteToken.ParseAsyncConfig(body));
-
-    [Fact]
-    public void AWebsiteTokenServesOnlyItsOwnAccountAndOnlyWhileItIsGood()
-    {
-        const ulong Me = 76561197960265729;
-        var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
-        var was = SteamWebsiteToken.Clock;
-        var fetch = SteamWebsiteToken.Fetch;
-        try
-        {
-            SteamWebsiteToken.Clock = () => now;
-            SteamWebsiteToken.Fetch = null;
-            SteamWebsiteToken.Forget(retrySoon: true);
-
-            Assert.False(SteamWebsiteToken.Accept("not a token"));
-            Assert.False(SteamWebsiteToken.Accept(Jwt(Me, now.AddMinutes(-1))));   // already ended
-            Assert.True(SteamWebsiteToken.Accept(Jwt(Me, now.AddHours(24))));
-
-            Assert.NotNull(SteamWebsiteToken.For(Me));
-            Assert.Null(SteamWebsiteToken.For(Me + 1));                            // the website signed in as another account
-            SteamWebsiteToken.Clock = () => now.AddHours(24).AddMinutes(-5);       // about to end: dropped
-            Assert.Null(SteamWebsiteToken.For(Me));
-        }
-        finally
-        {
-            SteamWebsiteToken.Forget(retrySoon: true);
-            SteamWebsiteToken.Clock = was;
-            SteamWebsiteToken.Fetch = fetch;
-        }
-    }
-
-    private static string Jwt(ulong steamId, DateTimeOffset expires)
-    {
-        static string Part(object value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        return Part(new { alg = "none" }) + "." + Part(new { sub = steamId.ToString(), exp = expires.ToUnixTimeSeconds() }) + ".sig";
     }
 }

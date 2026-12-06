@@ -223,7 +223,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    if s.whats_new.sheet_open || s.whats_new.mode.is_some() {
+    if s.whats_new.sheet_open {
         if ev.key == Key::Escape {
             return s.dismiss_top_layer_tx(tx);
         }
@@ -1521,15 +1521,6 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
             });
         }
     }),
-    ("whats-new", |s: &mut AppState| {
-        s.switch_room(state::Room::Settings);
-        s.pc.settings_section = settings_state::SettingsSection::About;
-        if s.whats_new.current_version.is_none() {
-            s.whats_new.current_version = Some("3.29.0".into());
-        }
-        whats_new::load_changelog_md();
-        s.whats_new.mode = Some(whats_new::WhatsNewMode::All);
-    }),
     ("update-sheet", |s: &mut AppState| {
         s.switch_room(state::Room::Library);
         s.whats_new.latest = Some("3.30.0".into());
@@ -2618,7 +2609,6 @@ fn run_parity_probe(
         "capturesOpen": rt.state.media.captures_open,
         "keyModalOpen": rt.state.key_modal_open,
         "downloadsOpen": rt.state.downloads.open,
-        "whatsNewOpen": rt.state.whats_new.mode.is_some(),
         "updateSheetOpen": rt.state.whats_new.sheet_open,
         "islandVisible": rt.state.island_visible(),
         "driverInstallOpen": rt.state.driver_install_overlay_visible(),
@@ -5479,7 +5469,7 @@ mod motion_audit {
         };
 
         for scale in [1.0f32, 1.25, 1.5] {
-            for whats_new_seen in [None, Some("3.31.1")] {
+            for _ in 0..2 {
                 let state = AppState::for_host_pipe();
                 let mut rt =
                     Runtime::new(state, shell::view, (1280.0, 800.0), Env::new(true, scale));
@@ -5489,11 +5479,8 @@ mod motion_audit {
                 rt.frame(0.0);
                 check_balance(&rt, &format!("pipe-boot-s{scale}"));
 
-                let wn = whats_new_seen.map(str::to_string);
                 rt.update(move |s, _| {
                     s.status = state::HostStatus::Connected;
-                    s.whats_new.current_version = Some("3.31.1".to_string());
-                    s.whats_new.seen_version = wn;
                     s.whats_new.answered = true;
                     s.whats_new.boot_hold_active = false;
                     let set = exo_rpc::LauncherSettings {
@@ -5502,7 +5489,6 @@ mod motion_audit {
                         ..Default::default()
                     };
                     s.apply_settings(set);
-                    s.maybe_auto_open_whats_new();
                 });
                 for step in 1..=10 {
                     rt.frame(step as f64 / 60.0);

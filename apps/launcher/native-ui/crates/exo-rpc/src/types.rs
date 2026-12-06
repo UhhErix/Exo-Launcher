@@ -1457,34 +1457,6 @@ pub struct LibraryRefreshAllReply {
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct StoreGift {
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub store: String,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub id: String,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub title: String,
-    #[serde(default)]
-    pub image: Option<String>,
-    #[serde(default)]
-    pub sender: Option<String>,
-    #[serde(default)]
-    pub message: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct StoreGifts {
-    #[serde(default)]
-    pub ok: bool,
-    #[serde(default)]
-    pub steam_signed_in: bool,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub gifts: Vec<StoreGift>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
 pub struct RiotSavedAccount {
     #[serde(default, deserialize_with = "null_as_default")]
     pub key: String,
@@ -1884,7 +1856,6 @@ pub enum HostEvent {
     AccountsProgress(crate::settings_types::AccountsProgressEvent),
     BackupStopped(crate::settings_types::BackupStoppedEvent),
     ComponentsFailed(crate::settings_types::ComponentsFailedEvent),
-    GiftsChanged(StoreGifts),
     StoreChanged(crate::events::StoreChangedEvent),
     AchievementUnlocked(crate::events::AchievementUnlockedEvent),
     GameAchievements(crate::game_types::GameAchievementsEvent),

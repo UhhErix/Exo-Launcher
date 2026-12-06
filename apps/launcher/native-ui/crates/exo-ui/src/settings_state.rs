@@ -35,7 +35,6 @@ use rune::{OtpKind, OtpState, TextEdit};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
-pub const OBS_OVERLAY_URL: &str = "http://127.0.0.1:9364/achievements";
 pub const RIOT_PRIVACY_URL: &str = "https://privacy.riotgames.com";
 pub const PRIVACY_URL: &str = "https://getexo.app/privacy";
 pub const SUPPORT_URL: &str = "https://www.buymeacoffee.com/UhhErix";
@@ -391,14 +390,6 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         keywords: &["preview", "banner", "achievement"],
     },
     SettingsIndexEntry {
-        id: "ingame-obs",
-        label: "OBS overlay URL",
-        section: SettingsSection::InGame,
-        page_label: "In game and capture",
-        scroll_key: None,
-        keywords: &["obs", "browser source", "stream"],
-    },
-    SettingsIndexEntry {
         id: "capture-missing",
         label: "Exo Capture",
         section: SettingsSection::Capture,
@@ -561,20 +552,10 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
             "version",
             "check for updates",
             "install update",
-            "changelog",
-            "what's new",
             "report a problem",
             "licenses",
             "support exo",
         ],
-    },
-    SettingsIndexEntry {
-        id: "about-changelog",
-        label: "Changelog",
-        section: SettingsSection::About,
-        page_label: "About and privacy",
-        scroll_key: None,
-        keywords: &["what's new", "release notes", "versions"],
     },
     SettingsIndexEntry {
         id: "about-tour",
@@ -1630,7 +1611,6 @@ pub struct SettingsUiState {
     pub achievement_preview_error: Option<String>,
     pub achievement_preview_index: usize,
     pub achievement_slider_dragging: bool,
-    pub obs_copied_until: Option<f64>,
     pub about_details_copied_until: Option<f64>,
 
     pub backup_busy: Option<BackupOp>,
@@ -1790,7 +1770,6 @@ impl Default for SettingsUiState {
             achievement_preview_error: None,
             achievement_preview_index: 0,
             achievement_slider_dragging: false,
-            obs_copied_until: None,
             about_details_copied_until: None,
             backup_busy: None,
             backup_outcome: None,
@@ -2021,15 +2000,6 @@ impl AppState {
                 redraw = true;
             } else {
                 schedule(expires);
-            }
-        }
-
-        if let Some(until) = self.wp4.obs_copied_until {
-            if now >= until {
-                self.wp4.obs_copied_until = None;
-                redraw = true;
-            } else {
-                schedule(until);
             }
         }
 
@@ -4560,9 +4530,6 @@ mod tests {
     #[test]
     fn settings_index_covers_all_sections_and_ranks_exact_prefixes() {
         assert!(SETTINGS_INDEX.len() >= 38);
-        let hits = search_settings("obs");
-        assert_eq!(hits[0].id, "ingame-obs");
-        assert_eq!(hits[0].section, SettingsSection::InGame);
         let steam = search_settings("steam offline");
         assert_eq!(steam[0].id, "library-steam-offline");
         let empty = search_settings("   ");

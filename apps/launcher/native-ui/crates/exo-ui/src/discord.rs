@@ -569,16 +569,6 @@ fn activity_words(friend: &DiscordFriend) -> String {
         }
         return act.clone();
     }
-    if let Some(ref prep) = friend.prep {
-        return match prep.kind.as_str() {
-            "installing" => match prep.percent {
-                Some(pct) => format!("Installing {} {}%", prep.title, pct),
-                None => format!("Installing {}", prep.title),
-            },
-            "compiling" => format!("Compiling shaders for {}", prep.title),
-            _ => format!("Ready to play {}", prep.title),
-        };
-    }
     status_label(&friend.status).into()
 }
 
@@ -7518,9 +7508,7 @@ mod tests {
                     sync_id: None,
                     uri: None,
                     image: None,
-                    through_exo: false,
                 }),
-                prep: None,
                 dm_id: None,
             });
         }
@@ -7535,7 +7523,6 @@ mod tests {
             activity: None,
             activity_type: None,
             rich: None,
-            prep: None,
             dm_id: None,
         });
         state.discord = dc;
@@ -8114,7 +8101,6 @@ mod tests {
                 sync_id: None,
                 uri: None,
                 image: None,
-                through_exo: false,
             });
         }
         proof_art(&mut s);
@@ -8199,7 +8185,6 @@ mod tests {
                 activity: None,
                 activity_type: None,
                 rich: None,
-                prep: None,
                 dm_id: None,
             });
             s

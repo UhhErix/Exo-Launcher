@@ -2,10 +2,8 @@
 
 The one server piece Exo Launcher has. It passes sealed messages between Exo apps, so Exo doesn't have to tell Discord:
 
-- **In a call:** Exo apps in the same Discord call show each other what they play in Exo's Music room, for Listen along
-  and the Jam box.
-- **Between friends (the friend link):** two friends' Exo apps tell each other what's only for other Exo users, starting
-  with the game opened from Exo.
+- **In a call:** Exo apps in the same Discord call show each other what they play in Exo's Music room, so you can
+  listen along.
 
 It is a Cloudflare Worker with one Durable Object per topic (`src/worker.js`, plain JavaScript, no build step). It
 forwards opaque, end-to-end encrypted messages between the connections on a topic and keeps nothing else.
@@ -30,19 +28,6 @@ It stores nothing on disk and writes no logs (`observability.enabled = false`, n
 last message is kept only in that connection's own attachment, to hand to whoever joins later, and goes when it
 closes. It can drop, delay or replay messages, but not read or change them: a changed message fails its check in Exo.
 
-### Between friends
-
-Each Discord account on a PC has a P-256 key; its public half is in the account's own Discord presence, which Discord
-authenticates. ECDH and HKDF-SHA256, with both Discord ids and both public keys in the info, give two friends one topic
-and one key. The relay never gets a Discord token, id or key. What's inside is in
-`ExoLauncher/Services/DiscordClient/FriendLinkFormat.cs`.
-
-| The relay and Cloudflare see | They never see |
-| --- | --- |
-| The IP address of each Exo app that connects | Who anyone is on Discord |
-| A random 128-bit topic per pair of friends, **the same every day**, so that the same two IP addresses keep meeting on it | What anyone plays |
-| When each side is connected, and when a message is sent (every message is 1565 bytes) | The key, or anything that leads to it |
-
 ## Protocol
 
 `GET /v1/<topic>`, `<topic>` 32 lowercase hex characters, as a WebSocket. Every binary message (1 to 2048 bytes)
@@ -57,18 +42,15 @@ replaces the sender's last one and goes at once to the other connections. To cli
 20 messages per 10 seconds per connection (1008), binary only (1003). A connection the relay closes is told to the
 others like one that left.
 
-The worker knows nothing of either use. What Exo puts inside a message is in
-`ExoLauncher/Services/DiscordClient/CallRelayFormat.cs` (a call) and `FriendLinkFormat.cs` (a friend link). Against the
-limits, a friend link has 2 connections on a topic, sends 1565 bytes, and sends on a game change or a connect.
+The worker knows nothing of what Exo puts inside a message. It is in
+`ExoLauncher/Services/DiscordClient/CallRelayFormat.cs`.
 
 ## Cost
 
 Cloudflare's free plan covers it: 100,000 Worker and Durable Object requests a day. A connection is one request,
 an incoming message a twentieth of one; outgoing messages, protocol pings and idle hibernated connections cost
-nothing. An hour in a call with 20 songs and a few people coming and going is about 5 requests per person. A friend link
-is a request for each connect and a twentieth for each message, so an evening is under a request per friend online; its
-sockets ping and hibernate like the rest. The free plan's 100,000 a day is about 20,000 people with 5 Exo friends each,
-connecting once a day.
+nothing. An hour in a call with 20 songs and a few people coming and going is about 5 requests per person.
+The free plan's 100,000 a day is about 20,000 people connecting once a day.
 
 ## Run it on this PC
 
@@ -88,8 +70,8 @@ node --test relay/test
 ```
 
 Each test runs twice, the second time with the Durable Object thrown away after every event, as hibernation does.
-Exo's own end-to-end tests (`ExoLauncher.Tests/CallRelayEndToEndTests.cs`, `FriendLinkEndToEndTests.cs`) run real Exo
-relay clients through `local/server.mjs`.
+Exo's own end-to-end tests (`ExoLauncher.Tests/CallRelayEndToEndTests.cs`) run real Exo relay clients through
+`local/server.mjs`.
 
 ## Deploy
 

@@ -7,7 +7,6 @@ use crate::settings_shell::tests::settled;
 use crate::settings_state::SettingsSection;
 use crate::settings_state::{SETTINGS_INDEX, StoreNote};
 use crate::state::{AppState, ContextMenuTarget};
-use crate::whats_new::WhatsNewMode;
 use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime, TextEdit};
 use serde_json::json;
 
@@ -316,29 +315,6 @@ fn the_right_click_capture_menu_says_why_replay_cannot_be_saved() {
 }
 
 #[test]
-fn the_release_sheet_is_named_for_what_it_holds_and_is_never_blank() {
-    let (mut rt, mut at) = opened(about());
-    press(&mut rt, "set-about-changelog", &mut at);
-    assert_eq!(
-        named(&rt, "whats-new-close").label.as_deref(),
-        Some("Close changelog")
-    );
-    assert!(words(&rt).contains("Changelog"));
-    rt.update(|s, _| s.whats_new.mode = Some(WhatsNewMode::Missed));
-    step(&mut rt, &mut at);
-    assert_eq!(
-        named(&rt, "whats-new-close").label.as_deref(),
-        Some("Close what’s new")
-    );
-    let mut s = about();
-    s.whats_new.current_version = Some("0.0.1".into());
-    s.whats_new.mode = Some(WhatsNewMode::Missed);
-    s.whats_new.seen_version = Some("0.0.1".into());
-    let (rt, _) = opened(s);
-    assert!(rt.presented("whats-new-empty").is_some());
-}
-
-#[test]
 fn the_passkey_password_is_named_like_the_row_that_shows_it() {
     let mut s = sync_error();
     s.wp4.account_passkey_reauth_needed = true;
@@ -407,11 +383,6 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         s.pc.settings_query = TextEdit::new("update");
         s
     }
-    fn changelog() -> AppState {
-        let mut s = about();
-        s.whats_new.mode = Some(WhatsNewMode::All);
-        s
-    }
     fn report() -> AppState {
         let mut s = about();
         s.wp4_open_report();
@@ -444,7 +415,7 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         });
         s
     }
-    let scenes: [(&str, Build); 18] = [
+    let scenes: [(&str, Build); 17] = [
         ("settings general", general),
         ("settings library", library_with_stores),
         ("settings no stores", library_without_stores),
@@ -458,18 +429,16 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         ("captures selecting", picking),
         ("capture viewer", viewer),
         ("clip editor", editor),
-        ("changelog", changelog),
         ("report", report),
         ("key entry", key_entry),
         ("palette", palette),
         ("volume", volume),
     ];
-    const SURFACES: [&str; 12] = [
+    const SURFACES: [&str; 11] = [
         "settings-modal",
         "downloads-sheet",
         "captures-sheet",
         "cap-ed",
-        "whats-new-sheet",
         "report-problem-modal",
         "activate-key-modal",
         "command-palette",
@@ -549,7 +518,6 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         "cap-viewer-more",
         "clip-ed-play",
         "clip-ed-mute",
-        "whats-new-close",
     ] {
         assert!(seen.contains(key), "{key} was not checked: {seen:?}");
     }

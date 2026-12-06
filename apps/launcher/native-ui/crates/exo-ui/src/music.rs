@@ -2945,7 +2945,6 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         || s.setup.beat.is_some()
         || s.key_modal_open
         || s.downloads.open
-        || s.whats_new.mode.is_some()
         || s.whats_new.sheet_open
         || s.props_open
         || s.media.open_capture_id.is_some()

@@ -85,9 +85,8 @@ public sealed partial class NetworkDestinationsTests
         ["xboxlive.com"] = "relying party name",
         ["accounts.google.com"] = "WebView sign-in",
         ["accounts.spotify.com"] = "WebView sign-in",
-        // Steam's website in the hidden gifts page and its sign-in window (StoreGifts).
+        // Steam's own sign-in window (StoreAuthWindow).
         ["login.steampowered.com"] = "WebView page",
-        ["help.steampowered.com"] = "WebView page",
         // Web music players hosted in WebView2, and scripts that run inside Spotify's own page.
         ["music.youtube.com"] = "WebView page",
         ["music.apple.com"] = "WebView page",

@@ -434,12 +434,9 @@ public sealed class SettingsService
     public void SyncAppVersion(string version)
     {
         if (string.IsNullOrWhiteSpace(version)) return;
-        bool seen;
         lock (_stateGate)
         {
-            // A new install has nothing new to read about: its What's New starts as seen.
-            seen = _newFile && _current.WhatsNewSeen is null;
-            if (!seen && string.Equals(_current.AppVersion, version, StringComparison.Ordinal)) return;
+            if (string.Equals(_current.AppVersion, version, StringComparison.Ordinal)) return;
             // A version bump must never be the thing that overwrites unreadable
             // settings with defaults — that is how first-run setup came back.
             if (_loadFailed)
@@ -451,7 +448,6 @@ public sealed class SettingsService
         TryCommitMutation(settings =>
         {
             settings.AppVersion = version;
-            if (seen) settings.WhatsNewSeen = version;
         }, out _);
     }
 
@@ -516,15 +512,11 @@ public sealed class SettingsService
         bool? hdrSdrGamma = null,
         bool? discordNoiseSuppression = null,
         bool? discordQuietWhilePlaying = null,
-        string? whatsNewSeen = null,
         bool? frameGenEverywhere = null,
         bool? graphicsFeaturesBestSettings = null)
     {
-        if (whatsNewSeen is not null && (whatsNewSeen.Length is 0 or > 32 || !whatsNewSeen.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-')))
-            throw new InvalidDataException("Invalid What's New version.");
         CommitMutation(settings =>
         {
-            if (whatsNewSeen is not null) settings.WhatsNewSeen = whatsNewSeen;
             if (!string.IsNullOrWhiteSpace(sortMode))
                 settings.SortMode = IsLibrarySortMode(sortMode) ? sortMode! : "name";
             if (defaultInstallRoot is not null)
@@ -1081,7 +1073,6 @@ public sealed class SettingsService
         UiPrefs = new Dictionary<string, System.Text.Json.JsonElement>(source.UiPrefs, StringComparer.Ordinal),
         UiPrefsMoved = source.UiPrefsMoved.Distinct(StringComparer.Ordinal).ToList(),
         AppVersion = source.AppVersion,
-        WhatsNewSeen = source.WhatsNewSeen,
         DefaultInstallRoot = source.DefaultInstallRoot,
         CheckForUpdates = source.CheckForUpdates,
         SortMode = source.SortMode,

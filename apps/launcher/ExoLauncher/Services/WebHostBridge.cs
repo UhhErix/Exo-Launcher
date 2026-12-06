@@ -2412,7 +2412,6 @@ public sealed partial class WebHostBridge
         new
         {
             appVersion,
-            whatsNewSeen = s.WhatsNewSeen,
             reduceMotion = s.ReduceMotion,
             startMaximized = s.StartMaximized,
             startWithWindows = s.StartWithWindows,
@@ -2534,7 +2533,6 @@ public sealed partial class WebHostBridge
             textColour = tc.GetString();
         if (p.TryGetProperty("textSize", out var tsz) && tsz.ValueKind == JsonValueKind.String)
             textSize = tsz.GetString();
-        string? whatsNewSeen = p.TryGetProperty("whatsNewSeen", out var wn) && wn.ValueKind == JsonValueKind.String ? wn.GetString() : null;
         var previousShowLibraryTools = _services.Settings.Current.ShowLibraryTools;
         // Settings validate and commit first; a rejected patch must not leave
         // the Riot ID or developer secrets half-applied.
@@ -2552,7 +2550,6 @@ public sealed partial class WebHostBridge
             hdrForGames: hdrForGames,
             hdrSdrGamma: hdrSdrGamma,
             discordQuietWhilePlaying: discordQuietWhilePlaying,
-            whatsNewSeen: whatsNewSeen,
             frameGenEverywhere: frameGenEverywhere,
             graphicsFeaturesBestSettings: graphicsFeaturesBestSettings);
         if (showLibraryTools is { } tools && tools != previousShowLibraryTools)
