@@ -4,7 +4,7 @@ use crate::shell;
 use crate::state::{AppState, Room};
 use exo_kit::proof::{Proof, out_dir, settle};
 use exo_rpc::{
-    ArtistAbout, ArtistAboutCity, ArtistAboutLink, Concert, CreditGroup, CreditPerson, JamMember,
+    ArtistAbout, ArtistAboutCity, ArtistAboutLink, CreditGroup, CreditPerson, JamMember,
     JamSession, LyricsLine, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerDevice,
     PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser, PlayerHeader,
     PlayerLink, PlayerOption, PlayerSection, PlayerTrack, PlayerViewData, SpotifyAudio, SpotifyEq,
@@ -477,13 +477,6 @@ pub(crate) fn artist_state() -> AppState {
                 )
             })
             .collect(),
-        concerts: vec![Concert {
-            title: "Ember Foundry".into(),
-            date: "2027-02-14T20:00:00Z".into(),
-            place: "Austin".into(),
-            venue: "The Long Room".into(),
-            uri: "spotify:concert:1".into(),
-        }],
         about: Some(ArtistAbout {
             bio: "Ember Foundry writes music for long nights: low strings, patient drums and a voice that stays close. Their records move between quiet rooms and open ground.".into(),
             followers: 842_000,

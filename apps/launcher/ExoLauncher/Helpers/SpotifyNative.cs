@@ -374,16 +374,6 @@ internal sealed class SpotifyNative
               links: (p.externalLinks && p.externalLinks.items || []).slice(0, 8).map(function (l) { return { name: s(l.name, 40), url: s(l.url, 300) }; })
                 .filter(function (l) { return l.name && /^https:\/\//.test(l.url); }) };
           }
-          // Tour dates on the artist's page (the overview's concerts).
-          function concerts(ar) {
-            var ev = ar.goods && ar.goods.events, list = ev && ev.concerts && ev.concerts.items || [];
-            return list.slice(0, 20).map(function (c) {
-              c = c && c.data || c || {};
-              var v = c.venue || {}, l = c.location || v.location || {};
-              return { title: s(c.title, 200), date: s(c.startDateIsoString || c.date && c.date.isoString, 25),
-                place: s(l.name || l.city, 120), venue: s(v.name, 120), uri: s(c.uri, 160) };
-            }).filter(function (c) { return c.date; });
-          }
           function likedUri() { try { return String(api('LibraryLikedSongsUri')); } catch (_) { return ''; } }
           function option(o) { return o ? { id: s(String(o.id), 160), name: s(o.name, 60) } : null; }
           // The current Jam, refreshed from Spotify; its share link from the
@@ -636,7 +626,7 @@ internal sealed class SpotifyNative
                   featuring: cards(rel.featuringV2 && rel.featuringV2.items, 20),
                   discoveredOn: cards(rel.discoveredOnV2 && rel.discoveredOnV2.items, 20),
                   playlists: cards(ar.profile && ar.profile.playlistsV2 && ar.profile.playlistsV2.items, 20),
-                  about: about(ar), concerts: concerts(ar) };
+                  about: about(ar) };
               });
             },
             // Every release, newest first, 50 at a time (the artist's Discography page).

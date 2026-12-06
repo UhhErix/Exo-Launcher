@@ -363,21 +363,6 @@ pub struct ArtistAbout {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Concert {
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub date: String,
-    #[serde(default)]
-    pub place: String,
-    #[serde(default)]
-    pub venue: String,
-    #[serde(default)]
-    pub uri: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct CreditPerson {
     #[serde(default)]
     pub name: String,
@@ -682,8 +667,6 @@ pub struct PlayerViewData {
     pub discovered_on: Vec<PlayerCard>,
     #[serde(default)]
     pub about: Option<ArtistAbout>,
-    #[serde(default, deserialize_with = "null_vec")]
-    pub concerts: Vec<Concert>,
     #[serde(default, deserialize_with = "null_vec")]
     pub tags: Vec<PlayerOption>,
     #[serde(default)]

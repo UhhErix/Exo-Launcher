@@ -24,7 +24,7 @@ use exo_kit::{
     type_detail, type_item_title, type_page_title, type_row_title, type_section, type_title,
 };
 use exo_rpc::{
-    ArtistAbout, Concert, PlayerArtist, PlayerCard, PlayerHeader, PlayerLink, PlayerSection,
+    ArtistAbout, PlayerArtist, PlayerCard, PlayerHeader, PlayerLink, PlayerSection,
     PlayerTrack, PlayerViewData, format_duration_ms,
 };
 use rune::{
@@ -2419,9 +2419,6 @@ fn artist_sections(
         },
     );
     c = add(c, 602, "Compilations", &data.compilations, None);
-    if !data.concerts.is_empty() {
-        c = c.child(tour_section(&data.concerts));
-    }
     c = add(c, 603, &format!("Featuring {name}"), &data.featuring, None);
     c = add(c, 604, "Fans also like", &data.related, None);
     c = add(c, 605, "Appears on", &data.appears_on, None);
@@ -2446,32 +2443,6 @@ fn artist_sections(
         c = c.child(artist_biography_section(hdr));
     }
     c
-}
-
-fn tour_section(concerts: &[Concert]) -> El {
-    col()
-        .w_full()
-        .max_w(MEDIA_LIST_MAX_W)
-        .child(section_head("On tour", None))
-        .child(
-            col()
-                .mx(-MEDIA_ROW_PAD_X)
-                .children(concerts.iter().take(8).enumerate().map(|(i, c)| {
-                    let day = c.date.get(..10).unwrap_or(c.date.as_str());
-                    let title = if c.place.is_empty() {
-                        c.title.as_str()
-                    } else {
-                        c.place.as_str()
-                    };
-                    MediaRow::new(format!("music-tour-{i}"), title)
-                        .lead(
-                            el().w(scaled(80.0))
-                                .child(text(day.to_string()).font(type_detail()).color(FG)),
-                        )
-                        .sub_text(c.venue.clone())
-                        .passive()
-                })),
-        )
 }
 
 fn artist_about_section(s: &AppState, f: Frame, about: &ArtistAbout) -> El {
