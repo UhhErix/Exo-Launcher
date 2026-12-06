@@ -1,6 +1,6 @@
 ---
 name: exo-design
-description: "Exo Launcher's design system (Stage) and visual-change checklist. Use for any change to how Exo looks, moves or reads, in native-ui/ or mouse/, even a one-line tweak: tokens, materials (Smoke, raised, on-art), type, icons, motion, hover and press states, layout, menus, sheets, a room's UI (Library, Store, Discord, Music, Exo AI, Devices, Apps, Settings), UI copy, or a mockup. Not for host C#, RPC or logic changes that draw nothing new."
+description: "Exo Launcher's design system (Stage) and visual-change checklist. Use for any change to how Exo looks, moves or reads in native-ui/, even a one-line tweak: tokens, materials (Smoke, raised, on-art), type, icons, motion, hover and press states, layout, menus, sheets, a room's UI (Library, Discord, Music, Settings, Captures), UI copy, or a mockup. Not for host C#, RPC or logic changes that draw nothing new."
 ---
 
 # Exo design system
@@ -12,7 +12,7 @@ The sources are the truth; this file points at them. Read `DESIGN.md` and `.impe
 - **The art is the stage.** Colour and depth come from art; a view about one item is ambient (its art blurred and darkened behind the whole page, the sharp art on top fading into it). Rooms without art are pure Void `#070707` with big type.
 - **No boxes.** Content sits on the page: group with space, a small section label and hairline rows. No outlined boxes, no outline pills, no boxes in boxes, no grey panel on black as general grouping. The only lines around a shape are a status dot's cutout and a solid 2 px selection or speaking ring.
 - **Controls.** One white primary per view (`Btn::primary`); everything else is a filled quiet control (`Btn::quiet`, `#1e1e1e`, on art glass white 12% over black 32%). Destructive is red words on the quiet fill. Tools are named pills (`ToolPill`); icon-only buttons only for window and transport glyphs, always named on hover and focus.
-- **Materials.** `material(node, Material, Ground)`: Smoke for everything that floats, Raised `#131313` for sheets and dialogs that need a container, glass only over art or as a floating layer, never on plain black.
+- **Materials.** `material(node, surface, Ground)`: Smoke for everything that floats, Raised `#131313` for sheets and dialogs that need a container, glass only over art or as a floating layer, never on plain black.
 - **Tokens only.** Every colour, size, radius and motion is a token in `tokens.rs`; a new value is a new token.
 - **Type.** Katagami Sans (Mono for code and raw values). Display 54/700, page title 30/650 (22 when scrolled), metric 40/600, section label 13/600 secondary, row title 14/600, body 14, detail 12.5 tertiary, control 13/600; nothing under 12. Sentence case, no tracked capitals.
 - **Icons.** Exo's own set, 1 to 3 strokes, round caps, 1.75 px at 16 and 2 px at 20; draw at 16 or 20 only.
@@ -33,7 +33,6 @@ From `apps/launcher/native-ui/`:
 
 - `cargo test -p exo-kit`: tokens, materials (no Liquid Glass optics, nothing blurs over plain black), kit behaviour, contrast of every text level, the blur budget and the gallery's border walk; proof colours match a real window capture.
 - `cargo test -p exo-ui`: room layout and input, room blur budgets, zero blur over black, and `rooms_draw_no_outlined_shapes`.
-- Exo Mouse keeps its own CSS checks in `mouse/` (`npm run check`).
 
 ## Checklist for a visual change
 
