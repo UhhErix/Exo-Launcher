@@ -76,7 +76,6 @@ public sealed class LocalFileHostTests
     [InlineData(null, "https://www.youtube.com/embed/x")]
     [InlineData("null", null)]
     [InlineData("https://mouse.exo-launcher.local", null)]
-    [InlineData("https://pay.exo-launcher.local", null)]
     [InlineData("https://shaders.exo-launcher.local", null)]
     [InlineData("http://app.exo-launcher.local", null)]
     [InlineData("https://app.exo-launcher.local.evil.test", null)]

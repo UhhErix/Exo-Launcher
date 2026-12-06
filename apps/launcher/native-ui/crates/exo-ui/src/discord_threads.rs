@@ -2582,10 +2582,9 @@ mod tests {
     use exo_rpc::{
         DiscordAppComponent, DiscordAppModal, DiscordAudioDevice, DiscordAudioReply,
         DiscordChannel, DiscordChannels, DiscordDm, DiscordEvent, DiscordEventEntry, DiscordFriend,
-        DiscordGuild, DiscordMe, DiscordMessage, DiscordModeration, DiscordPaymentChoice,
-        DiscordReaction, DiscordReactionEmoji, DiscordRoleChoice, DiscordRolePerson,
-        DiscordRolePersonCan, DiscordShopCatalog, DiscordShopCategory, DiscordShopItem,
-        DiscordShopProduct, DiscordSoundItem, DiscordUser, DiscordVoiceMember, GoLiveSource,
+        DiscordGuild, DiscordMe, DiscordMessage, DiscordModeration, DiscordReaction,
+        DiscordReactionEmoji, DiscordRoleChoice, DiscordRolePerson, DiscordRolePersonCan,
+        DiscordSoundItem, DiscordUser, DiscordVoiceMember, GoLiveSource,
     };
 
     #[test]
@@ -3252,37 +3251,6 @@ mod tests {
                 },
                 interested: true,
             }];
-        });
-
-        capture("admin-shop-product-1280x800.png".into(), sz, &|shop| {
-            shop.discord.admin.shop_selected = Some(DiscordShopProduct {
-                sku_id: "sku-demo".into(),
-                name: "Aurora Frame".into(),
-                summary: Some("A luminous animated avatar border.".into()),
-                items: vec![DiscordShopItem {
-                    kind: 0,
-                    sku_id: "item-demo".into(),
-                    asset: Some("a_demo".into()),
-                    ..Default::default()
-                }],
-                ..Default::default()
-            });
-            shop.discord.admin.shop_payments = vec![DiscordPaymentChoice {
-                id: "pay-1".into(),
-                label: "Card ending in 4242".into(),
-                ..Default::default()
-            }];
-            shop.discord.admin.shop_selected_payment = Some("pay-1".into());
-            shop.discord.admin.shop_catalog = Some(DiscordShopCatalog {
-                categories: vec![DiscordShopCategory {
-                    sku_id: "cat-1".into(),
-                    name: "Featured".into(),
-                    summary: None,
-                    banner: None,
-                    logo: None,
-                    products: vec![],
-                }],
-            });
         });
 
         capture("admin-forum-new-post-1280x800.png".into(), sz, &|fnew| {

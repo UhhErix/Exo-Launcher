@@ -5002,12 +5002,6 @@ mod motion_audit {
         }
         assert!(rt.state.dismiss_top_layer());
         assert!(!rt.state.discord.settings_open);
-
-        rt.update(|s, _| {
-            s.discord.shop_open = true;
-        });
-        rt.frame(4.0 / 60.0);
-        assert!(rt.find("dc-shop-view").is_some());
     }
 
     #[test]

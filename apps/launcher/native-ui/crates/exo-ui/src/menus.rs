@@ -277,13 +277,6 @@ fn discord_status_entries(s: &AppState) -> Vec<MenuEntry<AppState>> {
                 },
             ),
         ),
-        MenuEntry::item(
-            MenuItem::new("dc-open-shop", "Shop").on_select(|s: &mut AppState, _| {
-                s.discord.shop_open = true;
-                s.discord.inbox_open = false;
-                s.load_discord_shop(false);
-            }),
-        ),
         MenuEntry::Separator,
         MenuEntry::item(
             MenuItem::new("dc-copy-my-id", "Copy user ID")

@@ -235,7 +235,6 @@ pub struct DiscordState {
     pub status_menu_open: bool,
     pub accounts_menu_open: bool,
     pub dm_search_open: bool,
-    pub shop_open: bool,
     pub inbox_open: bool,
     pub settings_open: bool,
     pub settings_page: DiscordSettingsPage,
@@ -324,7 +323,6 @@ impl DiscordState {
             status_menu_open: false,
             accounts_menu_open: false,
             dm_search_open: false,
-            shop_open: false,
             inbox_open: false,
             settings_open: false,
             settings_page: DiscordSettingsPage::Account,
@@ -1114,12 +1112,6 @@ impl AppState {
             if !self.discord.settings_ext.user_loaded {
                 self.load_discord_user_settings();
             }
-            if self.discord.shop_open
-                && self.discord.settings_ext.account.is_none()
-                && !self.discord.settings_ext.account_loading
-            {
-                self.load_discord_account();
-            }
         }
         self.fetch_discord_bootstrap_wave(already_ready);
     }
@@ -1136,12 +1128,6 @@ impl AppState {
             self.refresh_discord_home();
             if !self.discord.settings_ext.user_loaded {
                 self.load_discord_user_settings();
-            }
-            if self.discord.shop_open
-                && self.discord.settings_ext.account.is_none()
-                && !self.discord.settings_ext.account_loading
-            {
-                self.load_discord_account();
             }
         }
         self.fetch_discord_bootstrap_wave(already_ready);
@@ -1173,12 +1159,6 @@ impl AppState {
                             }
                             if !already_refreshed || !s.discord.settings_ext.user_loaded {
                                 s.load_discord_user_settings();
-                            }
-                            if s.discord.shop_open
-                                && s.discord.settings_ext.account.is_none()
-                                && !s.discord.settings_ext.account_loading
-                            {
-                                s.load_discord_account();
                             }
                         }
                     }
@@ -1870,10 +1850,6 @@ impl AppState {
         self.discord.place = place;
         self.discord.status_menu_open = false;
         self.discord.accounts_menu_open = false;
-        if self.discord.shop_open {
-            self.discord.shop_open = false;
-            self.discord.admin.pause_shop_animations();
-        }
         self.discord.inbox_open = false;
         self.discord.chat.drawer = ChatDrawer::None;
         if place == DiscordPlace::Home {
@@ -1964,10 +1940,6 @@ impl AppState {
         self.discord.active_guild_id = None;
         self.discord.active_dm_id = Some(dm_id.to_string());
         self.record_discord_nav(DiscordNavTarget::Dm(dm_id.to_string()));
-        if self.discord.shop_open {
-            self.discord.shop_open = false;
-            self.discord.admin.pause_shop_animations();
-        }
         self.discord.inbox_open = false;
         self.switch_composer_draft(prev.as_deref(), Some(dm_id));
         self.discord.chat.editing = None;
@@ -2000,10 +1972,6 @@ impl AppState {
         self.discord.active_guild_id = Some(guild_id.to_string());
         self.discord.band_revealed_guild = None;
         self.discord.admin.active_server_page = None;
-        if self.discord.shop_open {
-            self.discord.shop_open = false;
-            self.discord.admin.pause_shop_animations();
-        }
         self.discord.inbox_open = false;
         self.discord.chat.reply_to = None;
         self.discord.chat.editing = None;
@@ -2544,10 +2512,6 @@ impl AppState {
         self.discord.active_guild_id = Some(guild_id.to_string());
         self.discord.band_revealed_guild = None;
         self.discord.admin.active_server_page = None;
-        if self.discord.shop_open {
-            self.discord.shop_open = false;
-            self.discord.admin.pause_shop_animations();
-        }
         self.discord.inbox_open = false;
         self.discord.chat.reply_to = None;
         self.discord.chat.editing = None;
@@ -2605,12 +2569,6 @@ impl AppState {
         }
         if became_ready {
             self.load_discord_user_settings();
-            if self.discord.shop_open
-                && self.discord.settings_ext.account.is_none()
-                && !self.discord.settings_ext.account_loading
-            {
-                self.load_discord_account();
-            }
             if self.room == Room::Discord {
                 self.discord.last_ready_refresh_at = Some(Instant::now());
                 self.refresh_discord_home();
@@ -3492,7 +3450,6 @@ mod tests {
 
         let mut app = AppState::for_host_pipe();
         app.room = Room::Discord;
-        app.discord.shop_open = true;
         app.remote_cache_dir = Some(dir.clone());
         app.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
         app.discord.home.me = Some(DiscordMe {
@@ -3526,11 +3483,6 @@ mod tests {
         img_panel.wait().expect("decode 64px avatar");
         assert!(img_panel.error().is_none());
 
-        let img_shop = app
-            .discord_remote_image_sized(&me_url, 128.0, 1.0)
-            .expect("shop preview avatar must recover at 128px without layout switch");
-        img_shop.wait().expect("decode 128px avatar");
-        assert!(img_shop.error().is_none());
         assert!(
             !app.images
                 .borrow()

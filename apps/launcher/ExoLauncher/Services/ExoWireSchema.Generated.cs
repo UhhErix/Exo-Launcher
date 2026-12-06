@@ -7,14 +7,14 @@ namespace ExoLauncher.Services;
 internal static class ExoWireSchema
 {
     internal const int HostContractVersion = 1;
-    internal const ulong SchemaHash = 0xe0076ebbee97f3f9UL;
+    internal const ulong SchemaHash = 0x5e518316a558b64bUL;
     internal const ushort UnknownId = 0;
 
-    internal const ushort MethodLibraryGet = 157;
-    internal const ushort MethodLibraryRefresh = 158;
-    internal const ushort MethodGameGet = 141;
-    internal const ushort MethodGameExtras = 140;
-    internal const ushort MethodShellBootstrap = 174;
+    internal const ushort MethodLibraryGet = 156;
+    internal const ushort MethodLibraryRefresh = 157;
+    internal const ushort MethodGameGet = 140;
+    internal const ushort MethodGameExtras = 139;
+    internal const ushort MethodShellBootstrap = 173;
     internal const ushort MethodRpcCancel = 65535;
 
     internal const ushort EventAutopilotLive = 0;
@@ -115,7 +115,6 @@ internal static class ExoWireSchema
         "discord.send",
         "discord.server",
         "discord.setStatus",
-        "discord.shop",
         "discord.signIn",
         "discord.signOut",
         "discord.sound",

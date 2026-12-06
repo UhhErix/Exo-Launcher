@@ -52,7 +52,6 @@ internal static class NetworkDestinations
     internal const string RealtekDrivers = "Realtek (newest network driver version: `www.realtek.com`)";
     internal const string NvidiaDrivers = "NVIDIA (driver lookup and download: `www.nvidia.com`, `gfwsl.geforce.com`, `api-forums.nvidia.com`, `us.download.nvidia.com`, `international.download.nvidia.com`)";
     internal const string DiscordClient = "Exo's own Discord client (discord.com, gateway.discord.gg, remote-auth-gateway.discord.gg, cdn.discordapp.com, Discord's media proxy on discordapp.net, Discord's voice servers on discord.media, Discord's file uploads for apps on discord-attachments-uploads-prd.storage.googleapis.com)";
-    internal const string StripeCards = "Stripe's card form in Exo's Discord Shop (js.stripe.com, api.stripe.com, m.stripe.network, hooks.stripe.com), only while you add a card or your bank confirms a payment";
     internal const string DiscordGifs = "GIF hosts Discord points to (*.klipy.com, *.tenor.com, *.giphy.com, i.imgur.com)";
     internal const string SteamAchievementStats = "Steam's global achievement percentages (api.steampowered.com)";
     internal const string DiscordPlayers = "Video and music players in Discord messages (YouTube, Twitch, Vimeo, TikTok, SoundCloud, Spotify, Apple Music)";
@@ -238,32 +237,6 @@ internal static class NetworkDestinations
         new("open.spotify.com", DiscordPlayers),
         new("embed.music.apple.com", DiscordPlayers),
 
-        // StripeCards: the Shop's card form (its own page, pay.exo-launcher.local); card numbers go only to Stripe.
-        new("js.stripe.com", StripeCards),
-        new("api.stripe.com", StripeCards),
-        new("m.stripe.network", StripeCards),
-        new("hooks.stripe.com", StripeCards),
-
-        // AutoEqCatalog: AutoEq's recommended list (at most weekly) and the one model's ParametricEQ.txt the player picks.
-        new("raw.githubusercontent.com", AutoEq),
-        // EqualizerApo.InstallAsync: the pinned installer, only on Install; SourceForge redirects to one of its mirrors.
-        new("downloads.sourceforge.net", EqualizerApo),
-        new("*.sourceforge.net", EqualizerApo),
-        new("fwupdater.dl.playstation.net", ControllerFirmware),
-        // PcAbout: which Windows version is newest, for PC > Overview's About card.
-        new("learn.microsoft.com", WindowsRelease),
-        // BiosUpdate: the newest BIOS ASUS lists for an ASUS board or laptop, by its model.
-        new("1.1.1.1", NetworkCheck),
-        new("dns.msftncsi.com", NetworkCheck),
-        new("www.asus.com", AsusBios),
-        new("dlcdnets.asus.com", AsusBios),
-        new("api.modrinth.com", ModrinthMods),
-        new("cdn.modrinth.com", ModrinthMods),
-
-        // DeviceImages: one product picture per device model, from the links in Assets/device-images.json (exact hosts only).
-        new("gmedia.playstation.com", DevicePictures),
-        new("cdn-dynmedia-1.microsoft.com", DevicePictures),
-        new("assets.nintendo.com", DevicePictures),
         new("cdn.shopify.com", DevicePictures), // makers' own stores, and headphone and IEM stores' copies
         new("hyperx.com", DevicePictures),
         new("ca.sennheiser-hearing.com", DevicePictures),

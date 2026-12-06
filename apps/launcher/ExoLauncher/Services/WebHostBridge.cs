@@ -927,7 +927,6 @@ public sealed partial class WebHostBridge
                 "discord.typing" => await DiscordTypingAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "discord.userSettings" => await DiscordUserSettingsAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "discord.account" => await DiscordAccountAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "discord.shop" => await DiscordShopAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
                 "discord.font" => await DiscordFontAsync(paramsEl, hasParams).ConfigureAwait(false),
                 "discord.clientSettings" => await Task.Run(() => DiscordClientSettings(paramsEl, hasParams)).ConfigureAwait(false),
                 "discord.micTest" => DiscordMicTest(paramsEl, hasParams),

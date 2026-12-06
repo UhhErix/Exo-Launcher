@@ -489,38 +489,6 @@ fn icon_strokes(size: f32, lines: &[&[[f32; 2]]], color: Color) -> El {
     canvas(shape).size(size, size)
 }
 
-fn icon_shop(size: f32, color: Color) -> El {
-    icon_strokes(
-        size,
-        &[
-            &[
-                [6.0, 2.0],
-                [3.0, 6.0],
-                [3.0, 20.0],
-                [3.6, 21.4],
-                [5.0, 22.0],
-                [19.0, 22.0],
-                [20.4, 21.4],
-                [21.0, 20.0],
-                [21.0, 6.0],
-                [18.0, 2.0],
-                [6.0, 2.0],
-            ],
-            &[[3.0, 6.0], [21.0, 6.0]],
-            &[
-                [16.0, 10.0],
-                [15.6, 12.0],
-                [14.2, 13.4],
-                [12.0, 14.0],
-                [9.8, 13.4],
-                [8.4, 12.0],
-                [8.0, 10.0],
-            ],
-        ],
-        color,
-    )
-}
-
 fn icon_inbox(size: f32, color: Color) -> El {
     icon_strokes(
         size,
@@ -1767,21 +1735,16 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
     let me = s.discord.home.me.as_ref();
     let name = me.map(|m| m.name.as_str()).unwrap_or("Discord");
     let st = me.and_then(|m| m.status.as_deref()).unwrap_or("online");
-    let trying_on = discord_admin::shop_try_on_active(s);
-    let effective_look = discord_admin::effective_me_look(s);
-    let look = effective_look.as_ref();
+    let look = me.and_then(|m| m.look.as_ref());
     let muted = s.discord.voice.muted;
     let deaf = s.discord.voice.deafened;
-    let subtitle = if trying_on {
-        "Trying on preview".to_string()
-    } else {
-        s.discord
-            .custom_status
-            .as_deref()
-            .filter(|t| !t.trim().is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| status_label(st).to_string())
-    };
+    let subtitle = s
+        .discord
+        .custom_status
+        .as_deref()
+        .filter(|t| !t.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| status_label(st).to_string());
 
     let mut stack = col().key("dc-me-panel").w(USER_PANEL_W).gap(ME_PAD_TOP);
     if let Some(dock) = discord_voice::call_dock(s) {
@@ -1812,7 +1775,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .press_on_down()
         .on_press(|s: &mut AppState| s.open_discord_status_menu())
         .on_secondary_press(|s: &mut AppState, _x, _y| s.open_discord_status_menu());
-    if trying_on && let Some(plate) = look.and_then(|l| l.nameplate.as_ref()) {
+    if let Some(plate) = look.and_then(|l| l.nameplate.as_ref()) {
         identity = identity.child(nameplate_backdrop(s, plate, scale));
     }
     let identity = identity
@@ -1826,7 +1789,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
             Some(st),
             me.is_some_and(|m| s.discord.speaking.contains(&m.id)),
             BG,
-            trying_on,
+            false,
             scale,
         ))
         .child(
@@ -2376,7 +2339,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
         .collect();
 
     let on_home = s.discord.place == DiscordPlace::Home;
-    let friends_on = on_home && !s.discord.shop_open && !show_requests;
+    let friends_on = on_home && !show_requests;
     let mut nav = col().w_full().px(LIST_ROW_PAD).pt(NAV_TOP).gap(0.0).child(
         nav_row(
             "dc-nav-friends",
@@ -2388,10 +2351,6 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
         .h(NAV_FIRST_H)
         .on_press(|s: &mut AppState| {
             s.discord.requests_open = false;
-            if s.discord.shop_open {
-                s.discord.shop_open = false;
-                s.discord.admin.pause_shop_animations();
-            }
             s.open_discord_place(DiscordPlace::Home);
         }),
     );
@@ -2409,26 +2368,6 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
             }),
         );
     }
-    nav = nav.child(
-        nav_row(
-            "dc-band-shop",
-            "Shop",
-            icon_shop(20.0, if s.discord.shop_open { FG } else { fg_quiet() }),
-            s.discord.shop_open,
-            0,
-        )
-        .on_press(|s: &mut AppState| {
-            s.discord.requests_open = false;
-            s.discord.shop_open = !s.discord.shop_open;
-            if s.discord.shop_open {
-                s.discord.place = DiscordPlace::Home;
-                s.discord.active_guild_id = None;
-                s.load_discord_shop(false);
-            } else {
-                s.discord.admin.pause_shop_animations();
-            }
-        }),
-    );
 
     let new_dm = IconBtn::plain(
         "dc-dm-new-btn",
@@ -5937,12 +5876,8 @@ pub fn view(s: &AppState, scale: f32) -> El {
     } else {
         body = body
             .child(dm_sidebar(s, sc, scale))
-            .child(main_frame(if s.discord.shop_open {
-                discord_admin::shop_view(s, scale)
-            } else {
-                friends_panel(s, sc, scale)
-            }));
-        let side = side.or_else(|| (!s.discord.shop_open).then(|| active_now_column(s, scale)));
+            .child(main_frame(friends_panel(s, sc, scale)));
+        let side = side.or_else(|| Some(active_now_column(s, scale)));
         body = body.children(side.map(side_frame));
     }
 
@@ -9266,7 +9201,6 @@ mod tests {
             s.chrome.window_focused = true;
             s.switch_room(Room::Discord);
             s.discord.place = DiscordPlace::Home;
-            s.discord.shop_open = false;
             s.discord.home.rail.clear();
             s.discord.home.guilds = (0..guild_count)
                 .map(|i| exo_rpc::DiscordGuild {
@@ -9621,23 +9555,6 @@ mod tests {
             rt.settle_all();
             rt.frame(5.0 / 60.0);
             let tree = rt.accessibility_tree();
-            let shop = tree
-                .nodes
-                .iter()
-                .find(|(_, n)| n.author_id() == Some("dc-band-shop"))
-                .map(|(_, n)| n)
-                .expect("Shop row on Home");
-            assert_eq!(shop.role(), rune::accesskit::Role::Button);
-            assert!(shop.supports_action(rune::accesskit::Action::Click));
-            assert!(
-                rt.accessibility_action("dc-band-shop", rune::accesskit::Action::Click, None),
-                "[{layout}] invoking Shop button must succeed"
-            );
-            rt.frame(6.0 / 60.0);
-            assert!(
-                rt.state.discord.shop_open,
-                "[{layout}] invoking Shop button must open Shop"
-            );
         }
     }
 

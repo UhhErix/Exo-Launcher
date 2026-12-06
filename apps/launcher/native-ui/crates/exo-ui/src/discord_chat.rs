@@ -1,6 +1,6 @@
 use crate::discord::DcFocus;
 use crate::discord::{avatar_box, avatar_box_animated};
-use crate::discord_admin::{ShopAnimSlot, shop_image_is_multiframe};
+use crate::discord_admin::{ImageAnimSlot, image_is_multiframe};
 use crate::discord_chat_state::{
     ChatDrawer, ComponentPress, ExpressionTab, FileTextEntry, GiftCardEntry, ImageMenuState,
     InviteCardEntry, LightboxSlide, PendingAttachment, ProfileOpenRequest, ProfileTab,
@@ -561,7 +561,7 @@ fn resolve_chat_embed_media_pixels(
     };
     if url_may_be_animated_image(url) {
         match s.discord_chat_anim_clip_status(url, cap_w, cap_h) {
-            Some(ShopAnimSlot::Ready(clip)) => {
+            Some(ImageAnimSlot::Ready(clip)) => {
                 let nat = Some([clip.natural_w, clip.natural_h]);
                 let px = if clip.is_animated() {
                     if s.discord_gif_should_play_msg(slot_key, msg_id)
@@ -577,12 +577,12 @@ fn resolve_chat_embed_media_pixels(
                 };
                 return Some((px, nat));
             }
-            Some(ShopAnimSlot::Loading | ShopAnimSlot::Failed) => return None,
+            Some(ImageAnimSlot::Loading | ImageAnimSlot::Failed) => return None,
             None => {}
         }
     }
     let img = s.remote_image_sized(url, embed_media_request_dim(media, max_w), scale)?;
-    let px = if shop_image_is_multiframe(&img) && !s.discord_gif_should_play_msg(slot_key, msg_id) {
+    let px = if image_is_multiframe(&img) && !s.discord_gif_should_play_msg(slot_key, msg_id) {
         s.static_frame_pixels(&img)
     } else {
         img.pixels().clone()
@@ -707,7 +707,7 @@ fn render_inline_gif_tile(
         let mut try_video_fallback = false;
         if let Some(ref anim_url) = gif.animated_image_url {
             match s.discord_chat_anim_clip_status(anim_url, cap_w, cap_h) {
-                Some(ShopAnimSlot::Ready(clip)) => {
+                Some(ImageAnimSlot::Ready(clip)) => {
                     if clip.is_animated() {
                         if s.bind_discord_chat_anim(&gif_key, msg_id, &clip) {
                             tile = tile.pixels_fit(&clip.pixels, SurfaceFit::Fill);
@@ -720,13 +720,13 @@ fn render_inline_gif_tile(
                     }
                     rendered_media = true;
                 }
-                Some(ShopAnimSlot::Loading) => {
+                Some(ImageAnimSlot::Loading) => {
                     if let Some(ref pimg) = poster_img {
                         tile = tile.pixels_fit(pimg.pixels(), SurfaceFit::Fill);
                         rendered_media = true;
                     }
                 }
-                Some(ShopAnimSlot::Failed) => {
+                Some(ImageAnimSlot::Failed) => {
                     if gif.playable_video_url.is_some() {
                         try_video_fallback = true;
                     } else {
@@ -784,7 +784,7 @@ fn render_inline_gif_tile(
 
     if !rendered_media {
         if let Some(ref pimg) = poster_img {
-            let px = if shop_image_is_multiframe(pimg) {
+            let px = if image_is_multiframe(pimg) {
                 s.static_frame_pixels(pimg)
             } else {
                 pimg.pixels().clone()
@@ -797,15 +797,15 @@ fn render_inline_gif_tile(
             && let Some(ref anim_url) = gif.animated_image_url
         {
             match s.discord_chat_anim_clip_status(anim_url, cap_w, cap_h) {
-                Some(ShopAnimSlot::Ready(clip)) => {
+                Some(ImageAnimSlot::Ready(clip)) => {
                     let still = s.static_clip_frame_pixels(&clip);
                     tile = tile.pixels_fit(&still, SurfaceFit::Fill);
                     rendered_media = true;
                 }
-                Some(ShopAnimSlot::Failed) => {
+                Some(ImageAnimSlot::Failed) => {
                     playback_failed = true;
                 }
-                Some(ShopAnimSlot::Loading) => {}
+                Some(ImageAnimSlot::Loading) => {}
                 None => match s.remote_image_status(anim_url, max_dim, scale) {
                     RemoteImageStatus::Loaded(img) => {
                         let still = s.static_frame_pixels(&img);
@@ -994,7 +994,7 @@ fn embed_card(
                 None
             };
             match anim_slot {
-                Some(ShopAnimSlot::Ready(clip)) => {
+                Some(ImageAnimSlot::Ready(clip)) => {
                     decoded_size = Some([clip.natural_w, clip.natural_h]);
                     if clip.is_animated() {
                         if s.discord_gif_should_play_msg(&slot_key, msg_id)
@@ -1009,12 +1009,12 @@ fn embed_card(
                         rendered_px = Some(clip.pixels.clone());
                     }
                 }
-                Some(ShopAnimSlot::Loading | ShopAnimSlot::Failed) => {}
+                Some(ImageAnimSlot::Loading | ImageAnimSlot::Failed) => {}
                 None => {
                     let req_dim = embed_media_request_dim(media, EMBED_MEDIA_MAX_W);
                     if let Some(img) = s.remote_image_sized(url, req_dim, scale) {
                         decoded_size = img.size();
-                        let px = if shop_image_is_multiframe(&img)
+                        let px = if image_is_multiframe(&img)
                             && !s.discord_gif_should_play_msg(&slot_key, msg_id)
                         {
                             s.static_frame_pixels(&img)
@@ -1526,7 +1526,7 @@ fn render_attachment(
                 None
             };
             match att_slot {
-                Some(ShopAnimSlot::Ready(clip)) => {
+                Some(ImageAnimSlot::Ready(clip)) => {
                     if clip.is_animated() {
                         let slot_key = format!("att-anim:{}", att.id);
                         if s.discord_gif_should_play_msg(&slot_key, msg_id)
@@ -1541,11 +1541,11 @@ fn render_attachment(
                         rendered_att_px = Some(clip.pixels.clone());
                     }
                 }
-                Some(ShopAnimSlot::Loading | ShopAnimSlot::Failed) => {}
+                Some(ImageAnimSlot::Loading | ImageAnimSlot::Failed) => {}
                 None => {
                     if let Some(img) = s.remote_image_sized(&url, box_w, scale) {
                         let slot_key = format!("att-anim:{}", att.id);
-                        let px = if shop_image_is_multiframe(&img)
+                        let px = if image_is_multiframe(&img)
                             && !s.discord_gif_should_play_msg(&slot_key, msg_id)
                         {
                             s.static_frame_pixels(&img)
@@ -2225,8 +2225,6 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
             match s.discord.chat.links.gifts.get(&code) {
                 Some(GiftCardEntry::Loaded(gift)) => {
                     let claimed = gift.redeemed;
-                    let code_c = code.clone();
-                    let cid_c = msg.channel_id.clone();
                     out.push(
                         col()
                             .key(format!("dc-gift-{}-{code}", msg.id))
@@ -2269,17 +2267,7 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                                                 .font(type_label())
                                                 .color(fg_secondary()),
                                             ),
-                                    )
-                                    .child(if claimed {
-                                        quiet_button("dc-gift-done", "Claimed", None, false)
-                                            .key(format!("dc-gift-done-{code}"))
-                                    } else {
-                                        primary_button("dc-gift-claim", "Accept", None)
-                                            .key(format!("dc-gift-claim-{code}"))
-                                            .on_press(move |s: &mut AppState| {
-                                                s.redeem_gift_code(&code_c, Some(&cid_c))
-                                            })
-                                    }),
+                                    ),
                             ),
                     );
                 }
@@ -7740,399 +7728,6 @@ mod tests {
 
     #[test]
     #[ignore]
-    fn render_discord_pass2_proof() {
-        std::thread::Builder::new()
-            .name("discord-pass2-proof".into())
-            .stack_size(256 * 1024 * 1024)
-            .spawn(render_discord_pass2_proof_inner)
-            .expect("spawn proof thread")
-            .join()
-            .expect("proof thread panicked");
-    }
-
-    fn render_discord_pass2_proof_inner() {
-        use crate::discord_admin::ShopTab;
-        use crate::discord_chat_state::LightboxSlide;
-        use crate::discord_pickers;
-        use crate::shell;
-        use crate::state::Room;
-        use exo_rpc::{
-            DiscordAppComponent, DiscordEmbed, DiscordReaction, DiscordReactionEmoji,
-            DiscordShopCatalog, DiscordShopCategory, DiscordShopItem, DiscordShopProduct,
-            DiscordShopStyles,
-        };
-        use rune::render::{Gpu, Offscreen};
-        use rune::{Env, Runtime};
-
-        let out_dir = std::path::PathBuf::from(
-            std::env::var("EXO_PROOF_DIR")
-                .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
-        );
-        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
-        let cache_dir =
-            std::env::temp_dir().join(format!("exo-dc-pass2-proof-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&cache_dir);
-        std::fs::create_dir_all(&cache_dir).expect("create proof cache dir");
-
-        let write_gradient_png = |url: &str, w: u32, h: u32, c0: [u8; 3], c1: [u8; 3]| {
-            let mut img = image::RgbaImage::new(w, h);
-            for y in 0..h {
-                for x in 0..w {
-                    let fx = x as f32 / w.max(1) as f32;
-                    let fy = y as f32 / h.max(1) as f32;
-                    let t = ((fx + fy) * 0.5).clamp(0.0, 1.0);
-                    let r = (c0[0] as f32 * (1.0 - t) + c1[0] as f32 * t) as u8;
-                    let g = (c0[1] as f32 * (1.0 - t) + c1[1] as f32 * t) as u8;
-                    let b = (c0[2] as f32 * (1.0 - t) + c1[2] as f32 * t) as u8;
-                    let border = x < 4 || y < 4 || x + 4 >= w || y + 4 >= h;
-                    let px = if border {
-                        image::Rgba([255, 255, 255, 255])
-                    } else {
-                        image::Rgba([r, g, b, 255])
-                    };
-                    img.put_pixel(x, y, px);
-                }
-            }
-            let mut buf = Vec::new();
-            let mut cur = std::io::Cursor::new(&mut buf);
-            img.write_to(&mut cur, image::ImageFormat::Png)
-                .expect("encode proof png");
-            let path = exo_rpc::remote_art::cache_path_for(&cache_dir, url);
-            std::fs::write(&path, &buf).expect("write proof png");
-        };
-
-        let small_url = "https://cdn.discordapp.com/attachments/77/1/small-icon.png";
-        let large_url = "https://cdn.discordapp.com/attachments/77/2/landscape-hero.png";
-        write_gradient_png(small_url, 128, 128, [80, 190, 255], [140, 90, 255]);
-        write_gradient_png(large_url, 1600, 1000, [40, 140, 210], [230, 110, 80]);
-
-        let em_cog = discord_pickers::emoji_cdn_url("9901", false, 48);
-        let em_load = discord_pickers::emoji_cdn_url("9902", false, 48);
-        let em_star = discord_pickers::emoji_cdn_url("9903", false, 48);
-        write_gradient_png(&em_cog, 48, 48, [120, 200, 255], [60, 110, 230]);
-        write_gradient_png(&em_load, 48, 48, [110, 235, 160], [40, 160, 110]);
-        write_gradient_png(&em_star, 48, 48, [255, 210, 70], [240, 110, 60]);
-
-        let gpu = Gpu::headless();
-        let mut renderer = exo_kit::proof::window_renderer(&gpu);
-
-        let mut render_shot = |s: AppState, w: u32, h: u32, filename: &str| {
-            let text_sys =
-                rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
-            let mut rt = Runtime::with_text(
-                s,
-                shell::view,
-                (w as f32, h as f32),
-                Env::new(true, 1.0),
-                text_sys,
-            );
-            rt.poll = Some(|st: &mut AppState, now: f64, tx: &mut rune::Tx| {
-                let notices = st.sync_and_tick_notices(now, tx);
-                let art = st.tick_art(now, tx);
-                notices || art
-            });
-            rt.set_system_reduced_motion(true);
-            exo_kit::proof::as_window(&mut rt);
-            rt.frame(0.0);
-            for _ in 0..24 {
-                rt.frame(1.0 / 60.0);
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            rt.settle_all();
-            rt.frame(1.0 / 60.0);
-            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
-            renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, (w, h));
-            renderer.set_srgb_blend(rt.srgb_blend());
-            renderer.set_fade_stops(rt.fade_stops());
-            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
-            renderer.set_liquid_glass(rt.liquid_glass_frame());
-            renderer.prepare(
-                &gpu.device,
-                &gpu.queue,
-                &mut rt.text.atlas,
-                &rt.instances,
-                (w, h),
-            );
-            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
-            let mut enc = gpu.device.create_command_encoder(&Default::default());
-            renderer.draw(&mut enc, &target.view, rt.clear_color());
-            target.copy(&mut enc);
-            gpu.queue.submit([enc.finish()]);
-            let pixels = target.read(&gpu.device);
-            image::save_buffer(
-                out_dir.join(filename),
-                &pixels,
-                w,
-                h,
-                image::ColorType::Rgba8,
-            )
-            .expect("save pass2 proof png");
-        };
-
-        let make_base = |w: f32, h: f32| {
-            let mut s = AppState::with_demo_games();
-            s.settings.reduce_motion = true;
-            s.chrome.top_bar_width = w;
-            s.chrome.window_height = h;
-            s.chrome.window_focused = true;
-            s.chrome.discord_badge_count = 7;
-            s.remote_cache_dir = Some(cache_dir.clone());
-            s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
-            s.startup_disk_art.set(true);
-            s
-        };
-
-        for (tag, (w, h)) in [("1280x800", (1280u32, 800u32)), ("1920x1080", (1920, 1080))] {
-            let (wf, hf) = (w as f32, h as f32);
-
-            let mut s_small = make_base(wf, hf);
-            s_small.switch_room(Room::Discord);
-            s_small.open_discord_guild("g-exo");
-            s_small.open_discord_channel("ch-general");
-            s_small.open_discord_lightbox(
-                vec![
-                    LightboxSlide {
-                        src: small_url.into(),
-                        original_url: small_url.into(),
-                        caption: "badge-128x128.png".into(),
-                        alt: "badge-128x128.png".into(),
-                    },
-                    LightboxSlide {
-                        src: large_url.into(),
-                        original_url: large_url.into(),
-                        caption: "landscape-1600x1000.png".into(),
-                        alt: "landscape-1600x1000.png".into(),
-                    },
-                ],
-                0,
-            );
-            render_shot(s_small, w, h, &format!("lightbox-small-{tag}.png"));
-
-            let mut s_large = make_base(wf, hf);
-            s_large.switch_room(Room::Discord);
-            s_large.open_discord_guild("g-exo");
-            s_large.open_discord_channel("ch-general");
-            s_large.open_discord_lightbox(
-                vec![
-                    LightboxSlide {
-                        src: small_url.into(),
-                        original_url: small_url.into(),
-                        caption: "badge-128x128.png".into(),
-                        alt: "badge-128x128.png".into(),
-                    },
-                    LightboxSlide {
-                        src: large_url.into(),
-                        original_url: large_url.into(),
-                        caption: "landscape-1600x1000.png".into(),
-                        alt: "landscape-1600x1000.png".into(),
-                    },
-                ],
-                1,
-            );
-            render_shot(s_large, w, h, &format!("lightbox-large-{tag}.png"));
-
-            let mut s_em = make_base(wf, hf);
-            s_em.switch_room(Room::Discord);
-            s_em.open_discord_guild("g-exo");
-            s_em.open_discord_channel("ch-general");
-            s_em.discord.chat.picker.emojis = Some(exo_rpc::DiscordEmojisReply {
-                premium: true,
-                guilds: vec![exo_rpc::DiscordEmojiGuild {
-                    id: "g-exo".into(),
-                    name: "Exo".into(),
-                    icon: None,
-                    emojis: vec![
-                        exo_rpc::DiscordGuildEmoji {
-                            id: "9901".into(),
-                            name: "VMCog".into(),
-                            animated: false,
-                            native: true,
-                        },
-                        exo_rpc::DiscordGuildEmoji {
-                            id: "9902".into(),
-                            name: "vmpLoadWhite".into(),
-                            animated: false,
-                            native: true,
-                        },
-                    ],
-                }],
-            });
-            let em_msg = DiscordMessage {
-                id: "msg-proof-em".into(),
-                channel_id: "ch-general".into(),
-                author: DiscordUser {
-                    id: "200001".into(),
-                    username: "voicemaster".into(),
-                    global_name: Some("VoiceMaster".into()),
-                    bot: true,
-                    ..Default::default()
-                },
-                content: "Room controls ready <:VMCog:9901>".into(),
-                timestamp: "2026-04-02T16:10:00Z".into(),
-                embeds: vec![DiscordEmbed {
-                    title: Some(":VMCog: Voice Channel Controls".into()),
-                    description: Some("Manage presets with <:VMCog:9901> below.".into()),
-                    color: Some(0x5865F2),
-                    fields: vec![exo_rpc::DiscordEmbedField {
-                        name: ":VMCog: Status".into(),
-                        value: "Unlocked <:VMCog:9901>".into(),
-                        inline: true,
-                    }],
-                    footer: Some(exo_rpc::DiscordEmbedFooter {
-                        text: Some(":VMCog: Exo Demo".into()),
-                        icon_url: None,
-                        proxy_icon_url: None,
-                    }),
-                    ..Default::default()
-                }],
-                components: vec![DiscordAppComponent {
-                    kind: 1,
-                    components: vec![
-                        DiscordAppComponent {
-                            kind: 2,
-                            style: Some(2),
-                            custom_id: Some("load-1".into()),
-                            label: Some("Load Settings".into()),
-                            emoji: Some(DiscordReactionEmoji {
-                                id: Some("9902".into()),
-                                name: Some("vmpLoadWhite".into()),
-                                animated: false,
-                            }),
-                            ..Default::default()
-                        },
-                        DiscordAppComponent {
-                            kind: 2,
-                            style: Some(1),
-                            custom_id: Some("save-1".into()),
-                            label: Some("Save Preset".into()),
-                            emoji: Some(DiscordReactionEmoji {
-                                id: Some("9901".into()),
-                                name: Some("VMCog".into()),
-                                animated: false,
-                            }),
-                            ..Default::default()
-                        },
-                    ],
-                    ..Default::default()
-                }],
-                reactions: vec![
-                    DiscordReaction {
-                        emoji: DiscordReactionEmoji {
-                            id: Some("9903".into()),
-                            name: Some("starSpin".into()),
-                            animated: false,
-                        },
-                        count: 4,
-                        me: true,
-                        ..Default::default()
-                    },
-                    DiscordReaction {
-                        emoji: DiscordReactionEmoji {
-                            id: None,
-                            name: Some("fallbackChip".into()),
-                            animated: false,
-                        },
-                        count: 1,
-                        me: false,
-                        ..Default::default()
-                    },
-                ],
-                ..Default::default()
-            };
-            s_em.discord
-                .chat
-                .messages_by_channel
-                .insert("ch-general".into(), vec![em_msg]);
-            render_shot(s_em, w, h, &format!("custom-emoji-embed-btn-rx-{tag}.png"));
-
-            let mut s_shop = make_base(wf, hf);
-            s_shop.switch_room(Room::Discord);
-            s_shop.discord.shop_open = true;
-            s_shop.discord.admin.shop_tab = ShopTab::Featured;
-            let dec_url = "https://cdn.discordapp.com/avatar-decoration-presets/a_bdec.png?size=240&passthrough=false";
-            let dec_url_2 = "https://cdn.discordapp.com/avatar-decoration-presets/a_bdec.png?size=160&passthrough=false";
-            let plate_url =
-                "https://cdn.discordapp.com/assets/collectibles/nameplates/3001/static.png";
-            let plate_url_2 =
-                "https://cdn.discordapp.com/assets/collectibles/nameplates/3001/asset.png";
-            let eff_url = "https://cdn.discordapp.com/assets/profile_effects/2001.png";
-            write_gradient_png(dec_url, 240, 240, [130, 100, 255], [70, 200, 255]);
-            write_gradient_png(dec_url_2, 160, 160, [130, 100, 255], [70, 200, 255]);
-            write_gradient_png(plate_url, 320, 80, [48, 168, 240], [92, 226, 210]);
-            write_gradient_png(plate_url_2, 320, 80, [48, 168, 240], [92, 226, 210]);
-            write_gradient_png(eff_url, 240, 320, [96, 132, 255], [220, 120, 255]);
-            let lone_bundle = DiscordShopProduct {
-                sku_id: "prod-proof-bundle".into(),
-                name: "Celestial Complete Bundle".into(),
-                summary: Some("Decoration, Nameplate, and Profile Effect set.".into()),
-                kind: 1000,
-                bundled_products: vec![
-                    DiscordShopProduct {
-                        sku_id: "b-dec".into(),
-                        name: "Aurora Ring".into(),
-                        kind: 0,
-                        items: vec![DiscordShopItem {
-                            kind: 0,
-                            sku_id: "b-dec-i".into(),
-                            asset: Some("a_bdec".into()),
-                            ..Default::default()
-                        }],
-                        ..Default::default()
-                    },
-                    DiscordShopProduct {
-                        sku_id: "b-plate".into(),
-                        name: "Ocean Horizon".into(),
-                        kind: 2,
-                        items: vec![DiscordShopItem {
-                            kind: 2,
-                            sku_id: "b-plate-i".into(),
-                            asset: Some("nameplates/3001/".into()),
-                            palette: Some("sky".into()),
-                            ..Default::default()
-                        }],
-                        ..Default::default()
-                    },
-                    DiscordShopProduct {
-                        sku_id: "b-eff".into(),
-                        name: "Starlight Veil".into(),
-                        kind: 1,
-                        items: vec![DiscordShopItem {
-                            kind: 1,
-                            sku_id: "b-eff-i".into(),
-                            reduced_motion_src: Some(eff_url.into()),
-                            ..Default::default()
-                        }],
-                        styles: Some(DiscordShopStyles {
-                            background_colors: vec![0x1c1a38, 0x2a183b],
-                        }),
-                        ..Default::default()
-                    },
-                ],
-                ..Default::default()
-            };
-            s_shop.discord.admin.shop_catalog = Some(DiscordShopCatalog {
-                categories: vec![DiscordShopCategory {
-                    name: "Featured Bundles".into(),
-                    products: vec![lone_bundle],
-                    ..Default::default()
-                }],
-            });
-            render_shot(s_shop, w, h, &format!("shop-bundle-row-{tag}.png"));
-
-            let mut s_badge_in = make_base(wf, hf);
-            s_badge_in.switch_room(Room::Library);
-            render_shot(s_badge_in, w, h, &format!("tab-badge-inactive-{tag}.png"));
-
-            let mut s_badge_act = make_base(wf, hf);
-            s_badge_act.switch_room(Room::Discord);
-            render_shot(s_badge_act, w, h, &format!("tab-badge-active-{tag}.png"));
-        }
-
-        let _ = std::fs::remove_dir_all(&cache_dir);
-    }
-
-    #[test]
-    #[ignore]
     fn render_discord_compact_proof() {
         std::thread::Builder::new()
             .name("discord-compact-proof".into())
@@ -8778,7 +8373,7 @@ mod tests {
 
     #[test]
     fn channel_animated_embeds_use_shared_20fps_clock_zero_commits_and_stop_when_inactive() {
-        use crate::discord_admin::ShopAnimSlot;
+        use crate::discord_admin::ImageAnimSlot;
         use exo_rpc::{
             DiscordChannel, DiscordChannels, DiscordEmbed, DiscordEmbedMedia, DiscordGuild,
             DiscordMessage, DiscordUser,
@@ -8884,7 +8479,7 @@ mod tests {
                 "all 3 animated embeds must decode via ChatAnimClip"
             );
             for (k, slot) in clips.iter() {
-                let ShopAnimSlot::Ready(clip) = slot else {
+                let ImageAnimSlot::Ready(clip) = slot else {
                     panic!("expected ready clip for {k}");
                 };
                 assert!(

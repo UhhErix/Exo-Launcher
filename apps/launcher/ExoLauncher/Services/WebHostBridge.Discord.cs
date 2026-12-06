@@ -834,12 +834,6 @@ public sealed partial class WebHostBridge
                 return await DiscordInviteAsync(session, info, ct).ConfigureAwait(false);
             case "gift" when GiftCode(ReadString(p, hasParams, "code")) is { } giftCode:
                 return await DiscordGiftAsync(session, giftCode, ct).ConfigureAwait(false);
-            case "redeemGift" when GiftCode(ReadString(p, hasParams, "code")) is { } redeemCode:
-                {
-                    var giftChannel = ReadString(p, hasParams, "channelId");
-                    reply = await session.Rest.RedeemGiftAsync(redeemCode, giftChannel is { Length: > 0 } gc ? gc : null, ct).ConfigureAwait(false);
-                    return new { ok = reply.Error is null, message = reply.Error };
-                }
             // A server tag's card: the server's public profile, which Discord shows for any server, joined or not.
             case "profile" when ReadString(p, hasParams, "guildId") is { } profiled:
                 reply = await session.Rest.GuildProfileAsync(DiscordRest.Id(profiled), ct).ConfigureAwait(false);

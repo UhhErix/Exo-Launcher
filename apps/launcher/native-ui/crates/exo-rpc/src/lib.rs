@@ -66,22 +66,19 @@ pub use discord_types::{
     DiscordMemberItem, DiscordMemberList, DiscordMemberRow, DiscordMemberRowInner,
     DiscordMemberSearch, DiscordMessage, DiscordMessageEvent, DiscordMessageMember,
     DiscordMessageRef, DiscordMessagesReply, DiscordMicHeard, DiscordMicLevel,
-    DiscordMicMonitorReply, DiscordModeration, DiscordMyVoiceReply, DiscordPaymentChoice,
-    DiscordPinsReply, DiscordPrep, DiscordPresenceEvent, DiscordRailItem, DiscordReaction,
-    DiscordReactionEmoji, DiscordReactionEvent, DiscordReportButton, DiscordReportElement,
-    DiscordReportMenu, DiscordReportNode, DiscordReportReply, DiscordResource, DiscordRich,
-    DiscordRole, DiscordRoleBrief, DiscordRoleIcon, DiscordSearchReply, DiscordSearchResult,
-    DiscordSendReply, DiscordServerReply, DiscordServerTagOption, DiscordSession,
-    DiscordShopCatalog, DiscordShopCategory, DiscordShopCountryPrices, DiscordShopEffectLayer,
-    DiscordShopEffectPos, DiscordShopEffectSrc, DiscordShopItem, DiscordShopPrice,
-    DiscordShopPriceEntry, DiscordShopProduct, DiscordShopReply, DiscordShopStyles,
-    DiscordShopTierPrices, DiscordSignInStep, DiscordSoundItem, DiscordSoundboardReply,
-    DiscordStateEvent, DiscordStatus, DiscordThread, DiscordThreadMetadata, DiscordThreadOwner,
-    DiscordThreadSummary, DiscordThreadsReply, DiscordTtsEvent, DiscordTypingEvent,
-    DiscordUnreadChannel, DiscordUnreadEvent, DiscordUnreadsReply, DiscordUploadReply, DiscordUser,
-    DiscordUserSettingsReply, DiscordVideoEvent, DiscordVideoFrame, DiscordVideoFrameMeta,
-    DiscordVoice, DiscordVoiceChannelSummary, DiscordVoiceMember, DiscordVoiceReply,
-    DiscordVoiceStages, GoLiveSource,
+    DiscordMicMonitorReply, DiscordModeration, DiscordMyVoiceReply, DiscordPinsReply, DiscordPrep,
+    DiscordPresenceEvent, DiscordRailItem, DiscordReaction, DiscordReactionEmoji,
+    DiscordReactionEvent, DiscordReportButton, DiscordReportElement, DiscordReportMenu,
+    DiscordReportNode, DiscordReportReply, DiscordResource, DiscordRich, DiscordRole,
+    DiscordRoleBrief, DiscordRoleIcon, DiscordSearchReply, DiscordSearchResult, DiscordSendReply,
+    DiscordServerReply, DiscordServerTagOption, DiscordSession, DiscordSignInStep,
+    DiscordSoundItem, DiscordSoundboardReply, DiscordStateEvent, DiscordStatus, DiscordThread,
+    DiscordThreadMetadata, DiscordThreadOwner, DiscordThreadSummary, DiscordThreadsReply,
+    DiscordTtsEvent, DiscordTypingEvent, DiscordUnreadChannel, DiscordUnreadEvent,
+    DiscordUnreadsReply, DiscordUploadReply, DiscordUser, DiscordUserSettingsReply,
+    DiscordVideoEvent, DiscordVideoFrame, DiscordVideoFrameMeta, DiscordVoice,
+    DiscordVoiceChannelSummary, DiscordVoiceMember, DiscordVoiceReply, DiscordVoiceStages,
+    GoLiveSource,
 };
 pub use events::{
     AchievementUnlockedEvent, AppUpdateStateEvent, AutopilotReportEvent, CaptureReelEvent,
@@ -304,7 +301,6 @@ pub const METHOD_DISCORD_SEARCH: &str = "discord.search";
 pub const METHOD_DISCORD_SEND: &str = "discord.send";
 pub const METHOD_DISCORD_SERVER: &str = "discord.server";
 pub const METHOD_DISCORD_SET_STATUS: &str = "discord.setStatus";
-pub const METHOD_DISCORD_SHOP: &str = "discord.shop";
 pub const METHOD_DISCORD_SIGN_IN: &str = "discord.signIn";
 pub const METHOD_DISCORD_SIGN_OUT: &str = "discord.signOut";
 pub const METHOD_DISCORD_SOUND: &str = "discord.sound";
@@ -572,7 +568,6 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_DISCORD_SEND,
     METHOD_DISCORD_SERVER,
     METHOD_DISCORD_SET_STATUS,
-    METHOD_DISCORD_SHOP,
     METHOD_DISCORD_SIGN_IN,
     METHOD_DISCORD_SIGN_OUT,
     METHOD_DISCORD_SOUND,

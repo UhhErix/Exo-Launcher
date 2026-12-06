@@ -1,6 +1,7 @@
 # Changelog
 
 ## 4.2.0 — December 1, 2026
+- **Exo never sells anything.** The Discord Shop is gone, with its product cards, try-on and animated previews, its checkout, the card form and gift claims; the window is lighter and nothing in it can spend. _Checked in code only._
 - **Mouse profiles follow the game again.** A linked mouse profile switches on when that game starts and back to Desktop when it closes, including while Devices is closed and when the game was already running. _Checked in code only._
 - **Exo is Stage.** Library, Store, Discord, Music, Devices, PC and Settings share one quiet look on Void, with Exo's own icons and Katagami. _Checked in code only._
 - **The version reads 4.2.** Settings › About, What's New, Setup and Windows' Installed apps show 4.2, not a 0.x beta label. _Checked in code only._

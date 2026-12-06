@@ -178,17 +178,13 @@ public sealed class FormalInvariantsTests
 
     [Theory]
     [InlineData("https://app.exo-launcher.local//mouse/index.html")]
-    [InlineData("https://app.exo-launcher.local//pay/checkout.html")]
     [InlineData("https://app.exo-launcher.local/%2fmouse/index.html")]
-    [InlineData("https://app.exo-launcher.local/%2fpay/index.html")]
     [InlineData("https://app.exo-launcher.local/%252fmouse/index.html")]
     [InlineData("https://app.exo-launcher.local/a/%2e%2e/mouse/index.html")]
     [InlineData("https://app.exo-launcher.local/mouse")]
-    [InlineData("https://app.exo-launcher.local/pay")]
     public void FixedCX10_WebViewTrustPolicy_IsTrustedBridgeSourceRejectsNormalizedMouseAndPayPrefixes(string bypassUri)
     {
         Assert.False(WebViewTrustPolicy.IsTrustedBridgeSource("https://app.exo-launcher.local/mouse/index.html"));
-        Assert.False(WebViewTrustPolicy.IsTrustedBridgeSource("https://app.exo-launcher.local/pay/index.html"));
         Assert.False(WebViewTrustPolicy.IsTrustedBridgeSource(bypassUri));
         Assert.True(WebViewTrustPolicy.IsTrustedBridgeSource("https://app.exo-launcher.local/index.html"));
         Assert.True(WebViewTrustPolicy.IsTrustedBridgeSource("https://app.exo-launcher.local/mousepad/index.html"));
