@@ -63,10 +63,7 @@ internal static partial class ExoBridgeProtocol
         method == "capture.saveImage" ? MaxImageRequestCharacters
             : method == "discord.camera" ? MaxVideoFrameCharacters // a camera keyframe, base64
             : method == "library.folderArt" ? MaxFolderArtCharacters + 4096
-            : method is "notes.save" or "notes.saveAs" ? MaxNoteCharacters
             : MaxRequestCharacters;
-
-    internal const int MaxNoteCharacters = 20_480;
 
     internal const int MaxVideoFrameCharacters = 8 * 1024 * 1024;
 

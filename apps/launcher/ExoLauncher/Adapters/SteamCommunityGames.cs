@@ -104,26 +104,14 @@ internal static class SteamCommunityGames
         return authoritative ? new OwnedGamesResult(true, ids, minutes, names) : OwnedGamesResult.Unavailable;
     }
 
-    /// <summary>
-    /// The library with Exo's Steam sign-in; without one, with the Steam website sign-in's token (when it is held:
-    /// a missing one is fetched behind this scan, never waited for). A website token Steam no longer answers is dropped.
-    /// </summary>
+    /// <summary>The library with Exo's Steam sign-in; nothing without one.</summary>
     private static async Task<(OwnedGamesResult? Owned, SteamFamilyLibrary.Shares? Family)> SignedInLibraryAsync(string steamId64, CancellationToken ct)
     {
         if (!ulong.TryParse(steamId64, System.Globalization.NumberStyles.None, CultureInfo.InvariantCulture, out var steamId)) return (null, null);
-        var via = "Exo's Steam sign-in";
         try
         {
             if (await SteamSignInRuntime.Service.LibraryAsync(steamId, ct).ConfigureAwait(false) is { } library) return library;
-            if (SteamWebsiteToken.For(steamId) is not { } token) return (null, null);
-            via = "the Steam website sign-in";
-            var web = await SteamSignInService.LibraryWithTokenAsync(SteamSignInRuntime.Api, token, steamId, ct).ConfigureAwait(false);
-            if (web.Family is null && !web.Owned.Authoritative)
-            {
-                AppLog.Info("Steam website sign-in: Steam did not answer with its token; it is read again.");
-                SteamWebsiteToken.Forget();
-            }
-            return web;
+            return (null, null);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -131,7 +119,7 @@ internal static class SteamCommunityGames
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or InvalidOperationException or SteamAuthException or FormatException)
         {
-            AppLog.Debug($"Steam library with {via} unavailable: " + ex.GetType().Name);
+            AppLog.Debug("Steam library with Exo's Steam sign-in unavailable: " + ex.GetType().Name);
             return (null, null);
         }
     }

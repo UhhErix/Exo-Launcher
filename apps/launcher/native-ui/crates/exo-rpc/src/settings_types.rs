@@ -256,7 +256,6 @@ pub struct SteamSignInStep {
     pub interval_seconds: Option<u64>,
 }
 
-pub type StoreGiftsReply = crate::types::StoreGifts;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]

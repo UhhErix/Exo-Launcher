@@ -191,9 +191,7 @@ internal static class UiCallbackScanner
     /// <summary>Raw callbacks that are deliberately not wrapped, with the reason. Paths are relative to ExoLauncher/.</summary>
     internal static readonly (string File, string Event, string Reason)[] Allowlist =
     [
-        ("Services/StoreGifts.cs", "NavigationCompleted", "method group, so the -= in finally still matches; Completed's body is wrapped where it is declared"),
         ("Helpers/HiddenWebView.cs", "NewWindowRequested", "stored handler, so the -= in Dispose matches; body is wrapped in UiGuard.Run where it is assigned"),
-        ("Services/StoreGifts.cs", "WebResourceRequested", "stored handler, so the -= in Dispose matches; body is wrapped in UiGuard.Run where it is assigned"),
     ];
 
     /// <summary>Returns one message per raw callback that is not wrapped and not allowlisted.</summary>
