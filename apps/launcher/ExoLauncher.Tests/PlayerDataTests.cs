@@ -112,7 +112,6 @@ public sealed class PlayerDataTests : IDisposable
         var found = FilesInExo();
 
         Assert.Contains(("frame-gen/games.json", "DlssSwapService"), found);  // two literals in one Path.Combine
-        Assert.Contains(("controllers/games.json", "ControllerLab"), found);
         Assert.Contains(("riot-id.txt", "RiotIdStore"), found);               // a constant
         Assert.DoesNotContain(found, pair => pair.Place == nameof(PlayerData)); // the registry's own list is not read
     }
@@ -150,8 +149,6 @@ public sealed class PlayerDataTests : IDisposable
     [Theory]
     [InlineData("game-settings/kept.json", "game-settings/*.json")]
     [InlineData("game-settings/cs2.original.cfg", "game-settings/*")]
-    [InlineData("controllers/games.json", "controllers/games.json")]
-    [InlineData("controllers/054c_0ce6.json", "controllers/*.json")]
     [InlineData("startup-removed/task-0f.xml", "startup-removed/*")]
     [InlineData("startup-removed/20261110/Discord.lnk", "startup-removed/*/*")]
     [InlineData("covers/folder-art-f1-0123456789abcdef.jpg", "covers/folder-art-*")]
@@ -231,12 +228,7 @@ public sealed class PlayerDataTests : IDisposable
         ["installed-games.json"] = Utf8("""{"games":[{"id":"local:abc","title":"Celeste","path":"C:\\Users\\Player One\\Games\\Celeste\\Celeste.exe"}]}"""),
         ["store/wishlist-v2.json"] = Utf8("""[{"appId":"620","name":"Portal 2","addedAt":"2026-11-01T00:00:00+00:00"}]"""),
         ["web-client-preferences.json"] = Utf8("""{"musicService":"youtube","microphone":"allow"}"""),
-        ["mouse/profiles.json"] = Utf8("""{"m1":[{"id":"p1","name":"Desktop","steps":[]}]}"""),
-        ["mouse/presets.json"] = Utf8("""{"hits-presets":[{"name":"Fast"}]}"""),
-        ["controllers/games.json"] = Utf8("""[{"game":"steam:1","layout":"xbox"}]"""),
-        ["controllers/054c_0ce6.json"] = Utf8("""{"original":{"deadzone":4}}"""),
         ["keyboard-backups/wooting-1340-20261110-120000.json"] = Utf8("""{"schemaVersion":1,"model":"Wooting 60HE v2","productId":4928,"activeProfile":0,"profiles":[]}"""),
-        ["exo-eq.json"] = Utf8("""{"version":1,"on":true}"""),
         ["frame-gen/games.json"] = Utf8("""{"steam:1":{"on":true,"wrote":["C:\\Users\\Player One\\Games\\x\\dlssg.dll"]}}"""),
         ["keep.json"] = Utf8("""{"version":1,"games":{"cs2":{"entries":{"fps_max":{"target":"fps_max","intended":"0"}}}}}"""),
         ["session-recorder.json"] = Utf8("""{"version":1,"sessions":[{"game":"steam:1","version":"none","seconds":600,"frames":60000,"histogram":[0]}]}"""),
@@ -414,15 +406,6 @@ public sealed class PlayerDataTests : IDisposable
     [InlineData("Exit", true, true, 599, false)]
     public void Todays_backup_is_written_when_the_table_says(string moment, bool todayWritten, bool gameRunning, int secondsSince, bool due) =>
         Assert.Equal(due, LauncherBackup.Due(Enum.Parse<LauncherBackup.Moment>(moment), todayWritten, gameRunning, TimeSpan.FromSeconds(secondsSince)));
-
-    [Fact]
-    public void Exo_eq_goes_into_the_backup()
-    {
-        Put(Data, "settings.json", Utf8("{}"));
-        Put(Data, "exo-eq.json", Utf8("""{"version":1,"on":true}"""));
-
-        Assert.Single(LauncherBackup.Gather(Data, PcA), e => e.Name == "exo-eq.json");
-    }
 
     [Fact]
     public void A_file_past_its_limit_stays_out_and_the_rest_is_still_backed_up()

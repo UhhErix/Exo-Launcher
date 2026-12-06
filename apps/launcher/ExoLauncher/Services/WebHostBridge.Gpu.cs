@@ -55,7 +55,6 @@ public sealed partial class WebHostBridge
     {
         if (_gpuHardwareChangedHandler is not null) return;
         _gpuHardwareChangedHandler = InvalidateGpuAndDisplayCaches;
-        Peripherals.Watch(_gpuHardwareChangedHandler);
     }
 
     private void DetachGpuAndDisplayCaches()
@@ -63,8 +62,7 @@ public sealed partial class WebHostBridge
         DriverInstallSignal.Changed -= OnGpuCacheDriverSignal;
         NvidiaDriverService.Changed -= OnGpuCacheDriverProgress;
         GpuDriverUpdate.Changed -= OnGpuCacheDriverProgress;
-        if (Interlocked.Exchange(ref _gpuHardwareChangedHandler, null) is { } handler)
-            Peripherals.Unwatch(handler);
+        Interlocked.Exchange(ref _gpuHardwareChangedHandler, null);
         InvalidateGpuAndDisplayCaches();
     }
 

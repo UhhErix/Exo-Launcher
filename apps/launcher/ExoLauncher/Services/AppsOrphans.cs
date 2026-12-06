@@ -45,7 +45,7 @@ internal sealed class AppsOrphans(AppServices services)
         foreach (var game in installed)
             foreach (var id in DependencyService.RuntimesFor(game)) runtimes.TryAdd(id, game.Title);
         var needs = new AppsKeep.Needs(installed.GroupBy(game => game.Store).ToDictionary(group => group.Key, group => group.Count()), runtimes,
-            ExoEq.Current.Outputs.Values.Any(output => output.Headphone is not null || output.Sound != ExoEqSounds.Flat));
+            false);
         _keepNeeds = (DateTime.UtcNow, needs);
         return needs;
     }

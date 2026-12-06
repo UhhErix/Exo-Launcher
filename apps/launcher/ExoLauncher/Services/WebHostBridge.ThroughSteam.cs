@@ -140,9 +140,7 @@ public sealed partial class WebHostBridge
         if (_services.Settings.Current.PlayStationPadSeen) return true;
         var saved = Path.Combine(PathHelper.AppDataDir, "controllers");
         // Each DualSense's or Edge's own file there (games.json is every controller's per-game profiles).
-        var here = (Directory.Exists(saved) && Directory.EnumerateFiles(saved, "*.json").Any(f => !Path.GetFileName(f).Equals("games.json", StringComparison.OrdinalIgnoreCase)))
-            || Peripherals.List(() => _services.Launcher.AnyGameRunning || MainWindow.RunningLibraryGames().Count > 0)
-                .Any(card => card.Kind == "controller" && card.VendorId == SonyVendor);
+        var here = Directory.Exists(saved) && Directory.EnumerateFiles(saved, "*.json").Any(f => !Path.GetFileName(f).Equals("games.json", StringComparison.OrdinalIgnoreCase));
         if (here) _services.Settings.UpdateProfile(s => s.PlayStationPadSeen = true);
         return here;
     }

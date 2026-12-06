@@ -635,38 +635,7 @@ internal static class FpsCounter
             }
             return _last = new(gpu.Use, gpu.Temperature, items.Contains(FpsItems.CpuUse) ? CpuUse() : null,
                 gpu.MemoryBytes / (double)(1L << 30), items.Contains(FpsItems.Ram) ? RamGb() : null,
-                items.Contains(FpsItems.Battery) ? LowestBattery() : null);
-        }
-
-        private const long BatteryEveryMs = 60_000;
-        private long _batteryNext;
-        private volatile Box? _battery;
-        private int _batteryReading;
-
-        private sealed record Box((string Kind, int Percent)? Value);
-
-        /// <summary>
-        /// The wireless device lowest on battery, from the last read; read again on the pool once a minute (the device tree is
-        /// too slow for the overlay's thread). Nothing on the first look.
-        /// </summary>
-        private (string Kind, int Percent)? LowestBattery()
-        {
-            var now = Environment.TickCount64;
-            if (now >= _batteryNext && Interlocked.Exchange(ref _batteryReading, 1) == 0)
-            {
-                _batteryNext = now + BatteryEveryMs;
-                _ = Task.Run(() =>
-                {
-                    try
-                    {
-                        var low = Peripherals.List(() => true).Where(card => card.Battery is >= 0 and <= 1).MinBy(card => card.Battery);
-                        _battery = new(low is null ? null : (FpsItems.BatteryKind(low.Kind), (int)Math.Round(low.Battery!.Value * 100)));
-                    }
-                    catch (Exception ex) { AppLog.Debug("FPS counter battery: " + ex.Message); }
-                    finally { Volatile.Write(ref _batteryReading, 0); }
-                });
-            }
-            return _battery?.Value;
+                null);
         }
 
         /// <summary>Of all processors since the last look; nothing on the first.</summary>

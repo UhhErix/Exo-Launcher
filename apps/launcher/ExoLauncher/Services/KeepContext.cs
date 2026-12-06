@@ -39,7 +39,6 @@ internal static class KeepContext
         var screens = 0;
         try { driver = NvidiaDriverService.Installed(); } catch (Exception ex) when (Soft(ex)) { }
         try { screens = WindowsHdr.All().Count; } catch (Exception ex) when (Soft(ex)) { }
-        try { audio = Peripherals.DefaultEndpoints().FirstOrDefault(endpoint => !endpoint.Capture)?.Name; } catch (Exception ex) when (Soft(ex)) { }
         return new(driver, Environment.OSVersion.Version.Build, screens, audio);
     }
 

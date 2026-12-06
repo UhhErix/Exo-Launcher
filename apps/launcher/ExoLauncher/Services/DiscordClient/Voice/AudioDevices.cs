@@ -3,7 +3,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using ExoLauncher.Helpers;
-using ExoLauncher.Services.Hid;
 using static ExoLauncher.Helpers.CoreAudioInterop;
 
 namespace ExoLauncher.Services.DiscordClient.Voice;
@@ -101,7 +100,7 @@ internal static partial class AudioDevices
             ushort? vendor = null, product = null;
             if (CM_Locate_DevNode(out var node, @"SWD\MMDEVAPI\" + id, 0) == 0)
                 // The audio device, then its parent: a USB audio function's composite device, or a vendor driver's USB device.
-                for (var level = 0; level < 2 && HidInterop.CM_Get_Parent(out node, node, 0) == 0 && DevNodeString(node, InstanceId) is { } instance; level++)
+                for (var level = 0; level < 2 && CM_Get_Parent(out node, node, 0) == 0 && DevNodeString(node, InstanceId) is { } instance; level++)
                 {
                     var enumeratorName = instance.Split('\\')[0].ToUpperInvariant();
                     if (level == 0)
@@ -221,6 +220,9 @@ internal static partial class AudioDevices
 
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, EntryPoint = "CM_Locate_DevNodeW")]
     private static extern int CM_Locate_DevNode(out uint node, string instanceId, int flags);
+
+    [DllImport("cfgmgr32.dll")]
+    private static extern int CM_Get_Parent(out uint parent, uint devInst, int flags);
 
     [DllImport("cfgmgr32.dll", EntryPoint = "CM_Get_DevNode_PropertyW")]
     private static extern int CM_Get_DevNode_Property(uint node, ref PropertyKey key, out uint type, byte[] buffer, ref int size, int flags);

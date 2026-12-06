@@ -198,7 +198,7 @@ internal static partial class PcAbout
             model ?? HostName(), specs.Cpu, ParseCores(raw), Environment.ProcessorCount,
             specs.Gpu, specs.VramGb, SystemSpecs.Direct3D12(0xc200) ? "12 Ultimate" : specs.DirectX == 12 ? "12" : "11", ResizableBar(PcHealth.MainGpu()),
             memory?.Gb ?? (specs.RamGb > 0 ? specs.RamGb : null), memory?.Type, memory?.Speed, memory?.Rated, memory?.Used, memory?.Slots,
-            Named(firmware.Maker, firmware.Product), firmware.Version, firmware.Date, WindowsName(windows.Product, windows.Build), windows.Version, windows.FullBuild, secureBoot, Tpm(), ControllerLab.MemoryIntegrityOn());
+            Named(firmware.Maker, firmware.Product), firmware.Version, firmware.Date, WindowsName(windows.Product, windows.Build), windows.Version, windows.FullBuild, secureBoot, Tpm(), false);
     }
 
     private static Firmware ReadFirmware()

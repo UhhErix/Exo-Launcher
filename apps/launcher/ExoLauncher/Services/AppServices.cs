@@ -31,8 +31,6 @@ public sealed class AppServices
     private readonly Lazy<HeadlessMusicService> _headlessMusic;
     internal MusicEngineService MusicEngine => _musicEngine.Value;
     private readonly Lazy<MusicEngineService> _musicEngine;
-    internal MousePanelService MousePanel => _mousePanel.Value;
-    private readonly Lazy<MousePanelService> _mousePanel;
 
     /// <summary>The Shaders page's Prepare, for Unreal games.</summary>
     internal ShaderPrepare ShaderPrepare => _shaderPrepare.Value;
@@ -48,9 +46,6 @@ public sealed class AppServices
     internal GameCompressor Compressor => _compressor.Value;
     private readonly Lazy<GameCompressor> _compressor;
     private readonly Lazy<StoreService> _store = new(() => new StoreService(RunningVersion));
-    /// <summary>HID devices for the Devices room's mouse module.</summary>
-    internal Hid.HidService Hid => _hid.Value;
-    private readonly Lazy<Hid.HidService> _hid = new(() => new Hid.HidService());
 
     private readonly Lazy<IReadOnlyList<IStoreAdapter>> _adapters;
     private readonly Lazy<LibraryService> _library;
@@ -68,7 +63,6 @@ public sealed class AppServices
         _headlessCapture = new Lazy<HeadlessCaptureService>(() => new HeadlessCaptureService(this));
         _headlessMusic = new Lazy<HeadlessMusicService>(() => new HeadlessMusicService());
         _musicEngine = new Lazy<MusicEngineService>(() => new MusicEngineService());
-        _mousePanel = new Lazy<MousePanelService>(() => new MousePanelService(this));
         _shaderPrepare = new Lazy<ShaderPrepare>(() => new ShaderPrepare(() => Launcher));
         _downloads = new Lazy<DownloadPolicy>(() => new DownloadPolicy(this));
         _compressor = new Lazy<GameCompressor>(() => new GameCompressor(this));
@@ -210,17 +204,6 @@ public sealed class AppServices
             });
         // The day's play is in today's backup once the last game running closes, not only at the next day's start.
         Launcher.GameSessionCompleted += ended => _ = Task.Run(() => BackUpToday(LauncherBackup.Moment.GameClosed));
-        // Exo EQ: the move from Lucid once (it needs the library, for Lucid's per-game EQ), then exo.txt as it should be now.
-        _ = Task.Run(async () =>
-        {
-            LucidRetire.Hosted = () => Settings.Current.StartLucidWithExo;
-            LucidRetire.Games = () => [.. Library.PeekCachedLibrary().Where(game => game.Installed).Select(game => (game.Id, game.Title))];
-            try { if (!ExoEq.Current.LucidImported) await Library.GetLibraryAsync().ConfigureAwait(false); }
-            catch (Exception ex) { AppLog.Warn("Exo EQ: the library wasn't read for Lucid's games: " + ex.GetType().Name); }
-            ExoEq.Start();
-            if (Settings.Current.StartLucidWithExo) Settings.UpdateProfile(s => s.StartLucidWithExo = false);
-            await LucidRetire.ResolveAsync().ConfigureAwait(false);
-        });
         Store.Start();
         Downloads.Start();
         (_junk = new JunkAutoClean(this)).Start();
@@ -355,8 +338,6 @@ public sealed class AppServices
         GpuManualTuningService.Shared.Dispose();
         Updater.Exiting();
         PlaytimeService.FlushActiveSessions();
-        // Compare held as Exo closes: the EQ comes back, as it would when let go.
-        if (ExoEq.Comparing) ExoEq.Compare(false);
         // At exit, with the sessions just flushed: today's backup holds the whole run, inside the 8 s the installer allows.
         var budget = System.Diagnostics.Stopwatch.StartNew();
         var backup = Task.Run(() => BackUpToday(LauncherBackup.Moment.Exit));
@@ -367,12 +348,10 @@ public sealed class AppServices
         StartupGuard.Shared?.Dispose();
         Shaders.Dispose();
         if (_store.IsValueCreated) _store.Value.Dispose();
-        if (_hid.IsValueCreated) _hid.Value.Dispose();
         if (_hdrHost.IsValueCreated) _hdrHost.Value.Stop();
         if (_shadersHost.IsValueCreated) _shadersHost.Value.Dispose();
         if (_headlessCapture.IsValueCreated) _headlessCapture.Value.Dispose();
         if (_musicEngine.IsValueCreated) _musicEngine.Value.Close();
-        if (_mousePanel.IsValueCreated) _mousePanel.Value.Close();
         if (_downloads.IsValueCreated) _downloads.Value.Dispose();
         _junk?.Dispose();
         if (_compressor.IsValueCreated) _compressor.Value.Dispose();
@@ -413,14 +392,6 @@ public sealed class AppServices
         catch (Exception ex) { completedCleanly = false; AppLog.Warn("Frame cap / G-SYNC settings cleanup failed: " + ex.GetType().Name); }
         try { LegacyProfileDataCleanup.Run(); }
         catch (Exception ex) { completedCleanly = false; AppLog.Debug("Legacy data cleanup failed: " + ex.GetType().Name); }
-        try
-        {
-            MouseBridgeRetirement.Run(Settings);
-            var afterBridge = Settings.Shared;
-            if (afterBridge.MouseBridge is not null || afterBridge.MouseBridgeAppAutostart is not null || afterBridge.MouseBridgeAppPath is not null)
-                completedCleanly = false;
-        }
-        catch (Exception ex) { completedCleanly = false; AppLog.Warn("OpenMouse bridge retirement failed: " + ex.GetType().Name); }
         try
         {
             await ExoScheduledTaskCleanup.RemoveLeftoversAsync(ct).ConfigureAwait(false);

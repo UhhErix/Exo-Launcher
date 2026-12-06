@@ -128,8 +128,6 @@ internal static class ExoUninstall
         // Exo offered for text files (Notes): out of Open with and Default apps again.
         NoteTextFiles.Withdraw();
         ExoComponents.RemoveAll();
-        // Exo EQ's file and its Include line leave Equalizer APO's config; the player's own lines stay.
-        ExoEq.Remove();
         UnrealShaderIni.RestoreAll();
         var app = AppContext.BaseDirectory.TrimEnd('\\');
         var scan = new LeftoverScan(LeftoverScan.ThisPc());

@@ -242,8 +242,7 @@ internal static partial class GameSettings
     {
         try
         {
-            if (Peripherals.DefaultEndpoints().Any(endpoint => !endpoint.Capture && endpoint.FormFactor is 3 or 5)) return true;
-            return ExoEq.Current.Outputs.Values.Any(output => output.Headphone is not null);
+            return false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException)
         {

@@ -20,9 +20,9 @@ public sealed partial class WebHostBridge
         else if (action == "restart")
             message = BiosPrep.RestartIntoBios();
         else if (action == "windows")
-            message = AnyGame() ? "Close the game first." : BiosPrep.RestartWindows();
+            message = _services.Launcher.AnyGameRunning ? "Close the game first." : BiosPrep.RestartWindows();
         else if (action is "bios" or "recovery")
-            message = AnyGame() ? "Close the game first." : BiosPrep.RestartInto(action == "bios");
+            message = _services.Launcher.AnyGameRunning ? "Close the game first." : BiosPrep.RestartInto(action == "bios");
         else if (action is not null) message = "Exo doesn't know that change.";
         var now = BiosPrep.Current();
         return new

@@ -152,13 +152,6 @@ public sealed class BridgeToPageTests
             Assert.Equal(line, WebHostBridge.Safe(line));
     }
 
-    [Fact]
-    public void ASilentDeviceSaysSoInTime()
-    {
-        Assert.Equal("The device did not answer in time.", WebHostBridge.DeviceFailureMessage(new TimeoutException(@"Timed out reading \\?\hid#vid_1234")));
-        Assert.Equal("The device did not answer.", WebHostBridge.DeviceFailureMessage(new IOException(@"\\?\hid#vid_1234 failed")));
-    }
-
     [Theory]
     [InlineData("Sale details at https://store.steampowered.com/app/620/ today", "Sale details at https://store.steampowered.com/app/620/ today")]
     [InlineData("See http://example.com/Users/a/b", "See http://example.com/Users/a/b")]

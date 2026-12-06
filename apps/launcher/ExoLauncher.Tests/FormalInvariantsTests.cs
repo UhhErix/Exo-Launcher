@@ -4,7 +4,6 @@ using ExoLauncher.Helpers;
 using ExoLauncher.Models;
 using ExoLauncher.Services;
 using ExoLauncher.Services.DiscordClient.Voice;
-using ExoLauncher.Services.Hid;
 
 namespace ExoLauncher.Tests;
 
@@ -194,44 +193,7 @@ public sealed class FormalInvariantsTests
         Assert.True(WebViewTrustPolicy.IsTrustedBridgeSource("https://app.exo-launcher.local/index.html"));
         Assert.True(WebViewTrustPolicy.IsTrustedBridgeSource("https://app.exo-launcher.local/mousepad/index.html"));
     }
-
-    [Fact]
-    public void FixedCX11_HidWriteGuard_RejectsInvertedWindowsAndHandlesBackwardClockJumpSafely()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new HidWriteGuard(
-            shortWindow: TimeSpan.FromSeconds(60),
-            maxShort: 2,
-            longWindow: TimeSpan.FromSeconds(5),
-            maxLong: 10));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new HidWriteGuard(
-            shortWindow: TimeSpan.FromSeconds(5),
-            maxShort: 10,
-            longWindow: TimeSpan.FromSeconds(60),
-            maxLong: 5));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new HidWriteGuard(
-            shortWindow: TimeSpan.Zero,
-            maxShort: 2,
-            longWindow: TimeSpan.FromSeconds(60),
-            maxLong: 10));
-
-        long clock = TimeSpan.FromSeconds(1000).Ticks;
-        var guard = new HidWriteGuard(
-            shortWindow: TimeSpan.FromSeconds(5),
-            maxShort: 2,
-            longWindow: TimeSpan.FromSeconds(60),
-            maxLong: 10,
-            utcNowTicks: () => clock);
-        Assert.True(guard.TryAcquire("dev").Allowed);
-        Assert.True(guard.TryAcquire("dev").Allowed);
-
-        clock -= TimeSpan.FromSeconds(120).Ticks;
-        Assert.False(guard.TryAcquire("dev").Allowed);
-
-        clock += TimeSpan.FromSeconds(6).Ticks;
-        Assert.True(guard.TryAcquire("dev").Allowed);
-    }
-
-    [Fact]
+    [Fact]
     public void FixedCX15_UpdateFlow_AllStatesReachableHaveWayOutAndExplicitApplyMatchesPolicy()
     {
         var seen = new HashSet<UpdateFlow.State> { UpdateFlow.State.Idle };
@@ -373,41 +335,7 @@ public sealed class FormalInvariantsTests
             }
         }
     }
-
-    [Fact]
-    public void P08_HidServiceAndWriteGuard_EnforceAllowlistAndMonotonicRateBound()
-    {
-        foreach (var vid in HidService.DriverVendors)
-            Assert.False(HidService.Allowed(vid, HidService.FidoUsagePage));
-        Assert.False(HidService.Allowed(0x1234, 0xFF00));
-
-        foreach (var usage in new[] { 0x04, 0x05, 0x08 })
-        {
-            var caps = new HidService.Collection(0x01, usage, [], [], [], 0, 0, 0);
-            Assert.True(HidService.IsGameController(caps));
-        }
-
-        long now = TimeSpan.FromSeconds(1000).Ticks;
-        var guard = new HidWriteGuard(
-            shortWindow: TimeSpan.FromSeconds(5),
-            maxShort: 4,
-            longWindow: TimeSpan.FromSeconds(60),
-            maxLong: 10,
-            utcNowTicks: () => now);
-        var accepted = new List<long>();
-        for (var step = 0; step < 80; step++)
-        {
-            if (step % 6 == 0) now += TimeSpan.FromSeconds(5).Ticks;
-            else now += TimeSpan.FromMilliseconds(200).Ticks;
-            if (guard.TryAcquire("mouse-1").Allowed)
-                accepted.Add(now);
-            var inShort = accepted.Count(t => t > now - TimeSpan.FromSeconds(5).Ticks);
-            var inLong = accepted.Count(t => t > now - TimeSpan.FromSeconds(60).Ticks);
-            Assert.True(inShort <= 4 && inLong <= 10);
-        }
-    }
-
-    [Fact]
+    [Fact]
     public void P11_StartupGuardTable_IsDeterministicLiveAndRespectsAntiCheatQuiescence()
     {
         var table = StartupGuard.Table;

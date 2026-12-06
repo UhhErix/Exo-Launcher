@@ -115,9 +115,7 @@ public sealed partial class WebHostBridge
         _services.Launcher.GameLaunchFailed += OnGameSessionEndedScan;
         // One scan shortly after launch finds games already running; then only events (or the fallback) wake it.
         ArmRunStatePoll(TimeSpan.FromSeconds(10));
-        _services.Launcher.GameSessionCompleted += ReapplyCalibrationsAfter;
         _services.Launcher.GameSessionCompleted += SteamOnlineAfterFamily;
-        _services.Launcher.GameLaunching += ApplyGameProfile;
         _services.Launcher.LaunchNotice += OnLaunchNotice;
         _services.Dependencies.DeferredProgress += PostRuntimeProgress;
         _services.Dependencies.DeferredCompleted += PostRuntimeDone;
@@ -132,12 +130,10 @@ public sealed partial class WebHostBridge
     internal void StartBackgroundMonitors()
     {
         if (_detached || Interlocked.Exchange(ref _backgroundMonitorsStarted, 1) != 0) return;
-        WatchDevices();
         WatchGpuAndDisplayHardware();
         KeepSteamClientCurrent();
         KeepShadersPrepared();
         WatchVersions();
-        WatchEq();
         ExoAiCoordinator.Shared.Start(() => _services.Settings.Current);
         _ = Task.Run(() => EpicQuietSettings.HandToExo(EpicQuietWanted()));
     }
@@ -290,7 +286,6 @@ public sealed partial class WebHostBridge
         _services.GogAuth.AttachDispatcher(_queue);
         _services.EpicAuth.AttachDispatcher(_queue);
         _services.MusicEngine.Attach(_queue, PostEvent);
-        _services.MousePanel.Attach(_queue, this);
         _services.HeadlessMusic.Attach(PostEvent, () => _services.MusicEngine.IsActive);
         _services.HeadlessCapture.Attach(PostCaptureEvent);
         Services.Achievements.AchievementWatch.Unlocked -= OnAchievementUnlocked;
@@ -317,10 +312,7 @@ public sealed partial class WebHostBridge
         Volatile.Write(ref _libraryPushedHash, null);
         try { Interlocked.Exchange(ref _keyWatchCts, null)?.Cancel(); } catch { }
         // A reloaded session never turns off the controller's live view it asked for (60 events a second, up to 10 minutes).
-        StopWatch(Interlocked.Exchange(ref _controllerWatch, null));
         _musicLevel.SetWatching(false);
-        _services.MousePanel.Close();
-        _services.MousePanel.EnsureWatch();
     });
 
     public void Detach()
@@ -328,13 +320,11 @@ public sealed partial class WebHostBridge
         if (_detached) return;
         Volatile.Write(ref _detached, true);
         _musicLevel.Dispose();
-        _services.MousePanel.Close();
         _services.HeadlessMusic.Detach();
         _services.HeadlessCapture.Detach();
         Services.Achievements.AchievementWatch.Unlocked -= OnAchievementUnlocked;
         try { _bridgeLifetime.Cancel(); } catch { }
         try { Interlocked.Exchange(ref _keyWatchCts, null)?.Cancel(); } catch { }
-        StopWatch(Interlocked.Exchange(ref _controllerWatch, null));
         if (Interlocked.Exchange(ref _transport, null) is { } transport)
         {
             transport.MessageReceived -= OnMessage;
@@ -349,9 +339,7 @@ public sealed partial class WebHostBridge
         _services.Launcher.ProgressChanged -= OnProgress;
         _services.Launcher.DownloadQueueChanged -= OnDownloadQueueChanged;
         _services.Launcher.GameSessionCompleted -= OnGameSessionCompleted;
-        _services.Launcher.GameSessionCompleted -= ReapplyCalibrationsAfter;
         _services.Launcher.GameSessionCompleted -= SteamOnlineAfterFamily;
-        _services.Launcher.GameLaunching -= ApplyGameProfile;
         _services.Launcher.LaunchNotice -= OnLaunchNotice;
         _services.Launcher.GameLaunched -= OnGameLaunched;
         _services.Launcher.GameRunStateChanged -= OnGameRunStateChanged;
@@ -385,11 +373,6 @@ public sealed partial class WebHostBridge
             GpuDriverUpdate.Changed -= driverEvents;
             DriverInstallSignal.Changed -= PostDriverInstall;
         }
-        if (Volatile.Read(ref _hidWired) == 1)
-        {
-            _services.Hid.Input -= OnHidInput;
-            _services.Hid.Changed -= OnHidChanged;
-        }
         // Static events: a bridge left subscribed would keep posting to its page, and stay alive with it.
         if (_discordEvents)
         {
@@ -399,8 +382,6 @@ public sealed partial class WebHostBridge
         StopGiftsTimer();
         CloseGifts();
         DetachAppsCache();
-        UnwatchDevices();
-        UnwatchEq();
         Interlocked.Exchange(ref _versionWatch, null)?.Dispose();
         Interlocked.Exchange(ref _steamClientPoll, null)?.Dispose();
         Interlocked.Exchange(ref _shaderPreparePoll, null)?.Dispose();
@@ -2636,7 +2617,6 @@ public sealed partial class WebHostBridge
             graphicsFeaturesBestSettings: graphicsFeaturesBestSettings);
         if (hdrForGames is not null || hdrSdrGamma is not null) _services.HdrHost.SyncSoon();
         if (frameGenEverywhere is not null) DlssSwapService.FrameGenEverywhereSoon();
-        if (textSize is not null) _services.MousePanel.NotifySettingsChanged();
         if (showLibraryTools is { } tools && tools != previousShowLibraryTools)
             RefreshLibraryAfterToolsToggle();
         ApplyDownloadSettings(p);
@@ -3486,7 +3466,7 @@ public sealed partial class WebHostBridge
             _transport is NamedPipeHostTransport,
             LocalFileHost.Url(CoverArtService.VirtualHost, ""),
             CoverArtService.CacheRoot,
-            DeviceImages.CacheRoot,
+            "",
             NoteStore.Shared.PhotosFolder,
             _services.HeadlessCapture.CaptureFolder,
             HeadlessCaptureService.ThumbsDir);

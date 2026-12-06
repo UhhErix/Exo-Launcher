@@ -4,64 +4,13 @@ using System.Text.Json;
 using ExoLauncher.Models;
 using ExoLauncher.Services;
 using ExoLauncher.Services.Account;
-using ExoLauncher.Services.Hid;
 using ExoLauncher.Ui;
 using Windows.Graphics;
 
 namespace ExoLauncher.Tests;
 
 public sealed class HistoricalBugSafetyDomainPropertyTests
-{
-    [Fact(DisplayName = "Prop [26a46538] HidWriteGuard enforces short/long rate windows and isolates devices")]
-    public void HidWriteGuardRateLimitAndIsolationProperty()
-    {
-        PropTest.ForAll(
-            new PropertySpec(
-                "26a46538 (#157)",
-                "Mouse/HidWriteGuard",
-                "Finalmouse Starlight X settings write loop flooding HID writes",
-                "HidWriteGuard never allows >maxShort writes in shortWindow or >maxLong in longWindow, and throttling device A never blocks device B"),
-            trials: 300,
-            seed: 0x4849_4401UL,
-            gen: rng => (
-                MaxShort: rng.RangeInt(2, 12),
-                MaxLong: rng.RangeInt(6, 25),
-                Steps: Enumerable.Range(0, 60).Select(_ => (
-                    DeviceIdx: rng.NextInt(3),
-                    AdvanceMs: rng.RangeInt(0, 2500))).ToArray()),
-            shrink: PropShrink.None,
-            check: c =>
-            {
-                var maxLong = Math.Max(c.MaxLong, c.MaxShort);
-                var shortWin = TimeSpan.FromSeconds(5);
-                var longWin = TimeSpan.FromSeconds(60);
-                long nowTicks = DateTime.UnixEpoch.Ticks + TimeSpan.FromDays(1).Ticks;
-                var guard = new HidWriteGuard(shortWin, c.MaxShort, longWin, maxLong, () => nowTicks);
-                var accepted = new[] { new List<long>(), new List<long>(), new List<long>() };
-
-                foreach (var (dev, advMs) in c.Steps)
-                {
-                    nowTicks += TimeSpan.FromMilliseconds(advMs).Ticks;
-                    var key = $"mouse-{dev}";
-                    var dec = guard.TryAcquire(key);
-
-                    var list = accepted[dev];
-                    var inShort = list.Count(t => t > nowTicks - shortWin.Ticks);
-                    var inLong = list.Count(t => t > nowTicks - longWin.Ticks);
-                    var shouldAllow = inShort < c.MaxShort && inLong < maxLong;
-                    if (dec.Allowed != shouldAllow)
-                    {
-                        return $"dev={key} Allowed={dec.Allowed} != expected {shouldAllow} (inShort={inShort}/{c.MaxShort}, inLong={inLong}/{maxLong})";
-                    }
-                    if (dec.Allowed) list.Add(nowTicks);
-                }
-
-                var fresh = guard.TryAcquire("isolated-fresh-device");
-                return fresh.Allowed ? null : "fresh device was blocked by other devices' traffic";
-            });
-    }
-
-    [Fact(DisplayName = "Prop [b562bcd9] LeftoverScan.RecycleSteps chunks >260-char and quoted paths strictly under cmd line limit losslessly")]
+{    [Fact(DisplayName = "Prop [b562bcd9] LeftoverScan.RecycleSteps chunks >260-char and quoted paths strictly under cmd line limit losslessly")]
     public void LeftoverScanRecycleStepsLineLimitAndLosslessProperty()
     {
         PropTest.ForAll(
