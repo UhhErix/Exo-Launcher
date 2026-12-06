@@ -15,7 +15,7 @@ internal sealed partial class DiscordSession
     private static readonly DiscordPrep Prep = new();
     private static Timer? _prepExpiry;
 
-    internal static void WatchPrep(LaunchOrchestrator launcher, ShaderPrepare shaders, SettingsService settings, LibraryService library)
+    internal static void WatchPrep(LaunchOrchestrator launcher, SettingsService settings, LibraryService library)
     {
         Func<string, Func<(string Title, bool May)?>> resolve = id => () =>
             library.FindVisualCard(id) is { } entry ? (entry.Title, MayShare(entry.Store, IsHidden(id, settings.Shared.HiddenGames, library))) : null;
@@ -24,25 +24,6 @@ internal sealed partial class DiscordSession
         {
             if (Current is null) return;
             if (Prep.Install(progress.GameId, progress.Phase, progress.Percent, resolve(progress.GameId), Now())) PublishPrep();
-        };
-        var compiling = new HashSet<string>(StringComparer.Ordinal);
-        shaders.Changed += () =>
-        {
-            if (Current is null) return;
-            var running = shaders.Running;
-            var changed = false;
-            lock (compiling)
-            {
-                // A run that ended: ready when Prepare built its shaders for this driver.
-                foreach (var id in compiling.Where(id => id != running).ToList())
-                {
-                    compiling.Remove(id);
-                    var prepared = library.FindVisualCard(id) is { } entry && shaders.StateOf(entry).State == "prepared";
-                    changed |= Prep.Compile(id, running: false, prepared, resolve(id), Now());
-                }
-                if (running is not null && compiling.Add(running)) changed |= Prep.Compile(running, running: true, prepared: false, resolve(running), Now());
-            }
-            if (changed) PublishPrep();
         };
         launcher.GameLaunched += game => { if (Prep.Launched(game.Id)) PublishPrep(); };
     }

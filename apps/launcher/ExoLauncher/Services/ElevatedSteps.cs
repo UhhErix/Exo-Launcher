@@ -27,6 +27,6 @@ internal static class ElevatedSteps
             "foreach($l in ([Text.Encoding]::Unicode.GetString($b) -split \"`n\")){if($l){" +
             "$i=New-Object Diagnostics.ProcessStartInfo;$i.FileName=[Environment]::SystemDirectory+'\\cmd.exe';$i.Arguments='/d /c '+$l;$i.UseShellExecute=$false;$i.CreateNoWindow=$true;" +
             "([Diagnostics.Process]::Start($i)).WaitForExit()}}";
-        return new(LeftoverScan.PowerShell, "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(stub)), script);
+        return new("powershell.exe", "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(stub)), script);
     }
 }

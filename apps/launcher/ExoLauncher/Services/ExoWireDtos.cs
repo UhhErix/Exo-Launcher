@@ -234,18 +234,6 @@ internal sealed class GameGetReplyDto
     public string? Message { get; init; }
 }
 
-internal sealed class DriveHeatDto
-{
-    [JsonPropertyName("peak")]
-    public int Peak { get; init; }
-
-    [JsonPropertyName("warn")]
-    public int? Warn { get; init; }
-
-    [JsonPropertyName("slowedSeconds")]
-    public long SlowedSeconds { get; init; }
-}
-
 internal sealed class GameExtrasDto
 {
     [JsonPropertyName("ok")]
@@ -256,9 +244,6 @@ internal sealed class GameExtrasDto
 
     [JsonPropertyName("achievementsTotal")]
     public int? AchievementsTotal { get; init; }
-
-    [JsonPropertyName("driveHeat")]
-    public DriveHeatDto? DriveHeat { get; init; }
 
     [JsonPropertyName("message")]
     public string? Message { get; init; }

@@ -18,12 +18,6 @@ public sealed class AppServices
     public GogAuthService GogAuth { get; } = new();
     public EpicAuthService EpicAuth { get; } = new();
     public GogOwnedLibraryService GogOwnedLibrary { get; } = new();
-    /// <summary>The game sheet's Shaders line, read from the Exo Shaders engine.</summary>
-    internal ScsKillerStatus Shaders { get; } = new();
-    internal ShadersHostService ShadersHost => _shadersHost.Value;
-    private readonly Lazy<ShadersHostService> _shadersHost;
-    internal HdrHostService HdrHost => _hdrHost.Value;
-    private readonly Lazy<HdrHostService> _hdrHost;
     internal HeadlessCaptureService HeadlessCapture => _headlessCapture.Value;
     internal bool IsCaptureBusy => _headlessCapture.IsValueCreated && _headlessCapture.Value.IsCaptureBusy;
     private readonly Lazy<HeadlessCaptureService> _headlessCapture;
@@ -32,18 +26,12 @@ public sealed class AppServices
     internal MusicEngineService MusicEngine => _musicEngine.Value;
     private readonly Lazy<MusicEngineService> _musicEngine;
 
-    /// <summary>The Shaders page's Prepare, for Unreal games.</summary>
-    internal ShaderPrepare ShaderPrepare => _shaderPrepare.Value;
-    private readonly Lazy<ShaderPrepare> _shaderPrepare;
     /// <summary>The Store room: deals, prices, free games and the wishlist.</summary>
     internal StoreService Store => _store.Value;
     /// <summary>Settings > Downloads applied: holds while playing and outside the download hours, idle auto-updates.</summary>
     internal DownloadPolicy Downloads => _downloads.Value;
     private readonly Lazy<DownloadPolicy> _downloads;
 
-    /// <summary>Compress games: Windows' own file compression for a game's install, by a press or while the PC is idle.</summary>
-    internal GameCompressor Compressor => _compressor.Value;
-    private readonly Lazy<GameCompressor> _compressor;
     private readonly Lazy<StoreService> _store = new(() => new StoreService(RunningVersion));
 
     private readonly Lazy<IReadOnlyList<IStoreAdapter>> _adapters;
@@ -57,14 +45,10 @@ public sealed class AppServices
     public GameArtworkService Artwork => _artwork.Value;
     public AppServices()
     {
-        _shadersHost = new Lazy<ShadersHostService>(() => new ShadersHostService(this));
-        _hdrHost = new Lazy<HdrHostService>(() => new HdrHostService(this, _lifetime.Token));
         _headlessCapture = new Lazy<HeadlessCaptureService>(() => new HeadlessCaptureService(this));
         _headlessMusic = new Lazy<HeadlessMusicService>(() => new HeadlessMusicService());
         _musicEngine = new Lazy<MusicEngineService>(() => new MusicEngineService());
-        _shaderPrepare = new Lazy<ShaderPrepare>(() => new ShaderPrepare(() => Launcher));
         _downloads = new Lazy<DownloadPolicy>(() => new DownloadPolicy(this));
-        _compressor = new Lazy<GameCompressor>(() => new GameCompressor(this));
         _adapters = new Lazy<IReadOnlyList<IStoreAdapter>>(BuildAdapters);
         _library = new Lazy<LibraryService>(BuildLibrary);
         _artwork = new Lazy<GameArtworkService>(() => new GameArtworkService(Library, Settings));
@@ -184,7 +168,7 @@ public sealed class AppServices
         var startWithWindows = Settings.Current.StartWithWindows;
         _ = Task.Run(() => StartWithWindows.Apply(startWithWindows));
         DiscordClient.DiscordSession.WatchGames(Launcher, Settings, Library);
-        DiscordClient.DiscordSession.WatchPrep(Launcher, ShaderPrepare, Settings, Library);
+        DiscordClient.DiscordSession.WatchPrep(Launcher, Settings, Library);
         _ = Task.Run(async () =>
         {
             try
@@ -290,17 +274,6 @@ public sealed class AppServices
     private async Task RunOneTimeStartupMigrationsAsync(CancellationToken ct)
     {
         var completedCleanly = true;
-        try { CompetitiveSync.RestoreLeftovers(); }
-        catch (Exception ex) { completedCleanly = false; AppLog.Warn("G-SYNC competitive sync restore failed: " + ex.GetType().Name); }
-        if (File.Exists(CompetitiveSync.StatePath)) completedCleanly = false;
-        try { GameGraphicsFeatures.RetireFrameCapOverrides(); }
-        catch (Exception ex) { completedCleanly = false; AppLog.Warn("Graphics features frame cap retire failed: " + ex.GetType().Name); }
-        try
-        {
-            if (Settings.Current.FrameCap.Count > 0 || Settings.Current.NvidiaGsync == false)
-                Settings.UpdateProfile(s => { s.FrameCap = new(StringComparer.OrdinalIgnoreCase); s.NvidiaGsync = null; });
-        }
-        catch (Exception ex) { completedCleanly = false; AppLog.Warn("Frame cap / G-SYNC settings cleanup failed: " + ex.GetType().Name); }
         try { LegacyProfileDataCleanup.Run(); }
         catch (Exception ex) { completedCleanly = false; AppLog.Debug("Legacy data cleanup failed: " + ex.GetType().Name); }
         try

@@ -184,7 +184,7 @@ internal static partial class StorePackages
             .Append($"Get-AppxPackage -AllUsers -Name '{package.Name}'|Where-Object{{$_.PackageFamilyName -eq '{package.Family}'}}|ForEach-Object{{Remove-AppxPackage -Package $_.PackageFullName -AllUsers}};");
         if (package.Provisioned is { } provisioned)
             script.Append($"Get-AppxProvisionedPackage -Online|Where-Object{{$_.PackageName -eq '{provisioned}'}}|Remove-AppxProvisionedPackage -Online|Out-Null;");
-        return $"{LeftoverScan.PowerShell} -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script.ToString()));
+        return $"powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script.ToString()));
     }
 
     /// <summary>The Microsoft Store's page for a package family: where an app removed for every account comes back from.</summary>

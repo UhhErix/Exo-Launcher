@@ -83,7 +83,7 @@ internal static class LauncherBackup
     /// <summary>
     /// Where a backup is made or restored: the Windows user's profile folder and name (a backup holds neither: a path under the
     /// profile becomes <c>%EXO_PROFILE%</c> and a task's user <c>%EXO_USER%</c>, filled in again for whoever restores), this
-    /// PC's hardware id (<see cref="PcHealth.MachineId"/>, which outlives a reinstall; only a salted mark of it is written).
+    /// PC's hardware id, which outlives a reinstall (only a salted mark of it is written).
     /// </summary>
     internal sealed record Here(string Profile, string User, string Machine);
 
@@ -91,7 +91,7 @@ internal static class LauncherBackup
     internal static Here ThisPc(string dataDir) => new(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         Environment.UserDomainName + "\\" + Environment.UserName,
-        PcHealth.MachineId() ?? "install-" + DeviceId(dataDir));
+        MachineId() ?? "install-" + DeviceId(dataDir));
 
     private const string ProfileMark = "%EXO_PROFILE%";
     private const string ProfileMarkSlash = "%EXO_PROFILE_SLASH%";
@@ -1038,6 +1038,17 @@ internal static class LauncherBackup
         if (!DayShape.IsMatch(day) || !DeviceShape.IsMatch(device)) return null;
         var path = Path.Combine(folder, $"{DailyPrefix}{day.Replace("-", "", StringComparison.Ordinal)}-{device}.json");
         return File.Exists(path) ? path : null;
+    }
+
+    /// <summary>This PC's hardware id, which outlives a reinstall: Windows' own machine id, when it can be read.</summary>
+    internal static string? MachineId()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+            return (key?.GetValue("MachineGuid") as string)?.Trim() is { Length: > 0 } id ? id : null;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return null; }
     }
 
     /// <summary>This PC's short id (eight hex), made once and kept in the data folder. It is not in a backup.</summary>

@@ -36,7 +36,6 @@ internal sealed unsafe class LoopbackEchoReference : IDisposable
     private void Run()
     {
         CoInitializeEx(0, 0);
-        AutopilotCpuSets.PinCurrentThreadToBackgroundCores();
         for (var retry = 0; RunOnce(retry > 0); retry++)
         {
             if (_stop.Token.WaitHandle.WaitOne(retry < 10 ? 500 : 2000)) return;

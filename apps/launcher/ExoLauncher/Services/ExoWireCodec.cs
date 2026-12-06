@@ -701,17 +701,6 @@ internal static class ExoWireCodec
         w.WriteBool(dto.Ok);
         w.WriteOptUInt32(dto.AchievementsUnlocked);
         w.WriteOptUInt32(dto.AchievementsTotal);
-        if (dto.DriveHeat is { } heat)
-        {
-            w.WriteByte(1);
-            w.WriteDouble(heat.Peak);
-            w.WriteOptDouble(heat.Warn);
-            w.WriteDouble(heat.SlowedSeconds);
-        }
-        else
-        {
-            w.WriteByte(0);
-        }
         w.WriteOptString(dto.Message);
     }
 

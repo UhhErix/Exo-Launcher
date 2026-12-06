@@ -15,7 +15,6 @@ namespace ExoLauncher.Adapters;
 public sealed class SteamAdapter : IStoreAdapter, IInstalledSteamManifestSource, IStoreAccountScope, IAuthoritativeOwnershipSource, IOwnedPlaytimeSource, IStoreRepair
 {
     private readonly ConcurrentDictionary<string, InstallProgress> _progress = new(StringComparer.OrdinalIgnoreCase);
-    private static int _staleCleanupScheduled;
 
     public IReadOnlySet<string>? LastAuthoritativeOwnedAppIds { get; private set; }
     public IReadOnlyDictionary<string, int>? LastOwnedPlaytimeMinutes { get; private set; }
@@ -56,7 +55,6 @@ public sealed class SteamAdapter : IStoreAdapter, IInstalledSteamManifestSource,
         }
         // Leftover download cleanup walks large trees. Never block the library
         // scan — a cancelled 50 GB leftover used to trip the 25s adapter timeout.
-        ScheduleStaleDownloadCleanup(steamRoot);
         // The account this scan is for, read before anything is awaited: what the scan keeps (the family list) is kept
         // under it, and only while it is still the one signed in.
         var accountScope = GetActiveAccountScope();
@@ -489,17 +487,6 @@ public sealed class SteamAdapter : IStoreAdapter, IInstalledSteamManifestSource,
         {
             _clientOwnershipGate.Release();
         }
-    }
-
-    private static void ScheduleStaleDownloadCleanup(string steamRoot)
-    {
-        if (Interlocked.CompareExchange(ref _staleCleanupScheduled, 1, 0) != 0) return;
-        _ = Task.Run(() =>
-        {
-            try { Services.SteamLeftoverCleanup.CleanStale(steamRoot); }
-            catch { /* leftover folders are best-effort */ }
-            finally { Interlocked.Exchange(ref _staleCleanupScheduled, 0); }
-        });
     }
 
     /// <summary>
@@ -1620,8 +1607,6 @@ public sealed class SteamAdapter : IStoreAdapter, IInstalledSteamManifestSource,
                 await Task.Delay(500, ct).ConfigureAwait(false);
                 if (FindAppManifestPath(appId) is null)
                 {
-                    try { Services.SteamLeftoverCleanup.CleanAfterUninstall(ResolveSteamRoot(), appId); }
-                    catch { /* leftover folders are best-effort */ }
                     return new InstallResult { Ok = true, Message = "Removed from Steam." };
                 }
 

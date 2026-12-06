@@ -121,7 +121,6 @@ public sealed partial class WebHostBridge
         else if (game.Store == StoreKind.Epic && LegendaryProperties.IsAppName(game.LaunchTarget))
             await Task.Run(() => FillEpicAsync(common, game.LaunchTarget!, ct), ct).ConfigureAwait(true);
         if (game.Store != StoreKind.Steam) common.ThroughSteam = await Task.Run(() => ThroughSteamFor(game), ct).ConfigureAwait(true);
-        common.ShaderCacheBytes = await Task.Run(() => ShaderCacheBytesOf(game), ct).ConfigureAwait(true);
         return common.ToDto();
     }
 
@@ -139,41 +138,18 @@ public sealed partial class WebHostBridge
         return without ? ("without", "Steam no longer offers this game without its anti-cheat. Pick Launch with anti-cheat to play.") : null;
     }
 
-    /// <summary>
-    /// The pick saved. Back to "with": before anything else, what Exo put into the game for its start without anti-cheat
-    /// comes out (its frame generation mod, the shader recorder), so the protected start never finds it; frame generation
-    /// at launch checks again (<see cref="DlssSwapService.FrameGenAtLaunch"/>). The pick is saved only once both are out
-    /// (the recorder confirmed by the engine, started for it if needed); a take-out that fails leaves it on "without" and
-    /// says so.
-    /// </summary>
-    private async Task<string?> SetAntiCheatLaunchAsync(GameEntry game, bool without, CancellationToken ct)
+    /// <summary>The pick saved: the store's own entry, or Steam's offline entry, which starts the game without its anti-cheat.</summary>
+    private Task<string?> SetAntiCheatLaunchAsync(GameEntry game, bool without, CancellationToken ct)
     {
         if (without)
         {
             _services.Settings.SetSteamWithoutAntiCheat(game.Id, true);
             AppLog.Info($"Anti-cheat: {game.Title} starts from Steam's entry without its anti-cheat.");
-            return "Plays offline, without anti-cheat, from Exo's Play. Frame generation and mods are in the game only while it runs.";
-        }
-        var off = await Task.Run(() => AntiCheatBackOn(_dlss, game), ct).ConfigureAwait(true);
-        if (!off.Ok) throw new UserFacingException(off.Message);
-        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
-        {
-            timeout.CancelAfter(TimeSpan.FromSeconds(60));
-            if (await _services.ShadersHost.RecorderOffAsync(game.Id, timeout.Token).ConfigureAwait(true) is { } recorder) throw new UserFacingException(recorder);
+            return Task.FromResult<string?>("Plays offline, without anti-cheat, from Exo's Play.");
         }
         _services.Settings.SetSteamWithoutAntiCheat(game.Id, false);
-        AppLog.Info($"Anti-cheat: {game.Title} starts with its anti-cheat again{(off.Removed ? "; Exo's frame generation came out" : "")}.");
-        return off.Removed ? "Plays with anti-cheat. Exo's frame generation came out of the game." : "Plays with anti-cheat.";
-    }
-
-    /// <summary>Exo's frame generation out of the game, if it is in; Ok false (with why) when it could not come out.</summary>
-    internal static (bool Ok, bool Removed, string Message) AntiCheatBackOn(DlssSwapService dlss, GameEntry game)
-    {
-        // What Exo held between sessions without anti-cheat is not in the game: it is let go, never put back.
-        var held = dlss.DropSessionHeld(game.Id);
-        if (dlss.FrameGenFolderFor(game.Id) is not { } folder || DlssSwapService.ReadFrameGenManifest(folder) is not { Out: false }) return (true, held, "");
-        var off = dlss.FrameGenOff(game);
-        return off.Ok ? (true, true, "") : (false, false, "Exo couldn't take its frame generation out of the game, so it still starts without anti-cheat. " + off.Message);
+        AppLog.Info($"Anti-cheat: {game.Title} starts with its anti-cheat again.");
+        return Task.FromResult<string?>("Plays with anti-cheat.");
     }
 
     internal const string GlobalOverlayOffWarning =
@@ -207,17 +183,6 @@ public sealed partial class WebHostBridge
         return ResolveSteamOverlayState(recordEntry, configText, appId);
     }
 
-    private static long? ShaderCacheBytesOf(GameEntry game)
-    {
-        try
-        {
-            return GameSettings.ShaderCaches(game) is { } caches ? GameSettings.ShaderCacheBytes(caches) : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
 
     /// <summary>Fills Steam's rows; returns the game's appinfo record (empty when appinfo has none), or null when Steam has no manifest for it.</summary>
     private static async Task<SteamKeyValues?> FillSteamAsync(PropertiesView view, string appId, CancellationToken ct)
@@ -429,10 +394,9 @@ public sealed partial class WebHostBridge
             if (game.Store == StoreKind.Steam) throw new UserFacingException("Steam does not take that change.");
             return await ApplyThroughSteamAsync(game, value, ct).ConfigureAwait(true);
         }
-        var touchesFiles = key is "content" or "beta" or "betaCode" or "language" or "folder" or "shaders";
+        var touchesFiles = key is "content" or "beta" or "betaCode" or "language" or "folder";
         if (touchesFiles && _services.Launcher.GetGameRunState(game).IsRunning)
             throw new UserFacingException($"Close {game.Title} first.");
-        if (key == "shaders") return await RebuildShadersAsync(game, ct).ConfigureAwait(true);
         return game.Store switch
         {
             StoreKind.Steam when SteamProtocol.IsValidAppId(game.LaunchTarget) =>
@@ -441,26 +405,6 @@ public sealed partial class WebHostBridge
                 await ApplyEpicPropertyAsync(game, game.LaunchTarget!, key, value, ct).ConfigureAwait(true),
             _ => throw new UserFacingException("Exo cannot change that for this game."),
         };
-    }
-
-    /// <summary>The game's own shader caches deleted, so it builds them again as it starts (Call of Duty for now).</summary>
-    private static async Task<string?> RebuildShadersAsync(GameEntry game, CancellationToken ct)
-    {
-        if (GameSettings.ShaderCaches(game) is not { Count: > 0 } caches) throw new UserFacingException("There are no shaders to rebuild.");
-        if (await Task.Run(() => AntiCheatCheck.DeletionRefusal(game, AntiCheatCheck.Cached(game)), ct).ConfigureAwait(true) is { } refused)
-            throw new UserFacingException(refused);
-        try
-        {
-            await Task.Run(() => GameSettings.ClearShaderCaches(caches), ct).ConfigureAwait(true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            AppLog.Warn($"Shaders: {game.Title}'s shader cache couldn't be cleared: {ex.GetType().Name}");
-            throw new UserFacingException($"Some shader files couldn't be deleted. Close {game.Title} and try again.");
-        }
-        AppLog.Info($"Shaders: {game.Title}'s shader cache cleared; it builds it again as it starts.");
-        // The row itself now reads Builds at next start.
-        return null;
     }
 
     private async Task<string?> ApplySteamPropertyAsync(GameEntry game, string appId, string key, string value, string? secret, CancellationToken ct)
@@ -685,8 +629,6 @@ public sealed partial class WebHostBridge
         public bool? SteamOverlay { get; set; }
         /// <summary>Warning when the game overlay is opted on while Steam's global EnableGameOverlay is 0.</summary>
         public string? SteamOverlayNote { get; set; }
-        /// <summary>The game's own shader caches together (0 once cleared); null for a game Exo can't rebuild them for.</summary>
-        public long? ShaderCacheBytes { get; set; }
         /// <summary>A Steam game Steam offers without its anti-cheat: "with" or "without", and that entry's own words; null otherwise.</summary>
         public (string Value, string Detail)? AntiCheatLaunch { get; set; }
 
@@ -714,7 +656,6 @@ public sealed partial class WebHostBridge
             throughSteam = ThroughSteam,
             steamOverlay = SteamOverlay,
             steamOverlayNote = SteamOverlayNote,
-            shaderCacheBytes = ShaderCacheBytes,
             antiCheatLaunch = AntiCheatLaunch is { } launch ? new { value = launch.Value, detail = launch.Detail } : null,
         };
 
