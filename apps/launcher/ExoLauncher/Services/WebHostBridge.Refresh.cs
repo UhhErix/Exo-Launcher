@@ -37,7 +37,6 @@ public sealed partial class WebHostBridge
             catch (Exception ex) { AppLog.Debug($"Refresh: achievements for {game.Id} skipped: {ex.GetType().Name}"); }
         }).ConfigureAwait(false);
 
-        _queue.Enqueue(() => _ = ReadGiftsAsync());
         var covers = await _services.Artwork.RefetchAllAsync(hidden, ct).ConfigureAwait(false);
         OnLibraryUpdated();
         AppLog.Info($"Library read again, achievements for {played.Count} games ({achievements} answered), {covers} covers; {hidden.Count} hidden games left as they were.");
