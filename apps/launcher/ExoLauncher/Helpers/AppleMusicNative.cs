@@ -36,7 +36,7 @@ internal static class AppleMusicNative
 {
     internal static readonly HashSet<string> Views =
         ["status", "home", "browse", "radio", "recent", "history", "search", "library", "songs", "playlists", "playlist", "album", "artist",
-            "credits", "queue", "player", "lyrics", "audio", "ratings"];
+            "queue", "player", "lyrics", "audio", "ratings"];
     internal static readonly HashSet<string> Actions =
         ["play", "enqueue", "playNext", "skipTo", "like", "shuffle", "repeat", "addToPlaylist", "removeFromPlaylist", "station", "library",
             "suggestLess", "createPlaylist", "editPlaylist", "deletePlaylist", "movePlaylistTrack", "autoplay", "dequeue", "clearQueue", "audio"];
@@ -675,27 +675,6 @@ internal static class AppleMusicNative
             playlist: function (a) { return page(a, 'playlist'); },
             album: function (a) { return page(a, 'album'); },
             artist: function (a) { return page(a, 'artist'); },
-            // A song's credits, by role (the page's own View Credits).
-            credits: function (a) {
-              var p = parse(a.uri);
-              if (!p) return { error: 'unknown song' };
-              var songId = p.library ? api('/v1/me/library/songs/' + encodeURIComponent(p.id), { include: 'catalog' }).then(function (d) { var c = catalogOf((d.data || [])[0]); return c ? c.id : ''; }) : Promise.resolve(p.id);
-              return songId.then(function (id) {
-                if (!id) return { title: '', groups: [] };
-                return api('/v1/catalog/' + SF + '/songs/' + encodeURIComponent(id), { include: 'credits,artists,albums' }).then(function (d) {
-                  var r = (d.data || [])[0];
-                  if (!r) throw new Error('no song');
-                  var t = track(r);
-                  var groups = rel(r, 'credits').map(function (c) {
-                    return { role: s(c.attributes && c.attributes.title, 80), people: rel(c, 'credit-artists').map(function (x) {
-                      var at = x.attributes || {};
-                      return { name: s(at.name, 120), uri: '', roles: (at.roleNames || []).slice(0, 6).map(function (n) { return s(n, 60); }).join(', ') };
-                    }).filter(function (x) { return x.name; }) };
-                  }).filter(function (c) { return c.role && c.people.length; });
-                  return { title: [t.title, r.attributes.artistName].filter(Boolean).join(' · '), groups: groups, sources: '' };
-                });
-              });
-            },
             // Up next as the page shows it: what plays next (yours and the list's), then AutoPlay.
             queue: function () {
               var m = mk(), items = queueItems(), i = nowIndex(m);

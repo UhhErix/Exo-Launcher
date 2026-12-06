@@ -322,26 +322,6 @@ pub struct PlayerHeader {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CreditPerson {
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub uri: String,
-    #[serde(default)]
-    pub roles: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreditGroup {
-    #[serde(default)]
-    pub role: String,
-    #[serde(default, deserialize_with = "null_vec")]
-    pub people: Vec<CreditPerson>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PlayerDevice {
     #[serde(default)]
     pub id: String,
@@ -680,10 +660,6 @@ pub struct PlayerViewData {
     pub qualities: Vec<PlayerOption>,
     #[serde(default)]
     pub quality: Option<String>,
-    #[serde(default, deserialize_with = "null_vec")]
-    pub groups: Vec<CreditGroup>,
-    #[serde(default)]
-    pub sources: Option<String>,
     #[serde(default)]
     pub track_uri: Option<String>,
     #[serde(default)]

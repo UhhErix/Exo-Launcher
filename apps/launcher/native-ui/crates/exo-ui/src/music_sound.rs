@@ -110,7 +110,6 @@ pub(crate) fn side_panel(s: &AppState, panel: MusicPanel, f: Frame) -> El {
             }
         }
         MusicPanel::Sound => "Sound",
-        MusicPanel::Credits => "Credits",
     };
 
     let content = match panel {
@@ -120,7 +119,6 @@ pub(crate) fn side_panel(s: &AppState, panel: MusicPanel, f: Frame) -> El {
         MusicPanel::Friends => friends_panel(s, f.scale),
         MusicPanel::Jam => jam_panel(s, f.scale),
         MusicPanel::Sound => sound_panel(s),
-        MusicPanel::Credits => credits_panel(s),
     };
 
     let head = row()
@@ -1512,75 +1510,6 @@ fn listen_along_section(s: &AppState, titled: bool, scale: f32) -> El {
     c
 }
 
-fn credits_panel(s: &AppState) -> El {
-    let mut body = col().key("music-credits").w_full();
-    if let Some(ref err) = s.media.music_credits_error {
-        body = body.child(panel_error(err.clone()));
-    }
-    if s.media.music_credits_loading {
-        return body.child(panel_words("Loading credits…"));
-    }
-    let Some(ref data) = s.media.music_credits_data else {
-        return body.child(panel_words("No credits for this song"));
-    };
-    let ink = Ground::current().muted_ink();
-    if let Some(ref t) = data.title
-        && !t.is_empty()
-    {
-        body = body.child(text(t.clone()).font(type_body()).color(ink).wrap());
-    }
-    if data.groups.is_empty() {
-        body = body.child(panel_words("No credits for this song"));
-    }
-    for (g, group) in data.groups.iter().enumerate() {
-        let mut sec = col().w_full().child(group_head(group.role.clone(), None));
-        for (i, p) in group.people.iter().enumerate() {
-            let mut r = row().w_full().h(38.0).gap(6.0).center_y();
-            if p.uri.starts_with("spotify:artist:") {
-                let u = p.uri.clone();
-                let n = p.name.clone();
-                r = r.child(
-                    media_link(
-                        format!("music-credit-{g}-{i}"),
-                        p.name.clone(),
-                        p.name.clone(),
-                        type_row_title(),
-                        FG,
-                    )
-                    .on_press(move |s: &mut AppState| {
-                        s.music_open_nav(MusicNav::Collection {
-                            uri: u.clone(),
-                            kind: "artist".into(),
-                            title: n.clone(),
-                            edit: false,
-                        });
-                    }),
-                );
-            } else {
-                r = r.child(text(p.name.clone()).font(type_row_title()).color(FG));
-            }
-            if let Some(ref roles) = p.roles
-                && !roles.is_empty()
-            {
-                r = r.child(
-                    text(format!("· {roles}"))
-                        .font(type_detail())
-                        .color(ink)
-                        .min_w(0.0)
-                        .truncate(),
-                );
-            }
-            sec = sec.child(r).child(divider());
-        }
-        body = body.child(sec);
-    }
-    if let Some(ref src) = data.sources
-        && !src.is_empty()
-    {
-        body = body.child(media_detail(format!("Sources: {src}")).mt(14.0));
-    }
-    body
-}
 
 fn sound_panel(s: &AppState) -> El {
     let svc = s.media.music_service;
@@ -3092,13 +3021,6 @@ fn build_track_menu_entries(
                     edit: false,
                 });
             }),
-        ));
-    }
-    if !is_ep && svc.has_credits() {
-        let u = track.uri.clone();
-        entries.push(MenuEntry::item(
-            MenuItem::new("music-tr-credits", "Show credits")
-                .on_select(move |s: &mut AppState, _| s.music_show_credits(u.clone())),
         ));
     }
     if let Some(link) = svc.share_url(&track.uri, track.url.as_deref()) {

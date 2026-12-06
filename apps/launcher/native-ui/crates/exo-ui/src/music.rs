@@ -2187,7 +2187,7 @@ fn transport_bar(s: &AppState, f: Frame) -> El {
     }
     let more_active = matches!(
         s.media.music_panel,
-        Some(MusicPanel::Jam | MusicPanel::Friends | MusicPanel::Sound | MusicPanel::Credits)
+        Some(MusicPanel::Jam | MusicPanel::Friends | MusicPanel::Sound)
     ) || (devices_on && !tools.device);
     let more_open = matches!(s.media.music_menu, Some(MusicMenu::MorePanels));
     let mut more = IconBtn::quiet("music-more", "More panels", icon_more_horiz(16.0, FG))
@@ -5145,7 +5145,7 @@ mod tests {
 
     fn render_music_phase_b_proof_inner() {
         use exo_rpc::{
-            CreditGroup, CreditPerson, JamMember,
+            JamMember,
             JamSession, LyricsLine, LyricsWord, MusicPlayback, PlayerAlbumRef, PlayerArtist,
             PlayerDevice, PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser,
             PlayerHeader, PlayerTrack, PlayerViewData, SpotifyAudio, SpotifyEq, SpotifyEqFilter,
@@ -5574,39 +5574,6 @@ mod tests {
                 },
             });
             capture(&format!("music-panel-sound-{tag}.png"), p_snd, w, h, false);
-
-            let mut p_cred = base_music();
-            p_cred.media.music_panel = Some(MusicPanel::Credits);
-            p_cred.media.music_credits_uri = "spotify:track:0".into();
-            p_cred.media.music_credits_data = Some(PlayerViewData {
-                groups: vec![
-                    CreditGroup {
-                        role: "Performed by".into(),
-                        people: vec![CreditPerson {
-                            name: "Muse".into(),
-                            uri: "spotify:artist:muse".into(),
-                            roles: Some("Main artist".into()),
-                        }],
-                    },
-                    CreditGroup {
-                        role: "Written by".into(),
-                        people: vec![CreditPerson {
-                            name: "Matthew Bellamy".into(),
-                            uri: String::new(),
-                            roles: None,
-                        }],
-                    },
-                ],
-                sources: Some("Warner Records".into()),
-                ..Default::default()
-            });
-            capture(
-                &format!("music-panel-credits-{tag}.png"),
-                p_cred,
-                w,
-                h,
-                false,
-            );
 
             let mut imm = base_music();
             imm.media.music_immersion = true;

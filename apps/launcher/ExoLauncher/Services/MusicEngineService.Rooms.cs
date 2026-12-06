@@ -325,7 +325,7 @@ internal sealed partial class MusicEngineService
         var apple = service == "apple";
         if (view is null || !(apple ? AppleMusicNative.Views : YouTubeMusicNative.Views).Contains(view)) return new { ok = false, message = "Unknown page." };
         var validUri = apple ? AppleMusicNative.IsUri(uri) : YouTubeMusicNative.IsUri(uri);
-        if ((apple ? view is "playlist" or "album" or "artist" or "lyrics" or "credits" or "ratings" : YouTubeMusicNative.PageViews.Contains(view)) && !validUri ||
+        if ((apple ? view is "playlist" or "album" or "artist" or "lyrics" or "ratings" : YouTubeMusicNative.PageViews.Contains(view)) && !validUri ||
             !apple && view == "search" && uri is not null && !validUri)
             return new { ok = false, message = "Unknown page." };
         if (view == "library" && (!(apple ? AppleMusicNative.IsLibraryQuery(query) : YouTubeMusicNative.IsLibraryQuery(query)) ||

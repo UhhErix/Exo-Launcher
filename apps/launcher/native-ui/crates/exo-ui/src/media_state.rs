@@ -309,10 +309,6 @@ impl MusicService {
         self == Self::Spotify
     }
 
-    pub fn has_credits(self) -> bool {
-        matches!(self, Self::Spotify | Self::Apple)
-    }
-
     pub fn has_discography(self) -> bool {
         self == Self::Spotify
     }
@@ -494,7 +490,6 @@ pub enum MusicPanel {
     Friends,
     Jam,
     Sound,
-    Credits,
 }
 
 impl MusicPanel {
@@ -506,7 +501,6 @@ impl MusicPanel {
             Self::Friends => "Friend activity",
             Self::Jam => "Jam",
             Self::Sound => "Sound",
-            Self::Credits => "Credits",
         }
     }
 }
@@ -993,10 +987,6 @@ pub struct MediaStateInner {
     pub music_jam_copied_until_s: f64,
     pub music_jam_end_armed: bool,
 
-    pub music_credits_uri: String,
-    pub music_credits_data: Option<PlayerViewData>,
-    pub music_credits_loading: bool,
-    pub music_credits_error: Option<String>,
 
     pub music_sound_spotify: Option<SpotifyAudio>,
     pub music_sound_qualities: Vec<PlayerOption>,
@@ -1221,10 +1211,6 @@ impl MediaState {
                 music_jam_last_poll_s: 0.0,
                 music_jam_copied_until_s: 0.0,
                 music_jam_end_armed: false,
-                music_credits_uri: String::new(),
-                music_credits_data: None,
-                music_credits_loading: false,
-                music_credits_error: None,
                 music_sound_spotify: None,
                 music_sound_qualities: Vec::new(),
                 music_sound_quality: String::new(),
@@ -2081,10 +2067,6 @@ impl AppState {
             self.media.music_jam_loaded = false;
             self.media.music_jam_busy = false;
             self.media.music_jam_error = None;
-            self.media.music_credits_uri.clear();
-            self.media.music_credits_data = None;
-            self.media.music_credits_loading = false;
-            self.media.music_credits_error = None;
             self.media.music_sound_spotify = None;
             self.media.music_sound_qualities.clear();
             self.media.music_sound_quality.clear();
@@ -4604,19 +4586,7 @@ impl AppState {
             MusicPanel::Sound => {
                 self.load_music_sound();
             }
-            MusicPanel::Credits => {
-                let uri = self.media.music_credits_uri.clone();
-                if !uri.is_empty() {
-                    self.load_music_credits(&uri);
-                }
-            }
         }
-    }
-
-    pub fn music_show_credits(&mut self, uri: String) {
-        self.media.music_credits_uri = uri.clone();
-        self.media.music_panel = Some(MusicPanel::Credits);
-        self.load_music_credits(&uri);
     }
 
     pub fn load_music_queue(&mut self) {
@@ -5076,52 +5046,6 @@ impl AppState {
                 },
             );
         }
-    }
-
-    pub fn load_music_credits(&mut self, uri: &str) {
-        if self.status == HostStatus::Standalone || uri.is_empty() {
-            return;
-        }
-        let service = self.media.music_service;
-        let Some(view_method) = service.view_method() else {
-            return;
-        };
-        self.media.music_credits_loading = true;
-        self.media.music_credits_error = None;
-        self.media.music_credits_data = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
-            rpc.call::<_, PlayerViewReply>(
-                view_method,
-                &json!({ "view": "credits", "uri": uri }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        if s.media.music_service != service {
-                            return;
-                        }
-                        s.media.music_credits_loading = false;
-                        match res {
-                            Ok(reply) if reply.ok => {
-                                s.media.music_credits_data = reply.data;
-                            }
-                            Ok(reply) => {
-                                s.media.music_credits_error =
-                                    Some(non_empty_msg(reply.message, || {
-                                        "Couldn’t load credits. Try again.".into()
-                                    }));
-                            }
-                            Err(e) => {
-                                eprintln!("music credits load failed: {e}");
-                                s.media.music_credits_error =
-                                    Some("Couldn’t load credits. Try again.".into());
-                            }
-                        }
-                    });
-                },
-            );
-        }
-        #[cfg(not(windows))]
-        let _ = (view_method, uri);
     }
 
     pub fn load_music_sound(&mut self) {

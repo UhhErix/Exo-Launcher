@@ -45,7 +45,7 @@ internal sealed class SpotifyNative
 
     internal static readonly HashSet<string> Views =
         ["status", "home", "search", "library", "collection", "songs", "playlist", "album", "artist", "show", "queue", "devices", "player",
-         "lyrics", "friends", "jam", "recent", "playlists", "audio", "discography", "credits", "radio"];
+         "lyrics", "friends", "jam", "recent", "playlists", "audio", "discography", "radio"];
     internal static readonly HashSet<string> Actions =
         ["play", "enqueue", "skipTo", "like", "shuffle", "repeat", "transfer", "addToPlaylist", "removeFromPlaylist",
          "jamStart", "jamLeave", "jamEnd", "jamRemove", "audio", "playNext", "dequeue", "queueMove", "clearQueue",
@@ -632,32 +632,6 @@ internal sealed class SpotifyNative
                 });
                 return { items: list, offset: offset, total: all.totalCount || list.length };
               });
-            },
-            // Song credits, as Spotify's own Credits dialog reads them.
-            credits: function (a) {
-              return gql('queryTrackCreditsGroupedModal', { trackUri: a.uri, contributorsLimit: 100, contributorsOffset: 0 }).then(function (d) {
-                var t = d.trackUnion || {}, ct = t.creditsTrait || {}, groups = [], by = {};
-                function add(role, person) {
-                  role = s(role, 80) || 'Credits';
-                  if (!by[role]) groups.push(by[role] = { role: role, people: [] });
-                  if (by[role].people.length < 40 && person.name) by[role].people.push(person);
-                }
-                (ct.contributors && ct.contributors.items || []).slice(0, 200).forEach(function (c) {
-                  if (!c) return;
-                  var inner = c.contributors && (c.contributors.items || c.contributors);
-                  if (Array.isArray(inner)) {
-                    inner.forEach(function (p) { add(c.role || c.name, { name: s(p && (p.name || p.profile && p.profile.name), 120), uri: s(p && p.uri, 120) }); });
-                    return;
-                  }
-                  var roles = c.roles && (c.roles.items || c.roles) || [c.role];
-                  (Array.isArray(roles) ? roles : [roles]).forEach(function (r) {
-                    add(r && (r.role || r.name || r), { name: s(c.name || c.profile && c.profile.name, 120), uri: s(c.uri, 120) });
-                  });
-                });
-                return { title: s(t.name, 200), groups: groups.slice(0, 20),
-                  sources: (ct.sources && ct.sources.items || []).map(function (x) { return s(x && x.name, 80); }).filter(Boolean).join(', ') };
-              });
-            },
             // Song or artist radio: the playlist Spotify makes from a seed (inspiredby-mix), opened as a page.
             radio: function (a) {
               return api('RequestBuilder').build().withHost('https://spclient.wg.spotify.com/inspiredby-mix/v2')

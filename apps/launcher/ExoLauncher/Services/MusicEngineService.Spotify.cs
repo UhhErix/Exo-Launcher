@@ -38,7 +38,7 @@ internal sealed partial class MusicEngineService
     private async Task<object> SpotifyViewCoreAsync(string? view, string? uri, string? query, int offset)
     {
         if (view is null || !SpotifyNative.Views.Contains(view)) return new { ok = false, message = "Unknown page." };
-        if (view is "playlist" or "album" or "artist" or "show" or "lyrics" or "discography" or "credits" or "radio" && !SpotifyNative.IsUri(uri))
+        if (view is "playlist" or "album" or "artist" or "show" or "lyrics" or "discography" or "radio" && !SpotifyNative.IsUri(uri))
             return new { ok = false, message = "Unknown page." };
         if (view == "songs" && uri is not null && !SpotifyNative.IsId(uri)) return new { ok = false, message = "Unknown page." };
         if (view == "library" && (uri is not null && !SpotifyNative.IsUri(uri) || !SpotifyNative.IsLibraryQuery(query)))

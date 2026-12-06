@@ -4,8 +4,7 @@ use crate::shell;
 use crate::state::{AppState, Room};
 use exo_kit::proof::{Proof, out_dir, settle};
 use exo_rpc::{
-    CreditGroup, CreditPerson, JamMember,
-    JamSession, LyricsLine, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerDevice,
+    JamMember, JamSession, LyricsLine, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerDevice,
     PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser, PlayerHeader,
     PlayerLink, PlayerOption, PlayerSection, PlayerTrack, PlayerViewData, SpotifyAudio, SpotifyEq,
     SpotifyEqFilter, remote_art,
@@ -696,19 +695,6 @@ fn panel_state(panel: MusicPanel) -> AppState {
                 .collect(),
             ),
         },
-        ..Default::default()
-    });
-    s.media.music_credits_data = Some(PlayerViewData {
-        title: Some("Silver Path".into()),
-        groups: vec![CreditGroup {
-            role: "Written by".into(),
-            people: vec![CreditPerson {
-                name: "Rosa Vale".into(),
-                uri: "spotify:artist:vale".into(),
-                roles: Some("Composer".into()),
-            }],
-        }],
-        sources: Some("Foundry Records".into()),
         ..Default::default()
     });
     s
