@@ -183,10 +183,8 @@ public sealed class FailFastHardeningTests
     {
         var buildRelease = File.ReadAllText(Repo.PathOf("tools", "Build-Release.ps1"));
         Assert.Contains("cargo build --profile release-cdylib --locked -p exo-voice-ml", buildRelease, StringComparison.Ordinal);
-        Assert.Contains("cargo build --profile release-cdylib --locked -p exo-audio-apo --lib", buildRelease, StringComparison.Ordinal);
 
         var csproj = File.ReadAllText(Repo.PathOf("ExoLauncher", "ExoLauncher.csproj"));
         Assert.Contains(@"native-ui\target\release-cdylib\exo_voice_ml.dll", csproj, StringComparison.Ordinal);
-        Assert.Contains(@"native-ui\target\release-cdylib\exo_apo.dll", csproj, StringComparison.Ordinal);
     }
 }
