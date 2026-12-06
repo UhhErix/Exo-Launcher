@@ -269,7 +269,6 @@ internal sealed partial class RuneHostSession
         bridge.StartBackgroundMonitors();
         if (options.SpawnUi)
         {
-            AchievementBanner.Start(queue);
             services.StartDeferredServices();
             StartGameServices();
             if (!PackagedSmoke.Enabled)

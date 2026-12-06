@@ -110,7 +110,7 @@ internal static class FpsCounter
     private static volatile GameEntry[] _followedGames = [];
     private static volatile string _position = "right";
     private static volatile List<string> _items = [];
-    private static FpsOverlay? _overlay;
+    private static FpsTicker? _overlay;
     private static Sampler? _sampler;
     private static bool _refused;
     private static int _refusedError;
@@ -322,8 +322,8 @@ internal static class FpsCounter
             if (changed) _tree = merged;
             Remember(settings);
             if (!wanted.Overlay) CloseOverlay();
-            else if (_overlay is null) _overlay = new FpsOverlay(NextLook, () => _position);
-            else if (changed) _overlay.Refresh();
+            else if (_overlay is null) _overlay = new FpsTicker(NextLook, () => _position);
+            else if (changed) _overlay.Touch();
             if (wanted.Recorder && followed is not null) SessionRecorderHost.Shared.Follow(_trace, followed, watched);
             else SessionRecorderHost.Shared.End(_trace);
         }
@@ -436,18 +436,26 @@ internal static class FpsCounter
         lock (Gate)
         {
             Remember(App.Services.Settings.Current);
-            _overlay?.Refresh();
+            _overlay?.Touch();
         }
     }
 
     private static void Remember(AppSettings settings)
     {
-        _position = FpsOverlay.PositionOf(settings.FpsCounterPosition);
+        _position = PositionOf(settings.FpsCounterPosition);
         _items = FpsItems.Clean(settings.FpsCounterItems);
     }
 
     /// <summary>On the overlay's thread; it takes no lock, since closing the overlay waits for this thread.</summary>
-    private static FpsOverlay.Look NextLook()
+    private static string PositionOf(string? raw) => raw?.Trim().ToLowerInvariant() switch
+    {
+        "top-left" or "topleft" => "top-left",
+        "bottom-left" or "bottomleft" => "bottom-left",
+        "bottom-right" or "bottomright" => "bottom-right",
+        _ => "top-right",
+    };
+
+    private static FpsTicker.Look NextLook()
     {
         var items = _items;
         if (_trace is not { } trace) return new(null, 0);

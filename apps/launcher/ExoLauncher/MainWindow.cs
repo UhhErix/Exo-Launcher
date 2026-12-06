@@ -215,4 +215,10 @@ public static partial class MainWindow
     internal static void ReloadAfterDriverChange() { }
 
     internal static Task ReloadAfterDriverInstallAsync() => Task.CompletedTask;
+
+    internal static void ClearPageCard(object? view) { }
+
+    internal static void ShowPageError(object? view, string cause, Action retry) { }
+
+    internal static Task<bool> AskOverPage(object? view, string question, string action) => Task.FromResult(false);
 }

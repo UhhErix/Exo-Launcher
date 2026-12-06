@@ -875,6 +875,9 @@ internal sealed partial class MusicEngineService
         catch { }
     }
 
+    private static (int Width, int Height)? PopupSize(CoreWebView2WindowFeatures? features) =>
+        features is null || !features.HasSize ? null : ((int)Math.Clamp(features.Width, 420, 1600), (int)Math.Clamp(features.Height, 520, 1000));
+
     private async Task InitializeMusicWebAsync(MusicWebHostWindow host, string service)
     {
         var initTimer = Stopwatch.StartNew();
@@ -1083,7 +1086,7 @@ internal sealed partial class MusicEngineService
             var popupDismissed = false;
             try
             {
-                child = MusicWebHostWindow.CreatePopup(MusicWebPolicy.Label(service) + " · Exo", ExoConnectedTheme.AskedSize(e.WindowFeatures));
+                child = MusicWebHostWindow.CreatePopup(MusicWebPolicy.Label(service) + " · Exo", PopupSize(e.WindowFeatures));
                 var window = child;
                 _musicPopouts[window] = null;
                 NotifyStateChanged();

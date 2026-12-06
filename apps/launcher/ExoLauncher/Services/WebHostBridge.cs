@@ -287,7 +287,6 @@ public sealed partial class WebHostBridge
     public void Attach(IHostTransport transport)
     {
         ObjectDisposedException.ThrowIf(_detached, this);
-        HangWatchdog.PageAttached();
         _services.GogAuth.AttachDispatcher(_queue);
         _services.EpicAuth.AttachDispatcher(_queue);
         _services.MusicEngine.Attach(_queue, PostEvent);
@@ -763,8 +762,7 @@ public sealed partial class WebHostBridge
 
             object? result = method switch
             {
-                // The library's account checks (registry, store config files) run before its first await: off the UI thread.
-                "library.get" => await _rpcWork.RunAsync(method, token => LibraryGetAsync(paramsEl, hasParams).WaitAsync(token), requestToken).ConfigureAwait(false),
+                                "library.get" => await _rpcWork.RunAsync(method, token => LibraryGetAsync(paramsEl, hasParams).WaitAsync(token), requestToken).ConfigureAwait(false),
                 "library.refresh" => await _rpcWork.RunAsync(method, token => LibraryGetAsync(paramsEl, hasParams: true, force: true,
                     full: ReadBool(paramsEl, hasParams, "full") == true).WaitAsync(token), requestToken).ConfigureAwait(false),
                 "keys.preview" => await KeysPreviewAsync(requestToken).ConfigureAwait(true),
@@ -784,8 +782,7 @@ public sealed partial class WebHostBridge
                 "art.replace" => await ArtworkReplaceAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "art.reset" => await ArtworkResetAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "art.refetch" => await ArtworkRefetchAsync(paramsEl, hasParams).ConfigureAwait(true),
-                // Answered at once, so it reaches the page before the library does (cover art the page names itself).
-                "art.base" => BuildArtBase(),
+                                "art.base" => BuildArtBase(),
                 "library.folderArt" => await LibraryFolderArtAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "library.refreshAll" => await LibraryRefreshAllAsync(_bridgeLifetime.Token).ConfigureAwait(true),
                 "game.cancelInstall" => _services.Launcher.Cancel(ReadString(paramsEl, hasParams, "id")),
@@ -884,10 +881,6 @@ public sealed partial class WebHostBridge
                 "music.signIn" => await _services.MusicEngine.SignInAsync(ReadString(paramsEl, hasParams, "service")).ConfigureAwait(false),
                 "music.warm" => await _services.MusicEngine.WarmAsync().ConfigureAwait(false),
                 "music.levelWatch" => HandleMusicLevelWatch(paramsEl, hasParams),
-                "shaders.addon" => await _rpcWork.RunAsync(method, _services.ShadersHost.Status, requestToken).ConfigureAwait(false),
-                "shaders.call" => await _services.ShadersHost.CallAsync(ReadString(paramsEl, hasParams, "method"),
-                        hasParams && paramsEl.TryGetProperty("params", out var shadersParams) ? System.Text.Json.Nodes.JsonNode.Parse(shadersParams.GetRawText()) : null,
-                        requestToken).ConfigureAwait(true),
                 "capture.status" => _services.HeadlessCapture.Status(),
                 "capture.settings" => await _services.HeadlessCapture.UpdateSettingsAsync(paramsEl).ConfigureAwait(false),
                 "capture.act" => await _services.HeadlessCapture.ActAsync(ReadString(paramsEl, hasParams, "action"), requestToken).ConfigureAwait(false),
@@ -902,19 +895,6 @@ public sealed partial class WebHostBridge
                 "capture.send" => await CaptureSendAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
                 "capture.saveImage" => await Task.Run(() => _services.HeadlessCapture.SaveImageAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "png"))).ConfigureAwait(false),
                 "friends.badge" => new { count = DiscordClient.DiscordSession.CurrentBadge },
-                "deps.list" => await _rpcWork.RunAsync(method, DepsList, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "runtimes.list" => await _rpcWork.RunAsync(method, RuntimesListAsync, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "runtimes.install" => await RuntimesInstallAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "runtimes.cancel" => _services.Dependencies.Cancel(),
-                "notes.list" => await Task.Run(() => NotesList(ReadString(paramsEl, hasParams, "query"))).ConfigureAwait(false),
-                "notes.read" => await Task.Run(() => NotesRead(ReadString(paramsEl, hasParams, "id"))).ConfigureAwait(false),
-                "notes.photo" => await NotesPhotoAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "notes.save" => await Task.Run(() => NotesSave(paramsEl, hasParams)).ConfigureAwait(false),
-                "notes.act" => await NotesActAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "notes.session" => await Task.Run(() => NotesSession(paramsEl, hasParams)).ConfigureAwait(false),
-                "notes.open" => await NotesOpenAsync().ConfigureAwait(true),
-                "notes.saveAs" => await NotesSaveAsAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "notes.pending" => NotesPending(),
                 "backup.status" => await _rpcWork.RunAsync(method, BackupStatus, requestToken, coalesceKey: method).ConfigureAwait(false),
                 "backup.decline" => BackupDecline(),
                 "backup.now" => await _rpcWork.RunAsync(method, BackupNow, requestToken).ConfigureAwait(false),
@@ -922,55 +902,15 @@ public sealed partial class WebHostBridge
                 "backup.import" => await BackupImportAsync().ConfigureAwait(true),
                 "backup.restore" => await BackupRestoreOfferAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "app.pendingOpen" => AppPendingOpen(),
-                "notes.spell" => await NotesSpellAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "notes.textFiles" => await NotesTextFilesAsync(ReadString(paramsEl, hasParams, "action")).ConfigureAwait(true),
-                "replaced.scan" => await _rpcWork.RunAsync(method, () => ReplacedScan(ReadBool(paramsEl, hasParams, "clean") == true), requestToken).ConfigureAwait(false),
-                "replaced.remove" => await ReplacedRemoveAsync(ReadString(paramsEl, hasParams, "id") ?? "", requestToken).ConfigureAwait(true),
-                "apps.list" => await _rpcWork.RunAsync(method, AppsList, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "apps.icons" => await _rpcWork.RunAsync(method, _ => AppsIconsAsync(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "apps.confirm" => await AppsConfirmAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "telemetry.sent" => new { ok = true, payloads = Telemetry.Sent() },
                 "telemetry.delete" => await TelemetryDeleteAsync(requestToken).ConfigureAwait(true),
                 "telemetry.track" => await Task.Run(() => TelemetryTrack(paramsEl, hasParams)).ConfigureAwait(false),
-                "apps.uninstall" => await AppsUninstallAsync(ReadString(paramsEl, hasParams, "id") ?? "", ReadBool(paramsEl, hasParams, "quiet") == true, requestToken).ConfigureAwait(true),
-                "apps.restorePoint" => await AppsRestorePointAsync(requestToken).ConfigureAwait(true),
-                "apps.installerCache" => await _rpcWork.RunAsync(method, _ => AppsInstallerCacheAsync(), requestToken).ConfigureAwait(false),
-                "apps.installerCacheClean" => await AppsInstallerCacheCleanAsync(requestToken).ConfigureAwait(true),
-                "apps.scan" => await AppsScanAsync(ReadString(paramsEl, hasParams, "id") ?? "", requestToken).ConfigureAwait(true),
-                "apps.clean" => await AppsCleanAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "apps.allowEdge" => await AppsAllowEdgeAsync(requestToken).ConfigureAwait(true),
-                "apps.openDefaults" => AppsOpenDefaults(),
-                "apps.packages" => await _rpcWork.RunAsync(method, _ => AppsPackagesAsync(), requestToken, coalesceKey: method).ConfigureAwait(false),
-                "apps.packagesPlan" => await _rpcWork.RunAsync(method, _ => AppsPackagesPlanAsync(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "apps.packagesRemove" => await AppsPackagesRemoveAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "apps.packageAddBack" => await AppsPackageAddBackAsync(ReadString(paramsEl, hasParams, "id") ?? "", requestToken).ConfigureAwait(true),
-                "apps.tidy" => await _rpcWork.RunAsync(method, _ => AppsTidyAsync(ReadBool(paramsEl, hasParams, "fresh") == true), requestToken).ConfigureAwait(false),
-                "apps.leave" => AppsLeave(paramsEl, hasParams),
-                "apps.history" => await _rpcWork.RunAsync(method, AppsHistory, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "apps.undo" => await AppsUndoAsync(ReadString(paramsEl, hasParams, "id") ?? "", requestToken).ConfigureAwait(true),
-                "junk.scan" => await _rpcWork.RunAsync(method, _ => JunkScanAsync(), requestToken).ConfigureAwait(false),
-                "compress.state" => await _rpcWork.RunAsync(method, token => CompressStateAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "compress.list" => await _rpcWork.RunAsync(method, CompressListAsync, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "compress.act" => await CompressActAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "compress.all" => await CompressAllAsync(requestToken).ConfigureAwait(true),
-                "compress.settings" => CompressSettings(paramsEl, hasParams),
-                "junk.clean" => await JunkCleanAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "startup.list" => await _rpcWork.RunAsync(method, _ => StartupListAsync(), requestToken, coalesceKey: method).ConfigureAwait(false),
-                "bios.update" => await BiosUpdateAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "achievements.preview" => AchievementsPreview(paramsEl, hasParams),
-                "fps.counter" => await FpsCounterRpcAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "startup.remove" => await StartupChangeAsync(paramsEl, hasParams, restore: false).ConfigureAwait(true),
-                "startup.restore" => await StartupChangeAsync(paramsEl, hasParams, restore: true).ConfigureAwait(true),
-                "startup.clean" => await StartupCleanAsync().ConfigureAwait(true),
                 "stores.check" => await StoresCheckAsync().ConfigureAwait(false),
                 "stores.matrix" => await _rpcWork.RunAsync(method, StoreMatrixMapped, requestToken, coalesceKey: method).ConfigureAwait(false),
                 "settings.get" => BuildSettings(),
                 "settings.set" => await Task.Run(() => SetSettings(paramsEl, hasParams)).ConfigureAwait(false),
                 "accounts.list" => await _rpcWork.RunAsync(method, AccountsList, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "gifts.list" => GiftsList(ReadBool(paramsEl, hasParams, "force") == true),
-                "gifts.answer" => await GiftsAnswerAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "gifts.steamSignIn" => await GiftsSteamSignInAsync(requestToken).ConfigureAwait(true),
-                "gifts.steamSignOut" => await GiftsSteamSignOutAsync(requestToken).ConfigureAwait(true),
                 "accounts.switch" => await AccountsSwitchAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "accounts.add" => await AccountsAddAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "accounts.remove" => await AccountsRemoveAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
@@ -998,30 +938,6 @@ public sealed partial class WebHostBridge
                 "report.send" => await ReportSendAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "app.checkUpdate" => await CheckUpdateAsync(ReadBool(paramsEl, hasParams, "manual") == true, requestToken).ConfigureAwait(true),
                 "app.installUpdate" => await InstallUpdateAsync(requestToken).ConfigureAwait(true),
-                "dlss.status" => await _rpcWork.RunAsync(method, token => DlssStatusAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "dlss.updateAll" => await DlssUpdateAllAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "dlss.newer" => DlssNewer(),
-                "dlss.downloadNewer" => await DlssDownloadNewerAsync(requestToken).ConfigureAwait(true),
-                "dlss.restore" => await DlssRestoreAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "dlss.consent" => await DlssConsentAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "dlss.frameGen" => await DlssFrameGenAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "dlss.frameGenSet" => await DlssFrameGenSetAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "game.frameGen" => await GameFrameGenAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                // Windows' administrator prompt blocks the thread that asks until it is answered.
-                "shaders.status" => await _rpcWork.RunAsync(method, token => ShadersStatusAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "shaders.prepare.games" => await _rpcWork.RunAsync(method, ShaderPrepareGamesAsync, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "shaders.prepare.start" => await ShaderPrepareStartAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "shaders.prepare.cancel" => ShaderPrepareCancel(paramsEl, hasParams),
-                "shaders.estimates" => await _rpcWork.RunAsync(method, ShadersEstimatesAsync, requestToken, coalesceKey: method).ConfigureAwait(false),
-            "shaders.rebuild" => ShadersRebuildStatus(),
-                "hdr.state" => await _rpcWork.RunAsync(method, HdrState, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "hdr.game" => await HdrGameAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "hdr.calibrate" => await HdrCalibrateAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "game.settings" => await GameSettingsAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "game.graphicsFeatures" => await GameGraphicsFeaturesAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "game.graphicsFeatures.set" => await GameGraphicsFeaturesSetAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "keep.status" => await Task.Run(() => KeepStatusForPage(paramsEl, hasParams)).ConfigureAwait(false),
-                "gpu.display" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuDisplayAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
                 "discord.status" => DiscordStatus(paramsEl, hasParams),
                 "discord.signIn" => DiscordSignIn(paramsEl, hasParams),
                 "discord.accounts" => DiscordAccountsCall(paramsEl, hasParams),
@@ -1087,82 +1003,7 @@ public sealed partial class WebHostBridge
                 "discord.micTest" => DiscordMicTest(paramsEl, hasParams),
                 "discord.micMonitor" => DiscordMicMonitor(paramsEl, hasParams),
                 "discord.myVoice" => await DiscordMyVoiceAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "eq" => await _rpcWork.RunAsync(method, _ => EqAsync(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "eq.headphones" => await _rpcWork.RunAsync(method, _ => EqHeadphonesAsync(), requestToken, coalesceKey: method).ConfigureAwait(false),
-                "devices.image" => await _rpcWork.RunAsync(method, token => DevicesImageAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "controller.read" => await _rpcWork.RunAsync(method, _ => ControllerReadAsync(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "controller.measure" => await _rpcWork.RunAsync(method, token => ControllerMeasureAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "controller.test" => await _rpcWork.RunAsync(method, token => ControllerTestAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "controller.quality" => await _rpcWork.RunAsync(method, token => ControllerQualityAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "controller.watch" => await _rpcWork.RunAsync(method, () => ControllerWatch(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "steamInput.state" => await _rpcWork.RunAsync(method, SteamInputState, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "controller.calibrate" => await _rpcWork.RunAsync(method, token => ControllerCalibrateAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "controller.settings" => await _rpcWork.RunAsync(method, token => ControllerSettingsAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "controller.sound" => await _rpcWork.RunAsync(method, _ => ControllerSoundAsync(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "controller.gameProfiles" => ControllerGameProfiles(),
-                "controller.gameProfilesSave" => await _rpcWork.RunAsync(method, () => ControllerGameProfilesSave(paramsEl, hasParams), requestToken).ConfigureAwait(false),
                 "discord.sound" => DiscordSound(paramsEl, hasParams),
-                "gpu.driver" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuDriverAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(55), requestToken).ConfigureAwait(false),
-                "gpu.profile" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuProfileAsync(paramsEl, hasParams, token), requestToken), GpuProfileDeadline(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "gpu.afmf3" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuAfmf3Async(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.game" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuGameAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.controlPanel" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, GpuControlPanel.Open, requestToken), TimeSpan.FromSeconds(15), requestToken).ConfigureAwait(true),
-                "gpu.processes" => await _rpcWork.RunAsync(method, () => GpuProcesses(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "gpu.tuning.state" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, GpuTuningStateAsync, requestToken, coalesceKey: method), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.tuning.apply" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuTuningApplyAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.tuning.reset" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, GpuTuningResetAsync, requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.tuning.waiver" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuTuningWaiverAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.tuning.test" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuTuningTestAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.tuning.undervolt" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuTuningUndervoltAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "system.health" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => SystemHealthAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)), SystemHealthDeadline(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "system.about" => await _rpcWork.RunAsync(method, SystemAboutAsync, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "system.tune" => await _rpcWork.RunAsync(method, () => AutoTuneService.Act(ReadString(paramsEl, hasParams, "action"), ReadString(paramsEl, hasParams, "part"), ReadString(paramsEl, hasParams, "mode")), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)).ConfigureAwait(false),
-                "autopilot.state" => await _rpcWork.RunAsync(method, AutopilotState, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "autopilot.set" => await _rpcWork.RunAsync(method, () => AutopilotSet(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "exoAi.state" => await _rpcWork.RunAsync(method, ExoAiState, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "exoAi.set" => await _rpcWork.RunAsync(method, () => ExoAiSet(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "system.interrupts" => await _rpcWork.RunAsync(method, token => SystemInterruptsAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)).ConfigureAwait(false),
-                "system.tuning" => await _rpcWork.RunAsync(method, token => SystemTuningAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)).ConfigureAwait(false),
-                "system.qos" => await _rpcWork.RunAsync(method, token => SystemQosAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)).ConfigureAwait(false),
-                "system.overlays" => await _rpcWork.RunAsync(method, token => SystemOverlaysAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)).ConfigureAwait(false),
-                "system.mouseCore" => await _rpcWork.RunAsync(method, token => SystemMouseCoreAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)).ConfigureAwait(false),
-                "mouse.diag.status" => await _rpcWork.RunAsync(method, MouseDiagStatusAsync, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "mouse.diag.measure" => await _rpcWork.RunAsync(method, token => MouseDiagMeasureAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "mouse.diag.cancel" => MouseDiagCancel(),
-                "mouse.diag.fix" => await _rpcWork.RunAsync(method, token => MouseDiagFixAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "system.drives" => await _rpcWork.RunAsync(method, token => SystemDrivesAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams, ReadBool(paramsEl, hasParams, "space") == true ? "space" : "base")).ConfigureAwait(false),
-                "system.drivers" => await _rpcWork.RunAsync(method, token => SystemDriversAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadBool(paramsEl, hasParams, "fresh") == true ? null : ReadOnlyCoalesceKey(method, paramsEl, hasParams)).WaitAsync(TimeSpan.FromMinutes(4), requestToken).ConfigureAwait(false),
-                "store.home" => await StoreHomeAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "store.search" => await StoreSearchAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "store.game" => await StoreGameAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "store.gameOffers" => await StoreGameOffersAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "store.gameReviews" => await StoreGameReviewsAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "store.wishlist" => await StoreWishlistAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "store.open" => await StoreOpenAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                // Listing opens every device to read its reports: off the UI thread, like the calls below.
-                "hid.list" => await _rpcWork.RunAsync(method, () => HidList(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "devices.list" => await _rpcWork.RunAsync(method, DevicesList, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "keyboard.read" => await _rpcWork.RunAsync(method, () => KeyboardRead(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "keyboard.profile" => await _rpcWork.RunAsync(method, () => KeyboardProfile(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "keyboard.settings" => await _rpcWork.RunAsync(method, () => KeyboardSettings(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "keyboard.openApp" => await _rpcWork.RunAsync(method, KeyboardOpenApp, requestToken).ConfigureAwait(false),
-                "keyboard.backup" => await _rpcWork.RunAsync(method, () => KeyboardBackup(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "keyboard.backups" => await _rpcWork.RunAsync(method, () => KeyboardBackups(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "keyboard.restore" => await _rpcWork.RunAsync(method, () => KeyboardRestore(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "audio.read" => await _rpcWork.RunAsync(method, () => AudioRead(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "audio.formats" => await _rpcWork.RunAsync(method, () => AudioFormats(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "audio.setVolume" => await _rpcWork.RunAsync(method, () => AudioSetVolume(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "audio.setMute" => await _rpcWork.RunAsync(method, () => AudioSetMute(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "audio.setFormat" => await _rpcWork.RunAsync(method, () => AudioSetFormat(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "mouse.profiles.get" => await Task.Run(() => MouseFileGet("profiles.json", "profiles")).ConfigureAwait(false),
-                "mouse.profiles.set" => await Task.Run(() => MouseFileSet("profiles.json", "profiles", paramsEl, hasParams)).ConfigureAwait(false),
-                "mouse.presets.get" => await Task.Run(() => MouseFileGet("presets.json", "presets")).ConfigureAwait(false),
-                "mouse.presets.set" => await Task.Run(() => MouseFileSet("presets.json", "presets", paramsEl, hasParams)).ConfigureAwait(false),
-                "mouse.panel.open" => await MousePanelOpenAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "mouse.panel.bounds" => await MousePanelBoundsAsync(paramsEl, hasParams).ConfigureAwait(false),
-                "mouse.panel.close" => await MousePanelCloseAsync().ConfigureAwait(false),
-                "hid.open" or "hid.close" or "hid.sendReport" or "hid.sendFeatureReport" or "hid.receiveFeatureReport" or "hid.receiveInputReport"
-                    => await _rpcWork.RunAsync(method, token => HidCallAsync(method, paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
                 _ => throw new UserFacingException($"Unknown method: {method}")
             };
 
@@ -2656,7 +2497,7 @@ public sealed partial class WebHostBridge
             achievementBanners = s.AchievementBanners,
             achievementVolume = s.AchievementVolume,
             fpsCounter = s.FpsCounter,
-            fpsCounterPosition = FpsOverlay.PositionOf(s.FpsCounterPosition),
+            fpsCounterPosition = NormalizePosition(s.FpsCounterPosition),
             fpsCounterItems = s.FpsCounterItems,
             fpsCounterHideOverBuiltIn = s.FpsCounterHideOverBuiltIn,
             hdrForGames = s.HdrForGames,
@@ -2897,7 +2738,7 @@ public sealed partial class WebHostBridge
         }
         var queued = _queue.Enqueue(() =>
         {
-            try { Microsoft.UI.Xaml.Application.Current?.Exit(); } catch { }
+            try { Environment.Exit(0); } catch { }
         });
         return new { ok = queued };
     }
@@ -3519,7 +3360,6 @@ public sealed partial class WebHostBridge
     /// <summary>The page's heartbeat (ui/src/lib/heartbeat.ts): recorded for the hang watchdog; nothing else.</summary>
     private static object HeartbeatReply(JsonElement p, bool hasParams)
     {
-        HangWatchdog.PageBeat(ReadBool(p, hasParams, "visible") != false);
         return new { ok = true };
     }
 
@@ -3795,4 +3635,12 @@ public sealed partial class WebHostBridge
         DiscordClient.DiscordNotifier.ShowApp(title, body);
         return new { ok = true };
     }
+
+    private static string NormalizePosition(string? raw) => raw?.Trim().ToLowerInvariant() switch
+    {
+        "top-left" or "topleft" => "top-left",
+        "bottom-left" or "bottomleft" => "bottom-left",
+        "bottom-right" or "bottomright" => "bottom-right",
+        _ => "right",
+    };
 }

@@ -62,7 +62,7 @@ public sealed partial class WebHostBridge
         var changed = false;
         if (p.TryGetProperty("fpsCounterPosition", out var position) && position.ValueKind == JsonValueKind.String)
         {
-            _services.Settings.UpdateProfile(s => s.FpsCounterPosition = FpsOverlay.PositionOf(position.GetString()));
+            _services.Settings.UpdateProfile(s => s.FpsCounterPosition = NormalizePosition(position.GetString()));
             changed = true;
         }
         if (p.TryGetProperty("fpsCounterItems", out var items) && items.ValueKind == JsonValueKind.Array)
@@ -87,4 +87,12 @@ public sealed partial class WebHostBridge
         var (now, state, message) = await Task.Run(() => on is { } value ? FpsCounter.Set(value) : FpsCounter.Status()).ConfigureAwait(true);
         return new { on = now, state, message };
     }
+
+    private static string NormalizePosition(string? raw) => raw?.Trim().ToLowerInvariant() switch
+    {
+        "top-left" or "topleft" => "top-left",
+        "bottom-left" or "bottomleft" => "bottom-left",
+        "bottom-right" or "bottomright" => "bottom-right",
+        _ => "right",
+    };
 }

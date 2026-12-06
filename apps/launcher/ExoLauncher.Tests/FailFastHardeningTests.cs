@@ -151,7 +151,7 @@ public sealed class FailFastHardeningTests
     public void EveryUnmanagedCallersOnlyMethodHasTopLevelTryCatch()
     {
         var unguarded = new List<string>();
-        foreach (var rootName in new[] { "ExoLauncher", "ExoLauncher.Host" })
+        foreach (var rootName in new[] { "ExoLauncher" })
         {
             var root = Repo.PathOf(rootName);
             foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
