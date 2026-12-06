@@ -16,6 +16,8 @@
 - **Alt+Tab stays clear.** Achievement pop-ups and Exo's other web pages no longer leave entries in Alt+Tab. _Checked in code only._
 - **A switch that is on fills grey.** Camera and screen share are the only switches that turn white. _Checked in code only._
 - **First-party labels say and.** Setup, boot, Discord settings and emoji categories use and. All games More and Add a game are icon buttons, and icons are drawn at 12, 16 or 20. _Checked in code only._
+- **Library folders are gone.** The Library is one grid of every game you own again: folders, their pictures and colors, the folder sheet, and dragging a folder no longer exist, along with their `libraryFolders` setting, their backup entry, the `library.folderArt` host method and its picture store. Custom covers, games you added, hiding a game, search and the sort menu stay. _Checked in code only._
+- **The filter chips are gone.** The Library's chip bar above the grid and its color, playtime, size, store and status filters are gone with their sheet; the search box and the sort menu still narrow the grid. _Checked in code only._
 - **The captures library is gone.** Capture still records, saves instant replays and takes snips from the Bar's Capture button, which now opens its own menu; the gallery, viewer, clip editor, reels and Send to Discord are gone with their sheets, RPC calls and proof shots. _Checked in code only._
 
 ## 4.1.0 — November 29, 2026

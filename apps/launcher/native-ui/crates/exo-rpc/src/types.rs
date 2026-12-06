@@ -1418,32 +1418,6 @@ pub struct StoreOtherOffers {
     pub lowest: Option<StoreLowest>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct LibraryFolder {
-    pub id: String,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub color: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub art: Option<String>,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub games: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderArtReply {
-    #[serde(default)]
-    pub ok: bool,
-    #[serde(default)]
-    pub message: Option<String>,
-    #[serde(default)]
-    pub art: Option<String>,
-}
-
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryRefreshAllReply {
@@ -1573,8 +1547,6 @@ pub struct LauncherSettings {
     pub ui_prefs: HashMap<String, Value>,
     #[serde(default, deserialize_with = "null_as_default")]
     pub hidden_games: Vec<String>,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub library_folders: Vec<LibraryFolder>,
     #[serde(default)]
     pub sort_mode: Option<String>,
     #[serde(default, deserialize_with = "null_as_default")]
@@ -1623,17 +1595,6 @@ impl ArtBase {
             return None;
         }
         Some(Path::new(root).join(&decoded))
-    }
-
-    pub fn folder_art_paths(&self, value: &str) -> Vec<PathBuf> {
-        let mut out: Vec<PathBuf> = self.local_cover_path(value).into_iter().collect();
-        let leaf = value.trim().split('?').next().unwrap_or("");
-        if let Some(root) = self.covers_dir.as_deref()
-            && is_safe_leaf(leaf)
-        {
-            out.push(Path::new(root).join(leaf));
-        }
-        out
     }
 
     pub fn sanitized_portrait_paths(&self, game: &Game) -> Vec<PathBuf> {
@@ -1965,10 +1926,6 @@ mod cover_policy_tests {
         assert_eq!(
             base.local_cover_path("https://covers.exo-launcher.local/tok/252950_2x.jpg?rev=7"),
             Some(root.join("252950_2x.jpg"))
-        );
-        assert_eq!(
-            base.folder_art_paths("folder.png"),
-            vec![root.join("folder.png")]
         );
         assert_eq!(
             base.device_image_path("https://devices.exo-launcher.local/mouse%20pro.png"),

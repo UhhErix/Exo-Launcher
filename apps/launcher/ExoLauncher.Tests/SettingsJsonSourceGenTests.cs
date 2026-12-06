@@ -60,7 +60,6 @@ public sealed partial class SettingsJsonSourceGenTests : IDisposable
             Autopilot = new AutopilotSettings { On = true, GamePriority = "high", AlwaysDemote = ["OneDrive"] },
             ExoAi = new ExoAiSettings { FanPreset = "quiet" },
             DiscordKeybinds = [new DiscordKeybind { Action = "mute", Keys = [162, 77] }],
-            LibraryFolders = [new LibraryFolder { Id = "f1", Name = "FPS", Games = ["steam:730"] }],
             UiPrefs = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
             {
                 ["voiceChat"] = JsonDocument.Parse("true").RootElement.Clone(),
@@ -79,7 +78,6 @@ public sealed partial class SettingsJsonSourceGenTests : IDisposable
         Assert.Equal("high", roundTripped.Autopilot.GamePriority);
         Assert.Equal("quiet", roundTripped.ExoAi.FanPreset);
         Assert.Single(roundTripped.DiscordKeybinds);
-        Assert.Single(roundTripped.LibraryFolders);
         Assert.Equal(JsonValueKind.True, roundTripped.UiPrefs["voiceChat"].ValueKind);
     }
 

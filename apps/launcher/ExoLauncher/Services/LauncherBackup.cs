@@ -11,7 +11,7 @@ namespace ExoLauncher.Services;
 
 /// <summary>
 /// Exo Launcher's backups: every file the player's choices live in (<see cref="PlayerData.Files"/>: settings, playtime, the
-/// Riot ledger and ID, covers and folder pictures, games added by hand, the wishlist, mouse and controller memory, Exo EQ,
+/// Riot ledger and ID, covers, games added by hand, the wishlist, mouse and controller memory, Exo EQ,
 /// Optimize's undo data, start-up choices) copied into one JSON file, so a reinstall or a new PC gets it back. Daily
 /// backups go to Documents\Exo\Backups\Launcher; export and import use the same file. The file names carry this PC's short id,
 /// so two PCs on one Documents folder never overwrite each other.
@@ -283,7 +283,7 @@ internal static class LauncherBackup
         return Encoding.UTF8.GetBytes(lines.Count == 0 ? "" : string.Join('\n', lines) + "\n");
     }
 
-    /// <summary>The pictures the settings choose (custom covers and folder pictures), so only those are copied.</summary>
+    /// <summary>The pictures the settings choose (custom covers), so only those are copied.</summary>
     private static HashSet<string> ChosenNames(string dataDir)
     {
         var chosen = new HashSet<string>(StringComparer.Ordinal);
@@ -293,7 +293,7 @@ internal static class LauncherBackup
         try { loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(settings), SettingsJson); }
         catch (JsonException ex) { throw new IOException("settings.json cannot be read.", ex); }
         if (loaded is null) return chosen;
-        foreach (var value in loaded.CustomCoverImages.Values.Concat(loaded.LibraryFolders.Select(folder => folder.Art)))
+        foreach (var value in loaded.CustomCoverImages.Values)
         {
             var name = Path.GetFileName(value ?? "");
             if (name.Length > 0) chosen.Add("covers/" + name);
@@ -576,7 +576,7 @@ internal static class LauncherBackup
     internal static string RestoredWords(int missingPictures, int shortcutsLeft, int tasksLeft)
     {
         var words = new List<string> { "Restored." };
-        if (missingPictures > 0) words.Add(missingPictures == 1 ? "One cover or folder picture was not in the backups folder, so it shows the store's art." : $"{missingPictures} covers or folder pictures were not in the backups folder, so they show the store's art.");
+        if (missingPictures > 0) words.Add(missingPictures == 1 ? "One cover was not in the backups folder, so it shows the store's art." : $"{missingPictures} covers were not in the backups folder, so they show the store's art.");
         if (shortcutsLeft > 0) words.Add(shortcutsLeft == 1 ? "One start-up shortcut could not be made again, so it was left out." : $"{shortcutsLeft} start-up shortcuts could not be made again, so they were left out.");
         if (tasksLeft > 0) words.Add(tasksLeft == 1 ? "One start-up task ran as Windows itself, so it was left out." : $"{tasksLeft} start-up tasks ran as Windows itself, so they were left out.");
         return string.Join(' ', words);

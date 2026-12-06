@@ -1,31 +1,25 @@
-use crate::folders::folder_card_snapshot;
 use crate::game_actions::{format_played_opt, format_relative_last_played};
-use crate::library_state::{GameHold, LibraryDragPayload, format_bytes_short, is_installing_game};
-use crate::state::{
-    AppState, ContextMenuTarget, InputMode, LibraryChip, OpenDropdown, Room, SnapshotTile,
-    friends_playing_indices,
-};
+use crate::library_state::{GameHold, format_bytes_short, is_installing_game};
+use crate::state::{AppState, ContextMenuTarget, InputMode, OpenDropdown, Room};
 use exo_kit::{
-    Ambient, AmbientHero, BG, Btn, CONTROL_GAP, CONTROL_H, CONTROL_H_HERO, Chip, CoverTile,
-    EmptyTone, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GRID_GAP_X, GRID_GAP_Y, Ground, HeroHeight,
-    IconBtn, LABEL_VALUE_GAP, Lift, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PAGE_X,
-    PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, Reading, SHELF_GAP,
-    SHELF_MAX_COVER_H, SelectTrigger, ToolPill, control_fill, empty_state, fg_on_art, fg_secondary,
-    fg_tertiary, focus_within_rings, good, header_glass_tint, icon_check, icon_chevron_left,
-    icon_chevron_right, icon_close, icon_download, icon_grid, icon_more_horiz, icon_play,
-    icon_plus, icon_search, material, meta_spans, page_frame, popover_transition_for, scrim_fill,
-    search_field, select_trigger, shelf_room, smoke_still, spinner, type_body, type_control,
+    Ambient, AmbientHero, BG, Btn, CONTROL_GAP, CONTROL_H, CONTROL_H_HERO, CoverTile, EmptyTone,
+    FG, GRID_GAP_X, GRID_GAP_Y, Ground, HeroHeight, IconBtn, LABEL_VALUE_GAP, Lift, MOTION_FLIGHT,
+    MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
+    RADIUS_RAISED, Reading, SHELF_GAP, SHELF_MAX_COVER_H, SelectTrigger, ToolPill, control_fill,
+    empty_state, fg_on_art, fg_secondary, fg_tertiary, focus_within_rings, good, header_glass_tint,
+    icon_check, icon_chevron_left, icon_chevron_right, icon_close, icon_download, icon_grid,
+    icon_more_horiz, icon_play, icon_plus, icon_search, material, meta_spans, page_frame,
+    scrim_fill, search_field, select_trigger, shelf_room, spinner, type_body, type_control,
     type_detail, type_display, type_row_title, type_section, warn,
 };
 use exo_rpc::{Game, InstallProgress};
 use rune::{
-    Align, Cursor, El, Side, SpringPair, SurfaceFit, Transition, Tx, col, edit_access, el, row,
-    text, text_input,
+    Align, Cursor, El, SpringPair, SurfaceFit, Transition, col, edit_access, el, row, text,
+    text_input,
 };
 use std::borrow::Cow;
 use std::rc::Rc;
 
-pub const ALL_CARD_W: f32 = 163.63;
 const COVER_OVERSCAN: f32 = 0.0175;
 const GRID_TILE: (f32, f32, f32) = (150.0, 0.10, 210.0);
 const DECK_COVER_H: (f32, f32, f32) = (204.0, 0.27, SHELF_MAX_COVER_H);
@@ -41,8 +35,6 @@ const META_DOT_ROOM: f32 = 18.0;
 const DECK_HEAD_TO_COVERS: f32 = 30.0;
 const DECK_LIFT_ROOM: f32 = 8.0;
 const GRID_HOVER_LIFT: f32 = 4.0;
-const GRID_CHIPS_GAP: f32 = 20.0;
-const STORE_CHIPS_MAX: usize = 4;
 const BADGE_H: f32 = 22.0;
 const PICK_BADGE: f32 = 24.0;
 
@@ -431,107 +423,6 @@ fn deck_card(game: &Game, active: bool, cover_h: f32, shift: f32, s: &AppState, 
         })
 }
 
-pub fn library_filter_overlay(s: &AppState) -> Vec<El> {
-    if !s.library_filter_open {
-        return Vec::new();
-    }
-    let snap = s.library_snapshot();
-    let options = &snap.chip_options;
-    let friends_idle =
-        friends_playing_indices(&s.games, &snap.library_indices, &s.discord.friends).is_empty();
-    let mut sections: Vec<El> = Vec::new();
-    for section in ["Show", "Store", "Genre", "Mode"] {
-        let chips: Vec<&LibraryChip> = options.iter().filter(|c| c.section() == section).collect();
-        if chips.is_empty() {
-            continue;
-        }
-        let pills: Vec<El> = chips
-            .iter()
-            .map(|chip| {
-                let idle = friends_idle && **chip == LibraryChip::Friends;
-                filter_chip(chip, s.filters.contains(chip), idle)
-            })
-            .collect();
-        sections.push(
-            col()
-                .key(format!("library-filter-section-{}", section.to_lowercase()))
-                .gap(LABEL_VALUE_GAP)
-                .pt(if sections.is_empty() { 4.0 } else { 14.0 })
-                .child(text(section).font(type_section()).color(fg_secondary()))
-                .child(row().flex_wrap().gap(CONTROL_GAP).children(pills)),
-        );
-    }
-    if !s.filters.is_empty() {
-        sections.push(
-            el().pt(16.0).child(
-                Btn::quiet("library-filter-clear", "Clear filters")
-                    .compact()
-                    .ground(Ground::Glass)
-                    .on_press(|s: &mut AppState| {
-                        s.filters.clear();
-                        s.bump_library_revision();
-                    }),
-            ),
-        );
-    }
-    let panel = material(
-        col()
-            .key("library-filter-pop")
-            .role("dialog")
-            .label("Filter games")
-            .w(420.0)
-            .hit()
-            .cursor(Cursor::Default)
-            .transition(popover_transition_for(Side::Bottom, Align::End))
-            .focus_group()
-            .focus_return("all-games-filter")
-            .anchored_fit("all-games-filter", Side::Bottom, Align::End, CONTROL_GAP)
-            .pt(14.0)
-            .px(16.0)
-            .pb(16.0)
-            .children(sections),
-        Material::Smoke,
-        Ground::Void,
-    )
-    .raise();
-    vec![
-        el().key("library-filter-root")
-            .absolute(0.0, 0.0)
-            .size(0.0, 0.0)
-            .modal_tx(true, |s: &mut AppState, _: &mut Tx| {
-                s.library_filter_open = false
-            })
-            .modal_live(["top-bar", "all-games-filter"])
-            .child(panel),
-    ]
-}
-
-fn toggle_filter(s: &mut AppState, target: &LibraryChip) {
-    if s.library_show_hidden {
-        s.library_show_hidden = false;
-    }
-    match s.filters.iter().position(|c| c == target) {
-        Some(i) => {
-            s.filters.remove(i);
-        }
-        None => s.filters.push(target.clone()),
-    }
-    s.bump_library_revision();
-}
-
-fn filter_chip(chip: &LibraryChip, active: bool, idle: bool) -> El {
-    let target = chip.clone();
-    Chip::new(
-        format!("library-filter-chip-{}", chip.key()),
-        chip.label(),
-        active,
-    )
-    .role("option")
-    .ground(Ground::Glass)
-    .disabled(idle)
-    .on_press(move |s: &mut AppState| toggle_filter(s, &target))
-}
-
 fn grid_meta(game: &Game) -> String {
     let mut facts: Vec<String> = Vec::new();
     if game.family_shared {
@@ -556,7 +447,6 @@ fn grid_meta(game: &Game) -> String {
 fn grid_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, scale: f32) -> El {
     let id = game.id.clone();
     let id_ctx = game.id.clone();
-    let id_drag = game.id.clone();
     let id_play = game.id.clone();
     let flight_id = format!("grid:{}", game.id);
     let key = format!("tile-{}", game.id);
@@ -576,7 +466,6 @@ fn grid_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, scale: f32) ->
     };
     let lift = s.tile_hover_lift(&key);
     let lift_hover = lift.clone();
-    let preview_title = game.title.clone();
     let art = cover_surface_inner(
         game,
         s,
@@ -618,11 +507,9 @@ fn grid_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, scale: f32) ->
         }
     }
 
-    let draggable = !selecting && !s.library_show_hidden && !s.settings.library_folders.is_empty();
     let mut tile = cover
         .build_with(move |art| {
-            let art = art
-                .press_on_down()
+            art.press_on_down()
                 .press_scale(PRESS_SCALE)
                 .on_press_tx(move |s: &mut AppState, tx| {
                     s.input_mode = InputMode::Pointer;
@@ -639,21 +526,7 @@ fn grid_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, scale: f32) ->
                     }
                     s.input_mode = InputMode::Pointer;
                     s.open_context_menu(ContextMenuTarget::GameCard(id_ctx.clone()), p.x, p.y);
-                });
-            if !draggable {
-                return art;
-            }
-            art.draggable(move |s: &AppState| {
-                (!s.lib.selecting).then(|| LibraryDragPayload::Game(id_drag.clone()))
-            })
-            .drag_preview(move |_: &AppState| {
-                el().size(card_w * 0.72, card_h * 0.72)
-                    .radius(RADIUS_COVER)
-                    .fill(smoke_still())
-                    .center()
-                    .px(8.0)
-                    .child(text(preview_title.clone()).font(type_detail()).color(FG))
-            })
+                })
         })
         .live_offset(lift.smooth(MOTION_IN))
         .on_hover_change_any(move |inside, tx| {
@@ -1272,107 +1145,6 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
     )
 }
 
-fn grid_chips(s: &AppState, snap: &crate::state::LibrarySnapshot) -> El {
-    let lib = &snap.library_indices;
-    let mut store_counts: Vec<(String, usize)> = Vec::new();
-    for &i in lib {
-        let store = &s.games[i].store;
-        if store.is_empty() {
-            continue;
-        }
-        match store_counts.iter_mut().find(|(k, _)| k == store) {
-            Some((_, n)) => *n += 1,
-            None => store_counts.push((store.clone(), 1)),
-        }
-    }
-    store_counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let installed = lib.iter().filter(|&&i| s.games[i].installed).count();
-    let mut inline: Vec<(LibraryChip, usize)> = Vec::new();
-    if snap.chip_options.contains(&LibraryChip::Installed) {
-        inline.push((LibraryChip::Installed, installed));
-    }
-    if store_counts.len() > 1 {
-        inline.extend(
-            store_counts
-                .into_iter()
-                .take(STORE_CHIPS_MAX)
-                .map(|(store, n)| (LibraryChip::Store(store), n)),
-        );
-    }
-    let all_on = s.filters.is_empty() && !s.library_show_hidden;
-    let mut chips =
-        vec![
-            Chip::new("all-games-chip-all", "All", all_on).on_press(|s: &mut AppState| {
-                s.filters.clear();
-                s.library_show_hidden = false;
-                s.lib.picked.clear();
-                s.bump_library_revision();
-            }),
-        ];
-    for (chip, count) in &inline {
-        let target = chip.clone();
-        chips.push(
-            Chip::new(
-                format!("all-games-chip-{}", chip.key()),
-                chip.label(),
-                s.filters.contains(chip),
-            )
-            .count(count.to_string())
-            .on_press(move |s: &mut AppState| toggle_filter(s, &target)),
-        );
-    }
-    let extra = s
-        .filters
-        .iter()
-        .filter(|f| !inline.iter().any(|(c, _)| c == *f))
-        .count();
-    let mut filters = Chip::new("all-games-filter", "Filters", extra > 0)
-        .role("button")
-        .aria_label(if extra > 0 {
-            format!("Filters, {extra}")
-        } else {
-            "Filters".to_string()
-        });
-    if extra > 0 {
-        filters = filters.count(extra.to_string());
-    }
-    chips.push(
-        filters
-            .build()
-            .expanded(s.library_filter_open)
-            .on_hover_change(|s: &mut AppState, inside, tx| {
-                if inside {
-                    s.warm_library_friends();
-                }
-                tx.live_only();
-            })
-            .on_press(|s: &mut AppState| {
-                s.warm_library_friends();
-                s.library_filter_open = !s.library_filter_open;
-            }),
-    );
-    row()
-        .key("all-games-chips")
-        .grow(1.0)
-        .w(0.0)
-        .min_w(0.0)
-        .ml(GRID_CHIPS_GAP - FOCUS_RING_WIDTH - FOCUS_RING_OFFSET)
-        .my(-FOCUS_RING_WIDTH - FOCUS_RING_OFFSET)
-        .py(FOCUS_RING_WIDTH + FOCUS_RING_OFFSET)
-        .scroll_x()
-        .clip_fade_linear(0.0, 0.0, 24.0, 0.0)
-        .child(
-            row()
-                .role("tablist")
-                .label("Filter games")
-                .focus_group()
-                .px(FOCUS_RING_WIDTH + FOCUS_RING_OFFSET)
-                .gap(CONTROL_GAP)
-                .center_y()
-                .children(chips),
-        )
-}
-
 fn view_all_games(s: &AppState, scale: f32) -> El {
     let snap = s.library_snapshot();
     if snap.library_indices.is_empty() && snap.hidden_indices.is_empty() {
@@ -1472,10 +1244,9 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
             );
         }
         line = line.child(
-            Btn::plain("active-chips-clear", "Clear search and filters")
+            Btn::plain("active-search-clear", "Clear search")
                 .compact()
                 .on_press(|s: &mut AppState| {
-                    s.filters.clear();
                     s.library_search.text.clear();
                     s.library_search.sync_invariants();
                     s.bump_library_revision();
@@ -1494,7 +1265,6 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         if found_count.is_some() || s.library_show_hidden {
             actions.push(Btn::quiet("reset-filters", "Show all games").on_press(
                 |s: &mut AppState| {
-                    s.filters.clear();
                     s.library_show_hidden = false;
                     s.library_search.text.clear();
                     s.library_search.sync_invariants();
@@ -1531,10 +1301,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
                 move |_s: &AppState, r| {
                     let start = r * grid_cols;
                     match snap_k.view_tiles.get(start) {
-                        Some(SnapshotTile::Folder(sf)) => {
-                            Cow::Owned(format!("ag-r{r}-f-{}", sf.id))
-                        }
-                        Some(SnapshotTile::Game(gi)) => Cow::Owned(format!("ag-r{r}-g-{gi}")),
+                        Some(gi) => Cow::Owned(format!("ag-r{r}-g-{gi}")),
                         None => Cow::Owned(format!("ag-r{r}")),
                     }
                 },
@@ -1542,19 +1309,9 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
                     let start = r * grid_cols;
                     let end = (start + grid_cols).min(visible_len);
                     let mut children = Vec::with_capacity(end.saturating_sub(start));
-                    for (ti, tile) in snap_b.view_tiles[start..end].iter().enumerate() {
-                        let tile_idx = start + ti;
-                        match tile {
-                            SnapshotTile::Folder(sf) => {
-                                children.push(folder_card_snapshot(
-                                    sf, tile_idx, card_w, card_h, s, scale,
-                                ));
-                            }
-                            SnapshotTile::Game(gi) => {
-                                if let Some(g) = s.games.get(*gi) {
-                                    children.push(grid_tile(g, card_w, card_h, s, scale));
-                                }
-                            }
+                    for &gi in &snap_b.view_tiles[start..end] {
+                        if let Some(g) = s.games.get(gi) {
+                            children.push(grid_tile(g, card_w, card_h, s, scale));
                         }
                     }
                     row().w_full().gap(GRID_GAP_X).children(children)
@@ -1585,7 +1342,6 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         .count(Some(count.to_string()))
         .gap(GRID_GAP_Y)
         .leading(back)
-        .status(grid_chips(s, &snap))
         .action(search)
         .action(sort)
         .action(more)
@@ -1819,12 +1575,11 @@ mod tests {
         let glass_key = "library-all-games-header-glass";
         let (_, rest) = rt.presented(glass_key).expect("header glass layer");
         assert!(rest < 0.05, "header is clear at rest: {rest}");
-        let gap_to_chips = |rt: &Runtime<AppState>, title_key: &str| {
+        let title_at = |rt: &Runtime<AppState>, title_key: &str| {
             let (title, _) = rt.presented(title_key).expect("header title");
-            let (chips, _) = rt.presented("all-games-chips").expect("filter chips");
-            (chips[0] - (title[0] + title[2]), title)
+            title
         };
-        let (gap_rest, title_rest) = gap_to_chips(&rt, "library-all-games-header-title-full");
+        let title_rest = title_at(&rt, "library-all-games-header-title-full");
         rt.update(|_, tx| tx.scroll_to_instant("library-all-games", 0.0, 300.0));
         for i in 1..40 {
             rt.frame(1.0 + f64::from(i) / 60.0);
@@ -1836,15 +1591,21 @@ mod tests {
             scrolled > 0.95,
             "header turns to glass once scrolled: {scrolled}"
         );
-        let (gap_compact, title_compact) =
-            gap_to_chips(&rt, "library-all-games-header-title-compact");
+        let title_compact = title_at(&rt, "library-all-games-header-title-compact");
         assert!(
             title_compact[2] < title_rest[2] - 20.0 && title_compact[3] < title_rest[3],
             "the compact title lays out smaller: rest {title_rest:?} compact {title_compact:?}"
         );
         assert!(
-            (gap_compact - gap_rest).abs() < 1.0,
-            "the chips follow the compact title: gap {gap_rest} at rest, {gap_compact} scrolled"
+            (title_compact[0] - title_rest[0]).abs() < 1.0,
+            "the compact title keeps its place after the back button: {} at rest, {} scrolled",
+            title_rest[0],
+            title_compact[0]
+        );
+        let (search, _) = rt.presented("all-games-search").expect("search field");
+        assert!(
+            title_compact[0] + title_compact[2] <= search[0],
+            "the compact title never runs into the search field: {title_compact:?} vs {search:?}"
         );
         let (header, _) = rt.presented("library-all-games-header").expect("header");
         assert!(
@@ -1951,37 +1712,14 @@ mod tests {
     }
 
     #[test]
-    fn wp2_folders_select_bar_gifts_and_empty_error_render_within_blur_cap() {
+    fn wp2_select_bar_gifts_and_empty_error_render_within_blur_cap() {
         let mut state = AppState::with_demo_games();
         state.library_all_games = true;
-        let g0 = state.games[0].id.clone();
-        let g1 = state.games[1].id.clone();
-        let g2 = state.games[2].id.clone();
-        state.settings.library_folders = vec![
-            exo_rpc::LibraryFolder {
-                id: "f1".into(),
-                name: "Favorites".into(),
-                color: Some("blue".into()),
-                sort: Some("folder".into()),
-                art: None,
-                games: vec![g0, g1],
-            },
-            exo_rpc::LibraryFolder {
-                id: "f2".into(),
-                name: "Co-op".into(),
-                color: Some("green".into()),
-                sort: Some("folder".into()),
-                art: None,
-                games: vec![g2],
-            },
-        ];
         let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
         rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.presented("tile-folder:f1").is_some());
-        assert!(rt.presented("tile-folder:f2").is_some());
         let glass_draws = rt
             .instances
             .iter()
@@ -1989,24 +1727,10 @@ mod tests {
             .count();
         assert!(
             glass_draws <= 6,
-            "Library with folders: {glass_draws} Liquid Glass draws, bound 6"
+            "Library: {glass_draws} Liquid Glass draws, bound 6"
         );
 
-        rt.update(|s, _| s.open_folder_panel("f1", false));
-        rt.settle_all();
-        rt.frame(2.0 / 60.0);
-        assert!(rt.presented("folder-panel").is_some());
-
         rt.update(|s, _| {
-            s.close_folder_panel();
-            s.open_new_folder_sheet(vec![]);
-        });
-        rt.settle_all();
-        rt.frame(3.0 / 60.0);
-        assert!(rt.presented("folder-sheet-dialog").is_some());
-
-        rt.update(|s, _| {
-            s.lib.folder_sheet = None;
             s.enter_select_mode();
             let id = s.games[3].id.clone();
             s.toggle_pick_game(&id, false);
@@ -2160,7 +1884,7 @@ mod tests {
         for scale in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
             for vp in [1280.0, 1440.0, 1920.0, 2560.0] {
                 let (_, w, _) = super::all_grid_metrics(vp);
-                for base in [w, super::ALL_CARD_W] {
+                for base in [w] {
                     let (tw, th) = super::whole_px_tile(base, scale);
                     let (pw, ph) = (tw * scale, th * scale);
                     assert!(
@@ -2375,7 +2099,6 @@ mod tests {
         let mut state = AppState::with_demo_games();
         let g0 = state.games[0].id.clone();
         let g1 = state.games[1].id.clone();
-        let g2 = state.games[2].id.clone();
         state.games[2].installed = false;
         let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
         rt.frame(0.0);
@@ -2384,8 +2107,6 @@ mod tests {
 
         rt.update(|s, _| {
             s.library_all_games = true;
-            s.library_filter_open = true;
-            s.filters.push(crate::state::LibraryChip::Installed);
             s.library_search = rune::TextEdit::new("cyber");
         });
         rt.frame(5.0 / 60.0);
@@ -2393,26 +2114,7 @@ mod tests {
         rt.frame(6.0 / 60.0);
 
         let tree = rt.accessibility_tree();
-        assert!(
-            tree.nodes.iter().any(|(_, n)| {
-                format!("{:?}", n.role()) == "Dialog" && n.label() == Some("Filter games")
-            }),
-            "filter overlay must expose dialog role and label"
-        );
-        assert!(
-            tree.nodes.iter().any(|(_, n)| {
-                format!("{:?}", n.role()) == "Button" && n.label() == Some("Clear filters")
-            }),
-            "Clear all must have role button, not option"
-        );
 
-        rt.update(|s, _| {
-            s.library_filter_open = false;
-        });
-        rt.frame(6.5 / 60.0);
-        rt.settle_all();
-        rt.frame(6.75 / 60.0);
-        let tree = rt.accessibility_tree();
         assert!(
             tree.nodes
                 .iter()
@@ -2428,7 +2130,6 @@ mod tests {
         );
 
         rt.update(|s, tx| {
-            s.filters.clear();
             s.library_search = rune::TextEdit::default();
             s.lib.grid_focused_id = Some(g0.clone());
             tx.focus(format!("tile-{g1}"), true);
@@ -2475,15 +2176,6 @@ mod tests {
 
         rt.update(|s, _| {
             s.settings.hidden_games.clear();
-            s.settings.library_folders.push(exo_rpc::LibraryFolder {
-                id: "f1".into(),
-                name: "Favorites".into(),
-                color: Some("blue".into()),
-                sort: Some("folder".into()),
-                art: None,
-                games: vec![g0.clone(), g2.clone()],
-            });
-            s.open_folder_panel("f1", false);
             s.open_context_menu(
                 crate::state::ContextMenuTarget::GameCard(g0.clone()),
                 400.0,
@@ -2504,55 +2196,7 @@ mod tests {
         });
         assert!(
             !swallowed_by_library,
-            "Escape with context menu open must let context menu close before folder panel"
-        );
-        assert!(rt.state.lib.open_folder_id.is_some());
-
-        rt.update(|s, _| {
-            s.close_context_menu();
-            s.close_folder_panel();
-            s.open_new_folder_sheet(vec![g0.clone()]);
-            let fid = s.lib.folder_sheet.as_ref().unwrap().id.clone();
-            s.land_folder_cropper_image(fid, Ok((200, 200, vec![128; 200 * 200 * 4])));
-        });
-        rt.frame(10.0 / 60.0);
-        let initial_x = rt.state.lib.folder_cropper.as_ref().unwrap().crop_x;
-        let mut handled_unfocused = false;
-        rt.update(|s, tx| {
-            handled_unfocused = crate::library_state::handle_library_key(
-                s,
-                &rune::KeyEvent {
-                    key: rune::Key::Right,
-                    mods: rune::Mods::default(),
-                },
-                tx,
-            );
-        });
-        assert!(!handled_unfocused);
-        assert!(
-            (rt.state.lib.folder_cropper.as_ref().unwrap().crop_x - initial_x).abs() < 0.01,
-            "arrow keys must not pan cropper when crop stage does not have focus"
-        );
-
-        rt.update(|s, _| {
-            s.lib.folder_cropper.as_mut().unwrap().busy = true;
-        });
-        rt.frame(11.0 / 60.0);
-        let mut handled_busy_esc = false;
-        rt.update(|s, tx| {
-            handled_busy_esc = crate::library_state::handle_library_key(
-                s,
-                &rune::KeyEvent {
-                    key: rune::Key::Escape,
-                    mods: rune::Mods::default(),
-                },
-                tx,
-            );
-        });
-        assert!(handled_busy_esc);
-        assert!(
-            rt.state.lib.folder_cropper.is_some(),
-            "Escape must not close folder cropper while busy"
+            "Escape with a context menu open must let the context menu close first"
         );
     }
 
@@ -2618,7 +2262,7 @@ mod tests {
 
     fn render_library_game_proof_inner() {
         use crate::image_cache::{CacheRoom, bucket_dim};
-        use exo_rpc::{GameVariant, InstallProgress, LibraryFolder, remote_art};
+        use exo_rpc::{GameVariant, InstallProgress, remote_art};
         use rune::ImageCache;
         use rune::render::{Gpu, Offscreen};
         use std::path::PathBuf;
@@ -2770,17 +2414,6 @@ mod tests {
                 s.games[10].id.clone(),
             ];
             s.selected_game_id = Some(s.games[2].id.clone());
-            let g0 = s.games[0].id.clone();
-            let g4 = s.games[4].id.clone();
-            let g7 = s.games[7].id.clone();
-            s.settings.library_folders = vec![LibraryFolder {
-                id: "f1".into(),
-                name: "Souls-likes".into(),
-                color: Some("orange".into()),
-                sort: Some("folder".into()),
-                art: None,
-                games: vec![g0, g4, g7],
-            }];
             s.image_cache = Some(cache);
             s.bump_library_revision();
             s
@@ -2940,13 +2573,6 @@ mod tests {
             focus.lib.grid_focused_id = Some(focus.games[2].id.clone());
             shots.push(("grid-pad-focus", focus, Box::new(settle)));
 
-            let mut filt = base_state();
-            filt.library_all_games = true;
-            filt.library_filter_open = true;
-            filt.filters.push(crate::state::LibraryChip::Installed);
-            filt.bump_library_revision();
-            shots.push(("grid-filter", filt, Box::new(settle)));
-
             let mut select = base_state();
             select.library_all_games = true;
             select.enter_select_mode();
@@ -2961,11 +2587,6 @@ mod tests {
             none.library_search = rune::TextEdit::new("zzq");
             none.bump_library_revision();
             shots.push(("grid-empty", none, Box::new(settle)));
-
-            let mut fpanel = base_state();
-            fpanel.library_all_games = true;
-            fpanel.open_folder_panel("f1", false);
-            shots.push(("folder-panel", fpanel, Box::new(settle)));
 
             let mut game = base_state();
             game.open_game_page(&game.games[5].id.clone());
@@ -3133,8 +2754,8 @@ mod tests {
             select_menu_layers, select_trigger, switch_pill_keyed, top_tab,
         };
         use exo_rpc::{
-            LibraryFolder, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerSection,
-            PlayerTrack, remote_art,
+            MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerSection, PlayerTrack,
+            remote_art,
         };
         use rune::render::{Gpu, Offscreen, Renderer};
         use rune::{Align, Cx, El, ImageCache, Side, el, row};
@@ -3498,16 +3119,6 @@ mod tests {
                     );
                 }
             }
-            let g0 = s.games[0].id.clone();
-            let g2 = s.games[2].id.clone();
-            s.settings.library_folders = vec![LibraryFolder {
-                id: "f1".into(),
-                name: "Favorites".into(),
-                color: Some("blue".into()),
-                sort: Some("folder".into()),
-                art: None,
-                games: vec![g0, g2],
-            }];
             s.image_cache = Some(cache);
             s
         };
@@ -3741,14 +3352,7 @@ mod tests {
             let inst_tile = all_inst
                 .games
                 .iter()
-                .find(|g| {
-                    g.installed
-                        && !all_inst
-                            .settings
-                            .library_folders
-                            .iter()
-                            .any(|f| f.games.iter().any(|id| id == &g.id))
-                })
+                .find(|g| g.installed)
                 .map(|g| format!("tile-{}", g.id))
                 .unwrap_or_else(|| format!("tile-{}", all_inst.games[3].id));
             hover_and_save_app(
@@ -3772,34 +3376,6 @@ mod tests {
                 &uninst_tile,
                 0.5,
                 format!("14-lib-all-uninstalled-{tag}.png"),
-            );
-
-            let mut all_folder = lib_state();
-            all_folder.library_all_games = true;
-            hover_and_save_app(
-                &gpu,
-                &mut renderer,
-                all_folder,
-                size,
-                "tile-folder:f1",
-                0.5,
-                format!("15-lib-folder-{tag}.png"),
-            );
-
-            let mut all_filter = lib_state();
-            all_filter.library_all_games = true;
-            all_filter.library_filter_open = true;
-            all_filter
-                .filters
-                .push(crate::state::LibraryChip::Installed);
-            hover_and_save_app(
-                &gpu,
-                &mut renderer,
-                all_filter,
-                size,
-                "library-filter-chip-installed",
-                0.5,
-                format!("16-lib-filter-chip-{tag}.png"),
             );
 
             hover_and_save_app(
@@ -4212,8 +3788,7 @@ mod tests {
             );
             node.is_expanded()
         };
-        let menu_buttons: [(&str, fn(&mut AppState)); 3] = [
-            ("Filters", |s| s.library_filter_open = true),
+        let menu_buttons: [(&str, fn(&mut AppState)); 2] = [
             ("More", |s| s.library_more_open = true),
             ("Add a game", |s| s.library_add_open = true),
         ];
@@ -4247,7 +3822,6 @@ mod tests {
                 ),
             }
             rt.update(|s, _| {
-                s.library_filter_open = false;
                 s.library_more_open = false;
                 s.library_add_open = false;
             });

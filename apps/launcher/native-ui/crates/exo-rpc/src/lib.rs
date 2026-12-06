@@ -162,14 +162,13 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 pub use types::{
     ACTION_REASON_TEST_INSTANCE, ActionResult, ArtBase, CapLabActionReply, CapLabArmMetrics,
-    CapLabStatus, ExoAccountState, FolderArtReply, FrameCapBackend, FrameCapStutter,
-    FrameCapStutterBreakdown, FrameCapSuggestion, FrameCapTier, FrameGenRoute, Game, GameExtras,
-    GameFrameCap, GameFrameGen, GameGetReply, GameProperties, GamePropertySetReply, GameVariant,
-    HostContract, HostEvent, InstallProgress, KeyPreview, LauncherSettings, LibraryFolder,
-    LibraryPayload, LibraryRefreshAllReply, PickPathReply, RiotAccounts, RiotSavedAccount,
-    StoreAccountsReply, StoreArt, StoreGame, StoreHome, StoreLowest, StoreMedia, StoreOffer,
-    StoreOtherOffers, StoreRecentReviews, StoreSearchReply, StoreShelf, StoreSpec, StoreTile,
-    StoreWishlistReply, UninstallReply,
+    CapLabStatus, ExoAccountState, FrameCapBackend, FrameCapStutter, FrameCapStutterBreakdown,
+    FrameCapSuggestion, FrameCapTier, FrameGenRoute, Game, GameExtras, GameFrameCap, GameFrameGen,
+    GameGetReply, GameProperties, GamePropertySetReply, GameVariant, HostContract, HostEvent,
+    InstallProgress, KeyPreview, LauncherSettings, LibraryPayload, LibraryRefreshAllReply,
+    PickPathReply, RiotAccounts, RiotSavedAccount, StoreAccountsReply, StoreArt, StoreGame,
+    StoreHome, StoreLowest, StoreMedia, StoreOffer, StoreOtherOffers, StoreRecentReviews,
+    StoreSearchReply, StoreShelf, StoreSpec, StoreTile, StoreWishlistReply, UninstallReply,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -271,7 +270,6 @@ pub const METHOD_GAME_STOP: &str = "game.stop";
 pub const METHOD_GAME_INSTALL: &str = "game.install";
 pub const METHOD_ACCOUNTS_LIST: &str = "accounts.list";
 pub const METHOD_ACCOUNTS_SWITCH: &str = "accounts.switch";
-pub const METHOD_LIBRARY_FOLDER_ART: &str = "library.folderArt";
 pub const METHOD_LIBRARY_REFRESH_ALL: &str = "library.refreshAll";
 pub const METHOD_SHELL_PICK_FOLDER: &str = "shell.pickFolder";
 pub const METHOD_SHELL_PICK_PROGRAM: &str = "shell.pickProgram";
@@ -448,7 +446,6 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_EXO_ACCOUNT_SYNC,
     METHOD_ACCOUNTS_LIST,
     METHOD_ACCOUNTS_SWITCH,
-    METHOD_LIBRARY_FOLDER_ART,
     METHOD_LIBRARY_GET,
     METHOD_LIBRARY_REFRESH,
     METHOD_LIBRARY_REFRESH_ALL,
@@ -2292,10 +2289,6 @@ mod tests {
         assert!(
             base.local_cover_path("https://evil.example/tok/a.png")
                 .is_none()
-        );
-        assert!(
-            base.folder_art_paths("..\\secret.png").is_empty(),
-            "a folder art leaf with a separator never becomes a path"
         );
     }
 

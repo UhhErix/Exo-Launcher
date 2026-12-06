@@ -209,7 +209,6 @@ impl AppState {
         self.close_dropdown();
         self.library_more_open = false;
         self.library_add_open = false;
-        self.library_filter_open = false;
         self.downloads.open = true;
         self.downloads.error = None;
         self.downloads.last_progress_sig = None;

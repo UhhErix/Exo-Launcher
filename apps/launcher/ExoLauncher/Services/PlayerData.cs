@@ -83,7 +83,6 @@ internal static class PlayerData
         new("window-placement.json", Shape.JsonObject, Small, Sync.ThisPc + ": the window's place on this PC's screens", ["window-placement.json@WindowPlacementStore"]),
         new("notes/notes.json", Shape.JsonObject, Small, Sync.ThisPc + ": notes stay on this PC", []),
         new("covers/custom-cover-*", Shape.Picture, GameCoverImageStore.MaxBytes, Sync.Cover, [], ChosenBySettings: true),
-        new("covers/folder-art-*", Shape.Picture, FolderArtStore.MaxBytes, Sync.ThisPc + ": a folder picture is too big for one item; the folder itself syncs with the settings", [], ChosenBySettings: true),
         new("installed-games.json", Shape.JsonObject, Small, Sync.ThisPc + ": the games' folders are this PC's", ["installed-games.json@InstalledGameCatalog"]),
         new("store/wishlist-v2.json", Shape.JsonArray, Small, Sync.Wishlist, ["wishlist-v2.json@StoreService"]),
         new("web-client-preferences.json", Shape.JsonObject, 64 * 1024, Sync.Choice + " (music-service); the permission answers stay on this PC", ["web-client-preferences.json@WebClientPreferences"]),

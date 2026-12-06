@@ -18,7 +18,6 @@ mod discord_voice;
 mod discord_voice_state;
 mod downloads;
 mod events;
-mod folders;
 mod game_actions;
 mod game_page;
 mod game_props;
@@ -501,12 +500,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                     Duration::from_secs(15),
                 ) {
                     state.apply_bootstrap(boot);
-                    if !matches!(scene, Some("library-folders") | Some("library-folder-open")) {
-                        state
-                            .settings
-                            .library_folders
-                            .retain(|f| f.name != "Folder");
-                    }
                     state.whats_new.boot_hold_active = false;
                     state.whats_new.answered = true;
                     state.whats_new.host_state = "idle".into();
@@ -582,9 +575,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
             | Some("library-more")
             | Some("library-search")
             | Some("library-select")
-            | Some("library-folders")
-            | Some("library-folder-open")
-            | Some("library-folder-sheet")
             | Some("palette")
             | Some("activate-key")
             | Some("downloads")
@@ -601,12 +591,7 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
             .collect();
         if matches!(
             scene,
-            Some("library-all")
-                | Some("all-games")
-                | Some("library-select")
-                | Some("library-folders")
-                | Some("library-folder-open")
-                | Some("library-folder-sheet")
+            Some("library-all") | Some("all-games") | Some("library-select")
         ) {
             for g in state.games.iter().filter(|g| g.installed) {
                 if state.art_base.resolve_local_portrait(g).is_none()
@@ -1600,12 +1585,10 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
     ("library-all", |s: &mut AppState| {
         s.switch_room(state::Room::Library);
         s.library_all_games = true;
-        s.settings.library_folders.retain(|f| f.name != "Folder");
     }),
     ("all-games", |s: &mut AppState| {
         s.switch_room(state::Room::Library);
         s.library_all_games = true;
-        s.settings.library_folders.retain(|f| f.name != "Folder");
     }),
     ("library-more", |s: &mut AppState| {
         s.switch_room(state::Room::Library);
@@ -1615,56 +1598,8 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
         s.switch_room(state::Room::Library);
         s.library_search_open = true;
     }),
-    ("library-folders", |s: &mut AppState| {
-        s.switch_room(state::Room::Library);
-        s.library_all_games = true;
-        let ordered: Vec<String> = s
-            .filtered_games()
-            .into_iter()
-            .map(|g| g.id.clone())
-            .collect();
-        if s.settings.library_folders.is_empty() && ordered.len() >= 2 {
-            s.settings.library_folders = vec![exo_rpc::LibraryFolder {
-                id: "f-parity".into(),
-                name: "Folder".into(),
-                color: Some("blue".into()),
-                sort: Some("folder".into()),
-                art: None,
-                games: vec![ordered[0].clone(), ordered[1].clone()],
-            }];
-        }
-    }),
-    ("library-folder-open", |s: &mut AppState| {
-        s.switch_room(state::Room::Library);
-        s.library_all_games = true;
-        let ordered: Vec<String> = s
-            .filtered_games()
-            .into_iter()
-            .map(|g| g.id.clone())
-            .collect();
-        if s.settings.library_folders.is_empty() && ordered.len() >= 2 {
-            s.settings.library_folders = vec![exo_rpc::LibraryFolder {
-                id: "f-parity".into(),
-                name: "Folder".into(),
-                color: Some("blue".into()),
-                sort: Some("folder".into()),
-                art: None,
-                games: vec![ordered[0].clone(), ordered[1].clone()],
-            }];
-        }
-        if let Some(first) = s.settings.library_folders.first().map(|f| f.id.clone()) {
-            s.open_folder_panel(&first, false);
-        }
-    }),
-    ("library-folder-sheet", |s: &mut AppState| {
-        s.switch_room(state::Room::Library);
-        s.library_all_games = true;
-        s.settings.library_folders.retain(|f| f.name != "Folder");
-        s.open_new_folder_sheet(Vec::new());
-    }),
     ("library-select", |s: &mut AppState| {
         s.switch_room(state::Room::Library);
-        s.settings.library_folders.retain(|f| f.name != "Folder");
         s.enter_select_mode();
         let picks: Vec<String> = s
             .filtered_games()
@@ -2492,8 +2427,6 @@ fn run_parity_probe(
         "dd-",
         "command-palette",
         "pc-part-menu",
-        "library-filter-pop",
-        "folder-sheet-dialog",
         "dc-golive-panel",
         "sg-media-strip",
     ];

@@ -49,17 +49,6 @@
     "upscalerAntiCheatEverywhere": false,
     "keepAwakeDownloads": true,
     "chipset": "amd",
-    "libraryFolders": [
-      {
-        "id": "folder-coop",
-        "name": "Co-op",
-        "color": "blue",
-        "sort": "folder",
-        "games": [
-          "steam:620"
-        ]
-      }
-    ],
     "hiddenGames": []
   }
 }

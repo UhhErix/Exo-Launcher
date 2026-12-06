@@ -157,18 +157,6 @@ public sealed partial class HostV1GoldenTests
         UpscalerAntiCheatEverywhere = false,
         KeepAwakeDownloads = true,
         StoreClientsQuiet = true,
-        LibraryFolders =
-        [
-            new LibraryFolder
-            {
-                Id = "folder-coop",
-                Name = "Co-op",
-                Color = "blue",
-                Sort = "folder",
-                Art = null,
-                Games = ["steam:620"],
-            },
-        ],
         HiddenGames = [],
     };
 
@@ -180,8 +168,7 @@ public sealed partial class HostV1GoldenTests
             riotId: null,
             riotBaseline: null,
             frameGenEverywhereCard: true,
-            chipset: "amd",
-            resolveFolderArt: _ => null);
+            chipset: "amd");
 
     private static object FixedLibraryResponse()
     {

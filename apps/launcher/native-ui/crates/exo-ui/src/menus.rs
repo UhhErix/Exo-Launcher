@@ -1,20 +1,16 @@
 use crate::discord_admin::{MemberDialogKind, ReportTarget, ServerSection, TIMEOUT_DURATIONS};
 use crate::discord_state::DiscordSettingsPage;
 use crate::discord_voice_state::VoicePanel;
-use crate::library_state::{
-    add_to_folder, delete_folder, folder_tile_id, leave_folder, move_folder,
-};
 use crate::shell::room_icon;
 use crate::state::{AppState, ContextMenuTarget, InputMode, LibrarySort, OpenDropdown, Room};
 use exo_kit::{
     ContextMenuSpec, FG, MenuAnchor, MenuEntry, MenuItem, SelectMenuSpec, SelectOption, bad,
     context_menu_layers_live, fg_secondary, fg_tertiary, icon_bell_off, icon_camera, icon_chat,
-    icon_chevron_left, icon_chevron_right, icon_copy, icon_download, icon_edit, icon_eye,
-    icon_eye_off, icon_flag, icon_folder, icon_folder_plus, icon_forward, icon_gamepad, icon_key,
-    icon_link, icon_pin, icon_play, icon_record_dot, icon_refresh, icon_replay, icon_reply,
-    icon_scissors, icon_search, icon_select_many, icon_settings, icon_sliders, icon_smile,
-    icon_sparkles, icon_trash, icon_user, icon_user_plus, icon_volume, select_menu_layers,
-    store_logo,
+    icon_copy, icon_download, icon_edit, icon_eye, icon_eye_off, icon_flag, icon_folder,
+    icon_forward, icon_gamepad, icon_key, icon_link, icon_pin, icon_play, icon_record_dot,
+    icon_refresh, icon_replay, icon_reply, icon_scissors, icon_search, icon_select_many,
+    icon_settings, icon_sliders, icon_smile, icon_sparkles, icon_trash, icon_user, icon_user_plus,
+    icon_volume, select_menu_layers, store_logo,
 };
 use rune::{Align, El, Side, TextEdit, Tx};
 use serde_json::json;
@@ -388,7 +384,6 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
         ),
         ContextMenuTarget::SettingsButton => Some("nav-settings".to_string()),
         ContextMenuTarget::GameCard(id) => Some(format!("tile-{id}")),
-        ContextMenuTarget::FolderCard(id) => Some(format!("tile-{}", folder_tile_id(id))),
         ContextMenuTarget::DiscordStatusMenu => Some("dc-me-trigger".to_string()),
         ContextMenuTarget::DiscordAudioQuick { input } => {
             Some(if *input { "dc-me-mute" } else { "dc-me-deafen" }.to_string())
@@ -748,114 +743,6 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                     icon_eye_off(16.0, FG)
                 })
                 .on_select(move |s: &mut AppState, _| s.toggle_hide_game(&gid_hide)),
-            ));
-            if !is_hidden {
-                let gid_new_folder = game_id.clone();
-                items.push(MenuEntry::item(
-                    MenuItem::new("ctx-game-new-folder", "New folder")
-                        .icon(icon_folder_plus(16.0, FG))
-                        .on_select(move |s: &mut AppState, _| {
-                            s.open_new_folder_sheet(vec![gid_new_folder.clone()]);
-                        }),
-                ));
-                for folder in &s.settings.library_folders {
-                    let in_folder = folder.games.iter().any(|id| id == &game_id);
-                    let fid = folder.id.clone();
-                    let gid_toggle = game_id.clone();
-                    items.push(MenuEntry::item(
-                        MenuItem::new(format!("ctx-game-in-{}", folder.id), folder.name.clone())
-                            .icon(icon_folder(16.0, FG))
-                            .checked(in_folder)
-                            .on_select(move |s: &mut AppState, _| {
-                                let next = if in_folder {
-                                    leave_folder(&s.settings.library_folders, &gid_toggle, &fid)
-                                } else {
-                                    add_to_folder(&s.settings.library_folders, &gid_toggle, &fid)
-                                };
-                                s.save_library_folders(next);
-                            }),
-                    ));
-                }
-            }
-            items
-        }
-        ContextMenuTarget::FolderCard(folder_id) => {
-            let shown: Vec<String> = s
-                .settings
-                .library_folders
-                .iter()
-                .filter(|f| !f.games.is_empty())
-                .map(|f| f.id.clone())
-                .collect();
-            let place = shown.iter().position(|id| id == &folder_id);
-            let earlier = place.and_then(|p| p.checked_sub(1).and_then(|i| shown.get(i).cloned()));
-            let later = place.and_then(|p| shown.get(p + 1).cloned());
-
-            let fid_edit = folder_id.clone();
-            let mut items = vec![MenuEntry::item(
-                MenuItem::new("ctx-folder-edit", "Edit folder")
-                    .icon(icon_edit(16.0, FG))
-                    .on_select(move |s: &mut AppState, _| s.open_edit_folder_sheet(&fid_edit)),
-            )];
-            if let Some(target_id) = earlier {
-                let fid_move = folder_id.clone();
-                items.push(MenuEntry::item(
-                    MenuItem::new("ctx-folder-earlier", "Move earlier")
-                        .icon(icon_chevron_left(16.0, FG))
-                        .on_select(move |s: &mut AppState, _| {
-                            let next = move_folder(
-                                &s.settings.library_folders,
-                                &fid_move,
-                                &target_id,
-                                false,
-                            );
-                            s.save_library_folders(next);
-                        }),
-                ));
-            }
-            if let Some(target_id) = later {
-                let fid_move = folder_id.clone();
-                items.push(MenuEntry::item(
-                    MenuItem::new("ctx-folder-later", "Move later")
-                        .icon(icon_chevron_right(16.0, FG))
-                        .on_select(move |s: &mut AppState, _| {
-                            let next = move_folder(
-                                &s.settings.library_folders,
-                                &fid_move,
-                                &target_id,
-                                true,
-                            );
-                            s.save_library_folders(next);
-                        }),
-                ));
-            }
-            let fid_del = folder_id.clone();
-            let del_key = format!("ctx-folder-del-{folder_id}");
-            let del_armed = s.is_confirm_armed(&del_key);
-            let del_key_cb = del_key.clone();
-            items.push(MenuEntry::item(
-                MenuItem::new(
-                    "ctx-folder-delete",
-                    if del_armed {
-                        "Delete folder? Games stay"
-                    } else {
-                        "Delete folder"
-                    },
-                )
-                .icon(icon_trash(16.0, bad()))
-                .danger()
-                .on_select(move |s: &mut AppState, tx| {
-                    if s.is_confirm_armed(&del_key_cb) {
-                        s.disarm_confirm();
-                        let next = delete_folder(&s.settings.library_folders, &fid_del);
-                        s.save_library_folders(next);
-                    } else {
-                        s.arm_confirm_key(&del_key_cb, tx);
-                        if let Some(cm) = s.context_menu.clone() {
-                            s.context_menu = Some(cm);
-                        }
-                    }
-                }),
             ));
             items
         }
@@ -2118,10 +2005,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
         }
     };
 
-    let is_library_card_menu = matches!(
-        cm.target,
-        ContextMenuTarget::GameCard(_) | ContextMenuTarget::FolderCard(_)
-    );
+    let is_library_card_menu = matches!(cm.target, ContextMenuTarget::GameCard(_));
     let extra_live: Option<String> = match &cm.target {
         ContextMenuTarget::DiscordStatusMenu => Some("dc-me-trigger".into()),
         ContextMenuTarget::DiscordDm { dm_id, .. } => Some(format!("dc-dm-{dm_id}")),
@@ -2228,11 +2112,6 @@ fn library_add_entries() -> Vec<MenuEntry<AppState>> {
             MenuItem::new("lib-add-game", "Add a game")
                 .icon(icon_gamepad(16.0, FG))
                 .on_select(|s: &mut AppState, _| s.add_portable_program()),
-        ),
-        MenuEntry::item(
-            MenuItem::new("lib-add-folder", "New folder")
-                .icon(icon_folder_plus(16.0, FG))
-                .on_select(|s: &mut AppState, _| s.open_new_folder_sheet(Vec::new())),
         ),
         MenuEntry::item(
             MenuItem::new("lib-add-key", "Activate key")

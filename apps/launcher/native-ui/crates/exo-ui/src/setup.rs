@@ -882,7 +882,7 @@ fn setup_restore_card(s: &AppState) -> Option<El> {
         .child(text("Backup found").font(type_body()).color(FG))
         .child(
             text(format!(
-                "Exo found a backup from {day}: your settings, library folders, collections, custom covers, playtime and notes. You sign in again afterward."
+                "Exo found a backup from {day}: your settings, collections, custom covers, playtime and notes. You sign in again afterward."
             ))
             .font(type_detail())
             .color(fg_secondary())

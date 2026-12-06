@@ -147,7 +147,6 @@
     "game.update": "InstallResponse",
     "keys.activate": "{ ok: boolean; store?: string; message?: string }",
     "keys.preview": "{ ok: boolean; looksLikeKey?: boolean; store?: string; key?: string }",
-    "library.folderArt": "{ ok: boolean; message?: string; art?: string | null }",
     "library.get": "LibraryResponse",
     "library.refresh": "LibraryResponse",
     "library.refreshAll": "{ ok: boolean; achievements: number; covers: number }",

@@ -276,7 +276,6 @@ impl AppState {
             || self.whats_new.sheet_open
             || self.library_more_open
             || self.library_add_open
-            || self.library_filter_open
             || self.context_menu.is_some()
             || self.open_dropdown.is_some()
             || self.chrome.mini_volume_open
@@ -335,7 +334,6 @@ impl AppState {
             || self.whats_new.sheet_open
             || self.library_more_open
             || self.library_add_open
-            || self.library_filter_open
             || self.chrome.mini_volume_open
             || self.context_menu.is_some()
             || self.open_dropdown.is_some()
@@ -1609,17 +1607,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if s.library_add_open {
         over.extend(menus::library_add_overlay(s));
     }
-    if s.library_filter_open {
-        over.extend(crate::library::library_filter_overlay(s));
-    }
     if s.lib.selecting && s.room == Room::Library && s.library_all_games {
         over.extend(crate::select_bar::select_bar_overlay(s));
-    }
-    if s.lib.open_folder_id.is_some() && s.room == Room::Library && s.open_game_id.is_none() {
-        over.extend(crate::folders::folder_panel_overlay(s, scale));
-    }
-    if s.lib.folder_sheet.is_some() && s.room == Room::Library && s.open_game_id.is_none() {
-        over.extend(crate::folders::folder_sheet_overlay(s, scale));
     }
     if s.open_dropdown.is_some() {
         over.extend(menus::dropdown_overlay(s));

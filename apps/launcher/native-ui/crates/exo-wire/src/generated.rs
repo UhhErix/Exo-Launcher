@@ -1,13 +1,13 @@
 pub const HOST_CONTRACT_VERSION: u32 = 1;
-pub const SCHEMA_HASH: u64 = 0xa7e29f4b0ded7e66;
+pub const SCHEMA_HASH: u64 = 0x57ea98593fbd5df8;
 pub const METHOD_ID_UNKNOWN: u16 = 0;
 pub const EVENT_ID_UNKNOWN: u16 = 0;
 
-pub const METHOD_ID_LIBRARY_GET: u16 = 148;
-pub const METHOD_ID_LIBRARY_REFRESH: u16 = 149;
+pub const METHOD_ID_LIBRARY_GET: u16 = 147;
+pub const METHOD_ID_LIBRARY_REFRESH: u16 = 148;
 pub const METHOD_ID_GAME_GET: u16 = 132;
 pub const METHOD_ID_GAME_EXTRAS: u16 = 131;
-pub const METHOD_ID_SHELL_BOOTSTRAP: u16 = 165;
+pub const METHOD_ID_SHELL_BOOTSTRAP: u16 = 164;
 pub const METHOD_ID_RPC_CANCEL: u16 = 65535;
 
 pub const EVENT_ID_AUTOPILOT_LIVE: u16 = 0;
@@ -161,7 +161,6 @@ pub const METHODS: &[&str] = &[
     "game.update",
     "keys.activate",
     "keys.preview",
-    "library.folderArt",
     "library.get",
     "library.refresh",
     "library.refreshAll",

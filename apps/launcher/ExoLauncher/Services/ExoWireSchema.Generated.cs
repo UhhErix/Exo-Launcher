@@ -7,14 +7,14 @@ namespace ExoLauncher.Services;
 internal static class ExoWireSchema
 {
     internal const int HostContractVersion = 1;
-    internal const ulong SchemaHash = 0xa7e29f4b0ded7e66UL;
+    internal const ulong SchemaHash = 0x57ea98593fbd5df8UL;
     internal const ushort UnknownId = 0;
 
-    internal const ushort MethodLibraryGet = 148;
-    internal const ushort MethodLibraryRefresh = 149;
+    internal const ushort MethodLibraryGet = 147;
+    internal const ushort MethodLibraryRefresh = 148;
     internal const ushort MethodGameGet = 132;
     internal const ushort MethodGameExtras = 131;
-    internal const ushort MethodShellBootstrap = 165;
+    internal const ushort MethodShellBootstrap = 164;
     internal const ushort MethodRpcCancel = 65535;
 
     internal const ushort EventAutopilotLive = 0;
@@ -169,7 +169,6 @@ internal static class ExoWireSchema
         "game.update",
         "keys.activate",
         "keys.preview",
-        "library.folderArt",
         "library.get",
         "library.refresh",
         "library.refreshAll",
