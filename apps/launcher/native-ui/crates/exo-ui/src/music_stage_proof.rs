@@ -4,7 +4,7 @@ use crate::shell;
 use crate::state::{AppState, Room};
 use exo_kit::proof::{Proof, out_dir, settle};
 use exo_rpc::{
-    JamMember, JamSession, LyricsLine, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerDevice,
+    LyricsLine, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerDevice,
     PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser, PlayerHeader,
     PlayerLink, PlayerOption, PlayerSection, PlayerTrack, PlayerViewData, SpotifyAudio, SpotifyEq,
     SpotifyEqFilter, remote_art,
@@ -638,30 +638,6 @@ fn panel_state(panel: MusicPanel) -> AppState {
             at: now - i as i64 * 1_900_000,
         })
         .collect();
-    s.media.music_jam_loaded = true;
-    s.media.music_jam_session = Some(JamSession {
-        owner: true,
-        link: "https://spotify.link/stage-proof".into(),
-        can_remove: true,
-        members: vec![
-            JamMember {
-                id: "me".into(),
-                name: "You".into(),
-                image: art_url(1),
-                me: true,
-                host: true,
-            },
-            JamMember {
-                id: "g".into(),
-                name: "Pixel Heron".into(),
-                image: art_url(3),
-                me: false,
-                host: false,
-            },
-        ],
-        guests_play: Some(true),
-        guest_volume: Some(false),
-    });
     s.media.music_sound_spotify = Some(SpotifyAudio {
         quality: Some(4),
         lossless: true,
@@ -812,7 +788,7 @@ const SCENES: [Scene; 25] = [
     ("sound", || panel_state(MusicPanel::Sound)),
     ("devices", || panel_state(MusicPanel::Devices)),
     ("friends", || panel_state(MusicPanel::Friends)),
-    ("jam", || panel_state(MusicPanel::Jam)),
+    ("listen-along", || panel_state(MusicPanel::ListenAlong)),
     ("signed-out", signed_out),
     ("loading", loading),
     ("empty", empty),

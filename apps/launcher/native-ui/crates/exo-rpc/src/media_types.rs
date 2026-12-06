@@ -383,38 +383,6 @@ pub struct PlayerFriend {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct JamMember {
-    #[serde(default)]
-    pub id: String,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub image: String,
-    #[serde(default)]
-    pub me: bool,
-    #[serde(default)]
-    pub host: bool,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct JamSession {
-    #[serde(default)]
-    pub owner: bool,
-    #[serde(default)]
-    pub link: String,
-    #[serde(default)]
-    pub can_remove: bool,
-    #[serde(default, deserialize_with = "null_vec")]
-    pub members: Vec<JamMember>,
-    #[serde(default)]
-    pub guests_play: Option<bool>,
-    #[serde(default)]
-    pub guest_volume: Option<bool>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct LyricsWord {
     #[serde(default)]
     pub start: f64,
@@ -648,10 +616,6 @@ pub struct PlayerViewData {
     pub folder: Option<PlayerFolderRef>,
     #[serde(default, deserialize_with = "null_vec")]
     pub friends: Vec<PlayerFriend>,
-    #[serde(default)]
-    pub experience: Option<String>,
-    #[serde(default)]
-    pub session: Option<JamSession>,
     #[serde(default, deserialize_with = "null_vec")]
     pub lines: Vec<LyricsLine>,
     #[serde(default)]

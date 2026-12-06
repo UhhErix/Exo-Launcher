@@ -13,16 +13,16 @@ use exo_kit::{
     MenuDismissCb, MenuEntry, MenuItem, MenuSubmenuCb, RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL,
     ROW_PRESS_SCALE, SelectTrigger, Slider, TOP_BAR_H, TRANSPARENT, Tone, bad, chip_row,
     context_menu_layers, divider, fg_on_art, fg_secondary, fg_tertiary, focus_rings, hover_fill,
-    icon_check, icon_chevron_down, icon_chevron_up, icon_close, icon_copy, icon_fullscreen,
-    icon_monitor, media_detail, media_link, placeholder_fill, playing_bars, pressed_fill,
-    qr_code_view, row_extra, scaled, section_head, select_trigger, slider_drag_fraction,
-    slider_drag_fraction_vertical, status_dot, store_logo, switch_pill, text_field, type_body,
+    icon_chevron_down, icon_chevron_up, icon_close, icon_fullscreen, icon_monitor, media_detail,
+    media_link, placeholder_fill, playing_bars, pressed_fill, row_extra, scaled, section_head,
+    select_trigger, slider_drag_fraction, slider_drag_fraction_vertical, status_dot, store_logo,
+    switch_pill, type_body,
     type_detail, type_page_title, type_row_title, type_title,
 };
 use exo_rpc::{PlayerCard, PlayerTrack};
 use rune::{
     Align, Cursor, El, GrowthSpec, Phase, ScrollFade, ScrollSpec, Side, SpringPair, Transition,
-    col, edit_access, el, row, text, text_input,
+    col, el, row, text,
 };
 use serde_json::json;
 use std::borrow::Cow;
@@ -102,13 +102,7 @@ pub(crate) fn side_panel(s: &AppState, panel: MusicPanel, f: Frame) -> El {
         MusicPanel::Queue => "Queue",
         MusicPanel::Devices => "Play on",
         MusicPanel::Friends => "Friend activity",
-        MusicPanel::Jam => {
-            if s.media.music_service.has_jam() {
-                "Jam"
-            } else {
-                "Listen along"
-            }
-        }
+        MusicPanel::ListenAlong => "Listen along",
         MusicPanel::Sound => "Sound",
     };
 
@@ -117,7 +111,7 @@ pub(crate) fn side_panel(s: &AppState, panel: MusicPanel, f: Frame) -> El {
         MusicPanel::Queue => queue_panel(s, f.scale),
         MusicPanel::Devices => devices_panel(s),
         MusicPanel::Friends => friends_panel(s, f.scale),
-        MusicPanel::Jam => jam_panel(s, f.scale),
+        MusicPanel::ListenAlong => listen_along_panel(s, f.scale),
         MusicPanel::Sound => sound_panel(s),
     };
 
@@ -1140,206 +1134,8 @@ fn friends_panel(s: &AppState, scale: f32) -> El {
     body
 }
 
-fn jam_panel(s: &AppState, scale: f32) -> El {
-    let spotify = s.media.music_service.has_jam();
-    let mut body = col().key("music-jam").w_full().gap(18.0);
-    if spotify {
-        body = body.child(spotify_jam_section(s, scale));
-    }
-    body.child(listen_along_section(s, spotify, scale))
-}
-
-fn spotify_jam_section(s: &AppState, scale: f32) -> El {
-    let mut c = col().w_full().gap(10.0);
-    if let Some(ref err) = s.media.music_jam_error {
-        c = c.child(panel_error(err.clone()));
-    }
-    if !s.media.music_jam_loaded && s.media.music_jam_error.is_none() {
-        return c.child(panel_words("Loading Jam…"));
-    }
-
-    if let Some(ref session) = s.media.music_jam_session {
-        let copied = s.media.music_clock_s < s.media.music_jam_copied_until_s;
-        let mut actions = row().gap(8.0).flex_wrap();
-        if !session.link.is_empty() {
-            let link = session.link.clone();
-            let icon = if copied {
-                icon_check(16.0, FG)
-            } else {
-                icon_copy(16.0, FG)
-            };
-            actions = actions.child(
-                IconBtn::quiet("music-jam-copy", "Copy invite link", icon).on_press_tx(
-                    move |s: &mut AppState, tx| {
-                        tx.copy(link.clone());
-                        s.media.music_jam_copied_until_s = s.media.music_clock_s + 2.0;
-                    },
-                ),
-            );
-        }
-        if session.owner {
-            if s.media.music_jam_end_armed {
-                actions = actions.child(
-                    Btn::destructive("music-jam-end-confirm", "End it for everyone?")
-                        .disabled(s.media.music_jam_busy)
-                        .on_press(|s: &mut AppState| s.music_jam_action("jamEnd", json!({}))),
-                );
-            } else {
-                actions = actions.child(
-                    Btn::quiet("music-jam-end", "End")
-                        .disabled(s.media.music_jam_busy)
-                        .on_press(|s: &mut AppState| s.media.music_jam_end_armed = true),
-                );
-            }
-        } else {
-            actions = actions.child(
-                Btn::quiet("music-jam-leave", "Leave")
-                    .disabled(s.media.music_jam_busy)
-                    .on_press(|s: &mut AppState| s.music_jam_action("jamLeave", json!({}))),
-            );
-        }
-        c = c.child(actions);
-
-        if !session.link.is_empty() {
-            c = c.child(
-                el().w_full()
-                    .py(6.0)
-                    .center()
-                    .child(qr_code_view(&session.link, 160.0)),
-            );
-        }
-
-        let mut jam_rows: Vec<El> = Vec::new();
-        if session.owner
-            && let Some(gp) = session.guests_play
-        {
-            jam_rows.push(
-                ListRow::new("Let others change what’s playing")
-                    .open()
-                    .control(
-                        switch_pill(
-                            "music-jam-guests-play",
-                            "Let others change what’s playing",
-                            gp,
-                        )
-                        .on_press(move |s: &mut AppState| {
-                            s.music_jam_action("jamGuestsPlay", json!({ "on": !gp }));
-                        }),
-                    )
-                    .build(),
-            );
-        }
-        if session.owner
-            && let Some(gv) = session.guest_volume
-        {
-            jam_rows.push(
-                ListRow::new("Let others change the volume")
-                    .open()
-                    .control(
-                        switch_pill("music-jam-guest-vol", "Let others change the volume", gv)
-                            .on_press(move |s: &mut AppState| {
-                                s.music_jam_action("jamGuestVolume", json!({ "on": !gv }));
-                            }),
-                    )
-                    .build(),
-            );
-        }
-        c = c.child(col().w_full().children(jam_rows));
-
-        let count_lbl = if session.members.len() == 1 {
-            "Just you".to_string()
-        } else {
-            format!("{} listening", session.members.len())
-        };
-        c = c.child(group_head(count_lbl, None));
-        for (i, m) in session.members.iter().enumerate() {
-            let role = if m.host {
-                "Host"
-            } else if m.me {
-                "You"
-            } else {
-                "Guest"
-            };
-            let mut mrow = MediaRow::new(format!("music-jam-member-{i}"), m.name.clone())
-                .height(MEDIA_ROW_TALL_H)
-                .lead(avatar(s, &m.image, scale))
-                .sub_text(role);
-            if session.can_remove && !m.me && !m.host {
-                let mid = m.id.clone();
-                mrow = mrow.trailing(
-                    IconBtn::plain(
-                        format!("music-jam-rm-{i}"),
-                        format!("Remove {}", m.name),
-                        icon_close(16.0, Ground::current().muted_ink()),
-                    )
-                    .compact()
-                    .on_press(move |s: &mut AppState| {
-                        s.music_jam_action("jamRemove", json!({ "uid": mid }));
-                    }),
-                );
-            }
-            c = c.child(el().mx(-MEDIA_ROW_PAD_X).child(mrow.passive()));
-        }
-    } else if s.media.music_jam_experience.as_deref() == Some("NONE") {
-        c = c.child(panel_words("Not available on this account"));
-    } else {
-        c = c
-            .child(
-                row().child(
-                    Btn::quiet("music-jam-start", "Start a Jam")
-                        .disabled(s.media.music_jam_busy)
-                        .on_press(|s: &mut AppState| s.music_jam_action("jamStart", json!({}))),
-                ),
-            )
-            .child(group_head("Join a Jam", None))
-            .child(
-                row()
-                    .w_full()
-                    .gap(CONTROL_GAP)
-                    .center_y()
-                    .child(
-                        el().grow(1.0).min_w(0.0).child(text_field(
-                            text_input(&s.media.music_jam_join_edit, type_body())
-                                .key("music-jam-join-input")
-                                .label("Jam link")
-                                .w_full()
-                                .single_line()
-                                .color(FG)
-                                .placeholder("Paste a Jam link", fg_secondary())
-                                .on_edit(edit_access(|s: &mut AppState| {
-                                    s.media.music_jam_join_wrong = false;
-                                    &mut s.media.music_jam_join_edit
-                                }))
-                                .on_submit(|s: &mut AppState, _| s.music_jam_submit_join()),
-                        )),
-                    )
-                    .child(
-                        Btn::quiet("music-jam-join-btn", "Join")
-                            .disabled(
-                                s.media.music_jam_busy
-                                    || s.media.music_jam_join_edit.text.trim().is_empty(),
-                            )
-                            .on_press(|s: &mut AppState| s.music_jam_submit_join()),
-                    ),
-            );
-        if s.media.music_jam_join_wrong {
-            c = c.child(
-                text("That isn’t a Jam link. Paste the whole link someone shared.")
-                    .font(type_detail())
-                    .color(bad())
-                    .wrap(),
-            );
-        }
-    }
-    c
-}
-
-fn listen_along_section(s: &AppState, titled: bool, scale: f32) -> El {
-    let mut c = col().w_full().gap(8.0);
-    if titled {
-        c = c.child(section_head("Listen along", None));
-    }
-
+fn listen_along_panel(s: &AppState, scale: f32) -> El {
+    let mut c = col().key("music-listen-along").w_full().gap(8.0);
     let along = &s.media.music_listen_along;
     if along.status != ListenAlongStatus::Off
         && let Some(ref friend) = along.friend
@@ -2176,7 +1972,7 @@ pub(crate) fn music_menus_overlay(s: &AppState) -> Vec<El> {
             )
         }
         MusicMenu::MorePanels => {
-            let mut panels = vec![MusicPanel::Jam];
+            let mut panels = vec![MusicPanel::ListenAlong];
             if svc.has_friends() {
                 panels.push(MusicPanel::Friends);
             }
@@ -2187,11 +1983,7 @@ pub(crate) fn music_menus_overlay(s: &AppState) -> Vec<El> {
             let mut entries: Vec<MenuEntry<AppState>> = panels
                 .into_iter()
                 .map(|p| {
-                    let lbl = if p == MusicPanel::Jam && !svc.has_jam() {
-                        "Listen along"
-                    } else {
-                        p.label()
-                    };
+                    let lbl = p.label();
                     MenuEntry::item(
                         MenuItem::new(format!("music-more-panel-{p:?}"), lbl)
                             .checked(s.media.music_panel == Some(p))

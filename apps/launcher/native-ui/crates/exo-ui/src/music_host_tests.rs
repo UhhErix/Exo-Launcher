@@ -1133,10 +1133,6 @@ fn failed_act_and_view_replies_keep_errors_visible_and_allow_retry() {
                 "ok": false,
                 "message": "Kitchen speaker did not respond.",
             })),
-            Some("jamStart") => FakeReply::Result(json!({
-                "ok": false,
-                "message": "Jam could not start.",
-            })),
             _ => FakeReply::HostError("act failed".into()),
         },
         "spotify.view" => match params["view"].as_str() {
@@ -1199,17 +1195,6 @@ fn failed_act_and_view_replies_keep_errors_visible_and_allow_retry() {
             .as_ref()
             .map(|(m, _)| m.as_str()),
         Some("Kitchen speaker did not respond.")
-    );
-
-    screen.forget();
-    screen
-        .rt
-        .update(|s, _| s.music_jam_action("jamStart", json!({})));
-    screen.sent("spotify.act", &["jamStart"]);
-    screen.drain_until(|s| !s.media.music_jam_busy);
-    assert_eq!(
-        screen.rt.state.media.music_jam_error.as_deref(),
-        Some("Jam could not start.")
     );
 
     screen.forget();

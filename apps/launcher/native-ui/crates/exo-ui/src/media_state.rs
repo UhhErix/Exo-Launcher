@@ -3,7 +3,7 @@ use crate::state::{AppState, HostStatus, Room};
 use exo_rpc::media_types::{MUSIC_SNAPSHOT_VERSION, MusicDiskSnapshot, MusicServiceSnapshot};
 use exo_rpc::{
     ActionResult, CaptureItem, CaptureListReply, CaptureLiveState, CaptureSettingsDto,
-    CaptureStatusReply, DiscordCallSong, DiscordCallSongsReply, DiscordRich, JamSession,
+    CaptureStatusReply, DiscordCallSong, DiscordCallSongsReply, DiscordRich,
     LyricsLine, METHOD_APPLEMUSIC_ACT, METHOD_APPLEMUSIC_START, METHOD_APPLEMUSIC_VIEW,
     METHOD_CAPTURE_ACT, METHOD_CAPTURE_LIST, METHOD_CAPTURE_STATUS, METHOD_DISCORD_CALL_SONGS,
     METHOD_DISCORD_FRIENDS, METHOD_MUSIC_CONTROL, METHOD_MUSIC_MATCH, METHOD_MUSIC_PLAYBACK,
@@ -127,8 +127,6 @@ const MUSIC_HOME_RETRY_MS: u64 = 1000;
 pub const MUSIC_HOME_LOAD_TIMEOUT_S: f64 = 15.0;
 const WARM_COOLDOWN_S: f64 = 5.0;
 const FRIENDS_POLL_S: f64 = 30.0;
-const JAM_ACTIVE_POLL_S: f64 = 5.0;
-const JAM_IDLE_POLL_S: f64 = 30.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MusicStartAction {
@@ -222,10 +220,6 @@ impl MusicService {
     }
 
     pub fn has_devices(self) -> bool {
-        self == Self::Spotify
-    }
-
-    pub fn has_jam(self) -> bool {
         self == Self::Spotify
     }
 
@@ -488,7 +482,7 @@ pub enum MusicPanel {
     Queue,
     Devices,
     Friends,
-    Jam,
+    ListenAlong,
     Sound,
 }
 
@@ -499,7 +493,7 @@ impl MusicPanel {
             Self::Queue => "Queue",
             Self::Devices => "Play on",
             Self::Friends => "Friend activity",
-            Self::Jam => "Jam",
+            Self::ListenAlong => "Listen along",
             Self::Sound => "Sound",
         }
     }
@@ -976,16 +970,6 @@ pub struct MediaStateInner {
     pub music_friends_error: Option<String>,
     pub music_friends_last_poll_s: f64,
 
-    pub music_jam_session: Option<JamSession>,
-    pub music_jam_experience: Option<String>,
-    pub music_jam_loaded: bool,
-    pub music_jam_busy: bool,
-    pub music_jam_error: Option<String>,
-    pub music_jam_join_edit: TextEdit,
-    pub music_jam_join_wrong: bool,
-    pub music_jam_last_poll_s: f64,
-    pub music_jam_copied_until_s: f64,
-    pub music_jam_end_armed: bool,
 
 
     pub music_sound_spotify: Option<SpotifyAudio>,
@@ -1201,16 +1185,6 @@ impl MediaState {
                 music_friends_loaded: false,
                 music_friends_error: None,
                 music_friends_last_poll_s: 0.0,
-                music_jam_session: None,
-                music_jam_experience: None,
-                music_jam_loaded: false,
-                music_jam_busy: false,
-                music_jam_error: None,
-                music_jam_join_edit: TextEdit::new(""),
-                music_jam_join_wrong: false,
-                music_jam_last_poll_s: 0.0,
-                music_jam_copied_until_s: 0.0,
-                music_jam_end_armed: false,
                 music_sound_spotify: None,
                 music_sound_qualities: Vec::new(),
                 music_sound_quality: String::new(),
@@ -1737,23 +1711,6 @@ pub fn should_correct_listen_drift(
     (actual - expected_ms).abs() > tolerance
 }
 
-pub fn parse_direct_jam_token(input: &str) -> Option<String> {
-    let v = input.trim();
-    if v.len() >= 4
-        && v.len() <= 80
-        && v.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
-        return Some(v.to_string());
-    }
-    if let Some(rest) = v.strip_prefix("spotify:socialsession:") {
-        let tok = rest.split(['?', '#', '/']).next().unwrap_or(rest).trim();
-        if !tok.is_empty() {
-            return Some(tok.to_string());
-        }
-    }
-    None
-}
 
 pub fn validate_cover_image(bytes: &[u8]) -> Result<String, &'static str> {
     if bytes.len() < 24 {
@@ -2062,11 +2019,6 @@ impl AppState {
             self.media.music_friends.clear();
             self.media.music_friends_loaded = false;
             self.media.music_friends_error = None;
-            self.media.music_jam_session = None;
-            self.media.music_jam_experience = None;
-            self.media.music_jam_loaded = false;
-            self.media.music_jam_busy = false;
-            self.media.music_jam_error = None;
             self.media.music_sound_spotify = None;
             self.media.music_sound_qualities.clear();
             self.media.music_sound_quality.clear();
@@ -2167,16 +2119,12 @@ impl AppState {
 
     pub fn music_handle_resolved_spotify_uri(&mut self, uri: &str) {
         let parts: Vec<&str> = uri.split(':').collect();
-        let (kind, id) = match (parts.get(1), parts.get(2)) {
+        let (kind, _id) = match (parts.get(1), parts.get(2)) {
             (Some(&k), Some(&i)) if !i.is_empty() => (k, i),
             _ => return,
         };
         self.switch_room(Room::Music);
         match kind {
-            "socialsession" => {
-                self.media.music_panel = Some(MusicPanel::Jam);
-                self.music_jam_action("jamJoin", json!({ "name": id }));
-            }
             "track" | "episode" => {
                 self.music_play_uri(uri, None, None);
                 self.media.music_panel = Some(MusicPanel::NowPlaying);
@@ -2724,15 +2672,6 @@ impl AppState {
                 schedule(until);
             }
         }
-        if self.media.music_jam_copied_until_s > 0.0 {
-            if now_s >= self.media.music_jam_copied_until_s {
-                self.media.music_jam_copied_until_s = 0.0;
-                redraw = true;
-            } else {
-                schedule(self.media.music_jam_copied_until_s);
-            }
-        }
-
         if self.media.music_listen_along.status != ListenAlongStatus::Off {
             let wall = now_epoch_ms();
             if let Some(away) = self.media.music_listen_along.away_deadline_ms {
@@ -2922,19 +2861,6 @@ impl AppState {
                     self.load_music_friends();
                 }
                 schedule(self.media.music_friends_last_poll_s + FRIENDS_POLL_S);
-            }
-            if self.media.music_panel == Some(MusicPanel::Jam) && self.media.music_service.has_jam()
-            {
-                let interval = if self.media.music_jam_session.is_some() {
-                    JAM_ACTIVE_POLL_S
-                } else {
-                    JAM_IDLE_POLL_S
-                };
-                if now_s - self.media.music_jam_last_poll_s >= interval {
-                    self.media.music_jam_last_poll_s = now_s;
-                    self.load_music_jam();
-                }
-                schedule(self.media.music_jam_last_poll_s + interval);
             }
         }
         if let (Some(due), Some(t)) = (next_wake, tx) {
@@ -4576,11 +4502,7 @@ impl AppState {
                 self.media.music_friends_last_poll_s = self.media.music_clock_s;
                 self.load_music_friends();
             }
-            MusicPanel::Jam => {
-                self.media.music_jam_last_poll_s = self.media.music_clock_s;
-                if self.media.music_service.has_jam() {
-                    self.load_music_jam();
-                }
+            MusicPanel::ListenAlong => {
                 self.load_listen_along_sources();
             }
             MusicPanel::Sound => {
@@ -4930,124 +4852,6 @@ impl AppState {
         }
     }
 
-    pub fn load_music_jam(&mut self) {
-        if self.status == HostStatus::Standalone {
-            return;
-        }
-        let service = self.media.music_service;
-        let Some(view_method) = service.view_method() else {
-            return;
-        };
-        self.media.music_jam_error = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
-            rpc.call::<_, PlayerViewReply>(view_method, &json!({ "view": "jam" }), move |res| {
-                handle.update(move |s, _| {
-                    if s.media.music_service != service {
-                        return;
-                    }
-                    s.media.music_jam_loaded = true;
-                    match res {
-                        Ok(reply) if reply.ok => {
-                            if let Some(data) = reply.data {
-                                s.media.music_jam_session = data.session;
-                                s.media.music_jam_experience = data.experience;
-                            }
-                        }
-                        Ok(reply) => {
-                            s.media.music_jam_error = Some(non_empty_msg(reply.message, || {
-                                "Couldn’t load Jam. Close and reopen it to try again.".into()
-                            }));
-                        }
-                        Err(e) => {
-                            eprintln!("music jam load failed: {e}");
-                            s.media.music_jam_error =
-                                Some("Couldn’t load Jam. Close and reopen it to try again.".into());
-                        }
-                    }
-                });
-            });
-        }
-    }
-
-    pub fn music_jam_action(&mut self, action: &str, body: Value) {
-        if self.status == HostStatus::Standalone {
-            return;
-        }
-        let service = self.media.music_service;
-        let Some(act_method) = service.act_method() else {
-            return;
-        };
-        self.media.music_jam_busy = true;
-        self.media.music_jam_error = None;
-        self.media.music_jam_end_armed = false;
-        let params = encode_act_params(service, action, body);
-        let action_owned = action.to_string();
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
-            rpc.call::<_, PlayerActReply>(act_method, &params, move |res| {
-                handle.update(move |s, _| {
-                    if s.media.music_service != service {
-                        return;
-                    }
-                    s.media.music_jam_busy = false;
-                    match res {
-                        Ok(r) if r.ok => s.load_music_jam(),
-                        other => {
-                            let msg = other.ok().and_then(|r| r.message);
-                            s.media.music_jam_error = Some(non_empty_msg(msg, || {
-                                match action_owned.as_str() {
-                                    "jamStart" => "Spotify couldn’t start a Jam. Try again.".into(),
-                                    "jamJoin" => {
-                                        "Spotify couldn’t join that Jam. Check the link and try again."
-                                            .into()
-                                    }
-                                    _ => "Spotify couldn’t update the Jam. Try again.".into(),
-                                }
-                            }));
-                        }
-                    }
-                });
-            });
-        }
-        #[cfg(not(windows))]
-        let _ = (act_method, params, action_owned);
-    }
-
-    pub fn music_jam_submit_join(&mut self) {
-        let raw = self.media.music_jam_join_edit.text.trim().to_string();
-        if raw.is_empty() || self.media.music_jam_busy {
-            return;
-        }
-        self.media.music_jam_join_wrong = false;
-        if let Some(tok) = parse_direct_jam_token(&raw) {
-            self.music_jam_action("jamJoin", json!({ "name": tok }));
-            return;
-        }
-        self.media.music_jam_busy = true;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
-            rpc.call::<_, SpotifyLinkReply>(
-                METHOD_SPOTIFY_LINK,
-                &json!({ "url": raw }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.media.music_jam_busy = false;
-                        if let Ok(reply) = res
-                            && reply.ok
-                            && let Some(uri) = reply.uri
-                            && let Some(tok) = uri.strip_prefix("spotify:socialsession:")
-                        {
-                            s.music_jam_action("jamJoin", json!({ "name": tok }));
-                        } else {
-                            s.media.music_jam_join_wrong = true;
-                        }
-                    });
-                },
-            );
-        }
-    }
-
     pub fn load_music_sound(&mut self) {
         if self.status == HostStatus::Standalone {
             return;
@@ -5372,14 +5176,6 @@ impl AppState {
             friend.name,
             service.label()
         ));
-        if self.media.music_service == MusicService::Spotify
-            && self.media.music_jam_session.is_some()
-        {
-            self.stop_listen_along(Some(
-                "You are in a Spotify Jam. Leave it to listen along.".into(),
-            ));
-            return;
-        }
         self.listen_along_apply(Some(&rich), false);
     }
 
@@ -6796,7 +6592,7 @@ mod tests {
     }
 
     #[test]
-    fn lyrics_clock_and_jam_token_and_crash_leash() {
+    fn lyrics_clock_and_crash_leash() {
         let lines = vec![
             LyricsLine {
                 start: 5000.0,
@@ -6815,16 +6611,6 @@ mod tests {
         assert_eq!(lyrics_active_index(&lines, false, Some(15000.0)), None);
         let gaps = lyrics_gaps(&lines);
         assert_eq!(gaps[0], Some((0.0, 5000.0)));
-
-        assert_eq!(
-            parse_direct_jam_token("abcDEF_123"),
-            Some("abcDEF_123".into())
-        );
-        assert_eq!(
-            parse_direct_jam_token("spotify:socialsession:tok99"),
-            Some("tok99".into())
-        );
-        assert_eq!(parse_direct_jam_token("https://spotify.link/abc"), None);
 
         let mut s = AppState::default();
         s.switch_room(Room::Music);

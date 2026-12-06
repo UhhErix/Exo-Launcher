@@ -2187,7 +2187,7 @@ fn transport_bar(s: &AppState, f: Frame) -> El {
     }
     let more_active = matches!(
         s.media.music_panel,
-        Some(MusicPanel::Jam | MusicPanel::Friends | MusicPanel::Sound)
+        Some(MusicPanel::ListenAlong | MusicPanel::Friends | MusicPanel::Sound)
     ) || (devices_on && !tools.device);
     let more_open = matches!(s.media.music_menu, Some(MusicMenu::MorePanels));
     let mut more = IconBtn::quiet("music-more", "More panels", icon_more_horiz(16.0, FG))
@@ -4572,9 +4572,7 @@ mod tests {
         s.media.music_recent.clear();
         s.media.music_home_sections.clear();
         s.media.music_library.clear();
-        s.media.music_panel = Some(MusicPanel::Jam);
-        s.media.music_jam_loaded = true;
-        s.media.music_jam_busy = true;
+        s.media.music_panel = Some(MusicPanel::ListenAlong);
 
         let mut rt = Runtime::new(s, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
         rt.frame(0.0);
@@ -4588,7 +4586,6 @@ mod tests {
             "music-next",
             "music-repeat",
             "music-songs-play",
-            "music-jam-start",
         ] {
             let (x, y) = rt
                 .find(key)
@@ -5145,8 +5142,7 @@ mod tests {
 
     fn render_music_phase_b_proof_inner() {
         use exo_rpc::{
-            JamMember,
-            JamSession, LyricsLine, LyricsWord, MusicPlayback, PlayerAlbumRef, PlayerArtist,
+            LyricsLine, LyricsWord, MusicPlayback, PlayerAlbumRef, PlayerArtist,
             PlayerDevice, PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser,
             PlayerHeader, PlayerTrack, PlayerViewData, SpotifyAudio, SpotifyEq, SpotifyEqFilter,
         };
@@ -5494,34 +5490,6 @@ mod tests {
                 at: crate::media_state::now_epoch_ms() - 120_000,
             }];
             capture(&format!("music-panel-friends-{tag}.png"), p_fr, w, h, false);
-
-            let mut p_jam = base_music();
-            p_jam.media.music_panel = Some(MusicPanel::Jam);
-            p_jam.media.music_jam_loaded = true;
-            p_jam.media.music_jam_session = Some(JamSession {
-                owner: true,
-                link: "https://spotify.link/demo-jam".into(),
-                can_remove: true,
-                guests_play: Some(true),
-                guest_volume: Some(true),
-                members: vec![
-                    JamMember {
-                        id: "m1".into(),
-                        name: "Erix".into(),
-                        image: String::new(),
-                        me: true,
-                        host: true,
-                    },
-                    JamMember {
-                        id: "m2".into(),
-                        name: "Sam".into(),
-                        image: String::new(),
-                        me: false,
-                        host: false,
-                    },
-                ],
-            });
-            capture(&format!("music-panel-jam-{tag}.png"), p_jam, w, h, false);
 
             let mut p_snd = base_music();
             p_snd.media.music_panel = Some(MusicPanel::Sound);
@@ -7850,7 +7818,7 @@ mod tests {
     #[test]
     fn every_music_control_has_a_name_and_icon_buttons_have_a_tooltip() {
         type Setup = fn(&mut AppState);
-        let cases: [(&str, Setup); 9] = [
+        let cases: [(&str, Setup); 8] = [
             ("home", |_| {}),
             ("library", |s| {
                 s.media.music_nav = MusicNav::Library;
@@ -7888,7 +7856,6 @@ mod tests {
                     ..Default::default()
                 });
             }),
-            ("jam", |s| s.media.music_panel = Some(MusicPanel::Jam)),
             ("immersive", |s| s.media.music_immersion = true),
             ("mini player", |s| s.room = Room::Library),
             ("nothing playing", |s| s.media.playback = None),

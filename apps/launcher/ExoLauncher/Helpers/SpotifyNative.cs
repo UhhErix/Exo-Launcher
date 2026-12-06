@@ -14,8 +14,7 @@ namespace ExoLauncher.Helpers;
 /// by Spotify with its own session: Exo never sees a token, plays no audio
 /// itself and changes nothing about what the account may do. Answers are
 /// shaped in the page into small DTOs (cards, tracks, a header) so only what
-/// the room shows crosses the DevTools socket. A Jam's join token stays in the
-/// page; only its share link leaves it.
+/// the room shows crosses the DevTools socket.
 ///
 /// How it can fail: the page is not loaded or is suspended while idle (the call
 /// answers null and the caller wakes and retries); the user is signed out
@@ -45,18 +44,18 @@ internal sealed class SpotifyNative
 
     internal static readonly HashSet<string> Views =
         ["status", "home", "search", "library", "collection", "songs", "playlist", "album", "artist", "show", "queue", "devices", "player",
-         "lyrics", "friends", "jam", "recent", "playlists", "audio", "discography", "radio"];
+         "lyrics", "friends", "recent", "playlists", "audio", "discography", "radio"];
     internal static readonly HashSet<string> Actions =
         ["play", "enqueue", "skipTo", "like", "shuffle", "repeat", "transfer", "addToPlaylist", "removeFromPlaylist",
-         "jamStart", "jamLeave", "jamEnd", "jamRemove", "audio", "playNext", "dequeue", "queueMove", "clearQueue",
+         "audio", "playNext", "dequeue", "queueMove", "clearQueue",
          "createPlaylist", "createFolder", "renameFolder", "deleteFolder", "moveToFolder", "editPlaylist", "playlistImage",
-         "privacy", "collaborative", "movePlaylistTrack", "pin", "played", "download", "speed", "jamJoin", "jamGuestsPlay", "jamGuestVolume"];
+         "privacy", "collaborative", "movePlaylistTrack", "pin", "played", "download", "speed"];
 
     internal Task<JsonElement?> ViewAsync(string view, string? uri, string? query, int offset, CancellationToken cancellation) =>
         CallAsync(_read, "view(" + JsonSerializer.Serialize(view) + "," + JsonSerializer.Serialize(new { uri, text = query, number = offset }) + ")", cancellation);
 
     /// The older actions read context as text; the library and playlist ones read context, and
-    /// name (a name, a move "before|uri|uid" or a Jam token), description and image (a JPEG data URL).
+    /// name (a name or a move "before|uri|uid"), description and image (a JPEG data URL).
     internal Task<JsonElement?> ActAsync(SpotifyAct act, CancellationToken cancellation) =>
         CallAsync(_act, "act(" + JsonSerializer.Serialize(act.Action) + "," + JsonSerializer.Serialize(new
         {
@@ -86,7 +85,7 @@ internal sealed class SpotifyNative
     internal static bool IsCover(string? image) =>
         image is null || image.Length < 1_400_000 && image.StartsWith("data:image/jpeg;base64,", StringComparison.Ordinal);
 
-    /// A Jam member id or a playlist row id: short and plain.
+    /// A playlist row id: short and plain.
     internal static bool IsId(string? id) =>
         id is { Length: > 0 and <= 80 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or ':');
 
@@ -364,29 +363,6 @@ internal sealed class SpotifyNative
           }
           function likedUri() { try { return String(api('LibraryLikedSongsUri')); } catch (_) { return ''; } }
           function option(o) { return o ? { id: s(String(o.id), 160), name: s(o.name, 60) } : null; }
-          // The current Jam, refreshed from Spotify; its share link from the
-          // client's own short-link cache (fetched with the join token, which
-          // never leaves the page).
-          function jamState() {
-            var sc = api('SocialConnectAPI'), experience = '';
-            try { experience = s(String(sc.getJamExperience()), 20); } catch (_) {}
-            return Promise.resolve(sc.fetchCurrentSession()).then(function (x) {
-              x = x || sc.getCurrentSession();
-              if (!x || !x.sessionId) return { experience: experience, session: null };
-              var cached = sc.getCachedShortInviteLink(x.joinSessionToken);
-              return Promise.resolve(cached || sc.getShortInviteLink(x.joinSessionToken, x.joinSessionUri)).then(null, function () { return null; }).then(function (link) {
-                return { experience: experience, session: {
-                  owner: !!x.isSessionOwner, link: s(link && link.shareableUrl, 300),
-                  canRemove: !!(x.userCapabilities && x.userCapabilities.removeParticipants),
-                  // The Jam panel's own two switches: guests may change what plays (not queue-only), guests may change the volume.
-                  guestsPlay: !x.queueOnlyMode,
-                  guestVolume: x.participantVolumeControl === 'UNAVAILABLE' || x.participantVolumeControl === undefined ? null : x.participantVolumeControl === 'ENABLED',
-                  members: (x.sessionMembers || []).slice(0, 50).map(function (m) {
-                    return { id: s(m.id, 80), name: s(m.displayName, 120), image: img(m.imageUrl), me: !!m.isCurrentUser, host: m.id === x.sessionOwnerId };
-                  }) } };
-              });
-            });
-          }
           // Spotify's settings object (Settings > Audio quality): found by shape in the platform registry.
           function settings() {
             var reg = locate().registry;
@@ -718,7 +694,6 @@ internal sealed class SpotifyNative
                 }).filter(function (f) { return f.user.name && f.track.title; }) };
               });
             },
-            jam: function () { return jamState(); },
             recent: function () {
               var r = api('RecentlyPlayedAPI'), tries = 0;
               return new Promise(function (done) {
@@ -848,27 +823,6 @@ internal sealed class SpotifyNative
             download: function (a) { return call('OfflineAPI', a.on ? 'addDownload' : 'removeDownload', [a.uri]); },
             // Podcasts and audiobooks: 0.5 to 3.5 times, in tenths (number is the speed times ten).
             speed: function (a) { return call('PlayerAPI', 'setSpeed', [Math.max(5, Math.min(35, a.number | 0)) / 10]); },
-            // Join a Jam from its link's token, remotely (on this computer), as Spotify's own Join dialog does.
-            jamJoin: function (a) {
-              var token = s(a.name, 200);
-              return call('SocialConnectAPI', 'getSessionInfo', [token]).then(function (x) {
-                if (!x) return false;
-                return call('SocialConnectAPI', 'joinSession', [token, 'DEEPLINKING', 'REMOTE', String(Date.now())]).then(function (r) { return !!r; });
-              });
-            },
-            // The Jam's two switches (host): guests change what plays, guests change the volume.
-            jamGuestsPlay: function (a) {
-              var sc = api('SocialConnectAPI'), x = sc.getCurrentSession();
-              return call('SocialConnectAPI', 'setQueueOnlyMode', sc.setQueueOnlyMode.length >= 2 ? [x && x.sessionId, !a.on] : [!a.on]);
-            },
-            jamGuestVolume: function (a) {
-              var sc = api('SocialConnectAPI'), x = sc.getCurrentSession();
-              return call('SocialConnectAPI', 'setParticipantVolumeControl', sc.setParticipantVolumeControl.length >= 2 ? [x && x.sessionId, !!a.on] : [!!a.on]);
-            },
-            jamStart: function () { return api('SocialConnectAPI').createSession().then(function (x) { return !!x; }); },
-            jamLeave: function () { return api('SocialConnectAPI').leaveSession(); },
-            jamEnd: function () { return api('SocialConnectAPI').deleteSession(); },
-            jamRemove: function (a) { return api('SocialConnectAPI').removeSessionMember(a.uid); }
           };
           var me = {
             v: 23, hashes: hashes,
@@ -878,7 +832,7 @@ internal sealed class SpotifyNative
                 return Promise.resolve(views[name](a || {})).catch(function (e) { return { error: String(e && e.message || e).slice(0, 200) }; });
               } catch (e) { return Promise.resolve({ error: String(e && e.message || e).slice(0, 200) }); }
             },
-            // An action that answers false (a Jam Spotify refused) is a failure.
+            // An action that answers false is a failure.
             act: function (name, a) {
               if (!acts[name]) return Promise.resolve({ ok: false, error: 'unknown action' });
               try {

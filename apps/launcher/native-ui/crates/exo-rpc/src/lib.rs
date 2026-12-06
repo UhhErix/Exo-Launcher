@@ -98,8 +98,8 @@ pub use game_types::{
 pub use media_types::{
     CaptureEditReply, CaptureHotkeys, CaptureItem,
     CaptureItemReply, CaptureListReply, CaptureLiveState, CaptureReelReply, CaptureSaveImageReply,
-    CaptureSendReply, CaptureSettingsDto, CaptureStatusReply, CaptureTextReply, JamMember,
-    JamSession, LyricsLine, LyricsWord, MusicControlReply,
+    CaptureSendReply, CaptureSettingsDto, CaptureStatusReply, CaptureTextReply, LyricsLine,
+    LyricsWord, MusicControlReply,
     MusicMatchReply, MusicMatchSong, MusicPlayback, MusicPlaybackReply, MusicStatusEvent,
     MusicVolumeReply, PlayerActReply, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerDevice,
     PlayerFolderRef, PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser,
