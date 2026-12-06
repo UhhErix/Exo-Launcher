@@ -35,7 +35,6 @@ fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
         SettingsSection::Library => &[
             "game stores",
             "sign in",
-            "account",
             "steam",
             "epic",
             "gog",
@@ -69,18 +68,7 @@ fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
             "hotkeys",
             "voice chat",
         ],
-        SettingsSection::Account => &[
-            "account",
-            "exo account",
-            "sign in",
-            "sign out",
-            "password",
-            "passkeys",
-            "recovery code",
-            "signed-in pcs",
-            "export my data",
-            "delete account",
-        ],
+
         SettingsSection::About => &[
             "about",
             "version",

@@ -18,12 +18,12 @@ use exo_kit::MOTION_IN;
 use exo_rpc::types::COVER_CACHE_ORIGIN;
 use exo_rpc::{
     ActionResult, AppUpdateStateEvent, ArtBase, CaptureLiveState, CaptureSavedEvent,
-    CaptureStatusReply, DiscordFriend, ExoAccountState, Game, GameExtras, GameProperties,
-    GameRunStateEvent, HostEvent, InstallProgress, InstallQueueEvent, KeyPreview,
-    LaunchStatusEvent, LauncherSettings, LibraryPayload, METHOD_EXO_ACCOUNT_STATE,
-    METHOD_GAME_CANCEL_INSTALL, METHOD_GAME_INSTALL, METHOD_GAME_LAUNCH, METHOD_GAME_OPEN_FOLDER,
-    METHOD_GAME_PAUSE_INSTALL, METHOD_GAME_UPDATE, METHOD_LIBRARY_REFRESH, METHOD_SETTINGS_SET,
-    METHOD_SHELL_BOOTSTRAP, MusicPlayback, MusicVolumeEvent, ShellBootstrap, remote_art,
+    CaptureStatusReply, DiscordFriend, Game, GameExtras, GameProperties, GameRunStateEvent,
+    HostEvent, InstallProgress, InstallQueueEvent, KeyPreview, LaunchStatusEvent, LauncherSettings,
+    LibraryPayload, METHOD_GAME_CANCEL_INSTALL, METHOD_GAME_INSTALL, METHOD_GAME_LAUNCH,
+    METHOD_GAME_OPEN_FOLDER, METHOD_GAME_PAUSE_INSTALL, METHOD_GAME_UPDATE, METHOD_LIBRARY_REFRESH,
+    METHOD_SETTINGS_SET, METHOD_SHELL_BOOTSTRAP, MusicPlayback, MusicVolumeEvent, ShellBootstrap,
+    remote_art,
 };
 use rune::{Image, ImageCache, ScrollPos, TextEdit, Tx, Waker};
 use serde_json::json;
@@ -1431,19 +1431,6 @@ impl AppState {
     }
 
     #[cfg(windows)]
-    pub fn call_host_async_if<R, F>(&self, method: &str, params: serde_json::Value, on_done: F)
-    where
-        R: exo_rpc::DeserializeOwned + Send + 'static,
-        F: FnOnce(&mut AppState, Result<R, String>) -> bool + Send + 'static,
-    {
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, R>(method, &params, move |res| {
-                let mapped = res.map_err(|e| e.to_string());
-                handle.update_if(move |s, _| on_done(s, mapped));
-            });
-        }
-    }
-
     #[cfg(windows)]
     pub fn cancel_inflight(&mut self, slot: &'static str) {
         if let Some(prev) = self.inflight_requests.remove(slot)
@@ -1817,7 +1804,6 @@ impl AppState {
         self.wp4.account_menu_store = None;
         self.wp4.account_menu_confirm_id = None;
         self.media.captures_ui.settings_open_choice = None;
-        self.wp4_clear_typed_passwords();
         self.pc.settings_section = self.pc.settings_section.tab();
         self.pc.settings_query.text.clear();
         self.pc.settings_query.sync_invariants();
@@ -4642,25 +4628,6 @@ impl AppState {
             self.pc.update_progress = None;
         }
         self.app_update_state = ev.state;
-    }
-
-    pub fn apply_exo_account_changed(&mut self) {
-        if self.status != HostStatus::Connected {
-            return;
-        }
-        #[cfg(windows)]
-        self.call_host_async_if(
-            METHOD_EXO_ACCOUNT_STATE,
-            json!({}),
-            |s, res: Result<ExoAccountState, String>| {
-                if let Ok(acct) = res {
-                    s.pc.account = acct;
-                    true
-                } else {
-                    false
-                }
-            },
-        );
     }
 
     #[cfg(windows)]

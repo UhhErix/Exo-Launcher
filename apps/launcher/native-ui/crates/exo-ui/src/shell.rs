@@ -3,8 +3,8 @@ use crate::gamepad::GamepadKind;
 use crate::state::{AppState, ContextMenuTarget, HostStatus, InputMode, MiniBarSlot, Room};
 use crate::{
     boot, captures, clients_gate, discord, discord_voice, downloads, game_page, gamepad, island,
-    key_modal, library, menus, music, notice, palette, report, settings, settings_account,
-    settings_stores, setup, whats_new,
+    key_modal, library, menus, music, notice, palette, report, settings, settings_stores, setup,
+    whats_new,
 };
 use exo_kit::{
     BG, CAPTION_BUTTON_GAP, CAPTION_BUTTON_HEIGHT, CAPTION_BUTTON_WIDTH, CAPTION_CAPSULE_PAD,
@@ -381,7 +381,6 @@ impl AppState {
             || self.island.person_menu.is_some()
             || self.settings_open
             || self.wp4.report_open
-            || self.wp4_is_account_sheet_open()
             || self.setup.beat.is_some()
             || self.web_host.is_open()
     }
@@ -759,7 +758,6 @@ pub(crate) fn modal_scrim_active(s: &AppState) -> bool {
         || s.whats_new.mode.is_some()
         || s.whats_new.sheet_open
         || s.wp4.report_open
-        || s.wp4_is_account_sheet_open()
         || s.media.captures_open
         || s.discord.settings_open
         || s.settings_open
@@ -949,7 +947,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         || s.whats_new.mode.is_some()
         || s.whats_new.sheet_open
         || s.wp4.report_open
-        || s.wp4_is_account_sheet_open()
         || s.media.captures_open
         || s.discord.settings_open
         || s.settings_open
@@ -1717,9 +1714,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     if s.wp4.report_open {
         over.extend(report::layers(s));
-    }
-    if s.wp4_is_account_sheet_open() {
-        over.extend(settings_account::account_sheet_layers(s));
     }
     if matches!(s.status, HostStatus::Error(_)) && !s.wp4.report_open {
         over.push(

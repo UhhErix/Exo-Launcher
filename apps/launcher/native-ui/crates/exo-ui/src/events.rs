@@ -52,7 +52,6 @@ pub enum HostEventKind {
     GameRunState,
     LaunchStatus,
     AppUpdateState,
-    ExoAccountChanged,
     AccountsProgress,
     BackupStopped,
     ComponentsFailed,
@@ -111,7 +110,6 @@ impl HostEventKind {
             HostEvent::GameRunState(_) => Self::GameRunState,
             HostEvent::LaunchStatus(_) => Self::LaunchStatus,
             HostEvent::AppUpdateState(_) => Self::AppUpdateState,
-            HostEvent::ExoAccountChanged => Self::ExoAccountChanged,
             HostEvent::AccountsProgress(_) => Self::AccountsProgress,
             HostEvent::BackupStopped(_) => Self::BackupStopped,
             HostEvent::ComponentsFailed(_) => Self::ComponentsFailed,
@@ -230,10 +228,6 @@ fn register_shell(reg: &mut EventRegistry) {
             return false;
         };
         state.apply_app_update_state(s);
-        true
-    });
-    reg.on(HostEventKind::ExoAccountChanged, |state, _| {
-        state.apply_exo_account_changed();
         true
     });
     reg.on(HostEventKind::Disconnected, |state, ev| {

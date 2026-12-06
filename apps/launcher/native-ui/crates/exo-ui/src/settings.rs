@@ -1,4 +1,3 @@
-use crate::settings_account::account_section;
 use crate::settings_privacy::{backup_section, privacy_section};
 use crate::settings_shell::{
     Group, Page, SetRow, Sheet, group, nav_item, nav_list, sheet_with_escape, slider_control,
@@ -7,7 +6,7 @@ use crate::settings_shell::{
 use crate::settings_state::SettingsSection;
 use crate::settings_state::{
     BackupOp, DOWNLOAD_HOURS, OBS_OVERLAY_URL, SUPPORT_URL, SettingsSearchHit,
-    account_session_label, download_hours_label, search_all_settings,
+    download_hours_label, search_all_settings,
 };
 use crate::settings_stores::stores_section;
 use crate::state::{AppState, InputMode, OpenDropdown};
@@ -15,9 +14,8 @@ use exo_kit::{
     Btn, ConfirmDialog, Ground, SETTINGS_SEARCH_H, SETTINGS_SLIDER_W, SelectMenuSpec, SelectOption,
     SelectTrigger, fg_secondary, fg_tertiary, icon_camera, icon_camera_filled, icon_chevron_right,
     icon_download, icon_download_filled, icon_info, icon_info_filled, icon_sliders,
-    icon_sliders_filled, icon_user, icon_user_filled, progress_bar_fill, scaled,
-    select_menu_layers, select_trigger, slider_drag_fraction, slider_range, slider_track,
-    type_detail,
+    icon_sliders_filled, progress_bar_fill, scaled, select_menu_layers, select_trigger,
+    slider_drag_fraction, slider_range, slider_track, type_detail,
 };
 use rune::{Align, Color, El, Key, KeyEvent, Phase, Tx, col, el, row, text};
 use std::rc::Rc;
@@ -31,7 +29,6 @@ pub(crate) fn nav_label(sec: SettingsSection) -> &'static str {
     match sec.tab() {
         SettingsSection::Library => "Library and downloads",
         SettingsSection::InGame => "In game and capture",
-        SettingsSection::Account => "Account",
         SettingsSection::About => "About and privacy",
         _ => "General",
     }
@@ -43,8 +40,6 @@ fn nav_icon(sec: SettingsSection, active: bool) -> fn(f32, Color) -> El {
         (SettingsSection::Library, true) => icon_download_filled,
         (SettingsSection::InGame, false) => icon_camera,
         (SettingsSection::InGame, true) => icon_camera_filled,
-        (SettingsSection::Account, false) => icon_user,
-        (SettingsSection::Account, true) => icon_user_filled,
         (SettingsSection::About, false) => icon_info,
         (SettingsSection::About, true) => icon_info_filled,
         (_, false) => icon_sliders,
@@ -593,7 +588,6 @@ fn tab_groups(s: &AppState, at: SettingsSection) -> (Vec<Group>, Option<String>)
     let (mut groups, tail) = match at.tab() {
         SettingsSection::Library => (library_groups(s), downloads_groups(s)),
         SettingsSection::InGame => (in_game_groups(s), crate::captures::settings_body(s)),
-        SettingsSection::Account => (account_section(s), Vec::new()),
         SettingsSection::About => (about_groups(s), Vec::new()),
         _ => (general_groups(s), Vec::new()),
     };
@@ -617,14 +611,6 @@ fn reveal_marker(target: String) -> El {
         })
 }
 
-fn account_signed_in(s: &AppState) -> bool {
-    s.wp4.account_recovery_code.is_none()
-        && s.wp4
-            .account_overview
-            .as_ref()
-            .is_some_and(|overview| overview.signed_in)
-}
-
 pub(crate) fn row_shown(s: &AppState, id: &str) -> bool {
     match id {
         "library-steam-offline" => crate::settings_stores::offline_row_shown(s),
@@ -639,16 +625,7 @@ pub(crate) fn row_shown(s: &AppState, id: &str) -> bool {
         "capture-replay-length" => {
             crate::captures::capture_present(s) && crate::captures::replay_length_shown(s)
         }
-        "about-account-signin" => s.wp4.account_recovery_code.is_none() && !account_signed_in(s),
-        "about-account-passkeys" => {
-            account_signed_in(s)
-                && s.wp4
-                    .account_passkeys
-                    .as_ref()
-                    .is_some_and(|keys| keys.supported)
-        }
         _ if id.starts_with("capture-") => crate::captures::capture_present(s),
-        _ if id.starts_with("about-account-") => account_signed_in(s),
         _ => true,
     }
 }
@@ -727,14 +704,9 @@ fn row_control(s: &AppState, id: &str) -> Option<String> {
         "about-licences" => "set-about-licences",
         "about-caches" => "set-clear-caches",
         "about-report" => "set-about-report",
-        "about-account-signin" => "set-acct-email",
-        "about-account-sync" => "set-acct-sync-now",
-        "about-account-password" => "set-acct-pass-toggle",
-        "about-account-passkeys" => "set-acct-passkey-add",
-        "about-account-recovery" => "set-acct-rec-toggle",
-        "about-account-sessions" => "set-acct-sessions-toggle",
-        "about-account-export" => "set-acct-export",
-        "about-account-delete" => "set-acct-delete-toggle",
+        "about-privacy-usage" => "set-privacy-usage",
+        "about-privacy-crash" => "set-privacy-crash",
+        "about-privacy-logs" => "set-privacy-logs",
         "about-privacy-sent" => "set-privacy-view",
         "about-privacy-delete" => "set-privacy-delete",
         _ => return None,
@@ -1003,68 +975,6 @@ fn confirm_dialog(s: &AppState) -> Option<El> {
                 .build(),
             )
         }
-        SettingsSection::Account if s.wp4.account_sign_out_confirm => Some(
-            confirm(
-                "set-signout",
-                "Sign out of this PC?",
-                "Sign out",
-                "Your games and settings stay on this PC. Syncing stops until you sign in again.",
-                false,
-                |s| s.wp4.account_sign_out_confirm = false,
-                |s| s.wp4_account_sign_out(),
-            )
-            .cancel_label("Keep this PC signed in")
-            .build(),
-        ),
-        SettingsSection::Account if s.wp4.passkey_confirm_remove.is_some() => {
-            let id = s.wp4.passkey_confirm_remove.clone()?;
-            let name = s
-                .wp4
-                .account_passkeys
-                .as_ref()?
-                .passkeys
-                .iter()
-                .find(|p| p.id == id)
-                .map(crate::settings_account::passkey_name)?
-                .to_string();
-            Some(
-                confirm(
-                    "set-passkey",
-                    format!("Remove {name}?"),
-                    "Remove passkey",
-                    "You can no longer sign in with this passkey. Your password and recovery code still work.",
-                    true,
-                    |s| s.wp4.passkey_confirm_remove = None,
-                    move |s| {
-                        s.wp4.passkey_confirm_remove = None;
-                        s.wp4_account_passkey_delete(id.clone());
-                    },
-                )
-                .build(),
-            )
-        }
-        SettingsSection::Account => {
-            let device = s.wp4.account_session_confirm_remove.clone()?;
-            let label = s
-                .wp4
-                .account_sessions
-                .as_ref()?
-                .iter()
-                .find(|p| p.device == device)
-                .map(account_session_label)?;
-            Some(
-                confirm(
-                    "set-acct-rev",
-                    format!("Sign out {label}?"),
-                    "Sign out PC",
-                    "That PC stops syncing until you sign in on it again.",
-                    true,
-                    |s| s.wp4.account_session_confirm_remove = None,
-                    move |s| s.wp4_revoke_account_session(device.clone()),
-                )
-                .build(),
-            )
-        }
         _ => None,
     }
 }
@@ -1104,10 +1014,7 @@ impl AppState {
         let asking = [
             std::mem::take(&mut wp4.backup_confirm_import),
             std::mem::take(&mut wp4.privacy_confirming),
-            std::mem::take(&mut wp4.account_sign_out_confirm),
             wp4.epic_confirm_remove.take().is_some(),
-            wp4.account_session_confirm_remove.take().is_some(),
-            wp4.passkey_confirm_remove.take().is_some(),
         ];
         asking.contains(&true)
     }
@@ -1424,16 +1331,6 @@ mod tests {
 
         rt.update(|s, _| {
             s.status = crate::state::HostStatus::Connected;
-            s.wp4.account_overview = Some(exo_rpc::ExoAccountOverview {
-                signed_in: false,
-                ..Default::default()
-            });
-        });
-        rt.frame(4.0 / 60.0);
-        assert!(rt.presented("exo-account-sheet").is_some());
-
-        rt.update(|s, _| {
-            s.wp4_continue_without_account();
             s.settings.onboarding_complete = Some(true);
             s.pc.clients = Some(exo_rpc::ClientsStatus {
                 ok: true,
@@ -1556,20 +1453,6 @@ mod tests {
                 }),
                 ..Default::default()
             });
-            s.wp4.account_overview = Some(exo_rpc::ExoAccountOverview {
-                signed_in: true,
-                email: Some("player@example.com".into()),
-                sync: exo_rpc::ExoAccountSyncState {
-                    signed_out: true,
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
-            s.wp4.account_passkeys = Some(exo_rpc::ExoAccountPasskeyStatus {
-                supported: true,
-                passkeys: Vec::new(),
-                ..Default::default()
-            });
             s.media.capture_status = Some(exo_rpc::CaptureStatusReply {
                 present: true,
                 settings: Some(exo_rpc::CaptureSettingsDto {
@@ -1624,18 +1507,6 @@ mod tests {
                     "Save to",
                     "Max storage",
                     "Auto-delete after",
-                ],
-            ),
-            (
-                SettingsSection::Account,
-                &[
-                    "Sync",
-                    "Change password",
-                    "Passkeys",
-                    "Replace recovery code",
-                    "Signed-in PCs",
-                    "Export data",
-                    "Delete account",
                 ],
             ),
             (
@@ -1756,53 +1627,6 @@ mod tests {
         assert!(
             rt.state.pc.settings_query.text.is_empty(),
             "closing settings must clear the search query"
-        );
-    }
-
-    #[test]
-    fn account_sheet_exposes_dialog_label_and_disabled_passkey_buttons_ignore_clicks() {
-        let mut s = AppState::default();
-        s.status = crate::state::HostStatus::Connected;
-        s.wp4.account_overview = Some(exo_rpc::ExoAccountOverview {
-            signed_in: false,
-            ..Default::default()
-        });
-        s.wp4_flow_open(crate::settings_state::AccountScreen::SignIn);
-        s.wp4.account_form_busy = true;
-        let rt = settled(s, (1280.0, 800.0));
-
-        let a11y = rt.a11y_json();
-        assert!(
-            a11y.contains("Exo account"),
-            "account sheet dialog must expose its label"
-        );
-        let forgot = rect(&rt, "flow-signin-forgot");
-        assert!(
-            forgot[3] >= 24.0,
-            "account sheet link button must be at least 24 px tall: {forgot:?}"
-        );
-
-        let mut s2 = app_settings(SettingsSection::Account);
-        s2.wp4.account_overview = Some(exo_rpc::ExoAccountOverview {
-            signed_in: true,
-            email: Some("player@example.com".into()),
-            ..Default::default()
-        });
-        s2.wp4.account_passkeys = Some(exo_rpc::ExoAccountPasskeyStatus {
-            supported: true,
-            passkeys: vec![exo_rpc::ExoAccountPasskeyRow {
-                id: "pk-1".into(),
-                label: "Windows Hello".into(),
-                ..Default::default()
-            }],
-            ..Default::default()
-        });
-        s2.wp4.account_passkey_busy = true;
-        let mut rt2 = settled(s2, (1280.0, 800.0));
-        tap(&mut rt2, "set-acct-passkey-remove-pk-1", 0.2);
-        assert!(
-            rt2.state.wp4.account_passkey_error.is_none(),
-            "busy passkey remove button must not fire"
         );
     }
 

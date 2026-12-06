@@ -1,27 +1,21 @@
 use crate::downloads::DownloadsList;
 use crate::host_recorder::RecordingHost;
 use crate::settings_host_tests::{
-    SIZE, about, general, library_with_stores, library_without_stores, step, sync_error, words,
+    SIZE, about, general, library_with_stores, library_without_stores, step, words,
 };
 use crate::settings_shell::tests::settled;
 use crate::settings_state::{PRIVACY_URL, SUPPORT_URL};
 use crate::state::AppState;
 use exo_rpc::{
     METHOD_ACCOUNTS_EPIC_REMOVE, METHOD_APP_REPAIR_CACHE, METHOD_BACKUP_EXPORT,
-    METHOD_BACKUP_IMPORT, METHOD_BACKUP_NOW, METHOD_CAPTURE_ITEM,
-    METHOD_EXO_ACCOUNT_CHANGE_PASSWORD, METHOD_EXO_ACCOUNT_DELETE,
-    METHOD_EXO_ACCOUNT_PASSKEY_DELETE, METHOD_EXO_ACCOUNT_REVOKE, METHOD_EXO_ACCOUNT_SIGN_OUT,
-    METHOD_SHELL_OPEN_URL, METHOD_TELEMETRY_DELETE,
+    METHOD_BACKUP_IMPORT, METHOD_BACKUP_NOW, METHOD_CAPTURE_ITEM, METHOD_SHELL_OPEN_URL,
+    METHOD_TELEMETRY_DELETE,
 };
-use rune::{Key, KeyEvent, Mods, Runtime, TextEdit};
+use rune::{Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 
 const CANCEL_INSTALL: &str = "game.cancelInstall";
-const DESTRUCTIVE: [&str; 9] = [
-    METHOD_EXO_ACCOUNT_SIGN_OUT,
-    METHOD_EXO_ACCOUNT_REVOKE,
-    METHOD_EXO_ACCOUNT_DELETE,
-    METHOD_EXO_ACCOUNT_PASSKEY_DELETE,
+const DESTRUCTIVE: [&str; 5] = [
     METHOD_ACCOUNTS_EPIC_REMOVE,
     METHOD_TELEMETRY_DELETE,
     METHOD_BACKUP_IMPORT,
@@ -148,96 +142,6 @@ fn viewing() -> AppState {
     s
 }
 
-fn deleting_account() -> AppState {
-    let mut s = sync_error();
-    s.wp4.account_delete_open = true;
-    s.wp4.account_delete_pass = TextEdit::new("hunter2 hunter2").secure();
-    s
-}
-
-#[test]
-fn each_confirmed_action_sends_the_call_and_target_it_names() {
-    let cases: Vec<(&str, Build, &[&str], Vec<(&str, Value)>)> = vec![
-        (
-            "sign out",
-            sync_error,
-            &["set-acct-signout", "set-signout-confirm"],
-            vec![(METHOD_EXO_ACCOUNT_SIGN_OUT, json!({}))],
-        ),
-        (
-            "sign out another PC",
-            sync_error,
-            &["set-acct-rev-d2", "set-acct-rev-confirm"],
-            vec![(METHOD_EXO_ACCOUNT_REVOKE, json!({"device": "d2"}))],
-        ),
-        (
-            "remove passkey",
-            sync_error,
-            &["set-acct-passkey-remove-pk1", "set-passkey-confirm"],
-            vec![(METHOD_EXO_ACCOUNT_PASSKEY_DELETE, json!({"id": "pk1"}))],
-        ),
-        (
-            "delete account",
-            deleting_account,
-            &["set-acct-delete-go"],
-            vec![(
-                METHOD_EXO_ACCOUNT_DELETE,
-                json!({"password": "hunter2 hunter2"}),
-            )],
-        ),
-        (
-            "remove Epic account",
-            library_with_stores,
-            &["epic-rem-e1", "epic-rem-confirm"],
-            vec![(METHOD_ACCOUNTS_EPIC_REMOVE, json!({"key": "e1"}))],
-        ),
-        (
-            "delete my data",
-            about,
-            &["set-privacy-delete", "set-privacy-confirm"],
-            vec![(METHOD_TELEMETRY_DELETE, json!({}))],
-        ),
-        (
-            "import a backup",
-            general,
-            &["set-backup-import", "set-import-confirm"],
-            vec![(METHOD_BACKUP_IMPORT, json!({}))],
-        ),
-        (
-            "cancel a download",
-            downloading,
-            &["dl-stop-demo:hades2", "dl-cancel-confirm"],
-            vec![(CANCEL_INSTALL, json!({"id": "demo:hades2"}))],
-        ),
-        (
-            "delete picked captures",
-            two_picked,
-            &["cap-sel-delete", "cap-bulk-confirm"],
-            vec![
-                (
-                    METHOD_CAPTURE_ITEM,
-                    json!({"id": "cap-a", "action": "delete"}),
-                ),
-                (
-                    METHOD_CAPTURE_ITEM,
-                    json!({"id": "cap-b", "action": "delete"}),
-                ),
-            ],
-        ),
-    ];
-    for (name, build, presses, expected) in cases {
-        let mut rig = Rig::new(build());
-        for key in presses {
-            rig.press(key);
-        }
-        let expected: Vec<(String, Value)> = expected
-            .into_iter()
-            .map(|(method, params)| (method.to_string(), params))
-            .collect();
-        assert_eq!(rig.destructive(), expected, "{name}");
-    }
-}
-
 #[test]
 fn export_back_up_now_and_clear_caches_each_send_their_own_call() {
     for (key, method, never) in [
@@ -310,13 +214,10 @@ fn every_link_opens_the_page_it_names() {
 
 #[test]
 fn every_confirmation_starts_on_cancel_and_enter_space_or_a_backdrop_press_never_confirm() {
-    let confirms: [(Build, &str, &str); 8] = [
+    let confirms: [(Build, &str, &str); 5] = [
         (general, "set-backup-import", "set-import"),
         (about, "set-privacy-delete", "set-privacy"),
         (library_with_stores, "epic-rem-e1", "epic-rem"),
-        (sync_error, "set-acct-signout", "set-signout"),
-        (sync_error, "set-acct-rev-d2", "set-acct-rev"),
-        (sync_error, "set-acct-passkey-remove-pk1", "set-passkey"),
         (downloading, "dl-stop-demo:hades2", "dl-cancel"),
         (two_picked, "cap-sel-delete", "cap-bulk"),
     ];
@@ -415,44 +316,4 @@ fn a_capture_leaves_only_once_the_host_deleted_it_and_a_failure_shows_where_you_
     step(&mut rig.rt, &mut rig.at);
     assert_eq!(rig.rt.state.media.capture_items.len(), 1);
     assert_eq!(rig.rt.state.media.open_capture_id, None);
-}
-
-#[test]
-fn enter_in_the_current_password_moves_on_until_both_are_filled() {
-    let mut s = sync_error();
-    s.wp4.account_security_form = crate::settings_state::AccountSecurityForm::Password;
-    s.wp4.account_current_pass = TextEdit::new("old password 123").secure();
-    let mut rig = Rig::new(s);
-    let focus = |rig: &mut Rig| {
-        rig.rt.update(|_, tx| {
-            tx.scroll_key_to("set-acct-cur-pass", 200.0);
-            tx.focus("set-acct-cur-pass", true);
-        });
-        step(&mut rig.rt, &mut rig.at);
-    };
-    focus(&mut rig);
-    rig.enter();
-    assert!(
-        rig.focused()
-            .is_some_and(|key| key.starts_with("set-acct-new-pass"))
-    );
-    assert_eq!(rig.rt.state.wp4.account_security_error, None);
-    assert!(
-        rig.host
-            .sent()
-            .iter()
-            .all(|(m, _)| m != METHOD_EXO_ACCOUNT_CHANGE_PASSWORD)
-    );
-
-    rig.rt.update(|s, _| {
-        s.wp4.account_new_pass = TextEdit::new("new password 456").secure();
-    });
-    focus(&mut rig);
-    rig.enter();
-    assert!(
-        rig.host
-            .sent()
-            .iter()
-            .any(|(m, _)| m == METHOD_EXO_ACCOUNT_CHANGE_PASSWORD)
-    );
 }

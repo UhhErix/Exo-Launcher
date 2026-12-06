@@ -177,45 +177,6 @@ fn at(section: SettingsSection) -> AppState {
     s
 }
 
-fn signed_in() -> AppState {
-    let mut s = at(SettingsSection::Account);
-    s.wp4.account_overview = Some(from!(serde_json::json!({
-        "signedIn": true, "email": "juniper@example.com", "accountAsked": true,
-        "sync": {"lastSyncAt": "2026-11-30T09:14:00Z"}
-    })));
-    s.wp4.account_passkeys = Some(from!(serde_json::json!({
-        "supported": true, "platformAvailable": true,
-        "passkeys": [{"id": "pk1", "label": "Windows Hello", "created": 1764000000, "lastUsed": 1764400000}]
-    })));
-    s.wp4.account_sessions_open = true;
-    s.wp4.account_sessions = Some(from!(serde_json::json!([
-        {"device": "d1", "name": "Desk PC", "thisPc": true, "current": true, "lastUsed": 1764400000},
-        {"device": "d2", "name": "Travel laptop", "lastUsed": 1763900000}
-    ])));
-    s
-}
-
-fn sync_error() -> AppState {
-    let mut s = signed_in();
-    if let Some(o) = s.wp4.account_overview.as_mut() {
-        o.sync.signed_out = true;
-        o.sync.held = from!(serde_json::json!([{"key": "collections", "reason": "tooLarge"}]));
-    }
-    s.wp4.account_sessions_open = false;
-    s.wp4.account_sync_error =
-        Some("Exo couldn’t sync. Check your connection and try again.".into());
-    s
-}
-
-fn signed_out() -> AppState {
-    let mut s = at(SettingsSection::Account);
-    s.wp4.account_overview = Some(from!(
-        serde_json::json!({"signedIn": false, "accountAsked": true})
-    ));
-    s.wp4.account_later_this_run = true;
-    s
-}
-
 fn no_stores() -> AppState {
     let mut s = at(SettingsSection::Library);
     s.wp4.stores.clear();
@@ -756,55 +717,6 @@ fn render_all() {
         },
         wheel("settings-scroll", 4000.0),
     );
-    sheet.shot("set-account-signed-in", signed_in, none);
-    sheet.shot(
-        "set-account-signed-in-end",
-        signed_in,
-        wheel("settings-scroll", 4000.0),
-    );
-    sheet.shot("set-account-sync-error", sync_error, none);
-    sheet.shot("set-account-signed-out", signed_out, none);
-    sheet.shot(
-        "set-account-offline",
-        || {
-            let mut s = signed_out();
-            s.wp4.account_form_offline = true;
-            s.wp4.account_form_error = Some("Can’t reach Exo’s account service.".into());
-            s
-        },
-        none,
-    );
-    sheet.shot(
-        "set-account-busy",
-        || {
-            let mut s = signed_out();
-            s.wp4.account_email = rune::TextEdit::new("juniper@example.com");
-            s.wp4.account_password = rune::TextEdit::new("correct horse battery");
-            s.wp4.account_password.set_revealed(false);
-            s.wp4.account_form_busy = true;
-            s
-        },
-        none,
-    );
-    sheet.shot(
-        "set-account-recovery",
-        || {
-            let mut s = signed_in();
-            s.wp4.account_recovery_code = Some("K7QM-2F4D-9XWP-HT3N-6RBC-V8YA".into());
-            s
-        },
-        none,
-    );
-    sheet.shot(
-        "set-account-delete",
-        || {
-            let mut s = signed_in();
-            s.wp4.account_delete_open = true;
-            s.wp4.account_sessions_open = false;
-            s
-        },
-        wheel("settings-scroll", 4000.0),
-    );
     sheet.shot("set-about", about, none);
     sheet.shot("set-about-end", about, wheel("settings-scroll", 4000.0));
     sheet.shot(
@@ -827,7 +739,6 @@ fn render_all() {
     sheet.variants("set-general", general);
     sheet.variants("set-library", library);
     sheet.variants("set-ingame", ingame);
-    sheet.variants("set-account-signed-in", signed_in);
     sheet.variants("set-about", about);
 
     sheet.shot("sheet-downloads", || downloads(0), none);
@@ -959,26 +870,6 @@ fn render_all() {
             s.wp4.report_showing_excerpt = true;
             s.wp4.report_excerpt =
                 Some("2026-11-30 INFO Launcher started\n2026-11-30 INFO Connected to host".into());
-            s
-        },
-        none,
-    );
-    sheet.shot(
-        "sheet-account",
-        || {
-            let mut s = host();
-            s.wp4.account_overview = Some(from!(serde_json::json!({"signedIn": false})));
-            s
-        },
-        none,
-    );
-    sheet.shot(
-        "sheet-account-signin",
-        || {
-            let mut s = host();
-            s.wp4.account_overview = Some(from!(serde_json::json!({"signedIn": false})));
-            s.wp4.flow.screen = crate::settings_state::AccountScreen::SignIn;
-            s.wp4.flow_form_error = Some("That email and password don’t match.".into());
             s
         },
         none,
@@ -1132,24 +1023,6 @@ fn render_all() {
             s
         },
         wheel("settings-scroll", 120.0),
-    );
-    sheet.shot(
-        "confirm-sign-out",
-        || {
-            let mut s = signed_in();
-            s.wp4.account_sign_out_confirm = true;
-            s
-        },
-        none,
-    );
-    sheet.shot(
-        "confirm-sign-out-pc",
-        || {
-            let mut s = signed_in();
-            s.wp4.account_session_confirm_remove = Some("d2".into());
-            s
-        },
-        none,
     );
     sheet.shot(
         "menu-download-hours",
