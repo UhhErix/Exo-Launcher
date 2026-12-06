@@ -34,6 +34,13 @@ const DISCORD_SNAPSHOT_MIN_INTERVAL: Duration = Duration::from_secs(30);
 const DISCORD_READY_BURST_SUPPRESS: Duration = Duration::from_millis(250);
 const DISCORD_PREFETCH_WORKERS: usize = 6;
 const DISCORD_MEMBERS_PAGE_THROTTLE: Duration = Duration::from_secs(4);
+const DISCORD_CACHE_CAP: usize = 4096;
+
+fn cap_url_set(set: &mut HashSet<String>) {
+    if set.len() > DISCORD_CACHE_CAP {
+        set.clear();
+    }
+}
 
 pub(crate) fn members_page_bucket_to_request(
     ml: &DiscordMemberList,
@@ -57,6 +64,28 @@ pub(crate) fn read_discord_snapshot(path: &Path) -> Option<DiscordDiskSnapshot> 
         return None;
     }
     Some(snap)
+}
+
+fn snapshot_fingerprint(snap: &DiscordDiskSnapshot) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(&snap.version, &mut hasher);
+    std::hash::Hash::hash(&snap.home.dms.len(), &mut hasher);
+    std::hash::Hash::hash(&snap.home.guilds.len(), &mut hasher);
+    std::hash::Hash::hash(
+        &snap.home.guilds.first().map(|g| g.id.as_str()),
+        &mut hasher,
+    );
+    std::hash::Hash::hash(&snap.home.rail.len(), &mut hasher);
+    std::hash::Hash::hash(&snap.friends.len(), &mut hasher);
+    std::hash::Hash::hash(&snap.blocked.len(), &mut hasher);
+    std::hash::Hash::hash(&snap.accounts.len(), &mut hasher);
+    std::hash::Hash::hash(&snap.unreads.len(), &mut hasher);
+    for u in &snap.unreads {
+        std::hash::Hash::hash(&u.channel_id, &mut hasher);
+        std::hash::Hash::hash(&u.mentions, &mut hasher);
+        std::hash::Hash::hash(&u.last_message, &mut hasher);
+    }
+    std::hash::Hasher::finish(&hasher)
 }
 
 #[cfg(test)]
@@ -1001,12 +1030,7 @@ impl AppState {
             accounts: self.discord.accounts.clone(),
             unreads: self.discord.unreads.clone(),
         };
-        let Ok(data) = serde_json::to_vec(&snap) else {
-            return;
-        };
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        std::hash::Hash::hash(&data, &mut hasher);
-        let digest = std::hash::Hasher::finish(&hasher);
+        let digest = snapshot_fingerprint(&snap);
         if self.discord.last_snapshot_hash == Some(digest) {
             self.discord.last_snapshot_saved_at = Some(Instant::now());
             return;
@@ -1016,6 +1040,9 @@ impl AppState {
         std::thread::Builder::new()
             .name("exo-dc-snap".into())
             .spawn(move || {
+                let Ok(data) = serde_json::to_vec(&snap) else {
+                    return;
+                };
                 if let Some(parent) = path.parent() {
                     let _ = std::fs::create_dir_all(parent);
                 }
@@ -2926,6 +2953,8 @@ impl AppState {
         for url in &pending {
             self.discord.prefetching_urls.insert(url.clone());
         }
+        cap_url_set(&mut self.discord.prefetched_urls);
+        cap_url_set(&mut self.discord.prefetching_urls);
         let workers = DISCORD_PREFETCH_WORKERS.min(pending.len());
         let queue = Arc::new(Mutex::new(pending));
         for i in 0..workers {
@@ -2965,6 +2994,7 @@ impl AppState {
                 self.clear_discord_image_failure(&u);
                 self.discord.warmed_image_urls.insert(u);
                 self.discord.warmed_image_urls.insert(canonical);
+                cap_url_set(&mut self.discord.warmed_image_urls);
                 any_changed = true;
             } else {
                 self.discord.prefetched_urls.remove(&u);

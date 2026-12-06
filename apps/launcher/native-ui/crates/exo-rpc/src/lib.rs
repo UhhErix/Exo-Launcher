@@ -84,10 +84,10 @@ pub use discord_types::{
     DiscordVoiceStages, GoLiveSource,
 };
 pub use events::{
-    AppUpdateStateEvent, AutopilotReportEvent, CaptureReelEvent, CaptureSavedEvent,
-    CaptureShrunkEvent, GameRunStateEvent, GpuDriverInstallEvent, InstallQueueEvent,
-    LaunchStatusEvent, MusicVolumeEvent, PausedDownloadItem, RequestId, ShellBootstrap,
-    StoreChangedEvent, StoreSaleEvent,
+    AchievementUnlockedEvent, AppUpdateStateEvent, AutopilotReportEvent, CaptureReelEvent,
+    CaptureSavedEvent, CaptureShrunkEvent, GameRunStateEvent, GpuDriverInstallEvent,
+    InstallQueueEvent, LaunchStatusEvent, MusicVolumeEvent, PausedDownloadItem, RequestId,
+    ShellBootstrap, StoreChangedEvent, StoreSaleEvent,
 };
 pub use game_types::{
     AntiCheatLaunch, ArtworkMutationResponse, CompressProgressEvent, CompressState,
@@ -835,6 +835,7 @@ pub enum RpcError {
     Wire(exo_wire::WireError),
     Host(String),
     Disconnected,
+    Overflow,
     Timeout,
 }
 
@@ -846,6 +847,7 @@ impl fmt::Display for RpcError {
             Self::Wire(e) => write!(f, "wire: {e}"),
             Self::Host(msg) => f.write_str(msg),
             Self::Disconnected => f.write_str("host disconnected"),
+            Self::Overflow => f.write_str("rpc outbound queue overflowed"),
             Self::Timeout => f.write_str("rpc timed out"),
         }
     }
@@ -922,6 +924,12 @@ enum DispatchWork {
     VideoFrame(DiscordVideoFrame),
 }
 
+#[derive(Debug)]
+struct OutboundFrame {
+    request_id: Option<String>,
+    bytes: Vec<u8>,
+}
+
 struct BoundedQueueState<T> {
     items: VecDeque<T>,
     closed: bool,
@@ -946,17 +954,19 @@ impl<T> BoundedQueue<T> {
         }
     }
 
-    fn push_drop_oldest(&self, item: T) -> bool {
+    fn push_drop_oldest(&self, item: T) -> Result<Option<T>, T> {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if guard.closed {
-            return false;
+            return Err(item);
         }
-        if guard.items.len() >= self.cap {
-            guard.items.pop_front();
-        }
+        let evicted = if guard.items.len() >= self.cap {
+            guard.items.pop_front()
+        } else {
+            None
+        };
         guard.items.push_back(item);
         self.cond.notify_one();
-        true
+        Ok(evicted)
     }
 
     fn pop_blocking(&self) -> Option<T> {
@@ -1105,7 +1115,7 @@ type MediaPipeSlot = Arc<Mutex<Option<(String, Arc<pipe::PipeHandle>)>>>;
 #[cfg(windows)]
 pub struct RpcClient {
     pipe: Arc<pipe::PipeHandle>,
-    outbound: Arc<BoundedQueue<Vec<u8>>>,
+    outbound: Arc<BoundedQueue<OutboundFrame>>,
     pending: Arc<Mutex<HashMap<String, PendingCallback>>>,
     next_id: AtomicU64,
     closed: Arc<AtomicBool>,
@@ -1276,7 +1286,7 @@ impl RpcClient {
     ) -> Result<Arc<Self>, RpcError> {
         let pipe = pipe::PipeHandle::connect(pipe_name, timeout)?;
         let (wire_mode, initial_bytes) = negotiate_wire(&pipe, preference)?;
-        let outbound = Arc::new(BoundedQueue::<Vec<u8>>::new(OUTBOUND_QUEUE_CAP));
+        let outbound = Arc::new(BoundedQueue::<OutboundFrame>::new(OUTBOUND_QUEUE_CAP));
         let dispatch_tx = Arc::new(DispatchQueue::new(EVENT_QUEUE_CAP, VIDEO_FRAME_QUEUE_CAP));
         let pending: Arc<Mutex<HashMap<String, PendingCallback>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -1321,12 +1331,12 @@ impl RpcClient {
                 let Ok(event) = pipe::EventHandle::new() else {
                     return;
                 };
-                while let Some(bytes) = write_rx.pop_blocking() {
+                while let Some(frame) = write_rx.pop_blocking() {
                     if write_closed.load(Ordering::Acquire) {
                         break;
                     }
                     if write_pipe
-                        .write_all_overlapped(event.raw(), &bytes)
+                        .write_all_overlapped(event.raw(), &frame.bytes)
                         .is_err()
                     {
                         break;
@@ -1472,13 +1482,44 @@ impl RpcClient {
             let mut map = self.pending.lock().unwrap_or_else(|e| e.into_inner());
             map.insert(id.clone(), callback);
         }
-        if !self.outbound.push_drop_oldest(payload) {
-            let mut map = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(cb) = map.remove(&id) {
-                cb(Err(RpcError::Disconnected));
+        let frame = OutboundFrame {
+            request_id: Some(id.clone()),
+            bytes: payload,
+        };
+        match self.outbound.push_drop_oldest(frame) {
+            Ok(evicted) => self.resolve_evicted(evicted),
+            Err(_) => {
+                let mut map = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(cb) = map.remove(&id) {
+                    cb(Err(RpcError::Disconnected));
+                }
             }
         }
         req_id
+    }
+
+    fn enqueue_quiet(&self, bytes: Vec<u8>) {
+        let frame = OutboundFrame {
+            request_id: None,
+            bytes,
+        };
+        if let Ok(evicted) = self.outbound.push_drop_oldest(frame) {
+            self.resolve_evicted(evicted);
+        }
+    }
+
+    fn resolve_evicted(&self, evicted: Option<OutboundFrame>) {
+        let Some(request_id) = evicted.and_then(|frame| frame.request_id) else {
+            return;
+        };
+        let callback = self
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&request_id);
+        if let Some(cb) = callback {
+            cb(Err(RpcError::Overflow));
+        }
     }
 
     pub fn call_quiet<P: Serialize>(&self, method: &str, params: &P) -> RequestId {
@@ -1507,7 +1548,7 @@ impl RpcClient {
                 Err(_) => return req_id,
             },
         };
-        let _ = self.outbound.push_drop_oldest(payload);
+        self.enqueue_quiet(payload);
         req_id
     }
 
@@ -1566,7 +1607,7 @@ impl RpcClient {
                             exo_wire::PayloadEncoding::BinaryTyped,
                             &body,
                         );
-                        let _ = self.outbound.push_drop_oldest(frame);
+                        self.enqueue_quiet(frame);
                     } else if let Ok(json_body) =
                         serde_json::to_vec(&json!({ "requestId": id.as_str() }))
                     {
@@ -1577,7 +1618,7 @@ impl RpcClient {
                             exo_wire::PayloadEncoding::JsonUtf8,
                             &json_body,
                         );
-                        let _ = self.outbound.push_drop_oldest(frame);
+                        self.enqueue_quiet(frame);
                     }
                 }
                 ActiveWireMode::Json => {
@@ -1590,7 +1631,7 @@ impl RpcClient {
                     });
                     if let Ok(mut payload) = serde_json::to_vec(&envelope) {
                         payload.push(b'\n');
-                        let _ = self.outbound.push_drop_oldest(payload);
+                        self.enqueue_quiet(payload);
                     }
                 }
             }
@@ -2155,6 +2196,9 @@ fn parse_event(
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
         "store.changed" => Ok(serde_json::from_str::<StoreChangedEvent>(data_raw)
             .map(HostEvent::StoreChanged)
+            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
+        "achievement.unlocked" => Ok(serde_json::from_str::<AchievementUnlockedEvent>(data_raw)
+            .map(HostEvent::AchievementUnlocked)
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
         "game.achievements" => Ok(serde_json::from_str::<GameAchievementsEvent>(data_raw)
             .map(HostEvent::GameAchievements)
@@ -2867,14 +2911,46 @@ mod tests {
     fn bounded_queue_drops_oldest_when_full() {
         let q = BoundedQueue::new(3);
         for i in 0..5 {
-            assert!(q.push_drop_oldest(i));
+            assert!(q.push_drop_oldest(i).is_ok());
         }
         assert_eq!(q.pop_blocking(), Some(2));
         assert_eq!(q.pop_blocking(), Some(3));
         assert_eq!(q.pop_blocking(), Some(4));
         q.close();
         assert_eq!(q.pop_blocking(), None);
-        assert!(!q.push_drop_oldest(9));
+        assert!(q.push_drop_oldest(9).is_err());
+    }
+
+    #[test]
+    fn evicted_outbound_frame_resolves_its_pending_callback() {
+        let queue = BoundedQueue::new(1);
+        let pending: Mutex<HashMap<String, PendingCallback>> = Mutex::new(HashMap::new());
+        let seen = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&seen);
+        pending.lock().unwrap().insert(
+            "1".to_string(),
+            Box::new(move |res| {
+                assert!(matches!(res, Err(RpcError::Overflow)));
+                flag.store(true, Ordering::Release);
+            }),
+        );
+        let first = OutboundFrame {
+            request_id: Some("1".to_string()),
+            bytes: vec![1],
+        };
+        let evicted = queue.push_drop_oldest(first).expect("first enqueue");
+        assert!(evicted.is_none());
+        let second = OutboundFrame {
+            request_id: Some("2".to_string()),
+            bytes: vec![2],
+        };
+        let evicted = queue.push_drop_oldest(second).expect("second enqueue");
+        let id = evicted.and_then(|f| f.request_id).expect("evicted id");
+        assert_eq!(id, "1");
+        let callback = pending.lock().unwrap().remove(&id).expect("pending entry");
+        callback(Err(RpcError::Overflow));
+        assert!(seen.load(Ordering::Acquire));
+        assert!(pending.lock().unwrap().is_empty());
     }
 
     #[test]

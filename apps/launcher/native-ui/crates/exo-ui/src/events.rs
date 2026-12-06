@@ -68,6 +68,7 @@ pub enum HostEventKind {
     GiftsChanged,
     StoreChanged,
     StoreSale,
+    AchievementUnlocked,
     GameAchievements,
     GameOptimizedAgain,
     GameOptimizeHeld,
@@ -152,6 +153,7 @@ impl HostEventKind {
             HostEvent::GiftsChanged(_) => Self::GiftsChanged,
             HostEvent::StoreChanged(_) => Self::StoreChanged,
             HostEvent::StoreSale(_) => Self::StoreSale,
+            HostEvent::AchievementUnlocked(_) => Self::AchievementUnlocked,
             HostEvent::GameAchievements(_) => Self::GameAchievements,
             HostEvent::GameOptimizedAgain(_) => Self::GameOptimizedAgain,
             HostEvent::GameOptimizeHeld(_) => Self::GameOptimizeHeld,
@@ -732,6 +734,12 @@ fn register_store(reg: &mut EventRegistry) {
 }
 
 fn register_game(reg: &mut EventRegistry) {
+    reg.on(HostEventKind::AchievementUnlocked, |state, ev| {
+        let HostEvent::AchievementUnlocked(ev) = ev else {
+            return false;
+        };
+        state.handle_achievement_unlocked(ev)
+    });
     reg.on(HostEventKind::GameAchievements, |state, ev| {
         let HostEvent::GameAchievements(ga) = ev else {
             return false;

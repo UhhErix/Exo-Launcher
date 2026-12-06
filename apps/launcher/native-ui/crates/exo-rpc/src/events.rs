@@ -33,6 +33,34 @@ pub struct MusicVolumeEvent {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
+pub struct AchievementUnlockedEvent {
+    pub game: String,
+    pub name: String,
+    pub description: String,
+    pub icon: Option<String>,
+    pub tier: String,
+    pub percent: Option<f64>,
+    pub unlocked: i64,
+    pub total: i64,
+}
+
+impl AchievementUnlockedEvent {
+    pub fn progress_line(&self) -> String {
+        format!("{} of {} unlocked", self.unlocked, self.total)
+    }
+
+    pub fn body(&self) -> String {
+        let description = self.description.trim();
+        if description.is_empty() {
+            self.progress_line()
+        } else {
+            description.to_string()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct CaptureSavedEvent {
     pub item: CaptureItem,
     pub edit: bool,

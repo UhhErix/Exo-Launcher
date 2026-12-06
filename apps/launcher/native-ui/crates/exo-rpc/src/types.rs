@@ -1886,6 +1886,7 @@ pub enum HostEvent {
     ComponentsFailed(crate::settings_types::ComponentsFailedEvent),
     GiftsChanged(StoreGifts),
     StoreChanged(crate::events::StoreChangedEvent),
+    AchievementUnlocked(crate::events::AchievementUnlockedEvent),
     GameAchievements(crate::game_types::GameAchievementsEvent),
     GameOptimizedAgain(crate::game_types::GameOptimizeEvent),
     GameOptimizeHeld(crate::game_types::GameOptimizeEvent),

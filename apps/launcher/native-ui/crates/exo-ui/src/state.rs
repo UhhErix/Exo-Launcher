@@ -765,6 +765,7 @@ const ART_SETTLE_POLL_SECS: f64 = 0.12;
 const DECK_HOVER_HANDOFF_SECS: f64 = 0.12;
 const CONTROLLER_COMMIT_INTERVAL: Duration = Duration::from_millis(33);
 const LOGO_LIGHT_MAX: usize = 64;
+const PRELOAD_COVER_CAP: usize = 60;
 const LOGO_DARK_LUMA: f32 = 0.22;
 const LOGO_DARK_SHARE: f32 = 0.85;
 const LOGO_LIGHT_WIDTH: u32 = 640;
@@ -827,6 +828,7 @@ pub struct LibrarySnapshot {
     pub view_found_count: Option<usize>,
     pub parsed_query: crate::library_state::ParsedLibraryQuery,
     pub title_lower: Vec<String>,
+    pub filtered_indices: Vec<usize>,
     pub title_sorted_indices: Vec<usize>,
     pub chip_options: Vec<LibraryChip>,
 }
@@ -1521,6 +1523,33 @@ impl AppState {
             && self.art_base.covers_dir.is_some()
             && !self.games.is_empty()
         {
+            let mut seen: HashSet<&str> = HashSet::new();
+            let mut preload_ids: Vec<&Game> = Vec::new();
+            for g in self.filtered_games().into_iter().take(PRELOAD_COVER_CAP) {
+                if seen.insert(g.id.as_str()) {
+                    preload_ids.push(g);
+                }
+            }
+            for g in self.games.iter().filter(|g| g.installed) {
+                if preload_ids.len() >= PRELOAD_COVER_CAP {
+                    break;
+                }
+                if seen.insert(g.id.as_str()) {
+                    preload_ids.push(g);
+                }
+            }
+            for folder in &self.settings.library_folders {
+                for gid in folder.games.iter().take(4) {
+                    if preload_ids.len() >= PRELOAD_COVER_CAP {
+                        break;
+                    }
+                    if let Some(g) = self.games.iter().find(|g| g.id == *gid)
+                        && seen.insert(g.id.as_str())
+                    {
+                        preload_ids.push(g);
+                    }
+                }
+            }
             if let Some(sel) = self.open_game().or_else(|| self.selected_game()) {
                 if let Some(img) = self.cover_image(sel, scale) {
                     images.push(img);
@@ -1532,34 +1561,12 @@ impl AppState {
                     images.push(img);
                 }
             }
-            let mut preload_ids: Vec<&Game> = self.filtered_games().into_iter().take(60).collect();
-            for g in self.games.iter().filter(|g| g.installed) {
-                if !preload_ids.iter().any(|existing| existing.id == g.id) {
-                    preload_ids.push(g);
-                }
+            for g in &preload_ids {
+                let _ = self.cover_image(g, scale);
             }
-            for folder in &self.settings.library_folders {
-                for gid in folder.games.iter().take(4) {
-                    if let Some(g) = self.games.iter().find(|g| g.id == *gid)
-                        && !preload_ids.iter().any(|existing| existing.id == g.id)
-                    {
-                        preload_ids.push(g);
-                    }
-                }
-            }
-            images.extend(
-                preload_ids
-                    .iter()
-                    .filter_map(|g| self.cover_image(g, scale)),
-            );
             for img in &images {
                 let _ = img.wait();
             }
-            let retry: Vec<Image> = preload_ids
-                .iter()
-                .filter_map(|g| self.cover_image(g, scale))
-                .collect();
-            images.extend(retry);
         }
         if self.room == Room::Store {
             if let Some(ref home) = self.store_home {
@@ -2615,6 +2622,35 @@ impl AppState {
 
         let chip_options = library_chip_options_indices(&self.games, &library_indices, now_ms);
 
+        let query_lower = search_text.trim().to_lowercase();
+        let filtered_indices: Vec<usize> = if self.filters.is_empty() && query_lower.is_empty() {
+            if self.library_show_hidden {
+                hidden_indices.clone()
+            } else {
+                library_indices.clone()
+            }
+        } else {
+            let base = if self.library_show_hidden {
+                &hidden_indices
+            } else {
+                &library_indices
+            };
+            let has_filters = !self.filters.is_empty();
+            let playing = if has_filters && self.filters.contains(&LibraryChip::Friends) {
+                friends_playing_indices(&self.games, base, &self.discord.friends)
+            } else {
+                HashSet::new()
+            };
+            base.iter()
+                .copied()
+                .filter(|&idx| {
+                    let g = &self.games[idx];
+                    (!has_filters || chips_match(&self.filters, g, now_ms, &playing))
+                        && (query_lower.is_empty() || title_lower[idx].contains(&query_lower))
+                })
+                .collect()
+        };
+
         let snap = Rc::new(LibrarySnapshot {
             key,
             library_indices,
@@ -2628,6 +2664,7 @@ impl AppState {
             view_found_count,
             parsed_query,
             title_lower,
+            filtered_indices,
             title_sorted_indices,
             chip_options,
         });
@@ -2645,30 +2682,9 @@ impl AppState {
 
     pub fn filtered_games(&self) -> Vec<&Game> {
         let snap = self.library_snapshot();
-        let base = if self.library_show_hidden {
-            &snap.hidden_indices
-        } else {
-            &snap.library_indices
-        };
-        let query = self.library_search.text.trim().to_lowercase();
-        let has_filters = !self.filters.is_empty();
-        if !has_filters && query.is_empty() {
-            return base.iter().map(|&idx| &self.games[idx]).collect();
-        }
-        let playing = if self.filters.contains(&LibraryChip::Friends) {
-            friends_playing_indices(&self.games, base, &self.discord.friends)
-        } else {
-            HashSet::new()
-        };
-        let now_ms = now_unix_ms();
-        base.iter()
-            .copied()
-            .filter(|&idx| {
-                let g = &self.games[idx];
-                (!has_filters || chips_match(&self.filters, g, now_ms, &playing))
-                    && (query.is_empty() || snap.title_lower[idx].contains(&query))
-            })
-            .map(|idx| &self.games[idx])
+        snap.filtered_indices
+            .iter()
+            .map(|&idx| &self.games[idx])
             .collect()
     }
 
@@ -4774,6 +4790,23 @@ impl AppState {
         }
     }
 
+    pub fn handle_achievement_unlocked(&mut self, ev: exo_rpc::AchievementUnlockedEvent) -> bool {
+        let name = ev.name.trim();
+        if !self.settings.achievement_banners || name.is_empty() {
+            return false;
+        }
+        let game = ev.game.trim();
+        self.push_rich_notice(crate::notice::RichNoticeSpec {
+            key_id: Some(format!("achievement-{name}")),
+            title: Some(name.to_string()),
+            where_label: (!game.is_empty()).then(|| game.to_string()),
+            text: ev.body(),
+            tone: NoticeTone::Good,
+            ..crate::notice::RichNoticeSpec::default()
+        });
+        true
+    }
+
     pub fn push_notice(&mut self, text: impl Into<String>, tone: NoticeTone) -> u64 {
         self.push_notice_inner(text.into(), tone, None, None)
     }
@@ -5977,6 +6010,33 @@ fn demo_store_home() -> StoreHome {
 mod tests {
     use super::*;
     use exo_rpc::{CaptureItem, DiscordStatus, MusicPlayback, MusicPlaybackReply};
+
+    #[test]
+    fn achievement_unlocked_pushes_a_banner_only_when_enabled() {
+        let mut s = AppState::with_demo_games();
+        s.settings.achievement_banners = true;
+        s.notices.clear();
+        s.notice = None;
+        let ev = exo_rpc::AchievementUnlockedEvent {
+            game: "Hades".into(),
+            name: "Escaped".into(),
+            description: "Made it out alive".into(),
+            tier: "rare".into(),
+            unlocked: 3,
+            total: 49,
+            ..Default::default()
+        };
+        assert!(s.handle_achievement_unlocked(ev.clone()));
+        let banner = s.notices.back().expect("achievement banner queued");
+        assert_eq!(banner.title.as_deref(), Some("Escaped"));
+        assert_eq!(banner.where_label.as_deref(), Some("Hades"));
+        assert_eq!(banner.text, "Made it out alive");
+        assert_eq!(banner.tone, NoticeTone::Good);
+        s.notices.clear();
+        s.settings.achievement_banners = false;
+        assert!(!s.handle_achievement_unlocked(ev));
+        assert!(s.notices.is_empty(), "banners off means no toast");
+    }
 
     #[test]
     fn apply_bootstrap_populates_library_music_and_discord() {

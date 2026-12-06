@@ -903,6 +903,9 @@ pub struct MediaStateInner {
     pub music_library_sorts: Vec<PlayerOption>,
     pub music_library_sort: String,
     pub music_library_loaded: bool,
+    pub music_library_inflight: Option<String>,
+    pub music_player_inflight: bool,
+    pub music_playback_inflight: bool,
     pub music_library_error: Option<String>,
     pub music_library_failed: Option<String>,
     pub music_library_said: Option<(String, f64)>,
@@ -1136,6 +1139,9 @@ impl MediaState {
                 music_library_sorts: Vec::new(),
                 music_library_sort: String::new(),
                 music_library_loaded: false,
+                music_library_inflight: None,
+                music_player_inflight: false,
+                music_playback_inflight: false,
                 music_library_error: None,
                 music_library_failed: None,
                 music_library_said: None,
@@ -2352,9 +2358,14 @@ impl AppState {
         }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
+            if self.media.music_playback_inflight {
+                return;
+            }
+            self.media.music_playback_inflight = true;
             rpc.call::<_, MusicPlaybackReply>(METHOD_MUSIC_PLAYBACK, &json!({}), move |res| {
                 if let Ok(reply) = res {
                     handle.update_if(move |s, _| {
+                        s.media.music_playback_inflight = false;
                         let changed = s.apply_music_playback(reply.playback);
                         s.on_music_playback_changed();
                         changed
@@ -3239,8 +3250,16 @@ impl AppState {
         let unfiltered = filter.is_empty() && folder_uri.is_none();
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
+            let inflight_key = params.to_string();
+            if self.media.music_library_inflight.as_deref() == Some(inflight_key.as_str()) {
+                return;
+            }
+            self.media.music_library_inflight = Some(inflight_key.clone());
             rpc.call::<_, PlayerViewReply>(view_method, &params, move |res| {
                 handle.update(move |s, _| {
+                    if s.media.music_library_inflight.as_deref() == Some(inflight_key.as_str()) {
+                        s.media.music_library_inflight = None;
+                    }
                     if s.media.music_service != service {
                         return;
                     }
@@ -3309,6 +3328,10 @@ impl AppState {
         };
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
+            if self.media.music_player_inflight {
+                return;
+            }
+            self.media.music_player_inflight = true;
             rpc.call::<_, PlayerStateReply>(
                 view_method,
                 &json!({ "view": "player" }),
@@ -3318,6 +3341,7 @@ impl AppState {
                         && let Some(data) = reply.data
                     {
                         handle.update(move |s, _| {
+                            s.media.music_player_inflight = false;
                             if s.media.music_service != service {
                                 return;
                             }
@@ -5773,9 +5797,14 @@ impl AppState {
         }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
+            if self.media.music_playback_inflight {
+                return;
+            }
+            self.media.music_playback_inflight = true;
             rpc.call::<_, MusicPlaybackReply>(METHOD_MUSIC_PLAYBACK, &json!({}), move |res| {
                 if let Ok(reply) = res {
                     handle.update_if(move |s, _| {
+                        s.media.music_playback_inflight = false;
                         let changed = s.apply_music_playback(reply.playback);
                         s.on_music_playback_changed();
                         changed

@@ -127,6 +127,16 @@ pub(crate) fn menu_open_on(s: &AppState, key: &str) -> bool {
         .is_some_and(|c| c.anchor_key.as_deref() == Some(key))
 }
 
+pub(crate) fn menu_open_on_message(s: &AppState, message_id: &str) -> bool {
+    const PREFIX: &str = "dc-msg-more-";
+    s.context_menu.as_ref().is_some_and(|c| {
+        c.anchor_key
+            .as_deref()
+            .and_then(|k| k.strip_prefix(PREFIX))
+            .is_some_and(|rest| rest == message_id)
+    })
+}
+
 pub(crate) fn member_role_hex<'a>(s: &'a AppState, gid: &str, uid: &str) -> Option<&'a str> {
     s.discord
         .chat

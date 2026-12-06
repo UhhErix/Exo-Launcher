@@ -2554,7 +2554,7 @@ fn hash_message_row_version(
         .hash(&mut h);
     s.discord.active_guild_id.hash(&mut h);
     (s.discord.chat.emoji_picker_for.as_deref() == Some(msg.id.as_str())).hash(&mut h);
-    crate::discord::menu_open_on(s, &format!("dc-msg-more-{}", msg.id)).hash(&mut h);
+    crate::discord::menu_open_on_message(s, &msg.id).hash(&mut h);
     s.discord.chat.unread_marker.get(channel_id).hash(&mut h);
     s.discord.revealed_spoilers.contains(&msg.id).hash(&mut h);
     (s.discord.chat.highlighted_message_id.as_deref() == Some(msg.id.as_str())).hash(&mut h);
