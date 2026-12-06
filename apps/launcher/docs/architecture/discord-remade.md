@@ -95,7 +95,7 @@ Exo knows.
 | A friend's row | What their Exo is doing to get a game ready (installing 40%, compiling shaders, ready), when they share it. |
 | A game or store link in a message | Exo's card: cover, name, Play, Install or View in Store. |
 | The message box's add | A capture from Exo's Captures (a clip or a screenshot) beside a file from the PC. |
-| Listening | A friend's song opens in Exo's Music; a Jam is joined from its card. |
+| Listening | A friend's song opens in Exo's Music. |
 | A call | Its controls are in the top bar on every room (left of the Rooms), and the game you start is told to the call. |
 | The Library and a game's page | Who is playing it now and the voice room they are in, with Join. |
 | Notices and Search | A mention is one of Exo's notices; Ctrl+K finds a person, a channel or a server with everything else. |

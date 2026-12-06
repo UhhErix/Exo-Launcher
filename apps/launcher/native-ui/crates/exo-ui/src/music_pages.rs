@@ -15,17 +15,16 @@ use exo_kit::{
     MEDIA_ROW_TALL_H, MEDIA_THUMB, MEDIA_THUMB_OPEN, MEDIA_TILE_GAP, MEDIA_TIME_W, Material,
     MediaRow, PAGE_TOP, PAGE_X, PRIMARY_FG, RADIUS_COVER, RADIUS_FIELD, RADIUS_PILL, RADIUS_SMALL,
     RADIUS_TAG, TOP_BAR_H, bad, chip_row, divider, divider_strong, fg_on_art, fg_secondary,
-    fg_tertiary, focus_within_rings, good, icon_check, icon_chevron_down, icon_chevron_left,
-    icon_chevron_up, icon_clock, icon_close, icon_download, icon_external, icon_filter,
-    icon_heart_outline, icon_more_horiz, icon_pause, icon_play, icon_plus, icon_shuffle, icon_sort,
-    item_art_size, media_detail, media_link, media_list_head, modal_host, placeholder_fill,
-    playing_bars, scaled, scrim_fill, search_field, section_action, section_head,
-    shadow_cover_lifted, store_logo, tag_fill, text_field, type_body, type_control, type_count,
-    type_detail, type_item_title, type_page_title, type_row_title, type_section, type_title,
+    fg_tertiary, focus_within_rings, good, icon_check, icon_chevron_left, icon_clock, icon_close,
+    icon_download, icon_filter, icon_heart_outline, icon_more_horiz, icon_pause, icon_play,
+    icon_plus, icon_shuffle, icon_sort, item_art_size, media_detail, media_link, media_list_head,
+    modal_host, placeholder_fill, playing_bars, scaled, scrim_fill, search_field, section_action,
+    section_head, shadow_cover_lifted, store_logo, tag_fill, text_field, type_body, type_control,
+    type_count, type_detail, type_item_title, type_page_title, type_section, type_title,
 };
 use exo_rpc::{
-    ArtistAbout, Concert, PlayerArtist, PlayerCard, PlayerHeader, PlayerLink, PlayerSection,
-    PlayerTrack, PlayerViewData, format_duration_ms,
+    PlayerArtist, PlayerCard, PlayerHeader, PlayerLink, PlayerSection, PlayerTrack, PlayerViewData,
+    format_duration_ms,
 };
 use rune::{
     Cursor, El, FileDialogOptions, GrowthSpec, ScrollFade, ScrollSpec, Shadow, col, edit_access,
@@ -1253,7 +1252,6 @@ pub(crate) fn browse_page(s: &AppState, f: Frame, data: &PlayerViewData) -> El {
         _ => None,
     };
     let empty = match &s.media.music_nav {
-        MusicNav::Radio => "No stations yet",
         MusicNav::Browse { uri: None, .. } => "Nothing new yet",
         _ => "Nothing here yet",
     };
@@ -2419,9 +2417,6 @@ fn artist_sections(
         },
     );
     c = add(c, 602, "Compilations", &data.compilations, None);
-    if !data.concerts.is_empty() {
-        c = c.child(tour_section(&data.concerts));
-    }
     c = add(c, 603, &format!("Featuring {name}"), &data.featuring, None);
     c = add(c, 604, "Fans also like", &data.related, None);
     c = add(c, 605, "Appears on", &data.appears_on, None);
@@ -2435,185 +2430,6 @@ fn artist_sections(
     );
     for (idx, sec) in data.sections.iter().enumerate() {
         c = add(c, 620 + idx, &sec.title, &sec.items, sec.more.as_ref());
-    }
-    if let Some(ref about) = data.about {
-        if !about.bio.is_empty() || about.listeners > 0 || about.followers > 0 {
-            c = c.child(artist_about_section(s, f, about));
-        }
-    } else if let Some(ref hdr) = data.header
-        && (hdr.about.as_deref().is_some_and(|a| !a.is_empty()) || !hdr.facts.is_empty())
-    {
-        c = c.child(artist_biography_section(hdr));
-    }
-    c
-}
-
-fn tour_section(concerts: &[Concert]) -> El {
-    col()
-        .w_full()
-        .max_w(MEDIA_LIST_MAX_W)
-        .child(section_head("On tour", None))
-        .child(
-            col()
-                .mx(-MEDIA_ROW_PAD_X)
-                .children(concerts.iter().take(8).enumerate().map(|(i, c)| {
-                    let day = c.date.get(..10).unwrap_or(c.date.as_str());
-                    let title = if c.place.is_empty() {
-                        c.title.as_str()
-                    } else {
-                        c.place.as_str()
-                    };
-                    MediaRow::new(format!("music-tour-{i}"), title)
-                        .lead(
-                            el().w(scaled(80.0))
-                                .child(text(day.to_string()).font(type_detail()).color(FG)),
-                        )
-                        .sub_text(c.venue.clone())
-                        .passive()
-                })),
-        )
-}
-
-fn artist_about_section(s: &AppState, f: Frame, about: &ArtistAbout) -> El {
-    let expanded = s.media.music_about_expanded;
-    let mut stats = row().gap(16.0).flex_wrap();
-    if about.rank > 0 {
-        stats = stats.child(
-            text(format!("#{} in the world", format_commas(about.rank)))
-                .font(type_row_title())
-                .color(FG),
-        );
-    }
-    if about.listeners > 0 {
-        let lbl = if about.listeners == 1 {
-            "1 monthly listener".to_string()
-        } else {
-            format!("{} monthly listeners", format_commas(about.listeners))
-        };
-        stats = stats.child(text(lbl).font(type_row_title()).color(FG));
-    }
-    if about.followers > 0 {
-        let lbl = if about.followers == 1 {
-            "1 follower".to_string()
-        } else {
-            format!("{} followers", format_commas(about.followers))
-        };
-        stats = stats.child(text(lbl).font(type_body()).color(fg_on_art()));
-    }
-
-    let mut text_col = col().grow(1.0).w(0.0).min_w(0.0).gap(12.0).child(stats);
-    if !about.bio.is_empty() {
-        let long = about.bio.chars().count() > 320;
-        let shown_bio = if long && !expanded {
-            let mut clipped: String = about.bio.chars().take(320).collect();
-            clipped.push('…');
-            clipped
-        } else {
-            about.bio.clone()
-        };
-        text_col = text_col.child(
-            text(shown_bio)
-                .font(exo_kit::type_read())
-                .color(fg_on_art())
-                .max_w(640.0)
-                .wrap(),
-        );
-        if long {
-            let chevron = if expanded {
-                icon_chevron_up(16.0, FG)
-            } else {
-                icon_chevron_down(16.0, FG)
-            };
-            text_col = text_col.child(
-                row().child(
-                    IconBtn::quiet("music-about-toggle", "Full biography", chevron)
-                        .compact()
-                        .expanded(expanded)
-                        .on_press(|s: &mut AppState| {
-                            s.media.music_about_expanded = !s.media.music_about_expanded;
-                        }),
-                ),
-            );
-        }
-    }
-
-    if !about.cities.is_empty() {
-        text_col = text_col.child(col().w_full().max_w(420.0).children(
-            about.cities.iter().take(5).map(|city| {
-                let place = if city.country.is_empty() {
-                    city.city.clone()
-                } else {
-                    format!("{}, {}", city.city, city.country)
-                };
-                let listeners_lbl = if city.listeners == 1 {
-                    "1 listener".to_string()
-                } else {
-                    format!("{} listeners", format_commas(city.listeners))
-                };
-                col()
-                    .w_full()
-                    .child(
-                        row()
-                            .w_full()
-                            .h(34.0)
-                            .center_y()
-                            .justify_between()
-                            .child(text(place).font(type_detail()).color(FG))
-                            .child(text(listeners_lbl).font(type_detail()).color(fg_on_art())),
-                    )
-                    .child(divider())
-            }),
-        ));
-    }
-
-    if !about.links.is_empty() {
-        text_col = text_col.child(row().gap(CONTROL_GAP).flex_wrap().children(
-            about.links.iter().enumerate().map(|(i, link)| {
-                let url = link.url.clone();
-                Btn::quiet(format!("music-about-link-{i}"), link.name.clone())
-                    .compact()
-                    .icon(icon_external(16.0, FG))
-                    .on_press(move |s: &mut AppState| s.music_open_external_url(&url))
-            }),
-        ));
-    }
-
-    let mut body = row().w_full().gap(28.0).items_start();
-    if !about.image.is_empty() {
-        body = body.child(render_art(
-            s,
-            &about.image,
-            Some(200.0),
-            RADIUS_COVER,
-            false,
-            f.scale,
-        ));
-    }
-    col()
-        .w_full()
-        .gap(16.0)
-        .child(section_head("About", None))
-        .child(body.child(text_col))
-}
-
-fn artist_biography_section(hdr: &PlayerHeader) -> El {
-    let mut c = col()
-        .w_full()
-        .gap(12.0)
-        .child(section_head(format!("About {}", hdr.title), None));
-    if let Some(ref about) = hdr.about
-        && !about.is_empty()
-    {
-        c = c.child(
-            text(about.clone())
-                .font(exo_kit::type_read())
-                .color(fg_on_art())
-                .max_w(640.0)
-                .wrap(),
-        );
-    }
-    if !hdr.facts.is_empty() {
-        c = c.child(facts_list(&hdr.facts));
     }
     c
 }

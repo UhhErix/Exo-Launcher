@@ -294,8 +294,6 @@ pub struct PlayerHeader {
     pub url: Option<String>,
     #[serde(default, deserialize_with = "null_vec")]
     pub badges: Vec<String>,
-    #[serde(default)]
-    pub about: Option<String>,
     #[serde(default, deserialize_with = "null_vec")]
     pub facts: Vec<String>,
     #[serde(default)]
@@ -324,80 +322,6 @@ pub struct PlayerHeader {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ArtistAboutCity {
-    #[serde(default)]
-    pub city: String,
-    #[serde(default)]
-    pub country: String,
-    #[serde(default)]
-    pub listeners: u64,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ArtistAboutLink {
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub url: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ArtistAbout {
-    #[serde(default)]
-    pub bio: String,
-    #[serde(default)]
-    pub followers: u64,
-    #[serde(default)]
-    pub listeners: u64,
-    #[serde(default)]
-    pub rank: u64,
-    #[serde(default)]
-    pub image: String,
-    #[serde(default, deserialize_with = "null_vec")]
-    pub cities: Vec<ArtistAboutCity>,
-    #[serde(default, deserialize_with = "null_vec")]
-    pub links: Vec<ArtistAboutLink>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Concert {
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub date: String,
-    #[serde(default)]
-    pub place: String,
-    #[serde(default)]
-    pub venue: String,
-    #[serde(default)]
-    pub uri: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreditPerson {
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub uri: String,
-    #[serde(default)]
-    pub roles: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreditGroup {
-    #[serde(default)]
-    pub role: String,
-    #[serde(default, deserialize_with = "null_vec")]
-    pub people: Vec<CreditPerson>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PlayerDevice {
     #[serde(default)]
     pub id: String,
@@ -409,84 +333,6 @@ pub struct PlayerDevice {
     pub active: bool,
     #[serde(default)]
     pub local: bool,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlayerFriendUser {
-    #[serde(default)]
-    pub uri: String,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub image: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlayerFriendContext {
-    #[serde(default)]
-    pub uri: String,
-    #[serde(default)]
-    pub name: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlayerFriendTrack {
-    #[serde(default)]
-    pub uri: String,
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub image: String,
-    #[serde(default)]
-    pub artist: Option<PlayerArtist>,
-    #[serde(default)]
-    pub context: Option<PlayerFriendContext>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlayerFriend {
-    #[serde(default)]
-    pub user: PlayerFriendUser,
-    #[serde(default)]
-    pub track: PlayerFriendTrack,
-    #[serde(default)]
-    pub at: i64,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct JamMember {
-    #[serde(default)]
-    pub id: String,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub image: String,
-    #[serde(default)]
-    pub me: bool,
-    #[serde(default)]
-    pub host: bool,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct JamSession {
-    #[serde(default)]
-    pub owner: bool,
-    #[serde(default)]
-    pub link: String,
-    #[serde(default)]
-    pub can_remove: bool,
-    #[serde(default, deserialize_with = "null_vec")]
-    pub members: Vec<JamMember>,
-    #[serde(default)]
-    pub guests_play: Option<bool>,
-    #[serde(default)]
-    pub guest_volume: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -680,10 +526,6 @@ pub struct PlayerViewData {
     pub featuring: Vec<PlayerCard>,
     #[serde(default, deserialize_with = "null_vec")]
     pub discovered_on: Vec<PlayerCard>,
-    #[serde(default)]
-    pub about: Option<ArtistAbout>,
-    #[serde(default, deserialize_with = "null_vec")]
-    pub concerts: Vec<Concert>,
     #[serde(default, deserialize_with = "null_vec")]
     pub tags: Vec<PlayerOption>,
     #[serde(default)]
@@ -727,12 +569,6 @@ pub struct PlayerViewData {
     #[serde(default)]
     pub folder: Option<PlayerFolderRef>,
     #[serde(default, deserialize_with = "null_vec")]
-    pub friends: Vec<PlayerFriend>,
-    #[serde(default)]
-    pub experience: Option<String>,
-    #[serde(default)]
-    pub session: Option<JamSession>,
-    #[serde(default, deserialize_with = "null_vec")]
     pub lines: Vec<LyricsLine>,
     #[serde(default)]
     pub synced: Option<bool>,
@@ -740,10 +576,6 @@ pub struct PlayerViewData {
     pub qualities: Vec<PlayerOption>,
     #[serde(default)]
     pub quality: Option<String>,
-    #[serde(default, deserialize_with = "null_vec")]
-    pub groups: Vec<CreditGroup>,
-    #[serde(default)]
-    pub sources: Option<String>,
     #[serde(default)]
     pub track_uri: Option<String>,
     #[serde(default)]

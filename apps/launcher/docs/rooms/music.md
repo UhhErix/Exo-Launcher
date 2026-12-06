@@ -11,7 +11,7 @@ Each service needs its paid plan: Spotify Premium, YouTube Music Premium or an A
 
 - **Songs**, under Home, lists every song you saved.
 - **The mini player** in the top bar controls playback from every room.
-- **Spotify** also has Jam, Friend activity and your devices. A Spotify link in Discord opens here.
+- **Spotify** also has your devices. A Spotify link in Discord opens here.
 
 If the Spotify app is running when Exo starts Spotify's player, Exo closes it, because it keeps the player from loading.
 

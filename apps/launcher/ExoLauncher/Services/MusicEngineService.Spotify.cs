@@ -38,7 +38,7 @@ internal sealed partial class MusicEngineService
     private async Task<object> SpotifyViewCoreAsync(string? view, string? uri, string? query, int offset)
     {
         if (view is null || !SpotifyNative.Views.Contains(view)) return new { ok = false, message = "Unknown page." };
-        if (view is "playlist" or "album" or "artist" or "show" or "lyrics" or "discography" or "credits" or "radio" && !SpotifyNative.IsUri(uri))
+        if (view is "playlist" or "album" or "artist" or "show" or "lyrics" or "discography" or "radio" && !SpotifyNative.IsUri(uri))
             return new { ok = false, message = "Unknown page." };
         if (view == "songs" && uri is not null && !SpotifyNative.IsId(uri)) return new { ok = false, message = "Unknown page." };
         if (view == "library" && (uri is not null && !SpotifyNative.IsUri(uri) || !SpotifyNative.IsLibraryQuery(query)))
@@ -81,7 +81,6 @@ internal sealed partial class MusicEngineService
             return new { ok = false, message = "Spotify did not take that. Try again." };
         if (action == "movePlaylistTrack" && (!SpotifyNative.IsUri(context) || name is not { Length: > 6 }))
             return new { ok = false, message = "Spotify did not take that. Try again." };
-        if (action == "jamJoin" && !SpotifyNative.IsId(name)) return new { ok = false, message = "That is not a Jam link." };
         if (action == "playlistImage" && image is null) return new { ok = false, message = "Choose a picture." };
         var needsUri = action is "play" or "enqueue" or "skipTo" or "like" or "addToPlaylist" or "removeFromPlaylist" or "playNext" or "dequeue" or "queueMove"
             or "renameFolder" or "deleteFolder" or "moveToFolder" or "editPlaylist" or "playlistImage" or "privacy" or "collaborative" or "movePlaylistTrack"
@@ -95,7 +94,7 @@ internal sealed partial class MusicEngineService
         if (action == "queueMove" && context is not { Length: > 6 and < 300 }) return new { ok = false, message = "Spotify did not take that. Try again." };
         if (action == "audio" && context is not ("quality" or "crossfade" or "crossfadeMs" or "gapless" or "autoMix" or "normalize" or "mono" or "smartShuffle" or "exclusive" or "equalizer" or "equalizerGain"))
             return new { ok = false, message = "Unknown setting." };
-        if (action is "removeFromPlaylist" or "jamRemove" && !SpotifyNative.IsId(uid)) return new { ok = false, message = "Spotify did not take that. Try again." };
+        if (action == "removeFromPlaylist" && !SpotifyNative.IsId(uid)) return new { ok = false, message = "Spotify did not take that. Try again." };
         if (uid is { Length: > 80 }) uid = null;
         var act = new SpotifyAct(action, SpotifyNative.IsUri(uri) ? uri : null, context, index, on, uid, query, name, description, image);
         if (!await MusicWebUpAsync("spotify")) return new { ok = false, message = "Spotify did not take that. Try again." };
@@ -107,20 +106,6 @@ internal sealed partial class MusicEngineService
         if (reply is { ValueKind: JsonValueKind.Object } failed && failed.TryGetProperty("error", out var error))
             AppLog.Warn("Spotify room " + action + ": " + error.GetString());
         return new { ok = false, message = "Spotify did not take that. Try again." };
-    }
-
-    private async Task<bool> SpotifyJamGuestAsync()
-    {
-        try
-        {
-            var page = await SpotifyCallAsync(bridge => bridge.ViewAsync("jam", null, null, 0, _lifetimeCts.Token), attempts: 2);
-            return page is { ValueKind: JsonValueKind.Object } state && state.TryGetProperty("session", out var session) &&
-                session.ValueKind == JsonValueKind.Object && session.TryGetProperty("owner", out var owner) && owner.ValueKind == JsonValueKind.False;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            return false;
-        }
     }
 
     private async Task<JsonElement?> SpotifyCallAsync(Func<SpotifyNative, Task<JsonElement?>> call, int attempts = 7)

@@ -4,11 +4,9 @@ use crate::shell;
 use crate::state::{AppState, Room};
 use exo_kit::proof::{Proof, out_dir, settle};
 use exo_rpc::{
-    ArtistAbout, ArtistAboutCity, ArtistAboutLink, Concert, CreditGroup, CreditPerson, JamMember,
-    JamSession, LyricsLine, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerDevice,
-    PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser, PlayerHeader,
-    PlayerLink, PlayerOption, PlayerSection, PlayerTrack, PlayerViewData, SpotifyAudio, SpotifyEq,
-    SpotifyEqFilter, remote_art,
+    LyricsLine, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerDevice,
+    PlayerHeader, PlayerLink, PlayerOption, PlayerSection, PlayerTrack, PlayerViewData,
+    SpotifyAudio, SpotifyEq, SpotifyEqFilter, remote_art,
 };
 use rune::{ImageCache, Runtime};
 
@@ -471,35 +469,19 @@ pub(crate) fn artist_state() -> AppState {
                 card(
                     "artist",
                     &format!("rel{i}"),
-                    ["North Choir", "Moth Parade", "Chrome Signal", "Hollow Pines", "Paper Lantern", "Quiet Bureau"][i],
+                    [
+                        "North Choir",
+                        "Moth Parade",
+                        "Chrome Signal",
+                        "Hollow Pines",
+                        "Paper Lantern",
+                        "Quiet Bureau",
+                    ][i],
                     "",
                     i + 4,
                 )
             })
             .collect(),
-        concerts: vec![Concert {
-            title: "Ember Foundry".into(),
-            date: "2027-02-14T20:00:00Z".into(),
-            place: "Austin".into(),
-            venue: "The Long Room".into(),
-            uri: "spotify:concert:1".into(),
-        }],
-        about: Some(ArtistAbout {
-            bio: "Ember Foundry writes music for long nights: low strings, patient drums and a voice that stays close. Their records move between quiet rooms and open ground.".into(),
-            followers: 842_000,
-            listeners: 1_284_000,
-            rank: 412,
-            image: art_url(12),
-            cities: vec![ArtistAboutCity {
-                city: "London".into(),
-                country: "GB".into(),
-                listeners: 41_000,
-            }],
-            links: vec![ArtistAboutLink {
-                name: "Website".into(),
-                url: "https://example.com".into(),
-            }],
-        }),
         ..Default::default()
     });
     s
@@ -638,54 +620,6 @@ fn panel_state(panel: MusicPanel) -> AppState {
             local: false,
         },
     ];
-    s.media.music_friends_loaded = true;
-    let now = crate::media_state::now_epoch_ms();
-    s.media.music_friends = ["Pixel Heron", "Juniper Vane", "Orbit Finch"]
-        .iter()
-        .enumerate()
-        .map(|(i, name)| PlayerFriend {
-            user: PlayerFriendUser {
-                uri: format!("spotify:user:{i}"),
-                name: (*name).into(),
-                image: art_url(i + 3),
-            },
-            track: PlayerFriendTrack {
-                uri: format!("spotify:track:{i}"),
-                title: TITLES[i + 4].into(),
-                image: art_url(i),
-                artist: Some(artist_ref()),
-                context: Some(PlayerFriendContext {
-                    uri: "spotify:album:under".into(),
-                    name: "Underworld Sessions".into(),
-                }),
-            },
-            at: now - i as i64 * 1_900_000,
-        })
-        .collect();
-    s.media.music_jam_loaded = true;
-    s.media.music_jam_session = Some(JamSession {
-        owner: true,
-        link: "https://spotify.link/stage-proof".into(),
-        can_remove: true,
-        members: vec![
-            JamMember {
-                id: "me".into(),
-                name: "You".into(),
-                image: art_url(1),
-                me: true,
-                host: true,
-            },
-            JamMember {
-                id: "g".into(),
-                name: "Pixel Heron".into(),
-                image: art_url(3),
-                me: false,
-                host: false,
-            },
-        ],
-        guests_play: Some(true),
-        guest_volume: Some(false),
-    });
     s.media.music_sound_spotify = Some(SpotifyAudio {
         quality: Some(4),
         lossless: true,
@@ -719,19 +653,6 @@ fn panel_state(panel: MusicPanel) -> AppState {
                 .collect(),
             ),
         },
-        ..Default::default()
-    });
-    s.media.music_credits_data = Some(PlayerViewData {
-        title: Some("Silver Path".into()),
-        groups: vec![CreditGroup {
-            role: "Written by".into(),
-            people: vec![CreditPerson {
-                name: "Rosa Vale".into(),
-                uri: "spotify:artist:vale".into(),
-                roles: Some("Composer".into()),
-            }],
-        }],
-        sources: Some("Foundry Records".into()),
         ..Default::default()
     });
     s
@@ -828,7 +749,7 @@ fn youtube_home() -> AppState {
 
 type Scene = (&'static str, fn() -> AppState);
 
-const SCENES: [Scene; 25] = [
+const SCENES: [Scene; 24] = [
     ("library-albums", library_albums),
     ("home", base),
     ("home-youtube", youtube_home),
@@ -848,8 +769,7 @@ const SCENES: [Scene; 25] = [
     ("mini-player-muted", mini_muted),
     ("sound", || panel_state(MusicPanel::Sound)),
     ("devices", || panel_state(MusicPanel::Devices)),
-    ("friends", || panel_state(MusicPanel::Friends)),
-    ("jam", || panel_state(MusicPanel::Jam)),
+    ("listen-along", || panel_state(MusicPanel::ListenAlong)),
     ("signed-out", signed_out),
     ("loading", loading),
     ("empty", empty),

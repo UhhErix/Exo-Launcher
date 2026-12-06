@@ -502,7 +502,7 @@
     "ExoLauncher/Helpers/ShellLinkFile.cs": 7,
     "ExoLauncher/Helpers/SpotifyApp.cs": 9,
     "ExoLauncher/Helpers/SpotifyLinks.cs": 18,
-    "ExoLauncher/Helpers/SpotifyNative.cs": 34,
+    "ExoLauncher/Helpers/SpotifyNative.cs": 33,
     "ExoLauncher/Helpers/StallGuard.cs": 5,
     "ExoLauncher/Helpers/StartupApps.cs": 34,
     "ExoLauncher/Helpers/StartupTiming.cs": 5,

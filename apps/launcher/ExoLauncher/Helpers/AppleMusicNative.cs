@@ -36,7 +36,7 @@ internal static class AppleMusicNative
 {
     internal static readonly HashSet<string> Views =
         ["status", "home", "browse", "radio", "recent", "history", "search", "library", "songs", "playlists", "playlist", "album", "artist",
-            "credits", "queue", "player", "lyrics", "audio", "ratings"];
+            "queue", "player", "lyrics", "audio", "ratings"];
     internal static readonly HashSet<string> Actions =
         ["play", "enqueue", "playNext", "skipTo", "like", "shuffle", "repeat", "addToPlaylist", "removeFromPlaylist", "station", "library",
             "suggestLess", "createPlaylist", "editPlaylist", "deletePlaylist", "movePlaylistTrack", "autoplay", "dequeue", "clearQueue", "audio"];
@@ -247,7 +247,7 @@ internal static class AppleMusicNative
             return out;
           }
           function header(r, wide) {
-            var a = r.attributes || {}, desc = a.description && (a.description.standard || a.description.short) || a.editorialNotes && (a.editorialNotes.standard || a.editorialNotes.short) || a.artistBio || '';
+            var a = r.attributes || {}, desc = a.description && (a.description.standard || a.description.short) || a.editorialNotes && (a.editorialNotes.standard || a.editorialNotes.short) || '';
             var banner = a.editorialArtwork && (a.editorialArtwork.bannerUber || a.editorialArtwork.storeFlowcase || a.editorialArtwork.subscriptionHero);
             var sub = r.type.indexOf('albums') >= 0 ? [a.artistName, a.genreNames && a.genreNames[0], a.releaseDate && a.releaseDate.slice(0, 4)].filter(Boolean).join(' · ') : a.curatorName || '';
             var cat = catalogOf(r);
@@ -315,7 +315,7 @@ internal static class AppleMusicNative
             var viewNames = { 'latest-release': 'Latest release', 'full-albums': 'Albums', singles: 'Singles and EPs', 'top-music-videos': 'Music videos',
               'featured-playlists': 'Playlists', 'live-albums': 'Live albums', 'compilation-albums': 'Compilations', 'appears-on-albums': 'Appears on',
               'similar-artists': 'Similar artists' };
-            var main = api('/v1/catalog/' + SF + '/artists/' + encodeURIComponent(id), { views: 'top-songs', extend: 'artistBio,bornOrFormed,origin,editorialArtwork,hero', 'include[songs]': 'artists,albums' });
+            var main = api('/v1/catalog/' + SF + '/artists/' + encodeURIComponent(id), { views: 'top-songs', extend: 'bornOrFormed,origin,editorialArtwork,hero', 'include[songs]': 'artists,albums' });
             // The shelves come in a call of their own, so a view Apple renames never takes the page down.
             var more = tryApi('/v1/catalog/' + SF + '/artists/' + encodeURIComponent(id), { views: Object.keys(viewNames).join(','), 'omit[resource]': 'autos' });
             return Promise.all([main, more]).then(function (r) {
@@ -324,7 +324,6 @@ internal static class AppleMusicNative
               var v = a.views || {}, bv = b && b.views || {};
               var top = tracks(v['top-songs'] && v['top-songs'].data).slice(0, 20);
               var h = header(a, true), at = a.attributes || {};
-              h.about = plain(at.artistBio, 2000);
               h.facts = [at.origin ? 'From ' + s(at.origin, 120) : '', at.bornOrFormed ? (at.isGroup ? 'Formed ' : 'Born ') + dateText(at.bornOrFormed) : '',
                 at.genreNames && at.genreNames.length ? 'Genre ' + at.genreNames.slice(0, 3).join(', ') : ''].filter(Boolean);
               h.station = 'am:stations:ra.' + s(a.id, 100);
@@ -676,27 +675,6 @@ internal static class AppleMusicNative
             playlist: function (a) { return page(a, 'playlist'); },
             album: function (a) { return page(a, 'album'); },
             artist: function (a) { return page(a, 'artist'); },
-            // A song's credits, by role (the page's own View Credits).
-            credits: function (a) {
-              var p = parse(a.uri);
-              if (!p) return { error: 'unknown song' };
-              var songId = p.library ? api('/v1/me/library/songs/' + encodeURIComponent(p.id), { include: 'catalog' }).then(function (d) { var c = catalogOf((d.data || [])[0]); return c ? c.id : ''; }) : Promise.resolve(p.id);
-              return songId.then(function (id) {
-                if (!id) return { title: '', groups: [] };
-                return api('/v1/catalog/' + SF + '/songs/' + encodeURIComponent(id), { include: 'credits,artists,albums' }).then(function (d) {
-                  var r = (d.data || [])[0];
-                  if (!r) throw new Error('no song');
-                  var t = track(r);
-                  var groups = rel(r, 'credits').map(function (c) {
-                    return { role: s(c.attributes && c.attributes.title, 80), people: rel(c, 'credit-artists').map(function (x) {
-                      var at = x.attributes || {};
-                      return { name: s(at.name, 120), uri: '', roles: (at.roleNames || []).slice(0, 6).map(function (n) { return s(n, 60); }).join(', ') };
-                    }).filter(function (x) { return x.name; }) };
-                  }).filter(function (c) { return c.role && c.people.length; });
-                  return { title: [t.title, r.attributes.artistName].filter(Boolean).join(' · '), groups: groups, sources: '' };
-                });
-              });
-            },
             // Up next as the page shows it: what plays next (yours and the list's), then AutoPlay.
             queue: function () {
               var m = mk(), items = queueItems(), i = nowIndex(m);

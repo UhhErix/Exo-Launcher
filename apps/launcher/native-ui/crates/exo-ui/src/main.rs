@@ -1012,32 +1012,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                         state.media.music_devices = data.devices;
                         state.media.music_devices_loaded = true;
                     }
-                    if sc == "music-friends"
-                        && let Ok(r) = client.call_blocking::<_, exo_rpc::PlayerViewReply>(
-                            view_m,
-                            &serde_json::json!({ "view": "friends" }),
-                            Duration::from_secs(6),
-                        )
-                        && r.ok
-                        && let Some(data) = r.data
-                    {
-                        state.media.music_friends = data.friends;
-                        state.media.music_friends_loaded = true;
-                    }
-                    if sc == "music-jam"
-                        && state.media.music_service.has_jam()
-                        && let Ok(r) = client.call_blocking::<_, exo_rpc::PlayerViewReply>(
-                            view_m,
-                            &serde_json::json!({ "view": "jam" }),
-                            Duration::from_secs(6),
-                        )
-                        && r.ok
-                        && let Some(data) = r.data
-                    {
-                        state.media.music_jam_session = data.session;
-                        state.media.music_jam_experience = data.experience;
-                        state.media.music_jam_loaded = true;
-                    }
                     if sc == "music-sound" {
                         if state.media.music_service.has_audio()
                             && let Ok(r) = client.call_blocking::<_, exo_rpc::SpotifyAudioReply>(
@@ -1848,14 +1822,6 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
     ("music-devices", |s: &mut AppState| {
         s.switch_room(state::Room::Music);
         s.media.music_panel = Some(media_state::MusicPanel::Devices);
-    }),
-    ("music-friends", |s: &mut AppState| {
-        s.switch_room(state::Room::Music);
-        s.media.music_panel = Some(media_state::MusicPanel::Friends);
-    }),
-    ("music-jam", |s: &mut AppState| {
-        s.switch_room(state::Room::Music);
-        s.media.music_panel = Some(media_state::MusicPanel::Jam);
     }),
     ("music-sound", |s: &mut AppState| {
         s.switch_room(state::Room::Music);
