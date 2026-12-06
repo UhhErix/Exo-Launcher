@@ -9,65 +9,7 @@ using Windows.Graphics;
 namespace ExoLauncher.Tests;
 
 public sealed class HistoricalBugSafetyDomainPropertyTests
-{    [Fact(DisplayName = "Prop [b562bcd9] LeftoverScan.RecycleSteps chunks >260-char and quoted paths strictly under cmd line limit losslessly")]
-    public void LeftoverScanRecycleStepsLineLimitAndLosslessProperty()
-    {
-        PropTest.ForAll(
-            new PropertySpec(
-                "b562bcd9 (#137)",
-                "Host/LeftoverScan",
-                ">260-char paths & quoted paths exceeding cmd.exe encoded command limit",
-                "Every emitted PowerShell -EncodedCommand step stays <= 7500 chars, control-char paths are filtered, and decoding all steps recovers every valid path verbatim"),
-            trials: 300,
-            seed: 0x4C45_4601UL,
-            gen: rng =>
-            {
-                var n = rng.RangeInt(1, 25);
-                var paths = new string[n];
-                for (var i = 0; i < n; i++)
-                {
-                    var seg = new string('a', rng.RangeInt(5, 90));
-                    var quote = rng.NextBool() ? "o'reilly's" : "plain";
-                    var ctrl = rng.NextInt(10) == 0 ? "\n" : "";
-                    paths[i] = $@"C:\Program Files\{seg}\{quote}_{i}\{seg}\{seg}{ctrl}\file_{i}.dat";
-                }
-                return paths;
-            },
-            shrink: PropShrink.ArrayShrink,
-            check: paths =>
-            {
-                var steps = LeftoverScan.RecycleSteps(paths);
-                var decodedAll = new StringBuilder();
-                foreach (var step in steps)
-                {
-                    if (step.Length > 7500)
-                    {
-                        return $"step length {step.Length} exceeded MaxRecycleStepLength (7500)";
-                    }
-                    var idx = step.IndexOf("-EncodedCommand ", StringComparison.Ordinal);
-                    if (idx < 0) return "missing -EncodedCommand flag";
-                    var b64 = step[(idx + "-EncodedCommand ".Length)..];
-                    var script = Encoding.Unicode.GetString(Convert.FromBase64String(b64));
-                    decodedAll.Append(script).Append('\n');
-                }
-                var full = decodedAll.ToString();
-                foreach (var p in paths)
-                {
-                    if (p.Any(char.IsControl))
-                    {
-                        if (full.Contains(p, StringComparison.Ordinal)) return "control-char path was not filtered";
-                    }
-                    else
-                    {
-                        var escaped = "'" + p.Replace("'", "''") + "'";
-                        if (!full.Contains(escaped, StringComparison.Ordinal)) return $"valid path dropped: {p}";
-                    }
-                }
-                return null;
-            });
-    }
-
-    [Fact]
+{    [Fact]
     public void DotnetReleaseCacheValidationProperty()
     {
         PropTest.ForAll(

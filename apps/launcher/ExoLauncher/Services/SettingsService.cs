@@ -570,8 +570,6 @@ public sealed class SettingsService
         });
     }
 
-    }
-
     /// <summary>Library > folders: the whole list, as the Library has it now. Returns what was kept.</summary>
     public IReadOnlyList<LibraryFolder> SetLibraryFolders(IEnumerable<LibraryFolder> folders)
     {
