@@ -66,8 +66,7 @@ internal static partial class ExoBridgeProtocol
             : method is "notes.save" or "notes.saveAs" ? MaxNoteCharacters
             : MaxRequestCharacters;
 
-    /// <summary>A note's words (NoteStore.MaxChars), every character escaped at worst, and its request.</summary>
-    internal const int MaxNoteCharacters = NoteStore.MaxChars * 2 + 4096;
+    internal const int MaxNoteCharacters = 20_480;
 
     internal const int MaxVideoFrameCharacters = 8 * 1024 * 1024;
 

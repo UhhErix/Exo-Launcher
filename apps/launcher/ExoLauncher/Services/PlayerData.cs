@@ -81,7 +81,7 @@ internal static class PlayerData
         new("riot-matches.json", Shape.JsonObject, Large, Sync.ThisPc + ": accumulated Riot match durations read on this PC", ["riot-matches.json@RiotLocalMatchHistory"]),
         new("exo-imported-lifetime.json", Shape.JsonObject, Small, Sync.ThisPc + ": the tracker.gg hours from before the ledger, which become a Riot ID's ledger seed when that ID is used", ["exo-imported-lifetime.json@RiotLedger"]),
         new("window-placement.json", Shape.JsonObject, Small, Sync.ThisPc + ": the window's place on this PC's screens", ["window-placement.json@WindowPlacementStore"]),
-        new("notes/notes.json", Shape.JsonObject, Small, Sync.ThisPc + ": notes are not synced yet", ["notes/notes.json@NoteStore"]),
+        new("notes/notes.json", Shape.JsonObject, Small, Sync.ThisPc + ": notes stay on this PC", []),
         new("covers/custom-cover-*", Shape.Picture, GameCoverImageStore.MaxBytes, Sync.Cover, [], ChosenBySettings: true),
         new("covers/folder-art-*", Shape.Picture, FolderArtStore.MaxBytes, Sync.ThisPc + ": a folder picture is too big for one item; the folder itself syncs with the settings", [], ChosenBySettings: true),
         new("installed-games.json", Shape.JsonObject, Small, Sync.ThisPc + ": the games' folders are this PC's", ["installed-games.json@InstalledGameCatalog"]),

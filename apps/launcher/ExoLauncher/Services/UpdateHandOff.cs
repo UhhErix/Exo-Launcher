@@ -75,7 +75,7 @@ internal static class UpdateHandOff
     /// <summary>Keeps the arguments a launch came with, when there is something in them to open; true when written.</summary>
     internal static bool Save(string path, string[] args, DateTimeOffset now)
     {
-        if (NoteTextFiles.NoteArgument(args) is null && ExoLinks.Find(args) is null) return false;
+        if (ExoLinks.Find(args) is null) return false;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -112,7 +112,7 @@ internal static class UpdateHandOff
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException) { }
         try { DeletionGate.DeleteFile(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        var ownHasSomething = NoteTextFiles.NoteArgument(args) is not null || ExoLinks.Find(args) is not null;
+        var ownHasSomething = ExoLinks.Find(args) is not null;
         return ownHasSomething || kept is null ? args : kept;
     }
 }
