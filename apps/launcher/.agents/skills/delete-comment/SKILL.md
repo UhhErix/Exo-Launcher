@@ -45,10 +45,10 @@ Run fresh checks after the final edit:
 
 ```powershell
 node tools/check-comments.mjs
-npm.cmd run check --prefix ui
+node --test tools/check-comments.test.mjs
 ```
 
-Also run any affected package or host tests (`npm.cmd test --prefix cloud/<worker>`, `npm.cmd run check --prefix mouse`, or `dotnet test --project ExoLauncher.Tests\ExoLauncher.Tests.csproj -c Release -p:Platform=x64 -nologo`).
+Also run any affected tests (`npm.cmd test --prefix cloud/<worker>`, or `dotnet test --project ExoLauncher.Tests -c Release -p:Platform=x64`).
 
 ## Completion report
 

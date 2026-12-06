@@ -1,5 +1,7 @@
 # Telemetry and crash reports are always on
 
+**Superseded 2026-12-06:** data collection is fully opt-in now (usage data, crash reports and diagnostic logs are off by default and sent only after the player turns them on). Kept for history; do not follow it.
+
 - Decided by: owner, 2026-11-09
 - Status: in force; replaces the opt-in of 3.25
 - Rule: AGENTS.md › Hard stops (consent)
