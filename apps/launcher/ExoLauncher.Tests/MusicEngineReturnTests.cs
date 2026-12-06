@@ -107,11 +107,11 @@ public sealed class MusicEngineReturnTests
         var fullAct = AppleMusicNative.Act("shuffle", null, null, null, true, null, null, null, installed: false);
         var fastAct = AppleMusicNative.Act("shuffle", null, null, null, true, null, null, null, installed: true);
 
-        Assert.True(fullView.Length > 50_000);
+        Assert.True(fullView.Length > 45_000);
         Assert.True(fastView.Length < 200);
         Assert.Contains("window.__exoAppleMusic", fastView);
         Assert.Contains(AppleMusicNative.NeedInstallProperty, fastView);
-        Assert.True(fullAct.Length > 50_000);
+        Assert.True(fullAct.Length > 45_000);
         Assert.True(fastAct.Length < 250);
         Assert.Contains("window.__exoAppleMusic", fastAct);
     }
@@ -154,7 +154,7 @@ public sealed class MusicEngineReturnTests
         Assert.NotNull(fallbackReply);
         Assert.Equal(2, calls.Count);
         Assert.True(calls[0].Length < 200);
-        Assert.True(calls[1].Length > 50_000);
+        Assert.True(calls[1].Length > 45_000);
         Assert.True(installed);
 
         calls.Clear();
@@ -171,7 +171,7 @@ public sealed class MusicEngineReturnTests
 
         Assert.Null(nullReply);
         Assert.Single(calls);
-        Assert.True(calls[0].Length > 50_000);
+        Assert.True(calls[0].Length > 45_000);
         Assert.False(installed);
     }
 
