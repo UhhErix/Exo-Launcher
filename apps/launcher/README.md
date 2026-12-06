@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/media/logo.png" alt="Exo" width="88"></p>
 <h1 align="center">Exo Launcher 4.2</h1>
-<p align="center"><strong>Every game store, Discord, your music, your captures and your mouse in one app for Windows 11.</strong></p>
+<p align="center"><strong>Every game store, Discord, your music and your captures in one app for Windows 11.</strong></p>
 <p align="center"><em>This release is Exo Launcher 4.2.0, the new native app. Expect some bugs.</em></p>
 
 <p align="center">
@@ -29,9 +29,7 @@ Exo Launcher requires Windows 11 x64.
 
 **Open-source parts that ship with Exo** keep their own licenses, and their source is public:
 
-- [Exo Mouse](https://getexo.app/source) (AGPL-3.0-or-later), built on OpenMouse by snekxs.
 - OBS Studio's game capture hook (GPL-2.0-or-later), unchanged, which Exo Capture (MIT, in `capture/`) runs for a game in exclusive full screen; [versions up to 3.17.1](https://getexo.app/source) were GPL-3.0-or-later.
-- [Exo Shaders](https://getexo.app/source) (GPL-3.0-or-later), Exo's fork of SCSKiller, a separate program whose source is in `shaders/`.
 - [Exo Shield](https://getexo.app/source) (GPL-3.0), Exo's blocker, made from uBlock Origin Lite and HaGeZi's Multi PRO list, and SponsorBlock (GPL-3.0), in the music players' browser.
 
 Every bundled library and tool is listed in [Third-party notices](THIRD_PARTY_NOTICES.md).
