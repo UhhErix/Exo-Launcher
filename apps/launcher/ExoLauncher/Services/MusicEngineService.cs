@@ -505,21 +505,15 @@ internal sealed partial class MusicEngineService
             paused: () => MusicWebSuspended(core),
             idle: () => (_musicWebIdle || HostHiddenOrMinimized() || _isHostWindowHidden is null) && !Volatile.Read(ref _musicWebAudio));
         _musicAppVolume = link;
-        link.Changed += changed => PostUiAsync(async () =>
+        link.Changed += changed => PostUiAsync(() =>
         {
-            if (!ReferenceEquals(_musicAppVolume, link)) return;
+            if (!ReferenceEquals(_musicAppVolume, link)) return Task.CompletedTask;
             var wanted = _musicVolumeWanted;
             _musicVolumeWanted = null;
-            if (wanted is { } level) { _ = MusicVolumeCoreAsync(level, null); return; }
-            if (link.Service == "spotify" && _musicVolumeYours is { Service: "spotify" } yours && Math.Abs(changed - yours.Level) > 0.01
-                && await SpotifyJamGuestAsync() && ReferenceEquals(_musicAppVolume, link))
-            {
-                AppLog.Info($"Music volume: Spotify's Jam set {changed:0.00}; your {yours.Level:0.00} kept.");
-                _ = MusicVolumeCoreAsync(yours.Level, null);
-                return;
-            }
+            if (wanted is { } level) { _ = MusicVolumeCoreAsync(level, null); return Task.CompletedTask; }
             _musicVolumeYours = (link.Service, changed);
             PublishMusicVolume(changed);
+            return Task.CompletedTask;
         }, "Music volume update");
         link.Watch();
         return link;

@@ -19,7 +19,7 @@ public static partial class AppLog
         ["library"] = ["Launch", "Install", "Uninstall", "Library", "Steam", "Epic", "Legendary", "Gog", "EA ", "Ubisoft", "Battle.net", "Riot", "Xbox", "Shaders", "Cover", "Achievement", "game."],
         ["store"] = ["Store"],
         ["discord"] = ["Discord", "Voice", "Equicord"],
-        ["music"] = ["Spotify", "Music", "Apple", "YouTube", "Jam", "Lyrics"],
+        ["music"] = ["Spotify", "Music", "Apple", "YouTube", "Lyrics"],
         ["settings"] = ["Settings", "Stores", "stores.", "accounts.", "Capture:"],
     };
 
