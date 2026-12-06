@@ -195,10 +195,7 @@ internal sealed partial class RuneHostSession
 
     private static void StartGameServices()
     {
-        GameSettings.StartKeeping();
-        DriveHeat.Start();
         _ = Task.Run(ExoLinks.Register);
-        _ = Task.Run(GpuPreference.WindowedGamesOptimized);
         Achievements.AchievementWatch.Start();
         FpsCounter.Start();
         Achievements.AchievementSource.Start();
@@ -215,7 +212,6 @@ internal sealed partial class RuneHostSession
             MessageBoxW(IntPtr.Zero, MissingFileMessage, "Exo Launcher", 0x10);
             return 2;
         }
-        SystemSpecs.WarmInBackground();
         WebViewRuntimeLocator.ClearStaleBrowserFolderPin();
         var services = App.Services;
         services.Initialize();
@@ -232,10 +228,9 @@ internal sealed partial class RuneHostSession
                 return 0;
             }
         }
-        if (options.SpawnUi)
+        if (options.SpawnUi && !PackagedSmoke.Enabled && !HostMode.IsDisposable)
         {
-            AutoTuneService.CheckAtStart();
-            if (!PackagedSmoke.Enabled && !HostMode.IsDisposable) _ = services.Updater.OpenCheck(services.AppVersion);
+            _ = services.Updater.OpenCheck(services.AppVersion);
         }
         KeepAwake.SettingOn = () => true;
 
@@ -265,7 +260,6 @@ internal sealed partial class RuneHostSession
         bridge.RequestHostShutdown = () => TriggerStop("host shutdown requested");
         bridge.Attach(transport);
         transport.Start();
-        services.HdrHost.Start();
         bridge.StartBackgroundMonitors();
         if (options.SpawnUi)
         {
@@ -281,7 +275,6 @@ internal sealed partial class RuneHostSession
                     try { Adapters.StoreWindowHider.CollapseOrphanSurfaces(); } catch { }
                     InstalledAppsEntry.Refresh(AppServices.RunningVersion);
                 });
-                DlssSwapService.WatchUpscalerReleases();
             }
         }
         Action<int> onDiscordBadge = count => bridge.PostFriendsBadge(count);
