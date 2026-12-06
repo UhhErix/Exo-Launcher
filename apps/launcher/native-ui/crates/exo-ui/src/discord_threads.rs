@@ -2,6 +2,7 @@ use crate::discord::DcFocus;
 use crate::discord::avatar_box;
 use crate::discord_chat_state::ProfileTab;
 use crate::discord_md;
+use crate::discord_state::DiscordSettingsPage;
 use crate::state::AppState;
 use exo_kit::{
     BG, Btn, Chip, DISABLED_ALPHA, FG, INSET_X, INSET_Y, IconBtn, MOTION_IN, MOTION_OUT, Material,
@@ -9,8 +10,8 @@ use exo_kit::{
     RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT, bad, chip_row, divider, fg_secondary,
     good, hex, hover_fill, icon_check, icon_close, icon_external, icon_hash, icon_plus,
     icon_search, icon_trash, icon_user_plus, icon_users, modal_host, on_art_fill, placeholder_fill,
-    pressed_fill, scaled, selected_fill, switch_pill, type_body, type_detail, type_label,
-    type_section, type_title,
+    pressed_fill, scaled, selected_fill, switch_pill, type_body, type_control, type_detail,
+    type_label, type_section, type_title,
 };
 use exo_rpc::{DiscordMessage, DiscordPoll};
 use rune::{
@@ -48,6 +49,48 @@ const INVITE_USES: &[(u32, &str)] = &[
     (50, "50 uses"),
     (100, "100 uses"),
 ];
+
+const DC_POPOUT_W: f32 = 300.0;
+const DC_POPOUT_BANNER_H: f32 = 60.0;
+const DC_POPOUT_AVATAR: f32 = 80.0;
+const DC_POPOUT_BTN_H: f32 = 32.0;
+const DC_ROLE_CHIP_H: f32 = 24.0;
+const DC_ROLE_CHIP_RADIUS: f32 = 6.0;
+
+fn dc_role_chip_fill() -> Color {
+    hex(0x232326, 1.0)
+}
+
+fn dc_popout_btn_radius() -> f32 {
+    6.0
+}
+
+fn dc_accent_button(
+    key: &'static str,
+    label: &'static str,
+    on_press: impl Fn(&mut AppState) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .dc_focus(dc_popout_btn_radius())
+        .hit()
+        .cursor(Cursor::Pointer)
+        .press_on_down()
+        .press_scale(ROW_PRESS_SCALE)
+        .w_full()
+        .h(DC_POPOUT_BTN_H)
+        .center()
+        .radius(dc_popout_btn_radius())
+        .fill(crate::discord_look::accent())
+        .hover(hex(0x4752c4, 1.0))
+        .press(hex(0x3c45a5, 1.0))
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .on_press(on_press)
+        .child(text(label).font(type_control()).color(FG))
+}
 
 const REPORT_REASONS: &[&str] = &[
     "Spam or unwanted content",
@@ -1728,10 +1771,10 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     let (width, height) = if dlg.full {
         dc_modal_size(s, 560.0, 580.0)
     } else {
-        dc_modal_size(s, 360.0, 460.0)
+        dc_modal_size(s, DC_POPOUT_W, 540.0)
     };
-    let banner_h = if dlg.full { 112.0 } else { 72.0 };
-    let av_size = if dlg.full { 80.0 } else { 64.0 };
+    let banner_h = if dlg.full { 112.0 } else { DC_POPOUT_BANNER_H };
+    let av_size = DC_POPOUT_AVATAR;
 
     let mut banner = el().w_full().h(banner_h).fill(banner_color);
     if let Some(ref prof) = dlg.profile
@@ -1762,12 +1805,6 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         .unwrap_or(0);
     let mut actions = row().gap(6.0).center_y().flex_wrap();
     if !is_me {
-        actions = actions.child(Btn::primary("dc-pf-msg-btn", "Message").compact().on_press(
-            move |s: &mut AppState| {
-                s.discord.chat.profile_dialog = None;
-                s.open_dm_with_friend(&uid_msg);
-            },
-        ));
         if rel == 0 {
             actions = actions.child(
                 Btn::quiet("dc-pf-add-btn", "Add friend")
@@ -1804,6 +1841,18 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 }),
         );
     }
+
+    let primary = if is_me {
+        dc_accent_button("dc-pf-edit-profile", "Edit Profile", |s: &mut AppState| {
+            s.discord.chat.profile_dialog = None;
+            s.open_discord_settings(DiscordSettingsPage::Profiles);
+        })
+    } else {
+        dc_accent_button("dc-pf-msg-btn", "Message", move |s: &mut AppState| {
+            s.discord.chat.profile_dialog = None;
+            s.open_dm_with_friend(&uid_msg);
+        })
+    };
 
     let mut body = col().w_full().gap(12.0);
     body = body.child(
@@ -2278,6 +2327,8 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         );
     }
 
+    body = body.child(primary);
+
     Some(dc_finish_modal(
         modal_host("dc-profile-card", |s: &mut AppState| {
             if let Some(ref mut d) = s.discord.chat.profile_dialog
@@ -2335,23 +2386,21 @@ fn profile_roles_section(s: &AppState) -> El {
         return el();
     }
 
-    let mut chips = row().w_full().gap(5.0).flex_wrap().center_y();
+    let mut chips = row().w_full().gap(4.0).flex_wrap().center_y();
     for (rid, name, color_hex, removable) in roles {
-        let dot_color = color_hex
-            .as_deref()
-            .and_then(parse_hex_color)
-            .unwrap_or_else(fg_secondary);
+        let ink = color_hex.as_deref().and_then(parse_hex_color).unwrap_or(FG);
         let mut chip = row()
             .key(format!("dc-pf-role-{rid}"))
-            .h(28.0)
-            .pl(8.0)
-            .pr(if removable { 2.0 } else { 8.0 })
-            .gap(5.0)
+            .role("listitem")
+            .label(name.clone())
+            .h(DC_ROLE_CHIP_H)
+            .pl(10.0)
+            .pr(if removable { 0.0 } else { 10.0 })
+            .gap(2.0)
             .center_y()
-            .radius(RADIUS_PILL)
-            .fill(placeholder_fill())
-            .child(el().size(8.0, 8.0).radius(4.0).fill(dot_color))
-            .child(text(name.clone()).font(type_detail()).color(FG));
+            .radius(DC_ROLE_CHIP_RADIUS)
+            .fill(dc_role_chip_fill())
+            .child(text(name.clone()).font(type_detail()).color(ink));
         if removable {
             let rid_rm = rid.clone();
             let role_busy = dlg.role_busy;

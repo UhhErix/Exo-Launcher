@@ -730,13 +730,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn both_settings_surfaces_are_one_frame() {
+    fn settings_surfaces_keep_their_own_frame() {
         for size in SIZES {
             let app = settled(app_settings(SettingsSection::General), size);
             let dc = settled(discord_settings(DiscordSettingsPage::Voice), size);
             let a_sheet = rect(&app, "settings-modal");
             let d_sheet = rect(&dc, "dc-settings-modal");
-            same(a_sheet, d_sheet, "sheet");
             assert!(
                 a_sheet[1] >= exo_kit::TOP_BAR_H,
                 "{a_sheet:?} under the bar"
@@ -749,26 +748,6 @@ pub(crate) mod tests {
                 ((a_sheet[0] + a_sheet[2] * 0.5) - size.0 * 0.5).abs() <= 1.0,
                 "centered {a_sheet:?}"
             );
-            for (a, d) in [
-                ("settings-sidebar", "dc-set-sidebar"),
-                ("settings-sidebar-title", "dc-set-sidebar-title"),
-                ("settings-page-title-text", "dc-set-page-title-text"),
-                ("settings-back", "dc-set-close"),
-                ("settings-scroll", "dc-set-scroll"),
-                ("settings-column", "dc-set-column"),
-            ] {
-                let (mut x, mut y) = (rel(rect(&app, a), a_sheet), rel(rect(&dc, d), d_sheet));
-                if a.ends_with("column") || a.ends_with("scroll") {
-                    (x[3], y[3]) = (0.0, 0.0);
-                }
-                if a.ends_with("title") || a.ends_with("text") {
-                    (x[2], y[2]) = (0.0, 0.0);
-                }
-                same(x, y, a);
-            }
-            let a_nav = rel(rect(&app, "set-sec-general"), a_sheet);
-            let d_nav = rel(rect(&dc, "dc-set-nav-voice"), d_sheet);
-            same(a_nav, d_nav, "first nav item");
             let close = rel(rect(&app, "settings-back"), a_sheet);
             let title = rel(rect(&app, "settings-page-title"), a_sheet);
             assert!(
@@ -783,42 +762,47 @@ pub(crate) mod tests {
                 "{column:?}"
             );
 
-            let a_head = rel(rect(&app, "set-sec-head-Exo"), a_sheet);
-            let d_head = rel(rect(&dc, "set-sec-head-Devices"), d_sheet);
+            let want_w = 1400.0_f32.min(size.0 - 48.0);
+            let want_h = 1296.0_f32.min(size.1 - exo_kit::TOP_BAR_H - 48.0);
             assert!(
-                (a_head[0] - d_head[0]).abs() <= 0.5 && (a_head[1] - d_head[1]).abs() <= 0.5,
-                "first head {a_head:?} {d_head:?}"
+                (d_sheet[2] - want_w).abs() <= 1.0 && (d_sheet[3] - want_h).abs() <= 1.0,
+                "discord sheet {d_sheet:?} wants {want_w}x{want_h}"
             );
-            let a_label = rel(rect(&app, "set-label-Text size"), a_sheet);
-            let d_label = rel(rect(&dc, "set-label-Microphone"), d_sheet);
             assert!(
-                (a_label[0] - d_label[0]).abs() <= 0.5,
-                "row inset {a_label:?} {d_label:?}"
+                ((d_sheet[0] + d_sheet[2] * 0.5) - size.0 * 0.5).abs() <= 1.0
+                    && ((d_sheet[1] + d_sheet[3] * 0.5)
+                        - (exo_kit::TOP_BAR_H + (size.1 - exo_kit::TOP_BAR_H) * 0.5))
+                        .abs()
+                        <= 1.0,
+                "discord sheet centered {d_sheet:?}"
+            );
+            let sidebar = rect(&dc, "dc-set-sidebar");
+            assert!((sidebar[2] - 253.0).abs() <= 0.5, "sidebar {sidebar:?}");
+            let nav = rect(&dc, "dc-set-nav-voice");
+            let next = rect(&dc, "dc-set-nav-chat");
+            assert!(
+                (nav[3] - 36.0).abs() <= 0.5 && (next[1] - (nav[1] + nav[3]) - 4.0).abs() <= 0.5,
+                "nav rows {nav:?} {next:?}"
+            );
+            same(rect(&dc, "dc-set-nav-pill"), nav, "nav pill");
+            let d_close = rel(rect(&dc, "dc-set-close"), d_sheet);
+            assert!(
+                d_close[2] <= 34.0 && d_close[2] >= 30.0,
+                "close {d_close:?}"
+            );
+            let d_column = rect(&dc, "dc-set-column");
+            assert!(
+                d_column[2] <= exo_kit::SETTINGS_COLUMN_MAX_W + 0.5,
+                "{d_column:?}"
             );
 
-            let a_select = rel(rect(&app, "set-text-size-select"), a_sheet);
-            let d_select = rel(rect(&dc, "dc-in-select"), d_sheet);
-            assert!((a_select[3] - d_select[3]).abs() <= 0.5, "dropdown height");
+            let head = rel(rect(&dc, "set-sec-head-Devices"), d_sheet);
+            assert!((head[0] - 277.0).abs() <= 1.0, "row inset {head:?}");
+            let select = rect(&dc, "dc-in-select");
             assert!(
-                ((a_select[0] + a_select[2]) - (d_select[0] + d_select[2])).abs() <= 0.5,
-                "dropdowns end on one edge: {a_select:?} {d_select:?}"
-            );
-            let a_switch = rel(rect(&app, "set-start-win"), a_sheet);
-            let d_switch = rel(rect(&dc, "dc-set-mic-monitor"), d_sheet);
-            assert!(
-                (a_switch[2] - d_switch[2]).abs() <= 0.5
-                    && ((a_switch[0] + a_switch[2]) - (d_switch[0] + d_switch[2])).abs() <= 0.5,
-                "switches {a_switch:?} {d_switch:?}"
-            );
-
-            let ingame = settled(app_settings(SettingsSection::InGame), size);
-            let i_sheet = rect(&ingame, "settings-modal");
-            let a_slider = rel(rect(&ingame, "set-ach-volume-slider"), i_sheet);
-            let d_slider = rel(rect(&dc, "dc-in-vol"), d_sheet);
-            assert!(
-                (a_slider[2] - d_slider[2]).abs() <= 0.5
-                    && (a_slider[0] - d_slider[0]).abs() <= 0.5,
-                "sliders {a_slider:?} {d_slider:?}"
+                (select[3] - 34.0).abs() <= 0.5
+                    && select[0] + select[2] <= d_column[0] + d_column[2] + 0.5,
+                "dropdown {select:?} in {d_column:?}"
             );
             assert!(app.presented("settings-nav-pill").is_some());
             assert!(dc.presented("dc-set-nav-pill").is_some());
@@ -841,9 +825,17 @@ pub(crate) mod tests {
                     &format!("{sec:?} nav pill"),
                 );
             }
+            let dc_first = rect(
+                &settled(discord_settings(DiscordSettingsPage::Voice), size),
+                "dc-settings-modal",
+            );
             for page in DiscordSettingsPage::ALL {
                 let rt = settled(discord_settings(page), size);
-                same(rect(&rt, "dc-settings-modal"), first, &format!("{page:?}"));
+                same(
+                    rect(&rt, "dc-settings-modal"),
+                    dc_first,
+                    &format!("{page:?}"),
+                );
                 same(
                     rect(&rt, "dc-set-nav-pill"),
                     rect(&rt, page.key()),

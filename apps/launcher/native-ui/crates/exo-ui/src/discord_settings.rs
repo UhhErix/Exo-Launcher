@@ -4,19 +4,21 @@ use crate::discord_threads::{
     dc_finish_modal, dc_modal_footer, dc_modal_header_bar, dc_modal_size,
 };
 use crate::settings_shell::{
-    Choice, Group, Level, Page, SearchHit, SetRow, Sheet, chips, choice_row, choice_values,
-    controls, group, header_button, level_row, nav_item, nav_list, row_block, row_note, rows_of,
-    search_field, search_hits, set_btn, set_danger_btn, set_primary_btn, settings_card,
-    sheet_with_escape, stack, step_row, text_field, toggle_row, value_row,
+    Choice, Group, Level, SearchHit, SetRow, chips, choice_row, choice_values, controls, group,
+    header_button, level_row, row_block, row_note, rows_of, search_field, search_hits, set_btn,
+    set_danger_btn, set_primary_btn, settings_card, stack, step_row, text_field, toggle_row,
+    value_row,
 };
 use crate::state::{AppState, HostStatus, InputMode, Room};
 use exo_kit::{
-    BG, Btn, Chip, FG, MOTION_OUT, Material, PAGE_X, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
-    RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SelectMenuSpec, SelectOption,
-    SelectTrigger, bad, fg_secondary, good, icon_bell, icon_chat, icon_check, icon_close,
-    icon_edit, icon_keyboard, icon_link, icon_mic, icon_shield, icon_user, modal_host, scaled,
-    select_menu_layers, select_trigger, selected_fill, switch_pill_keyed, type_body, type_control,
-    type_detail, type_label, warn,
+    BG, Btn, Chip, ExoScrollBar, FG, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRIMARY_FG,
+    RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y,
+    SelectMenuSpec, SelectOption, SelectTrigger, TOP_BAR_H, TRANSPARENT, bad, close_group,
+    fg_secondary, good, hex, hover_fill, icon_bell, icon_chat, icon_check, icon_close, icon_edit,
+    icon_keyboard, icon_link, icon_mic, icon_shield, icon_user, material, modal_card_transition,
+    modal_host, pressed_fill, scaled, scrim_fill, select_menu_layers, select_trigger,
+    selected_fill, switch_pill_keyed, type_body, type_control, type_detail, type_label, type_menu,
+    type_title, warn,
 };
 use exo_rpc::{
     ActionResult, DiscordAccount, DiscordAccountConnection, DiscordAccountReply,
@@ -2901,6 +2903,351 @@ fn page_icon(page: DiscordSettingsPage) -> fn(f32, rune::Color) -> El {
     }
 }
 
+const DC_SHEET_W: f32 = 1400.0;
+const DC_SHEET_H: f32 = 1296.0;
+const DC_SHEET_MARGIN: f32 = 24.0;
+const DC_SHEET_SIDEBAR_W: f32 = 253.0;
+const DC_SHEET_PAD: f32 = 16.0;
+const DC_NAV_ROW_H: f32 = 36.0;
+const DC_NAV_GAP: f32 = 4.0;
+const DC_NAV_RADIUS: f32 = 6.0;
+const DC_NAV_PAD_X: f32 = 10.0;
+const DC_SECTION_LABEL_H: f32 = 18.0;
+const DC_HEAD_H: f32 = 40.0;
+const DC_AVATAR: f32 = 48.0;
+const DC_SEARCH_H: f32 = 38.0;
+
+fn dc_sheet_sidebar() -> Color {
+    hex(0x161616, 1.0)
+}
+
+fn dc_nav_selected() -> Color {
+    hex(0x232325, 1.0)
+}
+
+fn dc_sheet_size(s: &AppState) -> (f32, f32) {
+    let room_w = if s.chrome.top_bar_width > 0.0 {
+        s.chrome.top_bar_width - 2.0 * DC_SHEET_MARGIN
+    } else {
+        f32::MAX
+    };
+    let room_h = if s.chrome.window_height > 0.0 {
+        s.chrome.window_height - TOP_BAR_H - 2.0 * DC_SHEET_MARGIN
+    } else {
+        f32::MAX
+    };
+    (
+        scaled(DC_SHEET_W).min(room_w),
+        scaled(DC_SHEET_H).min(room_h),
+    )
+}
+
+fn dc_nav_groups() -> [(&'static str, &'static [DiscordSettingsPage]); 4] {
+    [
+        (
+            "General",
+            &[DiscordSettingsPage::Account, DiscordSettingsPage::Profiles],
+        ),
+        (
+            "Experience",
+            &[
+                DiscordSettingsPage::Voice,
+                DiscordSettingsPage::Chat,
+                DiscordSettingsPage::Notifications,
+            ],
+        ),
+        ("Privacy", &[DiscordSettingsPage::Privacy]),
+        (
+            "Advanced",
+            &[
+                DiscordSettingsPage::Keybinds,
+                DiscordSettingsPage::ConnectedApps,
+            ],
+        ),
+    ]
+}
+
+fn dc_nav_row(page: DiscordSettingsPage, active: bool) -> El {
+    let ink = if active { FG } else { fg_secondary() };
+    let mut row_el = row()
+        .key(page.key())
+        .role("tab")
+        .label(page.label())
+        .checked(active)
+        .focus_selected(active)
+        .focusable(true)
+        .hit()
+        .cursor(rune::Cursor::Pointer)
+        .press_on_down()
+        .press_scale(exo_kit::PRESS_SCALE)
+        .w_full()
+        .h(DC_NAV_ROW_H)
+        .px(DC_NAV_PAD_X)
+        .gap(10.0)
+        .center_y()
+        .radius(DC_NAV_RADIUS)
+        .fill(TRANSPARENT)
+        .hover(if active { TRANSPARENT } else { hover_fill() })
+        .press(pressed_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
+        .on_press(move |s: &mut AppState| s.select_discord_settings_page(page))
+        .child(page_icon(page)(
+            16.0,
+            if active { FG } else { fg_secondary() },
+        ))
+        .child(
+            text(page.label())
+                .font(type_menu())
+                .color(ink)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        );
+    if active {
+        row_el = row_el.autofocus().child(
+            el().key("dc-set-nav-pill")
+                .inert()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(DC_NAV_RADIUS)
+                .fill(dc_nav_selected()),
+        );
+    }
+    row_el
+}
+
+fn dc_sidebar_header(s: &AppState) -> El {
+    let me_name = s
+        .discord
+        .home
+        .me
+        .as_ref()
+        .map(|m| m.name.clone())
+        .unwrap_or_else(|| "You".into());
+    let me_avatar = s.discord.home.me.as_ref().and_then(|m| m.avatar.clone());
+    row()
+        .key("dc-set-me")
+        .role("link")
+        .label(format!("Edit profiles for {me_name}"))
+        .focusable(true)
+        .w_full()
+        .h(64.0)
+        .px(8.0)
+        .gap(12.0)
+        .center_y()
+        .radius(DC_NAV_RADIUS)
+        .hover(hover_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
+        .hit()
+        .cursor(rune::Cursor::Pointer)
+        .on_press(|s: &mut AppState| s.select_discord_settings_page(DiscordSettingsPage::Profiles))
+        .child(avatar_box(
+            s,
+            me_avatar.as_deref(),
+            &me_name,
+            DC_AVATAR,
+            DC_AVATAR * 0.5,
+            None,
+            false,
+            1.0,
+        ))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(text(me_name).font(type_title()).color(FG).truncate())
+                .child(
+                    text("Edit Profiles")
+                        .font(type_detail())
+                        .color(accent_link())
+                        .truncate(),
+                ),
+        )
+}
+
+fn dc_nav(page: DiscordSettingsPage) -> El {
+    let mut groups = col().w_full().gap(0.0);
+    for (label, pages) in dc_nav_groups() {
+        groups = groups
+            .child(
+                el().w_full()
+                    .h(DC_SECTION_LABEL_H)
+                    .pl(DC_NAV_PAD_X)
+                    .child(text(label).font(type_label()).color(fg_secondary())),
+            )
+            .child(
+                col()
+                    .w_full()
+                    .gap(DC_NAV_GAP)
+                    .children(pages.iter().map(|p| dc_nav_row(*p, *p == page))),
+            );
+    }
+    let orphans: Vec<DiscordSettingsPage> = DiscordSettingsPage::ALL
+        .iter()
+        .copied()
+        .filter(|p| !dc_nav_groups().iter().any(|(_, pages)| pages.contains(p)))
+        .collect();
+    if !orphans.is_empty() {
+        groups = groups
+            .child(
+                el().w_full()
+                    .h(DC_SECTION_LABEL_H)
+                    .pl(DC_NAV_PAD_X)
+                    .child(text("Other").font(type_label()).color(fg_secondary())),
+            )
+            .child(
+                col()
+                    .w_full()
+                    .gap(DC_NAV_GAP)
+                    .children(orphans.into_iter().map(|p| dc_nav_row(p, p == page))),
+            );
+    }
+
+    col()
+        .key("dc-set-nav")
+        .role("tablist")
+        .label("Sections")
+        .focus_group()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(0.0)
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(rune::ScrollFade::strength(12.0).with_end(rune::ScrollFade::strength(18.0)))
+        .child(col().w_full().pt(12.0).pb(12.0).child(groups))
+        .exo_scroll_bar()
+}
+
+fn accent_link() -> Color {
+    hex(0x5865f2, 1.0)
+}
+
+struct DcSheet {
+    search: El,
+    nav: El,
+    title: String,
+    pane: String,
+    action: Option<El>,
+    body: El,
+}
+
+fn dc_sheet(
+    s: &AppState,
+    spec: DcSheet,
+    close: impl Fn(&mut AppState) + Clone + 'static,
+    escape: impl Fn(&mut AppState) + 'static,
+) -> El {
+    let (w, h) = dc_sheet_size(s);
+    let close_btn = close_group("dc-set-close", "Close Discord settings", close.clone());
+    let sidebar = col()
+        .key("dc-set-sidebar")
+        .w(scaled(DC_SHEET_SIDEBAR_W))
+        .h_full()
+        .min_h(0.0)
+        .pt(DC_SHEET_PAD)
+        .pb(DC_SHEET_PAD)
+        .pl(DC_SHEET_PAD)
+        .pr(DC_SHEET_PAD)
+        .gap(12.0)
+        .fill(dc_sheet_sidebar())
+        .child(
+            el().w_full()
+                .h(DC_AVATAR + 16.0)
+                .child(dc_sidebar_header(s)),
+        )
+        .child(spec.search)
+        .child(spec.nav);
+    let header = row()
+        .key("dc-set-page-title")
+        .w_full()
+        .h(DC_HEAD_H)
+        .pl(24.0)
+        .pr(DC_SHEET_PAD)
+        .gap(12.0)
+        .center_y()
+        .child(
+            el().key(format!("dc-set-page-title-{}", spec.pane))
+                .grow(1.0)
+                .min_w(0.0)
+                .child(
+                    text(spec.title)
+                        .key("dc-set-page-title-text")
+                        .font(type_title())
+                        .color(FG)
+                        .truncate(),
+                ),
+        )
+        .children(spec.action)
+        .child(close_btn);
+    let scroll = col()
+        .key("dc-set-scroll")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(rune::ScrollFade::strength(16.0).with_end(rune::ScrollFade::strength(28.0)))
+        .child(
+            col().w_full().pl(24.0).pr(24.0).pt(12.0).pb(30.0).child(
+                col()
+                    .key("dc-set-column")
+                    .w_full()
+                    .max_w(scaled(exo_kit::SETTINGS_COLUMN_MAX_W))
+                    .child(spec.body),
+            ),
+        )
+        .exo_scroll_bar();
+    let pane = col()
+        .key("dc-set-pane")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .child(el().w_full().pt(12.0).child(header))
+        .child(
+            col()
+                .key(format!("dc-set-pane-{}", spec.pane))
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(scroll),
+        );
+    let sheet = row()
+        .key("dc-settings-modal")
+        .role("dialog")
+        .label("Discord settings")
+        .w(w)
+        .h(h)
+        .items_start()
+        .transition(modal_card_transition())
+        .hit()
+        .on_press(|_: &mut AppState| {})
+        .cursor(rune::Cursor::Default)
+        .child(sidebar)
+        .child(pane);
+    let catcher = close;
+    el().key("dc-set-layer")
+        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
+        .padding(DC_SHEET_MARGIN)
+        .center()
+        .modal(false, escape)
+        .modal_live(["top-bar"])
+        .modal_scrim(scrim_fill())
+        .child(
+            el().key("dc-set-scrim")
+                .a11y_hidden()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(BG.alpha(0.01))
+                .hit()
+                .on_press(move |s: &mut AppState| catcher(s)),
+        )
+        .child(material(sheet, Material::Raised, Ground::Void))
+}
+
 pub fn settings_layers(s: &AppState) -> Vec<El> {
     let mut out = vec![settings_modal(s)];
     out.extend(device_menu_layers(s));
@@ -2914,23 +3261,7 @@ fn settings_modal(s: &AppState) -> El {
     let q = ext.search.text.trim().to_string();
 
     let nav = if q.is_empty() {
-        nav_list(
-            DiscordSettingsPage::ALL
-                .into_iter()
-                .map(|p| {
-                    let active = p == page;
-                    let item = nav_item(
-                        "dc-set",
-                        p.key(),
-                        p.label(),
-                        page_icon(p),
-                        active,
-                        move |s: &mut AppState| s.select_discord_settings_page(p),
-                    );
-                    if active { item.autofocus() } else { item }
-                })
-                .collect(),
-        )
+        dc_nav(page)
     } else {
         search_hits(
             "dc-set",
@@ -3014,32 +3345,26 @@ fn settings_modal(s: &AppState) -> El {
     }
     body = body.child(stack(groups));
 
-    sheet_with_escape(
+    dc_sheet(
         s,
-        Sheet {
-            prefix: "dc-set",
-            key: "dc-settings-modal",
-            title: "Discord settings",
+        DcSheet {
             search: search_field(
                 "dc-set",
                 &ext.search,
                 "Search Discord settings",
                 "Clear Discord settings search",
                 |s: &mut AppState| &mut s.discord.settings_ext.search,
-            ),
+            )
+            .h(DC_SEARCH_H),
             nav,
-            page: Page {
-                pane: if devices {
-                    "Devices".into()
-                } else {
-                    format!("{page:?}")
-                },
-                title,
-                action,
-                body,
+            title,
+            pane: if devices {
+                "Devices".into()
+            } else {
+                format!("{page:?}")
             },
-            close_key: "dc-set-close",
-            close_label: "Close Discord settings",
+            action,
+            body,
         },
         |s: &mut AppState| s.close_discord_settings_clean(),
         |s: &mut AppState| s.dismiss_discord_settings_escape(),

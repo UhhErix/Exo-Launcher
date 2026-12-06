@@ -2011,7 +2011,7 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
             fallback_name: &name,
             fallback_username: &name,
             fallback_avatar: av.as_deref(),
-            full: true,
+            full: false,
             tab: discord_chat_state::ProfileTab::About,
         });
     }),
