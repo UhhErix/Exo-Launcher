@@ -18,7 +18,7 @@ use exo_kit::{
     material, modal_card_transition, modal_host, pressed_fill, switch_pill, type_body,
     type_control, type_detail, type_label, type_section, type_title, warn,
 };
-use exo_kit::{CONTROL_GAP, RADIUS_TAG, fg_tertiary};
+
 use exo_rpc::{
     DiscordChannel, DiscordGoLiveStatsEvent, DiscordSoundItem, DiscordVoiceMember, GoLiveSource,
 };
@@ -26,8 +26,6 @@ use rune::{
     Cursor, El, Key, ScrollSpec, SurfaceFit, TextEdit, col, edit_access, el, row, text, text_input,
 };
 use serde_json::json;
-
-const DOCK_PAD_X: f32 = 10.0;
 
 pub fn fit_tiles(width: f32, height: f32, count: usize, gap: f32) -> f32 {
     if count == 0 || width <= 0.0 || height <= 0.0 {
@@ -1563,155 +1561,6 @@ pub fn voice_overlay_layers(s: &AppState) -> Vec<El> {
         VoicePanel::Soundboard => vec![soundboard_popover(s)],
         VoicePanel::Audio => vec![audio_diag_popover(s)],
     }
-}
-
-pub fn call_dock(s: &AppState) -> Option<El> {
-    if s.discord.voice.state == "off" {
-        return None;
-    }
-    let connected = s.discord.voice.state == "connected";
-    let label = s.discord.voice_channel_label();
-    let dur = s.voice_duration_label();
-    let is_golive = matches!(
-        s.discord.voice_ui.golive_state.as_str(),
-        "live" | "connecting" | "starting"
-    );
-    let cam = s.discord.voice_ui.camera_on;
-    let tone = if connected { good() } else { warn() };
-    let detail = match dur {
-        Some(ref d) if connected => format!("{label} · {d}"),
-        _ => label,
-    };
-
-    let status = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(3.0)
-        .child(
-            row()
-                .key("dc-dock-status")
-                .role("button")
-                .label(if connected {
-                    "Voice connected, voice connection details"
-                } else {
-                    "Connecting, voice connection details"
-                })
-                .focusable(true)
-                .dc_focus(RADIUS_TAG)
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
-                .self_start()
-                .min_w(0.0)
-                .gap(7.0)
-                .center_y()
-                .radius(RADIUS_TAG)
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Audio))
-                .child(icon_volume(16.0, tone))
-                .child(
-                    text(if connected {
-                        "Voice connected"
-                    } else {
-                        "Connecting"
-                    })
-                    .font(type_control())
-                    .color(tone)
-                    .min_w(0.0)
-                    .truncate(),
-                ),
-        )
-        .child(
-            row()
-                .key("dc-dock-channel")
-                .role("button")
-                .label(format!("Open voice channel, {detail}"))
-                .focusable(true)
-                .dc_focus(RADIUS_TAG)
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
-                .self_start()
-                .min_w(0.0)
-                .radius(RADIUS_TAG)
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .on_press(|s: &mut AppState| s.open_active_voice_channel())
-                .child(
-                    text(detail)
-                        .font(type_detail())
-                        .color(fg_tertiary())
-                        .truncate(),
-                ),
-        );
-
-    let mut dock = col()
-        .key("dc-call-dock")
-        .w_full()
-        .px(DOCK_PAD_X)
-        .gap(10.0)
-        .transition(modal_card_transition())
-        .child(
-            row()
-                .w_full()
-                .gap(CONTROL_GAP)
-                .center_y()
-                .child(status)
-                .child(
-                    IconBtn::quiet("dc-dock-leave", "Leave call", icon_phone_off(16.0, bad()))
-                        .on_press(|s: &mut AppState| s.leave_discord_voice()),
-                ),
-        );
-    if connected {
-        let tool = |key: &'static str, label: &'static str, on: bool, icon: El, twin: El| {
-            exo_kit::IconBtn::quiet(key, label, icon)
-                .checked_icon(twin)
-                .checked(on)
-        };
-        let sb_open = s.discord.voice_ui.panel == VoicePanel::Soundboard;
-        dock = dock.child(
-            row()
-                .key("dc-dock-tools")
-                .w_full()
-                .gap(CONTROL_GAP)
-                .child(
-                    tool(
-                        "dc-dock-cam",
-                        "Camera",
-                        cam,
-                        icon_video(16.0, FG),
-                        exo_kit::icon_video_filled(16.0, FG),
-                    )
-                    .broadcast_look()
-                    .on_press(|s: &mut AppState| s.toggle_discord_camera()),
-                )
-                .child(
-                    tool(
-                        "dc-dock-share",
-                        "Share screen",
-                        is_golive,
-                        icon_screen_share(16.0, FG),
-                        exo_kit::icon_screen_share_filled(16.0, FG),
-                    )
-                    .broadcast_look()
-                    .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::GoLive)),
-                )
-                .child(
-                    tool(
-                        "dc-dock-sb",
-                        "Soundboard",
-                        sb_open,
-                        icon_music(16.0, FG),
-                        exo_kit::icon_music_filled(16.0, FG),
-                    )
-                    .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Soundboard)),
-                ),
-        );
-    }
-    Some(dock)
 }
 
 pub fn voice_stage_view(

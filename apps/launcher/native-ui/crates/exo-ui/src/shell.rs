@@ -1649,7 +1649,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             false
         })
         .child(room_stage)
-        .children((!hero_bleeds_top && show_bar).then_some(top_fade))
+        .children((!hero_bleeds_top && show_bar && s.room != Room::Discord).then_some(top_fade))
         .children(show_bar.then_some(top_bar));
 
     let mut over: Vec<El> = Vec::new();
@@ -2366,12 +2366,7 @@ pub(crate) mod tests {
         use crate::discord_chat_state::ChatDrawer;
         use crate::discord_voice_state::VoicePanel;
         use crate::media_state::{MusicNav, MusicPanel, MusicRoomState};
-        const BROADCAST: [&str; 4] = [
-            "dc-dock-cam",
-            "dc-dock-share",
-            "dc-voice-cam",
-            "dc-voice-share",
-        ];
+        const BROADCAST: [&str; 2] = ["dc-voice-cam", "dc-voice-share"];
         const PICKS_THAT_ARE_NOT_KIT_BUTTONS: [&str; 3] = ["clip-spd-", "gp-source-", "kb-key-"];
         fn demo() -> AppState {
             let mut s = AppState::with_demo_games();
