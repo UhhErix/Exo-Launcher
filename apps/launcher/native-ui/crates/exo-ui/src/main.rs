@@ -7,6 +7,7 @@ mod discord;
 mod discord_admin;
 mod discord_chat;
 mod discord_chat_state;
+mod discord_look;
 mod discord_md;
 mod discord_pickers;
 mod discord_search;
