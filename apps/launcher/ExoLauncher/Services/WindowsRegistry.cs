@@ -49,6 +49,21 @@ internal static class RegistryValues
     };
 }
 
+internal sealed record RegValue(RegistryValueKind Kind, string? Text = null, byte[]? Bytes = null, int Number = 0)
+{
+    internal static RegValue Str(string text) => new(RegistryValueKind.String, Text: text);
+    internal static RegValue Expand(string text) => new(RegistryValueKind.ExpandString, Text: text);
+    internal static RegValue Bin(byte[] bytes) => new(RegistryValueKind.Binary, Bytes: bytes);
+    internal static RegValue DWord(int number) => new(RegistryValueKind.DWord, Number: number);
+
+    internal static bool Same(RegValue? a, RegValue? b) =>
+        a is null || b is null ? a is null && b is null
+        : a.Kind == b.Kind && a.Text == b.Text && a.Number == b.Number && (a.Bytes ?? []).AsSpan().SequenceEqual(b.Bytes ?? []);
+
+    public bool Equals(RegValue? other) => other is not null && Same(this, other);
+    public override int GetHashCode() => HashCode.Combine(Kind, Text, Number, Bytes?.Length);
+}
+
 /// <summary>One named value of a key, for <see cref="RegTree"/>.</summary>
 internal sealed record RegEntry(string Name, RegValue Value);
 

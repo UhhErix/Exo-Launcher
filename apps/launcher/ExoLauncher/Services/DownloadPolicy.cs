@@ -131,7 +131,6 @@ internal sealed class DownloadPolicy : IDisposable
             SyncGameHold();
             ApplyHours(settings);
             if (settings.AutoUpdateGames) SweepUpdates();
-            UpdateChipset();
         }
         catch (Exception ex)
         {
@@ -178,15 +177,6 @@ internal sealed class DownloadPolicy : IDisposable
                 try { await launcher.UpdateAsync(game).ConfigureAwait(false); }
                 catch (Exception ex) { AppLog.Info($"Auto-update of {game.Title} failed: {ex.Message}"); }
             });
-    }
-
-    /// <summary>AMD's or Intel's chipset driver, in the same idle window as games (<see cref="ChipsetUpdate"/> adds its own gates).</summary>
-    private void UpdateChipset()
-    {
-        if (!Idle() || ChipsetUpdate.ThisPc is not { } chipset || chipset.Installed() is null) return;
-        // The maker's page at most every 12 hours; this tick uses the answer once it's in.
-        var latest = chipset.LatestAsync();
-        if (latest.IsCompletedSuccessfully) chipset.Tick(true, idle: true, latest.Result, ChipsetUpdate.BootedAt());
     }
 
     /// <summary>

@@ -141,22 +141,12 @@ public sealed partial class HostV1GoldenTests
         ShowLibraryTools = true,
         AchievementBanners = true,
         AchievementVolume = 75,
-        FpsCounter = false,
-        FpsCounterPosition = "top-right",
-        FpsCounterItems = ["fps", "frametime"],
-        FpsCounterHideOverBuiltIn = true,
-        HdrForGames = true,
-        FrameGenEverywhere = false,
-        HdrSdrGamma = true,
         DiscordNoiseSuppression = true,
         DiscordQuietWhilePlaying = true,
         PauseDownloadsWhilePlaying = true,
         DownloadHoursStart = null,
         DownloadHoursEnd = null,
         AutoUpdateGames = true,
-        AutoUpdateChipset = true,
-        AutoUpdateUpscalers = true,
-        UpscalerAntiCheatEverywhere = false,
         KeepAwakeDownloads = true,
         StoreClientsQuiet = true,
         LibraryFolders =
@@ -181,8 +171,6 @@ public sealed partial class HostV1GoldenTests
             musicService: "spotify",
             riotId: null,
             riotBaseline: null,
-            frameGenEverywhereCard: true,
-            chipset: "amd",
             resolveFolderArt: _ => null);
 
     private static object FixedLibraryResponse()

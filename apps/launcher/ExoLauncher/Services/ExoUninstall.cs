@@ -31,42 +31,6 @@ internal static class ExoUninstall
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { AppLog.Warn("Uninstall: Steam not asked to close: " + ex.GetType().Name); }
     }
 
-    /// <summary>
-    /// What the uninstaller gives back of the Windows side: Game Mode (what Exo's keeping replaced), Game Bar's values and
-    /// handlers, and Graphics for games' choices (the windowed-games value too). Nothing is remembered as the player's choice,
-    /// so a reinstall keeps working, and a record that cannot be saved never stops a value from going back.
-    /// </summary>
-    internal static void GiveBackWindowsSettings(WindowsGameBar bar, GpuPreference preferences, WindowsGameMode mode)
-    {
-        try
-        {
-            if (mode.GiveBack() is { } said) AppLog.Warn("Uninstall: Game Mode not put back: " + said);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-        {
-            AppLog.Warn("Uninstall: Game Mode not put back: " + ex.GetType().Name);
-        }
-        try
-        {
-            var restored = preferences.Undo(remember: false);
-            if (restored > 0) AppLog.Info($"Uninstall: Graphics for games put {restored} programs back.");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-        {
-            AppLog.Warn("Uninstall: Graphics for games not undone: " + ex.GetType().Name);
-        }
-        try
-        {
-            var back = bar.TurnOff(player: false);
-            if (back.Message is not null) AppLog.Warn("Uninstall: Game Bar not put back: " + back.Message);
-            else if (back.Changed > 0) AppLog.Info($"Uninstall: Game Bar's {back.Changed} parts put back as they were.");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-        {
-            AppLog.Warn("Uninstall: Game Bar not put back: " + ex.GetType().Name);
-        }
-    }
-
     internal static void Run()
     {
         AppLog.Info("Uninstall: putting back what Exo changed.");
@@ -80,35 +44,7 @@ internal static class ExoUninstall
         {
             AppLog.Warn("Uninstall: startup apps not given back: " + ex.GetType().Name);
         }
-        try
-        {
-            // What Exo's guard keeps off goes back as it was; a machine-wide item stays (nothing machine-wide is touched without Windows' permission).
-            var back = StartupEntries.RestoreAllForUser(StartupEntries.Host);
-            if (back > 0) AppLog.Info($"Uninstall: {back} start-up items put back as they were.");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or JsonException)
-        {
-            AppLog.Warn("Uninstall: start-up items not put back: " + ex.GetType().Name);
-        }
         Adapters.EpicQuietSettings.PutBack();
-        // Autopilot's changes first: Game Mode comes back to what it held before Autopilot, then the keeper gives back its own.
-        try { Autopilot.GiveBack(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { AppLog.Warn("Uninstall: Autopilot not put back: " + ex.GetType().Name); }
-        GiveBackWindowsSettings(WindowsGameBar.Shared, GpuPreference.Shared, WindowsGameMode.Shared);
-        try
-        {
-            // Auto tune's sign-in task would outlive Exo: it goes, with Windows' permission, only where Auto tune was used.
-            if (Directory.Exists(AutoTuneWorker.Folder))
-            {
-                if (new TuneStore(AutoTuneWorker.Folder).Part("radeon").Applied > 0) AmdAdlx.ResetTuning();
-                var left = ElevatedCommands.Run([$"schtasks /Delete /TN \"{TuneSignIn.TaskName}\" /F", $"rd /s /q \"{AutoTuneWorker.Folder}\""], "Uninstall");
-                if (left is not null) AppLog.Warn("Uninstall: Auto tune's task stayed: " + left);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            AppLog.Warn("Uninstall: Auto tune's task stayed: " + ex.GetType().Name);
-        }
         try
         {
             // Steam put offline by Exo through an outage goes back as it was. Steam rewrites its file as it closes, so it's
@@ -126,15 +62,6 @@ internal static class ExoUninstall
             AppLog.Warn("Uninstall: Steam's offline mode not put back: " + ex.GetType().Name);
         }
         ExoComponents.RemoveAll();
-        UnrealShaderIni.RestoreAll();
-        var app = AppContext.BaseDirectory.TrimEnd('\\');
-        var scan = new LeftoverScan(LeftoverScan.ThisPc());
-        var found = scan.Find(new Trail("Exo Launcher")
-        {
-            Homes = [app], Exes = ["ExoLauncher.exe", "exo-ui.exe"], Ids = [Program.AppUserModelId], Keep = [PathHelper.AppDataDir],
-        }, deep: false).Where(item => !item.Machine && !item.Likely).ToList();
-        var gone = found.Count(scan.Delete);
-        AppLog.Info($"Uninstall: cleared {gone} of Windows' {found.Count} records of Exo.");
     }
 
     // The ids Exo turned off (settings.json’s startupHandedToExo), read without starting Exo's services.

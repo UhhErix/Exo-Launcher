@@ -95,7 +95,6 @@ fn search_lists_exactly_the_rows_its_pages_show() {
     }
     fn quiet_ingame() -> AppState {
         let mut s = ingame_ready();
-        s.settings.fps_counter = false;
         if let Some(c) = s
             .media
             .capture_status

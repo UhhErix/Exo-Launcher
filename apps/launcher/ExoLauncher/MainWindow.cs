@@ -196,14 +196,6 @@ public static partial class MainWindow
 
     internal static bool RecycleFile(string path) => DeletionNative.SendToRecycleBin(path);
 
-    internal static List<string> PendingHdrLaunches(Dictionary<string, long> launching, IEnumerable<string> running, long now, long graceMs) =>
-        HdrHostService.PendingLaunches(launching, running, now, graceMs);
-
-    internal static bool WantsHdr(string mode, bool? supports) => HdrHostService.WantsHdr(mode, supports);
-
-    internal static string? SdrGammaReplaced(SettingsService settings, string devicePath) =>
-        HdrHostService.SdrGammaReplaced(settings, devicePath);
-
     internal static string CommitHolders(IEnumerable<(string Name, long Bytes)> processes, int top) =>
         string.Join(", ", processes
             .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)

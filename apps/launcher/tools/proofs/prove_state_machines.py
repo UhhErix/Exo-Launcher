@@ -1,7 +1,6 @@
-"""Formal state-machine model checks & hardware thermal safety proofs (P-11, P-12, CX-15).
+"""Formal state-machine model checks & hardware thermal safety proofs (P-12, CX-15).
 
 Parses the ACTUAL C# source tables from:
-  - ExoLauncher/Services/StartupGuard.cs (P-11: proves determinism, liveness, non-interference)
   - ExoLauncher/Services/UpdateFlow.cs   (CX-15: finds live violation of no-update-during-game)
 And exhaustively verifies:
   - native-ui/crates/exo-thermal/src/curve.rs::enforce_thermal_floor (P-12)
@@ -16,61 +15,6 @@ import re
 import numpy as np
 
 LAUNCHER_ROOT = Path(__file__).resolve().parents[2]
-
-
-def prove_p11_startup_guard_model_check() -> dict:
-    """P-11: Exhaustive finite-state model check of StartupGuard.Table directly from source."""
-    src = (LAUNCHER_ROOT / "ExoLauncher" / "Services" / "StartupGuard.cs").read_text(encoding="utf-8")
-    pattern = re.compile(
-        r"new\(\s*GuardState\.(\w+)\s*,\s*GuardEvent\.(\w+)\s*,\s*GuardState\.(\w+)\s*,\s*GuardAction\.(\w+)\s*\)"
-    )
-    rows = pattern.findall(src)
-    assert len(rows) >= 40, f"expected StartupGuard.Table rows, found {len(rows)}"
-
-    # 1. Determinism: no duplicate (State, Event) pairs
-    seen: dict[tuple[str, str], tuple[str, str]] = {}
-    states: set[str] = set()
-    adj: dict[str, set[str]] = {}
-    for st, ev, nxt, act in rows:
-        key = (st, ev)
-        assert key not in seen, f"duplicate transition in StartupGuard.Table: {key}"
-        seen[key] = (nxt, act)
-        states.add(st)
-        states.add(nxt)
-        adj.setdefault(st, set()).add(nxt)
-
-    # 2. Liveness / no trap states: every state can reach Untracked
-    for start in states:
-        visited = {start}
-        q = deque([start])
-        while q:
-            cur = q.popleft()
-            if cur == "Untracked":
-                break
-            for nxt in adj.get(cur, ()):
-                if nxt not in visited:
-                    visited.add(nxt)
-                    q.append(nxt)
-        assert "Untracked" in visited, f"trap state with no path to Untracked: {start}"
-
-    # 3. AntiCheat non-interference: NEVER writes/disables the item
-    forbidden_writes = {"PutOffAgain", "PutOffAndSwitch", "ApplySwitch"}
-    for (st, ev), (_, act) in seen.items():
-        if st == "AntiCheat":
-            assert act not in forbidden_writes, f"AntiCheat state performed write action {act} on {ev}"
-        if st == "Marked":
-            assert act not in forbidden_writes, f"Marked state performed write action {act} on {ev}"
-        if st == "Locked":
-            assert ev == "PutBack", f"Locked state accepted non-PutBack event {ev}"
-            assert act not in forbidden_writes
-
-    return {
-        "id": "P-11",
-        "name": "StartupGuard.Table determinism, liveness, AntiCheat/Marked/Locked quiescence",
-        "states": len(states),
-        "transitions": len(rows),
-        "status": "PROVED",
-    }
 
 
 def prove_p15_update_flow_and_startup_game_guard() -> dict:
@@ -192,7 +136,6 @@ def prove_p12_thermal_safety_floor() -> dict:
 
 def run_all() -> list[dict]:
     return [
-        prove_p11_startup_guard_model_check(),
         prove_p15_update_flow_and_startup_game_guard(),
         prove_p12_thermal_safety_floor(),
     ]

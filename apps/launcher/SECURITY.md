@@ -21,7 +21,6 @@
 
 - No kernel hacks or bypass for Vanguard, EAC, BattlEye, or Steam DRM.
 - Cleanup after launch only soft-closes store **UI** processes — never anti-cheat. `ProcessTermination.Kill` refuses Vanguard, EAC, BattlEye, FACEIT, PunkBuster, XIGNCODE3, GameGuard, ACE and any game's `_BE`/`_EAC` launcher, at the root and in every process of a tree, and reports a refused close as not ended.
-- Optional upscaler updates for DLSS / FSR / XeSS replace only files the game already ships, and keep the shipped original (`.dlsss`, `.exo-bak`) for a byte-checked Restore. Every file is an official vendor build: pinned by SHA-256 in `DlssSwapService.Releases.cs`, or, from DLSS Swapper's list or a vendor's newer GitHub release (`DlssSwapService.Catalog.cs`, `DlssSwapService.VendorWatch.cs`), matched to the listed size and MD5 or GitHub's size and git blob hash, then to the vendor's Authenticode signature, identity, exports, x64 and exact version, and pinned by the SHA-256 it was verified at. Games with anti-cheat (by store, title, or any anti-cheat file or folder in the install) are not modified unless the user allowed it for that game after a confirmation that names the anti-cheat and the ban risk; the consent is stored per game, tied to that anti-cheat, re-checked under the write lock and logged with each write. Riot games and Riot Vanguard are never modified, with no override. They are user-requested file swaps, not silent patches.
 
 ## Red-team attacks
 

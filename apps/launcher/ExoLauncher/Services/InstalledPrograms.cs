@@ -206,8 +206,8 @@ internal static class InstalledPrograms
         return new InstalledProgram(
             $"{tag}:{keyName}", name, publisher, Text(entry, "DisplayVersion"), Date(Text(entry, "InstallDate")), bytes, location,
             IconPath(Text(entry, "DisplayIcon")), Store: false, Machine: tag.StartsWith("HKLM", StringComparison.Ordinal),
-            command, productCode, null, Removable(name, command, noRemove, care), care,
-            ReplacedFor(name, null), $@"{hiveLabel}\{subPath}\{keyName}",
+            command, productCode, null, Removable(noRemove, care), care,
+            null, $@"{hiveLabel}\{subPath}\{keyName}",
             quiet, entry.GetValue("BundleCachePath") is string || entry.GetValue("BundleProviderKey") is string);
     }
 
@@ -219,9 +219,8 @@ internal static class InstalledPrograms
         _ => null,
     };
 
-    // Edge says NoRemove but goes from here with WebView2 kept (EdgeRemoval); WebView2 is what Exo runs on, so it stays.
-    private static bool Removable(string name, string? command, bool noRemove, string? care) =>
-        (!noRemove || EdgeRemoval.IsEdge(name, command)) && !EdgeRemoval.IsWebView(name) && care is not (Cares.Exo or Cares.AntiCheat or Cares.Driver or Cares.ExoUses);
+    private static bool Removable(bool noRemove, string? care) =>
+        !noRemove && care is not (Cares.Exo or Cares.AntiCheat or Cares.Driver or Cares.ExoUses);
 
     private static IEnumerable<InstalledProgram> StoreApps()
     {
@@ -246,7 +245,7 @@ internal static class InstalledPrograms
                         "store:" + id.FamilyName, name, package.PublisherDisplayName, $"{id.Version.Major}.{id.Version.Minor}.{id.Version.Build}.{id.Version.Revision}",
                         package.InstalledDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                         location is not null && Measured.TryGetValue(location, out var size) ? size : null, location, logo, Store: true, Machine: false,
-                        null, null, id.FullName, care is not (Cares.Exo or Cares.AntiCheat or Cares.Driver or Cares.ExoUses), care, ReplacedFor(name, id.Name), null));
+                        null, null, id.FullName, care is not (Cares.Exo or Cares.AntiCheat or Cares.Driver or Cares.ExoUses), care, null, null));
                 }
                 catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ArgumentException or InvalidOperationException) { }
             }
@@ -332,11 +331,6 @@ internal static class InstalledPrograms
             return Cares.Store;
         return null;
     }
-
-    /// <summary>The replaced app (ReplacedApps.Known) a program is: by its Apps &amp; features name or its Store package.</summary>
-    internal static string? ReplacedFor(string name, string? package) => ReplacedApps.Known.FirstOrDefault(app =>
-        app.Uninstall.Any(match => ReplacedApps.NameMatches(name, match)) ||
-        package is not null && app.Packages.Any(known => known.Equals(package, StringComparison.OrdinalIgnoreCase)))?.Id;
 
     private static string? Text(RegistryKey key, string name) =>
         key.GetValue(name) is string text && text.Trim().Trim('"').Trim() is { Length: > 0 } clean ? clean : null;

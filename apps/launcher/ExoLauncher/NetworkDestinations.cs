@@ -34,22 +34,14 @@ internal static class NetworkDestinations
     internal const string SteamProfile = "Steam public game list (steamcommunity.com)";
     internal const string TrackerGg = "tracker.gg";
     internal const string RiotHours = "Riot hours (riot.getexo.app, on Exo's Cloudflare account, pd.*.a.pvp.net, valorant-api.com)";
-    internal const string PcGamingWiki = "PCGamingWiki";
     internal const string CoverArt = "Cover art: Steam CDN and Steam store search, Epic store catalog, GOG, Microsoft Store catalog, and the image servers a store's own data points to";
     internal const string CoverCache = "Exo's cover cache (covers.getexo.app, on Exo's Cloudflare account): a game's title and Steam or GOG id, asked for its portrait when Exo has none";
-    internal const string Upscalers = "Vendor upscaler files (NVIDIA DLSS, AMD FidelityFX SDK and Intel XeSS, at pinned versions and each newer release, and DLSS Swapper's archive builds), from the vendors' own GitHub repositories (api.github.com, raw.githubusercontent.com) and DLSS Swapper's download host (dlss-swapper-downloads.beeradmoore.com), and Exo's cache (updates.getexo.app, on Exo's Cloudflare account) when those fail";
-    internal const string FrameGenMod = "Frame generation mods (OptiScaler, MFG Unlocker and DLSSG SM86: each one's newest release), from GitHub (api.github.com, github.com and its release file hosts release-assets.githubusercontent.com and objects.githubusercontent.com), and, when GitHub fails, Exo's cache (updates.getexo.app, on Exo's Cloudflare account), which no longer serves these mods and answers not found";
     internal const string StoreRoom = "Store room: Steam store and Steam Web API (store search, ranked lists, game pages), CheapShark (prices from official stores only, and a game's lowest price ever)";
     internal const string StoreTags = "Store room: Steam tag names (IStoreService/GetTagList)";
     internal const string MusicArtwork = "Music artwork (Spotify, YouTube Music and Apple Music image servers)";
-    internal const string Shaders = "Exo Shaders (compression libraries for some games, from their makers' release pages on GitHub)";
     internal const string CrashReports = "Crash, freeze and error reports (reports.getexo.app, on Exo's Cloudflare account)";
     internal const string AppTelemetry = "App telemetry (reports.getexo.app, on Exo's Cloudflare account)";
     internal const string UserReports = "Report a problem (reports.getexo.app, on Exo's Cloudflare account)";
-    internal const string AmdDrivers = "AMD (newest chipset and graphics driver versions and their downloads: `www.amd.com`, `drivers.amd.com`)";
-    internal const string IntelDrivers = "Intel (newest chipset, graphics and network driver versions and their downloads: `www.intel.com`, `downloadmirror.intel.com`)";
-    internal const string RealtekDrivers = "Realtek (newest network driver version: `www.realtek.com`)";
-    internal const string NvidiaDrivers = "NVIDIA (driver lookup and download: `www.nvidia.com`, `gfwsl.geforce.com`, `api-forums.nvidia.com`, `us.download.nvidia.com`, `international.download.nvidia.com`)";
     internal const string DiscordClient = "Exo's own Discord client (discord.com, gateway.discord.gg, remote-auth-gateway.discord.gg, cdn.discordapp.com, Discord's media proxy on discordapp.net, Discord's voice servers on discord.media, Discord's file uploads for apps on discord-attachments-uploads-prd.storage.googleapis.com)";
     internal const string DiscordGifs = "GIF hosts Discord points to (*.klipy.com, *.tenor.com, *.giphy.com, i.imgur.com)";
     internal const string SteamAchievementStats = "Steam's global achievement percentages (api.steampowered.com)";
@@ -57,9 +49,6 @@ internal static class NetworkDestinations
     internal const string AutoEq = "Exo EQ's headphone list and corrections (AutoEq's results on GitHub, raw.githubusercontent.com/jaakkopasanen/AutoEq)";
     internal const string EqualizerApo = "Equalizer APO's installer (SourceForge: downloads.sourceforge.net and the mirror it sends you to on *.dl.sourceforge.net)";
     internal const string ControllerFirmware = "Sony's controller firmware versions (fwupdater.dl.playstation.net)";
-    internal const string WindowsRelease = "Microsoft's Windows release information page (learn.microsoft.com)";
-    internal const string NetworkCheck = "Best settings › Network's connection check (Cloudflare's 1.1.1.1, your router, and Exo's own domain looked up)";
-    internal const string AsusBios = "ASUS's BIOS list and, on your press, the BIOS file itself (`www.asus.com`, dlcdnets.asus.com)";
     internal const string SpotifyShareLinks = "Spotify share links (spotify.link, spotify.app.link)";
     internal const string ExoRelay = "Exo's relay (Cloudflare Workers)";
     internal const string LrcLib = "Synced lyrics for YouTube Music (LRCLIB, lrclib.net)";
@@ -119,8 +108,6 @@ internal static class NetworkDestinations
         new("*.a.pvp.net", RiotHours),
         new("valorant-api.com", RiotHours),
 
-        // GameWiki: whether a game outputs HDR (only with HDR for HDR games, or a game page on an HDR screen), and its facts for Fluid Motion Frames (a Radeon that has it).
-        new("www.pcgamingwiki.com", PcGamingWiki),
 
         // CoverArtService, EpicCatalogArt, MicrosoftStoreArt, SteamOwnershipCatalog.
         new("*.steamstatic.com", CoverArt),
@@ -154,39 +141,6 @@ internal static class NetworkDestinations
         new("*.origin.com", CoverArt),
         new("*.blizzard.com", CoverArt),
         new("*.battle.net", CoverArt),
-        // DlssSwapService.Releases, and DlssSwapService.VendorWatch reading each vendor's latest release: upstream first
-        // (UpstreamSource), Exo's cache when upstream fails.
-        new("api.github.com", Upscalers),
-        new("raw.githubusercontent.com", Upscalers),
-        new("dlss-swapper-downloads.beeradmoore.com", Upscalers),
-        new("updates.getexo.app", Upscalers),
-        new("www.nvidia.com", NvidiaDrivers),
-        new("gfwsl.geforce.com", NvidiaDrivers),
-        new("us.download.nvidia.com", NvidiaDrivers),
-        new("api-forums.nvidia.com", NvidiaDrivers),
-        new("international.download.nvidia.com", NvidiaDrivers),
-
-        // ChipsetUpdate: the newest AMD chipset package (only on a Ryzen with AMD's chipset driver), and its download.
-        // GpuDriverUpdate: the newest AMD Software for an AMD GPU, and its download.
-        new("www.amd.com", AmdDrivers),
-        new("drivers.amd.com", AmdDrivers),
-
-        // ChipsetUpdate: the newest Intel Chipset Device Software (only on an Intel processor with it installed), and its download.
-        // GpuDriverUpdate: the newest Intel graphics driver for an Intel GPU, and its download.
-        // NetworkDrivers: the newest Intel network driver (Ethernet package, its zip's directory and INFs read in parts) and Wi-Fi page.
-        new("www.intel.com", IntelDrivers),
-        new("downloadmirror.intel.com", IntelDrivers),
-        // NetworkDrivers: Realtek's network driver page, for the newest version (opened in the browser to download).
-        new("www.realtek.com", RealtekDrivers),
-
-        // DlssSwapService.FrameGen: each mod's newest release from GitHub, its file through VerifiedGitHubReleaseDownloader.Upstream
-        // (github.com redirects to its release file hosts); Exo's cache when GitHub fails.
-        new("api.github.com", FrameGenMod),
-        new("github.com", FrameGenMod),
-        new("release-assets.githubusercontent.com", FrameGenMod),
-        new("objects.githubusercontent.com", FrameGenMod),
-        new("updates.getexo.app", FrameGenMod),
-
         // StoreService.
         new("store.steampowered.com", StoreRoom),
         new("api.steampowered.com", StoreRoom),
@@ -235,13 +189,6 @@ internal static class NetworkDestinations
         new("downloads.sourceforge.net", EqualizerApo),
         new("*.sourceforge.net", EqualizerApo),
         new("fwupdater.dl.playstation.net", ControllerFirmware),
-        // PcAbout: which Windows version is newest, for PC > Overview's About card.
-        new("learn.microsoft.com", WindowsRelease),
-        // BiosUpdate: the newest BIOS ASUS lists for an ASUS board or laptop, by its model.
-        new("1.1.1.1", NetworkCheck),
-        new("dns.msftncsi.com", NetworkCheck),
-        new("www.asus.com", AsusBios),
-        new("dlcdnets.asus.com", AsusBios),
         new("api.modrinth.com", ModrinthMods),
         new("cdn.modrinth.com", ModrinthMods),
 
@@ -295,9 +242,9 @@ internal static class NetworkDestinations
 
     /// <summary>
     /// Rows whose requests Exo's own code does not make: the store tools and
-    /// Exo Shaders are separate programs, and the Steam row says nothing is sent.
+    /// The store tools are separate programs, and the Steam row says nothing is sent.
     /// </summary>
-    internal static readonly string[] RowsWithoutNativeHosts = [StoreTools, Shaders, DiscordGifs, NvidiaAudioEffects];
+    internal static readonly string[] RowsWithoutNativeHosts = [StoreTools, DiscordGifs, NvidiaAudioEffects];
 
     internal static bool Covers(string pattern, string host) =>
         pattern.StartsWith("*.", StringComparison.Ordinal)

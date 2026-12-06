@@ -30,7 +30,7 @@ internal static partial class AntiCheatCheck
     }
 
     /// <summary>The install could not be read (a folder, or a link's folder, that can't be listed; a tree too deep).</summary>
-    internal const string Unreadable = DlssSwapService.UnreadableInstall;
+    internal const string Unreadable = AntiCheatTree.UnreadableInstall;
     /// <summary>The walk ran out of time or entries.</summary>
     internal const string OutOfTime = "out of time";
     /// <summary>No install folder, and nothing else known.</summary>
@@ -86,76 +86,41 @@ internal static partial class AntiCheatCheck
         RunAsAdmin,
         /// <summary>(a) Starting the game as a Steam shortcut (Steam's overlay goes into it).</summary>
         StartThroughSteam,
-        /// <summary>(a) The shader recorder's file beside the game's program.</summary>
-        ShaderRecorder,
-        /// <summary>(a) Prepare: Exo starts the game, watches it and closes it on its own.</summary>
-        ShaderPrepare,
         /// <summary>(a) Exo Capture's game hook: OBS's graphics hook injected into the game.</summary>
         InjectedHook,
-        /// <summary>(a) A frame generation mod or loader in the game's folder.</summary>
-        FrameGenMod,
-        /// <summary>(b) A value Exo writes into the game's own settings file.</summary>
-        GameSettingsFile,
-        /// <summary>(b) Deleting what the game itself makes again at a known path (Call of Duty's __cod marker, its shadercache folders).</summary>
-        DeleteRegenerated,
-        /// <summary>(c) The vendor's own signed upscaler file swapped for a newer one.</summary>
-        UpscalerSwap,
-        /// <summary>(d) The game's files compressed by Windows (WOF): stored smaller, every byte read back the same.</summary>
-        Compress,
-        GpuDriverTuning,
     }
 
-    /// <summary>The three kinds of change (the orchestrator's decision, 2026-11-10).</summary>
+    /// <summary>The two kinds of change (the orchestrator's decision, 2026-11-10).</summary>
     internal enum Category
     {
-        /// <summary>(a) Injected or placed: a file put in the game's folder, a hook, a mod, frame generation files, the shader
-        /// recorder, Exo Capture's game hook, a working directory (DLLs load from it), Run as admin and compatibility flags,
-        /// Prepare. Only for a game with none.</summary>
+        /// <summary>(a) Injected or placed: a hook or a file put in the game's folder, a working directory (DLLs load from
+        /// it), Run as admin and compatibility flags. Only for a game with none.</summary>
         Placed,
-        /// <summary>(b) The game's own interface: its settings files, its launch arguments (arguments only: never a path code is
-        /// loaded from, never a switch that turns the anti-cheat off or lets foreign code in), deleting what it makes again at a
-        /// known path. Allowed with anti-cheat found and with "possibly Valve Anti-Cheat"; never Riot or Vanguard, never an
-        /// install that could not be read; a deletion only while neither the game nor an anti-cheat runs (the caller's check).</summary>
+        /// <summary>(b) The game's own interface: its launch arguments (arguments only: never a path code is loaded from,
+        /// never a switch that turns the anti-cheat off or lets foreign code in). Allowed with anti-cheat found and with
+        /// "possibly Valve Anti-Cheat"; never Riot or Vanguard, never an install that could not be read.</summary>
         OwnInterface,
-        /// <summary>(c) The vendor's own signed upscaler file (DIRECTION.md, the owner's correction of 2026-11-10): with the
-        /// player's consent naming this exact set of anti-cheats; never Riot, Vanguard or an install that could not be read.</summary>
-        SignedUpscaler,
-        /// <summary>(d) Stored differently: Windows' own file compression (<see cref="GameCompression"/>), no byte changed.
-        /// With anti-cheat, only with the player's consent for this game naming this exact set, and then only its data
-        /// (no program, library or anti-cheat file); never Riot, Vanguard or an install that could not be read.</summary>
-        Stored,
-        ExternalDriver,
     }
 
     internal static Category CategoryOf(Change change) => change switch
     {
-        Change.LaunchOptions or Change.GameSettingsFile or Change.DeleteRegenerated => Category.OwnInterface,
-        Change.UpscalerSwap => Category.SignedUpscaler,
-        Change.Compress => Category.Stored,
-        Change.GpuDriverTuning => Category.ExternalDriver,
+        Change.LaunchOptions => Category.OwnInterface,
         _ => Category.Placed,
     };
 
-    private static bool Riots(GameEntry game, Answer answer) => IsRiot(game) || answer.Names.Contains(DlssSwapService.RiotVanguard);
+    private static bool Riots(GameEntry game, Answer answer) => IsRiot(game) || answer.Names.Contains(AntiCheatTree.RiotVanguard);
 
     /// <summary>
     /// The policy table, by category and answer:
     /// none: every change. Riot or Vanguard: no change at all.
     /// (a) placed: none only.
     /// (b) own interface: found and possibly Valve Anti-Cheat too; never unknown.
-    /// (c) signed upscaler: found or possibly Valve Anti-Cheat with consent naming this full set; never unknown.
-    /// (d) stored: as (c), its own consent (the game's data only; <see cref="GameCompression.Guard"/>).
     /// </summary>
-    internal static bool Allows(GameEntry game, Answer answer, Change change, string? consented = null)
+    internal static bool Allows(GameEntry game, Answer answer, Change change)
     {
         if (answer.Kind == Kind.None) return !IsRiot(game);
         if (Riots(game, answer) || answer.Kind == Kind.Unknown) return false;
-        return CategoryOf(change) switch
-        {
-            Category.OwnInterface or Category.ExternalDriver => true,
-            Category.SignedUpscaler or Category.Stored => DlssSwapService.Accepted(game, answer.Label!, consented),
-            _ => false,
-        };
+        return CategoryOf(change) == Category.OwnInterface;
     }
 
     internal static string? ProtectedGameRunningName(IEnumerable<(GameEntry Game, Answer Answer)> runningGames, bool externalAntiCheatProcessRunning = false)
@@ -186,7 +151,7 @@ internal static partial class AntiCheatCheck
         {
             if (row.Pid <= 4 || string.IsNullOrEmpty(row.Name)) continue;
             var stem = ProcessSnapshot.StripExe(row.Name);
-            if (ForFile(stem + ".exe") is { } antiCheat && antiCheat != DlssSwapService.RiotVanguard)
+            if (ForFile(stem + ".exe") is { } antiCheat && antiCheat != AntiCheatTree.RiotVanguard)
                 return "a protected game";
         }
         return null;
@@ -196,9 +161,9 @@ internal static partial class AntiCheatCheck
     /// The one sentence a refused change shows on its line, or null when it is allowed. Each reason its own sentence, none
     /// naming a file.
     /// </summary>
-    internal static string? Sentence(GameEntry game, Answer answer, Change change, string? consented = null)
+    internal static string? Sentence(GameEntry game, Answer answer, Change change)
     {
-        if (Allows(game, answer, change, consented)) return null;
+        if (Allows(game, answer, change)) return null;
         if (Riots(game, answer)) return "Exo never changes Riot games or games with Vanguard.";
         if (answer.Kind == Kind.Unknown) return answer.Evidence switch
         {
@@ -207,12 +172,7 @@ internal static partial class AntiCheatCheck
             _ => "Exo couldn't check this game for anti-cheat, so it leaves it as it is.",
         };
         var uses = answer.Kind == Kind.PossiblyVac ? "Steam can't say whether this game uses Valve Anti-Cheat" : $"This game uses {answer.Name}";
-        return CategoryOf(change) switch
-        {
-            Category.SignedUpscaler => uses + ", so Exo changes nothing here unless you allow it for this game.",
-            Category.Stored => uses + ", so Exo compresses it only if you allow it for this game.",
-            _ => uses + ", so Exo puts nothing into it.",
-        };
+        return uses + ", so Exo puts nothing into it.";
     }
 
     /// <summary>
@@ -274,8 +234,6 @@ internal static partial class AntiCheatCheck
     };
 
     /// <summary><see cref="Sentence"/> from a kept label (a scan's anti-cheat).</summary>
-    internal static string? SentenceFor(GameEntry game, string? label, Change change) => Sentence(game, FromLabel(label), change);
-
     /// <summary>What Steam's own data says of a Steam game's anti-cheat.</summary>
     internal enum SteamWord
     {
@@ -307,7 +265,7 @@ internal static partial class AntiCheatCheck
     /// Anti-Cheat (Steam's own, on in every entry), a store's or a service's anti-cheat.</param>
     internal static Answer Decide(string? store, string? known, bool installFound, string? disk, string? service, SteamWord steam, string? title, bool withoutEntry = false)
     {
-        if (store == DlssSwapService.RiotVanguard) return new(Kind.Found, store, "store");
+        if (store == AntiCheatTree.RiotVanguard) return new(Kind.Found, store, "store");
         var names = new SortedSet<string>(StringComparer.Ordinal);
         string? evidence = null;
         void Add(string? name, string source)
@@ -331,7 +289,7 @@ internal static partial class AntiCheatCheck
         if (names.Count == 0 && title is not null) Add(title, "title");
         if (steam == SteamWord.CannotTell && !names.Contains(ValveAntiCheat)) Add(PossiblyVacName, "steam");
         if (withoutEntry && names.Count > 0 && store is null && service is null && steam != SteamWord.Vac &&
-            !names.Contains(ValveAntiCheat) && !names.Contains(DlssSwapService.RiotVanguard))
+            !names.Contains(ValveAntiCheat) && !names.Contains(AntiCheatTree.RiotVanguard))
             return new(Kind.None, [], WithoutAntiCheatEvidence);
         if (names.Count == 0) return Answer.Clean;
         return new(names.All(name => name == PossiblyVacName) ? Kind.PossiblyVac : Kind.Found, names.ToList(), evidence!);
@@ -344,9 +302,9 @@ internal static partial class AntiCheatCheck
 
     internal static Answer Of(GameEntry game, IReadOnlyList<(string Name, string ImagePath)> services, Func<uint, SteamWord> steam, CancellationToken ct)
     {
-        if (IsRiot(game)) return Decide(DlssSwapService.RiotVanguard, null, false, null, null, SteamWord.NotSteam, null);
-        var root = DlssSwapService.ResolveInstallRoot(game.Path);
-        return FromParts(game, root, root is null ? null : DlssSwapService.AntiCheatInFolders(game, ct), services, steam);
+        if (IsRiot(game)) return Decide(AntiCheatTree.RiotVanguard, null, false, null, null, SteamWord.NotSteam, null);
+        var root = AntiCheatTree.ResolveInstallRoot(game.Path);
+        return FromParts(game, root, root is null ? null : AntiCheatTree.AntiCheatInFolders(game, ct), services, steam);
     }
 
     /// <summary>The same answer from a walk already made (a scan's anti-cheat).</summary>
@@ -354,8 +312,8 @@ internal static partial class AntiCheatCheck
 
     internal static Answer FromScan(GameEntry game, string? walked, IReadOnlyList<(string Name, string ImagePath)> services, Func<uint, SteamWord> steam)
     {
-        if (IsRiot(game)) return Decide(DlssSwapService.RiotVanguard, null, false, null, null, SteamWord.NotSteam, null);
-        return FromParts(game, DlssSwapService.ResolveInstallRoot(game.Path), walked, services, steam);
+        if (IsRiot(game)) return Decide(AntiCheatTree.RiotVanguard, null, false, null, null, SteamWord.NotSteam, null);
+        return FromParts(game, AntiCheatTree.ResolveInstallRoot(game.Path), walked, services, steam);
     }
 
     private static Answer FromParts(GameEntry game, string? root, string? walked, IReadOnlyList<(string Name, string ImagePath)> services, Func<uint, SteamWord> steam) =>
@@ -407,7 +365,7 @@ internal static partial class AntiCheatCheck
     /// <summary>The store's own anti-cheat: Riot's Vanguard, Battle.net's Warden, Roblox's Hyperion.</summary>
     internal static string? ForStore(StoreKind store) => store switch
     {
-        StoreKind.Riot => DlssSwapService.RiotVanguard,
+        StoreKind.Riot => AntiCheatTree.RiotVanguard,
         StoreKind.BattleNet => "Warden",
         StoreKind.Roblox => "Hyperion",
         _ => null,
@@ -431,7 +389,7 @@ internal static partial class AntiCheatCheck
     /// changes the game asks <see cref="Of"/> or <see cref="Cached"/>.
     /// </summary>
     internal static string? Quick(GameEntry game) =>
-        IsRiot(game) ? DlssSwapService.RiotVanguard : ForStore(game.Store) ?? KnownGames.GetValueOrDefault(game.Id) ?? ByTitle(game);
+        IsRiot(game) ? AntiCheatTree.RiotVanguard : ForStore(game.Store) ?? KnownGames.GetValueOrDefault(game.Id) ?? ByTitle(game);
 
     /// <summary>
     /// The game, or its anti-cheat, runs now: a process whose program is in the install (the game, its launcher stub), or
@@ -440,7 +398,7 @@ internal static partial class AntiCheatCheck
     /// </summary>
     internal static bool GameOrAntiCheatRunning(GameEntry game, IReadOnlyList<string> names, Func<IEnumerable<(string Name, string? Path)>>? processes = null)
     {
-        var root = DlssSwapService.ResolveInstallRoot(game.Path);
+        var root = AntiCheatTree.ResolveInstallRoot(game.Path);
         var inside = root is null ? null : Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
         foreach (var (name, path) in (processes ?? RunningProcesses)())
         {
@@ -450,26 +408,16 @@ internal static partial class AntiCheatCheck
         return false;
     }
 
-    /// <summary>
-    /// Why Exo may not delete what the game makes again (Call of Duty's marker and shader caches) now, one sentence; null
-    /// when it may: the own-interface rule, and neither the game nor its anti-cheat running.
-    /// </summary>
-    internal static string? DeletionRefusal(GameEntry game, Answer answer, Func<IEnumerable<(string Name, string? Path)>>? processes = null)
-    {
-        if (Sentence(game, answer, Change.DeleteRegenerated) is { } refused) return refused;
-        return GameOrAntiCheatRunning(game, answer.Names, processes) ? $"Close {game.Title} first." : null;
-    }
-
     /// <summary>An anti-cheat's own program runs now (Easy Anti-Cheat's service, a game's bootstrapper), Vanguard's left out: it runs whatever the game.</summary>
     internal static bool AntiCheatProcessRunning(Func<IEnumerable<(string Name, string? Path)>>? processes = null)
     {
         if (processes is not null)
-            return processes().Any(process => ForFile(process.Name + ".exe") is { } antiCheat && antiCheat != DlssSwapService.RiotVanguard);
+            return processes().Any(process => ForFile(process.Name + ".exe") is { } antiCheat && antiCheat != AntiCheatTree.RiotVanguard);
         foreach (var row in ProcessSnapshot.Read())
         {
             if (row.Pid <= 4 || string.IsNullOrEmpty(row.Name)) continue;
             var stem = ProcessSnapshot.StripExe(row.Name);
-            if (ForFile(stem + ".exe") is { } antiCheat && antiCheat != DlssSwapService.RiotVanguard)
+            if (ForFile(stem + ".exe") is { } antiCheat && antiCheat != AntiCheatTree.RiotVanguard)
                 return true;
         }
         return false;
@@ -698,13 +646,13 @@ internal static partial class AntiCheatCheck
         ("ZenlessZoneZero.exe", HoYo, Rule.Program), ("BH3.exe", HoYo, Rule.Program),
         ("HYP.exe", HoYo, Rule.Module), ("HYPHelper.exe", HoYo, Rule.Module), ("HYPWorker.exe", HoYo, Rule.Module),
         // Riot Vanguard, and Riot's programs: a Riot game added by hand is still Riot's
-        ("vgk.sys", DlssSwapService.RiotVanguard, Rule.Module), ("vgc.exe", DlssSwapService.RiotVanguard, Rule.Module),
-        ("VALORANT.exe", DlssSwapService.RiotVanguard, Rule.Program), ("VALORANT-Win64-Shipping.exe", DlssSwapService.RiotVanguard, Rule.Program),
-        ("League of Legends.exe", DlssSwapService.RiotVanguard, Rule.Program), ("LeagueClient.exe", DlssSwapService.RiotVanguard, Rule.Program),
-        ("LeagueClientUx.exe", DlssSwapService.RiotVanguard, Rule.Program), ("LeagueClientUxRender.exe", DlssSwapService.RiotVanguard, Rule.Program),
-        ("LoR.exe", DlssSwapService.RiotVanguard, Rule.Program), ("Lion-Win64-Shipping.exe", DlssSwapService.RiotVanguard, Rule.Program),
-        ("RiotClientServices.exe", DlssSwapService.RiotVanguard, Rule.Module), ("RiotClientUx.exe", DlssSwapService.RiotVanguard, Rule.Module),
-        ("RiotClientUxRender.exe", DlssSwapService.RiotVanguard, Rule.Module),
+        ("vgk.sys", AntiCheatTree.RiotVanguard, Rule.Module), ("vgc.exe", AntiCheatTree.RiotVanguard, Rule.Module),
+        ("VALORANT.exe", AntiCheatTree.RiotVanguard, Rule.Program), ("VALORANT-Win64-Shipping.exe", AntiCheatTree.RiotVanguard, Rule.Program),
+        ("League of Legends.exe", AntiCheatTree.RiotVanguard, Rule.Program), ("LeagueClient.exe", AntiCheatTree.RiotVanguard, Rule.Program),
+        ("LeagueClientUx.exe", AntiCheatTree.RiotVanguard, Rule.Program), ("LeagueClientUxRender.exe", AntiCheatTree.RiotVanguard, Rule.Program),
+        ("LoR.exe", AntiCheatTree.RiotVanguard, Rule.Program), ("Lion-Win64-Shipping.exe", AntiCheatTree.RiotVanguard, Rule.Program),
+        ("RiotClientServices.exe", AntiCheatTree.RiotVanguard, Rule.Module), ("RiotClientUx.exe", AntiCheatTree.RiotVanguard, Rule.Module),
+        ("RiotClientUxRender.exe", AntiCheatTree.RiotVanguard, Rule.Module),
         // NetEase: its anti-cheat often installs outside the game's folder
         ("NeacClient.exe", NetEase, Rule.Module), ("NeacSafe64.sys", NetEase, Rule.Module), ("NeacSafe64_ex.sys", NetEase, Rule.Module),
         ("neacclient*", NetEase, Rule.Module), ("neacsafe*", NetEase, Rule.Module),
@@ -739,7 +687,7 @@ internal static partial class AntiCheatCheck
         ("denuvo-anti-cheat-runtime.dll", Denuvo, Rule.Module), ("denuvo-anti-cheat-update-service.exe", Denuvo, Rule.Module),
         ("Denuvo Anti-Cheat Installer.exe", Denuvo, Rule.Module), ("denuvo-anti-cheat*", Denuvo, Rule.Module),
         // Prefix markers by the start of a file's name
-        ("battleye*", Be, Rule.Module), ("vgk*", DlssSwapService.RiotVanguard, Rule.Module), ("vgc*", DlssSwapService.RiotVanguard, Rule.Module),
+        ("battleye*", Be, Rule.Module), ("vgk*", AntiCheatTree.RiotVanguard, Rule.Module), ("vgc*", AntiCheatTree.RiotVanguard, Rule.Module),
         ("gameguard*", "nProtect GameGuard", Rule.Module), ("ricochet*", Ricochet, Rule.Module), ("xigncode*", "XIGNCODE3", Rule.Module),
     ];
 
@@ -749,7 +697,7 @@ internal static partial class AntiCheatCheck
         Forza = "Forza's anti-cheat";
 
     private static readonly string[] RiotPrograms = Markers
-        .Where(m => m.AntiCheat == DlssSwapService.RiotVanguard && m.Rule == Rule.Program).Select(m => m.Pattern).ToArray();
+        .Where(m => m.AntiCheat == AntiCheatTree.RiotVanguard && m.Rule == Rule.Program).Select(m => m.Pattern).ToArray();
 
     private static bool Matches(string pattern, string name) =>
         pattern.StartsWith('*') ? name.EndsWith(pattern[1..], StringComparison.OrdinalIgnoreCase)
@@ -821,7 +769,7 @@ internal static partial class AntiCheatCheck
 
     /// <summary>
     /// Folders that never hold an anti-cheat and can be huge (packed assets, videos, caches, saves, logs, source trees):
-    /// the walk doesn't go in. Exo Shaders' own walk has no skip list; these are Exo's.
+    /// the walk doesn't go in.
     /// </summary>
     internal static readonly IReadOnlySet<string> NoMarkerFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -830,7 +778,7 @@ internal static partial class AntiCheatCheck
 
     /// <summary>
     /// What one walk of an install found: every anti-cheat, and whether it could read the tree whole. The walk itself is
-    /// <see cref="DlssSwapService.Walk"/> (it also lists the upscaler files). A link is walked where it points, once,
+    /// <see cref="AntiCheatTree.Walk"/>. A link is walked where it points, once,
     /// within the same budget (one into the install is read where it is). A folder that cannot be listed, a link whose
     /// folder is gone or can't be read, or a tree deeper than <see cref="MaxDepth"/> make it unreadable; more than
     /// <paramref name="maxEntries"/> entries or a walk longer than the budget make it out of time.
@@ -919,7 +867,7 @@ internal static partial class AntiCheatCheck
     /// <summary>Windows service names (prefixes) of anti-cheat drivers and services.</summary>
     private static readonly (string Prefix, string AntiCheat)[] ServicePrefixes =
     [
-        ("EasyAntiCheat", Eac), ("BEService", Be), ("BEDaisy", Be), ("vgk", DlssSwapService.RiotVanguard), ("vgc", DlssSwapService.RiotVanguard),
+        ("EasyAntiCheat", Eac), ("BEService", Be), ("BEDaisy", Be), ("vgk", AntiCheatTree.RiotVanguard), ("vgc", AntiCheatTree.RiotVanguard),
         ("FACEIT", "FACEIT"), ("EAAntiCheat", Javelin), ("PnkBstr", "PunkBuster"), ("xhunter", "XIGNCODE3"), ("npggsvc", "nProtect GameGuard"),
         ("ACE-", Ace), ("AntiCheatExpert", Ace), ("mhyprot", HoYo), ("HoYoKProtect", HoYo), ("atvi-randgrid", Ricochet), ("randgrid", Ricochet),
         ("EQU8", "EQU8"), ("NEAC", NetEase), ("TesSafe", "TenProtect"), ("denuvo-anti-cheat", Denuvo), ("Elytra", "Elytra"),
@@ -931,7 +879,7 @@ internal static partial class AntiCheatCheck
     /// </summary>
     private static readonly (Regex Title, string AntiCheat)[] Titles =
     [
-        (Word("valorant|league of legends|teamfight tactics|legends of runeterra|2xko"), DlssSwapService.RiotVanguard),
+        (Word("valorant|league of legends|teamfight tactics|legends of runeterra|2xko"), AntiCheatTree.RiotVanguard),
         (Word("call of duty|warzone"), Ricochet),
         (Word("battlefield"), Javelin),
         (Word("fortnite|apex legends|dead by daylight|elden ring|hunt: showdown|rust|multiversus|predecessor|lost ark|new world|fall guys"), Eac),
@@ -1142,7 +1090,7 @@ internal static partial class AntiCheatCheck
     }
 
     private static readonly AnswerCache Kept = new(
-        game => IsRiot(game) || DlssSwapService.ResolveInstallRoot(game.Path) is null ? null : DlssSwapService.AntiCheatInFolders(game, CancellationToken.None),
+        game => IsRiot(game) || AntiCheatTree.ResolveInstallRoot(game.Path) is null ? null : AntiCheatTree.AntiCheatInFolders(game, CancellationToken.None),
         (game, walked) => FromScan(game, walked));
 
     /// <summary>The kept answer (<see cref="AnswerCache"/>): walked now only when the game changed or was never walked.</summary>

@@ -133,7 +133,7 @@ internal static class AntiCheatClass
 
     internal static GameAntiCheatClass Classify(GameEntry game, AntiCheatCheck.Answer antiCheat, LocalGameMetadata? localMetadata)
     {
-        if (AntiCheatCheck.IsRiot(game) || antiCheat.Names.Contains(DlssSwapService.RiotVanguard))
+        if (AntiCheatCheck.IsRiot(game) || antiCheat.Names.Contains(AntiCheatTree.RiotVanguard))
             return GameAntiCheatClass.CompetitivePvpOnline;
 
         if (antiCheat.Kind == AntiCheatCheck.Kind.None)
@@ -246,9 +246,6 @@ internal static class AntiCheatClass
     internal static LocalGameMetadata ReadLocalMetadata(GameEntry game)
     {
         var tagIds = new List<int>();
-        var frameGenTags = FrameGenFacts.CachedTags(game.Id ?? "", game.Title ?? "");
-        if (frameGenTags.Count > 0) tagIds.AddRange(frameGenTags);
-
         var appId = AntiCheatCheck.SteamAppId(game)?.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (appId is not null)
         {
@@ -258,11 +255,6 @@ internal static class AntiCheatClass
         }
 
         var textTags = new List<string>();
-        if (!string.IsNullOrEmpty(game.Id) && GameWiki.CachedFacts(game.Id) is { } wiki)
-        {
-            if (wiki.Genres is { Count: > 0 }) textTags.AddRange(wiki.Genres);
-            if (wiki.Modes is { Count: > 0 }) textTags.AddRange(wiki.Modes);
-        }
         var steamWords = SteamAppTags.For(game);
         if (steamWords.Length > 0) textTags.AddRange(steamWords);
 
@@ -343,7 +335,7 @@ internal static class AntiCheatClass
 
     internal static string WireClass(GameEntry game, AntiCheatCheck.Answer? cachedAnswer)
     {
-        if (AntiCheatCheck.IsRiot(game) || cachedAnswer is { Names: var names } && names.Contains(DlssSwapService.RiotVanguard))
+        if (AntiCheatCheck.IsRiot(game) || cachedAnswer is { Names: var names } && names.Contains(AntiCheatTree.RiotVanguard))
             return "competitivePvpOnline";
 
         if (cachedAnswer is { Kind: AntiCheatCheck.Kind.None } clean)

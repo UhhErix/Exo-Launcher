@@ -749,7 +749,6 @@ impl AppState {
                 ok: true,
                 achievements_unlocked: Some(unlocked),
                 achievements_total: Some(total),
-                drive_heat: None,
                 message: None,
             });
         } else {
@@ -1557,12 +1556,10 @@ impl AppState {
         );
         let is_open = self.current_open_game_id().as_deref() == Some(ev.id.as_str());
         if is_open {
-            let prev_heat = self.game_extras.as_ref().and_then(|e| e.drive_heat.clone());
             self.game_extras = Some(GameExtras {
                 ok: true,
                 achievements_unlocked: Some(ev.unlocked),
                 achievements_total: Some(ev.total),
-                drive_heat: prev_heat,
                 message: None,
             });
         }

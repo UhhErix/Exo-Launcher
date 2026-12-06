@@ -1071,7 +1071,6 @@ impl AppState {
                 ok: true,
                 achievements_unlocked: Some(34),
                 achievements_total: Some(57),
-                drive_heat: None,
                 message: None,
             }),
             game_props: Some(crate::game_actions::demo_game_properties()),
