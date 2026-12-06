@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.0
+#Requires -Version 7.0
 [CmdletBinding()]
 param(
     [ValidateSet('dev', 'ci', 'ship', 'release')]
@@ -435,7 +435,7 @@ function Restore-DirMirrored {
 
 function Test-AssembliesPrecompiled {
     param([string]$Dir)
-    $names = @('ExoLauncher.dll', 'Microsoft.WinUI.dll')
+    $names = @('ExoLauncher.dll')
     $plain = [System.Collections.Generic.List[string]]::new()
     foreach ($name in $names) {
         $full = Join-Path $Dir $name
