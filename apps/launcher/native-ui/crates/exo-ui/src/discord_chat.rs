@@ -15,18 +15,19 @@ use exo_kit::{
     BG, Btn, DISABLED_ALPHA, ExoScrollBar, FG, Ground, IconBtn, MENU_PAD, MENU_ROW_GAP, MENU_ROW_H,
     MENU_ROW_PAD_X, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG,
     RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, bad,
-    fg_secondary, fg_tertiary, good, hairline, hover_fill, icon_arrow_up, icon_bell_off,
-    icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_right, icon_chevron_up,
-    icon_close, icon_copy, icon_download, icon_edit, icon_external, icon_hash, icon_more_horiz,
-    icon_paperclip, icon_phone, icon_pin, icon_plus, icon_reply, icon_search, icon_smile,
-    icon_sparkles, material, placeholder_fill, popover_transition_from, pressed_fill,
+    fg_secondary, fg_tertiary, good, hairline, hover_fill, icon_apps, icon_arrow_up, icon_bell,
+    icon_bell_off, icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_right,
+    icon_chevron_up, icon_close, icon_copy, icon_download, icon_edit, icon_external, icon_gift,
+    icon_grid, icon_hash, icon_inbox, icon_more_horiz, icon_paperclip, icon_phone, icon_pin,
+    icon_plus, icon_reply, icon_search, icon_smile, icon_sparkles, icon_thread, icon_user_filled,
+    icon_user_plus, icon_users, material, placeholder_fill, popover_transition_from, pressed_fill,
     primary_button, quiet_button, raised, scrim_fill, selected_fill, text_scale, type_body,
     type_control, type_detail, type_label, type_page_title, type_section,
 };
 use exo_kit::{
-    BtnKind, CONTROL_H, QUICK_ACTION_H, RADIUS_MENU_ROW, RADIUS_TAG, TAG_H, control_fill,
-    control_pressed, hairline_strong, icon_chat, md_quote_bar, quick_action, quick_bar,
-    quick_bar_divider, track_fill, type_count, type_row_title, window_glyph_ink,
+    BtnKind, CONTROL_H, RADIUS_TAG, TAG_H, control_fill, control_pressed, hairline_strong,
+    icon_chat, md_quote_bar, quick_bar_divider, track_fill, type_count, type_row_title,
+    window_glyph_ink,
 };
 use exo_rpc::local_time::{LocalDate, to_local_date};
 use exo_rpc::{DiscordAppComponent, DiscordAttachment, DiscordEmbed, DiscordMessage};
@@ -39,24 +40,35 @@ use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-const LINE_PAD_X: f32 = 12.0;
+const LINE_PAD_X: f32 = 16.0;
 const LINE_PAD_Y: f32 = 8.0;
-const MSG_AVATAR: f32 = 36.0;
-const MSG_GAP: f32 = 14.0;
+const MSG_AVATAR: f32 = 40.0;
+const MSG_GAP: f32 = 16.0;
 const REPLY_ROW_H: f32 = 22.0;
-const REPLY_AVATAR: f32 = 18.0;
+const REPLY_AVATAR: f32 = 20.0;
 const REPLY_LINK_H: f32 = 15.0;
 const REPLY_LINK_R: f32 = 9.0;
 const REACTION_H: f32 = 28.0;
 const QUICK_BAR_RISE: f32 = 20.0;
-pub(crate) const CHAT_PAD_L: f32 = 36.0;
-pub(crate) const CHAT_PAD_R: f32 = 32.0;
+const HOVER_BAR_H: f32 = 34.0;
+const HOVER_BAR_PAD: f32 = 2.0;
+const HOVER_CELL: f32 = 28.0;
+const HOVER_RADIUS: f32 = 8.0;
+const MENTION_BAR_W: f32 = 2.0;
+pub(crate) const CHAT_PAD_L: f32 = 16.0;
+pub(crate) const CHAT_PAD_R: f32 = 16.0;
 const CHAT_PAD_B: f32 = 24.0;
-const COMPOSER_H: f32 = 50.0;
+const COMPOSER_H: f32 = 56.0;
 const COMPOSER_PAD: f32 = 8.0;
+const COMPOSER_RADIUS: f32 = 16.0;
+const COMPOSER_GAP: f32 = 8.0;
+const HEADER_TOOL: f32 = 32.0;
+const MENU_ITEM_H: f32 = 36.0;
+const MENU_ITEM_PAD_X: f32 = 8.0;
+const HEADER_TOOL_PITCH: f32 = 40.0;
 const TYPING_H: f32 = 26.0;
 pub(crate) const PICKER_BOTTOM: f32 = CHAT_PAD_B + TYPING_H + COMPOSER_H + 14.0;
-pub(crate) const HEADER_SEARCH_W: f32 = 200.0;
+pub(crate) const HEADER_SEARCH_W: f32 = 218.0;
 const TIMELINE_FADE_TOP: f32 = 40.0;
 const EMBED_W: f32 = 520.0;
 const EMBED_PAD_TOP: f32 = 4.0;
@@ -230,8 +242,8 @@ fn menu_item_row(key: impl Into<String>, label: &'static str, icon: El) -> El {
         .label_static(label)
         .focusable(true)
         .w_full()
-        .min_h(MENU_ROW_H)
-        .px(MENU_ROW_PAD_X)
+        .min_h(MENU_ITEM_H)
+        .px(MENU_ITEM_PAD_X)
         .gap(MENU_ROW_GAP)
         .center_y()
         .radius(RADIUS_SMALL)
@@ -363,6 +375,81 @@ fn send_with_launch(s: &mut AppState, tx: &mut Tx) {
 
 fn card_surface() -> Color {
     control_fill()
+}
+
+fn mention_bar_ink() -> Color {
+    exo_kit::hex(0xcd8000, 1.0)
+}
+
+fn hover_bar(key: impl Into<String>, label: impl Into<String>) -> El {
+    row()
+        .key(key)
+        .role("toolbar")
+        .label(label)
+        .focus_group()
+        .h(HOVER_BAR_H)
+        .px(HOVER_BAR_PAD)
+        .gap(0.0)
+        .center_y()
+        .radius(10.0)
+        .continuous_corners()
+        .fill(crate::discord_look::popout())
+        .hit()
+        .cursor(Cursor::Default)
+}
+
+fn hover_action(key: impl Into<String>, label: &'static str, icon: El) -> El {
+    el().key(key)
+        .role("button")
+        .label_static(label)
+        .help(label)
+        .size(HOVER_CELL, HOVER_CELL)
+        .radius(HOVER_RADIUS)
+        .center()
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .hit()
+        .press_on_down()
+        .press_scale(PRESS_SCALE)
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_IN)
+        .dc_focus(HOVER_RADIUS)
+        .child(icon)
+}
+
+fn header_tool(key: &'static str, label: &'static str, icon: El) -> IconBtn {
+    IconBtn::quiet(key, label, icon).size_px(HEADER_TOOL)
+}
+
+fn mention_accent() -> El {
+    el().absolute(0.0, 0.0)
+        .w(MENTION_BAR_W)
+        .h_full()
+        .fill(mention_bar_ink())
+        .inert()
+        .a11y_hidden()
+}
+
+fn composer_action(key: &'static str, label: &'static str, icon: El) -> El {
+    el().key(key)
+        .role("button")
+        .label_static(label)
+        .help(label)
+        .size(HEADER_TOOL, HEADER_TOOL)
+        .radius(RADIUS_PILL)
+        .center()
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .hit()
+        .press_on_down()
+        .press_scale(PRESS_SCALE)
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .dc_focus(RADIUS_PILL)
+        .child(icon)
 }
 
 fn typing_dots() -> El {
@@ -3214,8 +3301,8 @@ fn message_row(
     let msg_content_for_edit = msg.content.clone();
     let is_pinned = msg.pinned;
 
-    let qa = |key: String, label: &str, icon: El| -> El { quick_action(key, label, icon) };
-    let mut actions = quick_bar(format!("dc-msg-actions-{}", msg.id), "Message actions");
+    let qa = |key: String, label: &'static str, icon: El| -> El { hover_action(key, label, icon) };
+    let mut actions = hover_bar(format!("dc-msg-actions-{}", msg.id), "Message actions");
     for &(em, em_name) in QUICK_EMOJIS.iter().take(3) {
         let cid_q = channel_id.to_string();
         let mid_q = msg.id.clone();
@@ -3227,8 +3314,8 @@ fn message_row(
                 .label(format!("React with {em_name}"))
                 .help(format!("React with {em_name}"))
                 .checked(already)
-                .size(QUICK_ACTION_H, QUICK_ACTION_H)
-                .radius(RADIUS_MENU_ROW)
+                .size(HOVER_CELL, HOVER_CELL)
+                .radius(HOVER_RADIUS)
                 .fill(if already {
                     track_fill()
                 } else {
@@ -3237,7 +3324,7 @@ fn message_row(
                 .hover(hover_fill())
                 .press(pressed_fill())
                 .hover_motion(MOTION_IN, MOTION_OUT)
-                .dc_focus(RADIUS_MENU_ROW)
+                .dc_focus(HOVER_RADIUS)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .hit()
@@ -3795,7 +3882,10 @@ fn message_row(
         extras.push(rrow);
     }
 
-    let row_fill = if highlighted {
+    let mentions_me = my_id.is_some_and(|id| msg.mentions.iter().any(|u| u.id == id));
+    let row_fill = if mentions_me {
+        crate::discord_look::mention_row()
+    } else if highlighted {
         selected_fill()
     } else {
         Color::TRANSPARENT
@@ -4197,7 +4287,11 @@ fn message_row(
         });
     }
 
-    let line = el().w_full().py(2.0).child(line);
+    let line = el()
+        .w_full()
+        .py(2.0)
+        .child(line)
+        .children(mentions_me.then(mention_accent));
     let unread_from = s
         .discord
         .chat
@@ -4226,13 +4320,20 @@ fn message_row(
 }
 
 fn day_divider(key: String, label: String, unread: bool) -> El {
+    let rule = || {
+        el().grow(1.0)
+            .h(1.0)
+            .fill(if unread { bad() } else { hairline_strong() })
+            .a11y_hidden()
+    };
     row()
         .key(key)
         .w_full()
         .pt(8.0)
         .pb(10.0)
-        .gap(14.0)
+        .gap(8.0)
         .center_y()
+        .child(rule())
         .child(
             text(label)
                 .font(rune::TextStyle {
@@ -4241,12 +4342,7 @@ fn day_divider(key: String, label: String, unread: bool) -> El {
                 })
                 .color(if unread { bad() } else { fg_tertiary() }),
         )
-        .child(
-            el().grow(1.0)
-                .h(1.0)
-                .fill(if unread { bad() } else { hairline_strong() })
-                .a11y_hidden(),
-        )
+        .child(rule())
 }
 
 fn name_tag(words: &'static str) -> El {
@@ -4535,11 +4631,12 @@ pub fn timeline_and_composer(
             .min_h(COMPOSER_H)
             .pl(COMPOSER_PAD)
             .pr(COMPOSER_PAD)
-            .py(COMPOSER_PAD - 1.0)
-            .gap(12.0)
+            .py(COMPOSER_PAD)
+            .gap(COMPOSER_GAP)
             .center_y()
-            .radius(COMPOSER_H * 0.5)
-            .fill(control_fill());
+            .radius(COMPOSER_RADIUS)
+            .continuous_corners()
+            .fill(crate::discord_look::field());
         composer = if s.discord.chat.drop_hover {
             composer.fill(exo_kit::segment_selected())
         } else {
@@ -4579,7 +4676,7 @@ pub fn timeline_and_composer(
                     "Upload a file or create a poll",
                     icon_plus(16.0, FG),
                 )
-                .size_px(CONTROL_H)
+                .size_px(HEADER_TOOL)
                 .expanded(s.discord.chat.plus_menu_open)
                 .build()
                 .fill(control_pressed())
@@ -4593,51 +4690,54 @@ pub fn timeline_and_composer(
                 }),
             )
             .child(middle)
+            .child(composer_action(
+                "dc-composer-gift",
+                "Send a gift",
+                icon_gift(18.0, window_glyph_ink()),
+            ))
             .child(
-                el().key("dc-composer-gif")
-                    .role("button")
-                    .label("GIF")
-                    .help("GIFs")
-                    .expanded(picker_open && s.discord.chat.picker.tab == ExpressionTab::Gif)
-                    .h(CONTROL_H)
-                    .min_w(CONTROL_H)
-                    .px(8.0)
-                    .radius(RADIUS_PILL)
-                    .center()
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .hit()
-                    .press_on_down()
-                    .press_scale(PRESS_SCALE)
-                    .hover(hover_fill())
-                    .press(pressed_fill())
-                    .hover_motion(MOTION_IN, MOTION_OUT)
-                    .dc_focus(RADIUS_PILL)
-                    .on_press(|s: &mut AppState| {
-                        s.open_expression_picker_for_composer(ExpressionTab::Gif);
-                    })
-                    .child(
-                        text("GIF")
-                            .font(rune::TextStyle {
-                                weight: 700.0,
-                                ..type_detail()
-                            })
-                            .color(window_glyph_ink()),
-                    ),
+                composer_action(
+                    "dc-composer-gif",
+                    "Open GIF picker",
+                    text("GIF")
+                        .font(rune::TextStyle {
+                            weight: 700.0,
+                            ..type_detail()
+                        })
+                        .color(window_glyph_ink()),
+                )
+                .expanded(picker_open && s.discord.chat.picker.tab == ExpressionTab::Gif)
+                .on_press(|s: &mut AppState| {
+                    s.open_expression_picker_for_composer(ExpressionTab::Gif);
+                }),
             )
             .child(
-                IconBtn::new(
-                    BtnKind::Plain,
-                    "dc-composer-emoji",
-                    "Emoji, GIFs and stickers",
-                    icon_smile(20.0, window_glyph_ink()),
+                composer_action(
+                    "dc-composer-sticker",
+                    "Open sticker picker",
+                    icon_grid(18.0, window_glyph_ink()),
                 )
-                .size_px(CONTROL_H)
-                .expanded(picker_open)
+                .expanded(picker_open && s.discord.chat.picker.tab == ExpressionTab::Sticker)
+                .on_press(|s: &mut AppState| {
+                    s.open_expression_picker_for_composer(ExpressionTab::Sticker);
+                }),
+            )
+            .child(
+                composer_action(
+                    "dc-composer-emoji",
+                    "Add emoji",
+                    icon_smile(18.0, window_glyph_ink()),
+                )
+                .expanded(picker_open && s.discord.chat.picker.tab == ExpressionTab::Emoji)
                 .on_press(|s: &mut AppState| {
                     s.open_expression_picker_for_composer(ExpressionTab::Emoji);
                 }),
-            );
+            )
+            .child(composer_action(
+                "dc-composer-apps",
+                "Apps",
+                icon_apps(18.0, window_glyph_ink()),
+            ));
         composer = composer.child(
             IconBtn::new(
                 if ready {
@@ -4649,7 +4749,7 @@ pub fn timeline_and_composer(
                 "Send message",
                 icon_arrow_up(16.0, if ready { PRIMARY_FG } else { fg_tertiary() }),
             )
-            .size_px(CONTROL_H)
+            .size_px(HEADER_TOOL)
             .on_press_tx(send_with_launch),
         );
         composer_wrap = composer_wrap.child(composer);
@@ -5676,58 +5776,118 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
         )
         .checked_icon(exo_kit::icon_search_filled(16.0, FG))
         .checked(search_open)
+        .size_px(HEADER_TOOL)
         .on_press(|s: &mut AppState| s.toggle_discord_search_drawer())
     } else {
-        material(
-            row()
-                .key("dc-hdr-search")
-                .role("button")
-                .label(search_label.to_string())
-                .checked(search_open)
-                .w(HEADER_SEARCH_W)
-                .h(CONTROL_H)
-                .pl(14.0)
-                .pr(14.0)
-                .gap(9.0)
-                .center_y()
-                .cursor(Cursor::Text)
-                .focusable(true)
-                .hit()
-                .press_on_down()
-                .hover(exo_kit::control_hover())
-                .press(control_pressed())
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .dc_focus(RADIUS_PILL)
-                .on_press(|s: &mut AppState| s.toggle_discord_search_drawer()),
-            Material::Control,
-            Ground::Void,
-        )
-        .child(icon_search(
-            16.0,
-            if search_open { FG } else { fg_tertiary() },
-        ))
-        .child(
-            text(search_label.to_string())
-                .font(rune::TextStyle {
-                    weight: 500.0,
-                    ..type_control()
-                })
-                .color(if search_open { FG } else { fg_tertiary() })
-                .grow(1.0)
-                .min_w(0.0)
-                .truncate(),
-        )
+        row()
+            .key("dc-hdr-search")
+            .role("button")
+            .label(search_label.to_string())
+            .checked(search_open)
+            .w(HEADER_SEARCH_W)
+            .h(HEADER_TOOL)
+            .pl(10.0)
+            .pr(10.0)
+            .gap(6.0)
+            .center_y()
+            .radius(RADIUS_PILL)
+            .fill(crate::discord_look::field())
+            .cursor(Cursor::Text)
+            .focusable(true)
+            .hit()
+            .press_on_down()
+            .hover(exo_kit::control_hover())
+            .press(control_pressed())
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .dc_focus(RADIUS_PILL)
+            .on_press(|s: &mut AppState| s.toggle_discord_search_drawer())
+            .child(icon_search(
+                16.0,
+                if search_open { FG } else { fg_tertiary() },
+            ))
+            .child(
+                text(search_label.to_string())
+                    .font(rune::TextStyle {
+                        weight: 400.0,
+                        ..type_control()
+                    })
+                    .color(if search_open { FG } else { fg_tertiary() })
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .truncate(),
+            )
     };
-    row()
-        .gap(exo_kit::CONTROL_GAP)
-        .center_y()
-        .child(
-            IconBtn::quiet("dc-hdr-pins", "Pinned messages", icon_pin(16.0, FG))
-                .checked_icon(exo_kit::icon_pin_filled(16.0, FG))
-                .checked(pins_open)
-                .on_press(|s: &mut AppState| s.toggle_discord_pins_drawer()),
-        )
-        .child(search)
+    let dm = s.discord.place == crate::discord_state::DiscordPlace::Messages;
+    let inbox_open = s.discord.inbox_open;
+    let members_hidden = !s.discord.show_members;
+    let mut tools = row().gap(HEADER_TOOL_PITCH - HEADER_TOOL).center_y();
+    if dm {
+        tools = tools
+            .child(
+                header_tool("dc-hdr-pins", "Pinned messages", icon_pin(16.0, FG))
+                    .checked_icon(exo_kit::icon_pin_filled(16.0, FG))
+                    .checked(pins_open)
+                    .on_press(|s: &mut AppState| s.toggle_discord_pins_drawer()),
+            )
+            .child(
+                header_tool("dc-hdr-add-dm", "Add to DM", icon_user_plus(16.0, FG))
+                    .on_press(|s: &mut AppState| s.open_create_dm_dialog()),
+            )
+            .child(
+                header_tool(
+                    "dc-hdr-hide-profile",
+                    "Hide user profile",
+                    icon_user_filled(16.0, FG),
+                )
+                .build(),
+            );
+    } else {
+        tools = tools
+            .child(header_tool("dc-hdr-threads", "Threads", icon_thread(16.0, FG)).build())
+            .child(
+                header_tool(
+                    "dc-hdr-notify",
+                    "Notification settings",
+                    icon_bell(16.0, FG),
+                )
+                .build(),
+            )
+            .child(
+                header_tool("dc-hdr-pins", "Pinned messages", icon_pin(16.0, FG))
+                    .checked_icon(exo_kit::icon_pin_filled(16.0, FG))
+                    .checked(pins_open)
+                    .on_press(|s: &mut AppState| s.toggle_discord_pins_drawer()),
+            )
+            .child(
+                header_tool(
+                    "dc-hdr-members",
+                    if members_hidden {
+                        "Show member list"
+                    } else {
+                        "Hide member list"
+                    },
+                    if members_hidden {
+                        icon_users(16.0, FG)
+                    } else {
+                        exo_kit::icon_users_filled(16.0, FG)
+                    },
+                )
+                .on_press(|s: &mut AppState| s.discord.show_members = !s.discord.show_members),
+            )
+            .child(
+                header_tool("dc-hdr-inbox", "Inbox", icon_inbox(16.0, FG))
+                    .checked_icon(exo_kit::icon_inbox_filled(16.0, FG))
+                    .checked(inbox_open)
+                    .on_press(|s: &mut AppState| {
+                        if s.discord.inbox_open {
+                            s.discord.inbox_open = false;
+                        } else {
+                            s.open_discord_inbox(crate::discord_chat_state::InboxTab::ForYou);
+                        }
+                    }),
+            );
+    }
+    row().gap(8.0).center_y().child(tools).child(search)
 }
 
 #[cfg(test)]
@@ -5904,7 +6064,7 @@ mod tests {
             .filter(|i| i.params[1] == KIND_GLYPH)
             .map(|i| (i.rect[0] + i.rect[2] * 0.5, i.rect[1] + i.rect[3] * 0.5))
             .filter(|&(x, y)| {
-                x >= row_rect[0]
+                x >= row_rect[0] + super::LINE_PAD_X + super::MSG_AVATAR + super::MSG_GAP
                     && x <= row_rect[0] + row_rect[2]
                     && y >= body_y_min
                     && y <= row_rect[1] + row_rect[3]
