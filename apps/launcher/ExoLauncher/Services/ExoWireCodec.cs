@@ -631,12 +631,6 @@ internal static class ExoWireCodec
 
     private static bool TryWriteHotEvent(ExoWirePooledWriter writer, ushort eventId, object? data)
     {
-        if (eventId == ExoWireSchema.EventAutopilotLive && (data is null || data is AutopilotLiveDto))
-        {
-            writer.WriteByte((byte)ExoWireEncoding.BinaryTyped);
-            WriteAutopilotLive(writer, data as AutopilotLiveDto);
-            return true;
-        }
         if (eventId == ExoWireSchema.EventInstallProgress && data is InstallProgressDto progress)
         {
             writer.WriteByte((byte)ExoWireEncoding.BinaryTyped);
@@ -728,49 +722,6 @@ internal static class ExoWireCodec
         if (dto.CanCancel) flags |= 1 << 0;
         if (dto.IsActive) flags |= 1 << 1;
         w.WriteByte(flags);
-    }
-
-    internal static void WriteAutopilotLive(ExoWirePooledWriter w, AutopilotLiveDto? dto)
-    {
-        if (dto is null)
-        {
-            w.WriteByte(0);
-            return;
-        }
-        w.WriteByte(1);
-        w.WriteString(dto.Game);
-        w.WriteString(dto.Title);
-        w.WriteDouble(dto.Seconds);
-        w.WriteDouble(dto.Fps);
-        w.WriteDouble(dto.Low1);
-        w.WriteDouble(dto.Low01);
-        w.WriteInt32(dto.Stutters);
-
-        ushort mask = 0;
-        if (dto.Cpu.HasValue) mask |= 1 << 0;
-        if (dto.Clock.HasValue) mask |= 1 << 1;
-        if (dto.Gpu.HasValue) mask |= 1 << 2;
-        if (dto.GpuTemp.HasValue) mask |= 1 << 3;
-        if (dto.VramGb.HasValue) mask |= 1 << 4;
-        if (dto.VramTotalGb.HasValue) mask |= 1 << 5;
-        if (dto.RamGb.HasValue) mask |= 1 << 6;
-        if (dto.RamTotalGb.HasValue) mask |= 1 << 7;
-        if (dto.StandbyGb.HasValue) mask |= 1 << 8;
-        if (dto.FreeGb.HasValue) mask |= 1 << 9;
-        if (dto.Dpc.HasValue) mask |= 1 << 10;
-        w.WriteUInt16(mask);
-
-        if (dto.Cpu.HasValue) w.WriteDouble(dto.Cpu.Value);
-        if (dto.Clock.HasValue) w.WriteDouble(dto.Clock.Value);
-        if (dto.Gpu.HasValue) w.WriteDouble(dto.Gpu.Value);
-        if (dto.GpuTemp.HasValue) w.WriteDouble(dto.GpuTemp.Value);
-        if (dto.VramGb.HasValue) w.WriteDouble(dto.VramGb.Value);
-        if (dto.VramTotalGb.HasValue) w.WriteDouble(dto.VramTotalGb.Value);
-        if (dto.RamGb.HasValue) w.WriteDouble(dto.RamGb.Value);
-        if (dto.RamTotalGb.HasValue) w.WriteDouble(dto.RamTotalGb.Value);
-        if (dto.StandbyGb.HasValue) w.WriteDouble(dto.StandbyGb.Value);
-        if (dto.FreeGb.HasValue) w.WriteDouble(dto.FreeGb.Value);
-        if (dto.Dpc.HasValue) w.WriteDouble(dto.Dpc.Value);
     }
 
     internal static void WriteGamePage(ExoWirePooledWriter w, GamePageDto g)

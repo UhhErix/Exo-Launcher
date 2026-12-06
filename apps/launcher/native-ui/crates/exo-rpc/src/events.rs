@@ -134,13 +134,6 @@ pub struct AppUpdateStateEvent {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct AutopilotReportEvent {
-    pub game: String,
-    pub title: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
 pub struct StoreChangedEvent {
     pub what: String,
 }

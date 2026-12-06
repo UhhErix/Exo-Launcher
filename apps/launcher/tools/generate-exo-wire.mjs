@@ -39,7 +39,6 @@ const HOT_METHODS = [
 ]
 
 const HOT_EVENTS = [
-  'autopilot.live',
   'install.progress',
   'library.updated',
 ]

@@ -17,7 +17,6 @@ internal static class ExoWireSchema
     internal const ushort MethodShellBootstrap = 173;
     internal const ushort MethodRpcCancel = 65535;
 
-    internal const ushort EventAutopilotLive = 0;
     internal const ushort EventInstallProgress = 47;
     internal const ushort EventLibraryUpdated = 51;
 

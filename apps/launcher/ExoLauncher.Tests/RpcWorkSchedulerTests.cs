@@ -182,8 +182,6 @@ public sealed class RpcWorkSchedulerTests
     [InlineData("devices.list", RpcLane.Devices)]
     [InlineData("hid.list", RpcLane.Devices)]
     [InlineData("system.drives", RpcLane.System)]
-    [InlineData("exoAi.state", RpcLane.System)]
-    [InlineData("autopilot.state", RpcLane.System)]
     [InlineData("apps.list", RpcLane.Apps)]
     [InlineData("startup.list", RpcLane.Apps)]
     [InlineData("runtimes.list", RpcLane.Apps)]

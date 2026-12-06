@@ -56,9 +56,7 @@ internal sealed class RpcWorkScheduler
             || method.StartsWith("mouse.diag.", StringComparison.Ordinal)
             || method is "eq" or "eq.headphones" or "steamInput.state")
             return RpcLane.Devices;
-        if (method.StartsWith("system.", StringComparison.Ordinal)
-            || method.StartsWith("autopilot.", StringComparison.Ordinal)
-            || method.StartsWith("exoAi.", StringComparison.Ordinal))
+        if (method.StartsWith("system.", StringComparison.Ordinal))
             return RpcLane.System;
         if (method.StartsWith("apps.", StringComparison.Ordinal)
             || method.StartsWith("startup.", StringComparison.Ordinal)

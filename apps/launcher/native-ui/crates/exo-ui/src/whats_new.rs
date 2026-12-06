@@ -626,44 +626,6 @@ pub fn register_events(reg: &mut EventRegistry) {
         state.sync_update_notices();
         true
     });
-
-    reg.on_raw("versions.new", |state, data| {
-        let id = data.get("id").and_then(|v| v.as_str()).unwrap_or("");
-        let name = data.get("name").and_then(|v| v.as_str()).unwrap_or("");
-        let version = data.get("version").and_then(|v| v.as_str()).unwrap_or("");
-        if id.is_empty() || name.is_empty() || version.is_empty() {
-            return false;
-        }
-        let installed = data.get("installed").and_then(|v| v.as_str());
-        let page = data
-            .get("page")
-            .and_then(|v| v.as_str())
-            .unwrap_or("drivers")
-            .to_string();
-        let body = match installed {
-            Some(cur) if !cur.is_empty() => format!("Out now. You have {cur}."),
-            _ => "Out now.".into(),
-        };
-        let notice_id = format!("versions-{id}");
-        state.push_rich_notice(RichNoticeSpec {
-            key_id: Some(notice_id.clone()),
-            title: Some(format!("{name} {version}")),
-            text: body,
-            sticky: Some(true),
-            action: Some(NoticeActionSpec {
-                label: "Open".into(),
-                danger: false,
-                busy: false,
-                confirm: None,
-                kind: NoticeActionKind::OpenPcPage {
-                    notice_key: notice_id,
-                    page,
-                },
-            }),
-            ..RichNoticeSpec::default()
-        });
-        true
-    });
 }
 
 impl AppState {
@@ -1574,25 +1536,6 @@ mod tests {
         let (w3, share3) = update_words("Applying update", Some(100.0));
         assert_eq!(w3, "Installing");
         assert!(share3.is_none());
-    }
-
-    #[test]
-    fn versions_new_event_pushes_actionable_notice() {
-        let mut s = AppState::default();
-        assert!(s.apply_host_event(HostEvent::Raw {
-            event: "versions.new".into(),
-            data: json!({
-                "id": "nvidia",
-                "name": "NVIDIA Driver",
-                "version": "572.16",
-                "installed": "566.36",
-                "page": "drivers"
-            }),
-        }));
-        let n = s.notices.back().expect("versions notice");
-        assert_eq!(n.title.as_deref(), Some("NVIDIA Driver 572.16"));
-        assert_eq!(n.text, "Out now. You have 566.36.");
-        assert!(n.action.is_some());
     }
 
     #[test]

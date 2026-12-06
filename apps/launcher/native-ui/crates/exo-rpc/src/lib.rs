@@ -81,19 +81,18 @@ pub use discord_types::{
     GoLiveSource,
 };
 pub use events::{
-    AchievementUnlockedEvent, AppUpdateStateEvent, AutopilotReportEvent, CaptureReelEvent,
-    CaptureSavedEvent, CaptureShrunkEvent, GameRunStateEvent, GpuDriverInstallEvent,
-    InstallQueueEvent, LaunchStatusEvent, MusicVolumeEvent, PausedDownloadItem, RequestId,
-    ShellBootstrap, StoreChangedEvent, StoreSaleEvent,
+    AchievementUnlockedEvent, AppUpdateStateEvent, CaptureReelEvent, CaptureSavedEvent,
+    CaptureShrunkEvent, GameRunStateEvent, GpuDriverInstallEvent, InstallQueueEvent,
+    LaunchStatusEvent, MusicVolumeEvent, PausedDownloadItem, RequestId, ShellBootstrap,
+    StoreChangedEvent, StoreSaleEvent,
 };
 pub use game_types::{
     AntiCheatLaunch, ArtworkMutationResponse, CompressProgressEvent, CompressState,
     CompressStateReply, DequeueReply, DlssFileOutcome, DlssNewerItem, DlssNewerReply,
-    DlssRunResult, DlssStatus, DlssStatusItem, DriveHeat, FrameGenMod, GameAchievementsEvent,
-    GameContent, GameGraphicsFeaturesState, GameOptimizeEvent, GameSettingsGroup,
-    GameSettingsState, GpuGame, GraphicsFeatureRow, HdrAutoHdr, HdrGame, InstallResponse,
-    KeepStatus, MovingProgress, OpenUrlReply, PropertyChoice, ShaderStatus, ShaderWarmed,
-    UninstallResponse,
+    DlssRunResult, DlssStatus, DlssStatusItem, FrameGenMod, GameAchievementsEvent, GameContent,
+    GameGraphicsFeaturesState, GameOptimizeEvent, GameSettingsGroup, GameSettingsState, GpuGame,
+    GraphicsFeatureRow, HdrAutoHdr, HdrGame, InstallResponse, KeepStatus, MovingProgress,
+    OpenUrlReply, PropertyChoice, ShaderStatus, ShaderWarmed, UninstallResponse,
 };
 pub use media_types::{
     ArtistAbout, ArtistAboutCity, ArtistAboutLink, CaptureEditReply, CaptureHotkeys, CaptureItem,
@@ -110,10 +109,7 @@ pub use media_types::{
 pub use pc_types::{
     Afmf3State, AppAutoCleared, AppCleanReply, AppConfirmReply, AppFind, AppLeftover, AppSkip,
     AppUndoReply, AppsIconsReply, AppsListReply, AppsPackagesPlanReply, AppsPackagesRemoveReply,
-    AppsPackagesReply, AutoTuneState, AutopilotDownloadsPaused, AutopilotFinding,
-    AutopilotGameMode, AutopilotLive, AutopilotMemoryIntegrity, AutopilotMouseAccel, AutopilotNow,
-    AutopilotReport, AutopilotSetReply, AutopilotStandbyPurge, AutopilotState,
-    AutopilotTimerGlobal, BackupDay, BackupNote, BackupOffer, BackupStatus, BiosStaged,
+    AppsPackagesReply, AutoTuneState, BackupDay, BackupNote, BackupOffer, BackupStatus, BiosStaged,
     BiosUpdateReply, ClientsEpic, ClientsStatus, ClientsSteam, ColorControl, CompressActReply,
     CompressAllReply, CompressList, CompressListGame, CompressSettings, CompressSettingsReply,
     DevicesImageReply, DevicesListReply, DisplayAdjust, DisplayBest, DisplayDdc, DisplayScreen,
@@ -133,9 +129,9 @@ pub use pc_types::{
     RestorePointReply, RuntimeItem, RuntimeResult, RuntimesInstallReply, RuntimesListReply,
     RuntimesProgress, ShaderEstimate, ShaderPrepareGame, ShaderRebuild, ShaderSnapGame,
     ShadersAddonStatus, ShadersEstimatesReply, ShadersPrepareGamesReply, ShadersSnapshot,
-    StartupItem, StartupListReply, StartupRemovedItem, SystemAbout, SystemTuningState, TuneMeasure,
-    TunePart, TuningItem, TuningMigration, UpdateCheckReply, UpdateProgress, WindowsApp,
-    WindowsAppLine, WindowsReleaseInfo,
+    StartupItem, StartupListReply, StartupRemovedItem, SystemAbout, TuneMeasure, TunePart,
+    TuningItem, TuningMigration, UpdateCheckReply, UpdateProgress, WindowsApp, WindowsAppLine,
+    WindowsReleaseInfo,
 };
 pub use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -1900,18 +1896,6 @@ fn parse_event(
             .map(HostEvent::AppUpdateState)
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
         "exoAccount.changed" => Ok(HostEvent::ExoAccountChanged),
-        "autopilot.report" => Ok(serde_json::from_str::<AutopilotReportEvent>(data_raw)
-            .map(HostEvent::AutopilotReport)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "autopilot.live" => {
-            if data_raw == "null" {
-                Ok(HostEvent::AutopilotLive(None))
-            } else {
-                Ok(serde_json::from_str::<AutopilotLive>(data_raw)
-                    .map(|live| HostEvent::AutopilotLive(Some(live)))
-                    .unwrap_or_else(|_| raw_fallback(name, data_raw)))
-            }
-        }
         "shaders.changed" => Ok(HostEvent::ShadersChanged),
         "shaders.event" => Ok(serde_json::from_str::<ShadersEventPayload>(data_raw)
             .map(HostEvent::ShadersEvent)
@@ -2224,7 +2208,6 @@ fn parse_event(
         "app.notify" => Ok(raw_fallback(name, data_raw)),
         "app.notifyClear" => Ok(raw_fallback(name, data_raw)),
         "keys.found" => Ok(raw_fallback(name, data_raw)),
-        "versions.new" => Ok(raw_fallback(name, data_raw)),
         _ => Ok(raw_fallback(name, data_raw)),
     }
 }
@@ -2461,14 +2444,6 @@ mod tests {
             (
                 br#"{"event":"exoAccount.changed","data":{}}"#,
                 |ev| matches!(ev, HostEvent::ExoAccountChanged),
-            ),
-            (
-                br#"{"event":"autopilot.report","data":{"game":"steam:10","title":"Halo"}}"#,
-                |ev| matches!(ev, HostEvent::AutopilotReport(r) if r.game == "steam:10" && r.title == "Halo"),
-            ),
-            (
-                br#"{"event":"autopilot.live","data":null}"#,
-                |ev| matches!(ev, HostEvent::AutopilotLive(None)),
             ),
             (
                 br#"{"event":"shaders.changed","data":{}}"#,
@@ -2856,7 +2831,6 @@ mod tests {
         ew.put_bool(true);
         ew.put_opt_u32(Some(9));
         ew.put_opt_u32(Some(25));
-        ew.put_bool(false);
         ew.put_opt_str(None);
         dispatch_wire_frame(
             exo_wire::FrameHeader {
@@ -3192,7 +3166,6 @@ mod tests {
             assert!(wire_codec::decode_library_payload(bomb).is_err());
             assert!(wire_codec::decode_game_extras(bomb).is_err());
             assert!(wire_codec::decode_shell_bootstrap(bomb).is_err());
-            assert!(wire_codec::decode_autopilot_live(bomb).is_err());
             assert!(wire_codec::decode_install_progress_frame(bomb).is_err());
         }
 
@@ -3216,7 +3189,6 @@ mod tests {
             let _ = wire_codec::decode_library_payload(&buf);
             let _ = wire_codec::decode_game_extras(&buf);
             let _ = wire_codec::decode_shell_bootstrap(&buf);
-            let _ = wire_codec::decode_autopilot_live(&buf);
             let _ = wire_codec::decode_install_progress_frame(&buf);
 
             let hdr = exo_wire::FrameHeader {

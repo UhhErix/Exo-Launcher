@@ -665,12 +665,6 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .child(row().child(back_btn))
         .child(lockup);
 
-    let drive_slowed = s
-        .game_extras
-        .as_ref()
-        .and_then(|e| e.drive_heat.as_ref())
-        .is_some_and(|h| h.slowed_seconds > 0.0);
-
     let mut panels = row()
         .key("gp-panels")
         .w_full()
@@ -679,22 +673,6 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .gap(PANEL_GAP)
         .items_stretch()
         .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT)));
-
-    if installed_actions && drive_slowed {
-        let perf = panel("gp-perf-card", Some("Drive"), ground)
-            .w(0.0)
-            .grow(1.1)
-            .min_w(340.0)
-            .child(
-                exo_kit::ListRow::new("Drive")
-                    .key("gp-drive-heat")
-                    .ground(row_ground)
-                    .error(Some("Your drive ran hot and slowed this game."))
-                    .divider(false)
-                    .build(),
-            );
-        panels = panels.child(perf);
-    }
 
     let mut lead_rows: Vec<El> = Vec::new();
     lead_rows.extend(sources_row(

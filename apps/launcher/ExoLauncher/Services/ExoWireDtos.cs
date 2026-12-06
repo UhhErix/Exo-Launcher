@@ -249,63 +249,6 @@ internal sealed class GameExtrasDto
     public string? Message { get; init; }
 }
 
-internal sealed class AutopilotLiveDto
-{
-    [JsonPropertyName("game")]
-    public string Game { get; init; } = "";
-
-    [JsonPropertyName("title")]
-    public string Title { get; init; } = "";
-
-    [JsonPropertyName("seconds")]
-    public double Seconds { get; init; }
-
-    [JsonPropertyName("fps")]
-    public double Fps { get; init; }
-
-    [JsonPropertyName("low1")]
-    public double Low1 { get; init; }
-
-    [JsonPropertyName("low01")]
-    public double Low01 { get; init; }
-
-    [JsonPropertyName("stutters")]
-    public int Stutters { get; init; }
-
-    [JsonPropertyName("cpu")]
-    public double? Cpu { get; init; }
-
-    [JsonPropertyName("gpu")]
-    public double? Gpu { get; init; }
-
-    [JsonPropertyName("gpuTemp")]
-    public double? GpuTemp { get; init; }
-
-    [JsonPropertyName("vramGb")]
-    public double? VramGb { get; init; }
-
-    [JsonPropertyName("vramTotalGb")]
-    public double? VramTotalGb { get; init; }
-
-    [JsonPropertyName("ramGb")]
-    public double? RamGb { get; init; }
-
-    [JsonPropertyName("ramTotalGb")]
-    public double? RamTotalGb { get; init; }
-
-    [JsonPropertyName("standbyGb")]
-    public double? StandbyGb { get; init; }
-
-    [JsonPropertyName("freeGb")]
-    public double? FreeGb { get; init; }
-
-    [JsonPropertyName("dpc")]
-    public double? Dpc { get; init; }
-
-    [JsonPropertyName("clock")]
-    public double? Clock { get; init; }
-}
-
 internal sealed class ShellBootstrapDto
 {
     [JsonPropertyName("ok")]

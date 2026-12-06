@@ -662,8 +662,6 @@ pub struct GameExtras {
     #[serde(default)]
     pub achievements_total: Option<u32>,
     #[serde(default)]
-    pub drive_heat: Option<crate::game_types::DriveHeat>,
-    #[serde(default)]
     pub message: Option<String>,
 }
 
@@ -1831,8 +1829,6 @@ pub enum HostEvent {
     LaunchStatus(crate::events::LaunchStatusEvent),
     AppUpdateState(crate::events::AppUpdateStateEvent),
     ExoAccountChanged,
-    AutopilotReport(crate::events::AutopilotReportEvent),
-    AutopilotLive(Option<crate::pc_types::AutopilotLive>),
     ShadersChanged,
     ShadersEvent(crate::settings_types::ShadersEventPayload),
     AccountsProgress(crate::settings_types::AccountsProgressEvent),

@@ -43,13 +43,10 @@ internal static class AccountSyncMap
         "DiscordSensitivity", "DiscordSoundVolume", "DiscordSoundboardMuted", "DiscordSoundboardVolume",
         "DiscordGoLiveFps", "DiscordGoLiveHeight", "DiscordGoLiveHevc",
         "DiscordTaskbarFlash", "DiscordUnreadBadge", "DiscordVoiceFocus", "DiscordVoiceTunes",
-        "AutoUpdateOff", "Autopilot", "ExoAi", "FastGpuForGames", "FpsCounterPosition", "FrameCap", "FrameGenEverywhere", "FrameGenKeptOff", "FrameGenRoute", "FramelessMode",
-        "FramelessPinSide", "FramelessPinTop", "HdrCursorFixGames", "HdrForGames", "HdrGameModes", "HdrGameScreens", "HdrSdrGamma",
-        "HdrSwitchedOn", "HdrSwitchedRamp", "LastPlayed", "LaunchOverrides", "LibraryFolders", "StartLucidWithExo",
-        "MouseBridge", "MouseBridgeAppAutostart", "MouseBridgeAppPath", "NvidiaColor", "NvidiaDriverBranch", "NvidiaGsync", "NvidiaLowLatency",
-        "AccountAsked", "OnboardingComplete", "PlayStationPadSeen", "PreferredGameSources", "Recent", "ReduceMotion", "RtxVideoDriver", "RtxVideoHdr",
-        "RtxVideoSuperResolution", "SdrGammaBefore", "SmoothMotion", "StartMaximized", "StartWithWindows", "StartupHandedToExo", "StartupMigrationVersion", "SteamBetaJoined",
-        "SteamInput", "SteamOverlay", "SteamOverlayPrior", "SteamShortcuts", "SteamWithoutAntiCheat", "ThroughSteam", "UpscalerAntiCheatConsent", "UpscalerAntiCheatEverywhere", "UpscalerAutoUpdateDefaulted", "GraphicsModAntiCheatConsent", "GraphicsFeaturesBestSettings", "CustomCoverImages",
+        "AutoUpdateOff", "FramelessMode", "FramelessPinSide", "FramelessPinTop", "LastPlayed", "LaunchOverrides", "LibraryFolders", "StartLucidWithExo",
+        "MouseBridge", "MouseBridgeAppAutostart", "MouseBridgeAppPath", "AccountAsked", "OnboardingComplete", "PlayStationPadSeen", "PreferredGameSources",
+        "Recent", "ReduceMotion", "StartMaximized", "StartWithWindows", "StartupHandedToExo", "StartupMigrationVersion", "SteamBetaJoined", "SteamInput",
+        "SteamOverlay", "SteamOverlayPrior", "SteamShortcuts", "SteamWithoutAntiCheat", "ThroughSteam", "CustomCoverImages",
         "WhatsNewSeen", "UiPrefsMoved",
     ];
 

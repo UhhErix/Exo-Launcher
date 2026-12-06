@@ -14,7 +14,7 @@ internal readonly record struct ProcessRow(int Pid, int Parent, string Name, int
 
 /// <summary>
 /// Every process in one NtQuerySystemInformation(SystemProcessInformation) call, the read <see cref="BackgroundTrim.ProcessTable"/>
-/// makes for names, here with the counters too (Autopilot's telemetry and PC › Task Manager). The kernel's list is read in place;
+/// makes for names, here with the counters too (PC › Task Manager). The kernel's list is read in place;
 /// nothing is opened, so a protected process (anti-cheat, a game under it) is read the way Task Manager reads it, and never touched.
 /// Ways it could be wrong, each with a test: a field read at the wrong offset (the layout is SYSTEM_PROCESS_INFORMATION for x64,
 /// phnt's ntexapi.h); a name that runs past its entry; a list whose next offset loops or points outside the buffer.

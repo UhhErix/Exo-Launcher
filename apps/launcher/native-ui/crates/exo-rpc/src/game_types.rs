@@ -2,15 +2,6 @@ use crate::types::{Game, null_as_default};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct DriveHeat {
-    pub peak: f64,
-    pub warn: Option<f64>,
-    #[serde(deserialize_with = "null_as_default")]
-    pub slowed_seconds: f64,
-}
-
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PropertyChoice {
