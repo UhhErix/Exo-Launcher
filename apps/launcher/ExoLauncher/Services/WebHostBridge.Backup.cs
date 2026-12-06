@@ -136,7 +136,6 @@ public sealed partial class WebHostBridge
         App.Services.Settings.KeepRestoredFile();
         PlaytimeService.KeepRestoredFile();
         RiotLedger.KeepRestoredFile();
-        NoteStore.Shared.KeepRestoredFile();
         WindowPlacementStore.KeepRestoredFile();
     }
 

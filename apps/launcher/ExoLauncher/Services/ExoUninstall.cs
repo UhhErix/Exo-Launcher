@@ -125,8 +125,6 @@ internal static class ExoUninstall
         {
             AppLog.Warn("Uninstall: Steam's offline mode not put back: " + ex.GetType().Name);
         }
-        // Exo offered for text files (Notes): out of Open with and Default apps again.
-        NoteTextFiles.Withdraw();
         ExoComponents.RemoveAll();
         UnrealShaderIni.RestoreAll();
         var app = AppContext.BaseDirectory.TrimEnd('\\');

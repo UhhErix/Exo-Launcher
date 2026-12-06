@@ -79,22 +79,6 @@ public sealed class RestoreKeepsOwnedFilesTests : IDisposable
     }
 
     [Fact]
-    public void ANoteSavedAfterARestoreDoesNotReplaceTheRestoredNotes()
-    {
-        var statePath = In("notes-state.json");
-        var store = new NoteStore(statePath, In("notes"));
-        var note = store.Create("first line", markdown: false, gameId: null, out _);
-        Assert.NotNull(note);
-        const string restored = "{\"folder\":null,\"notes\":{}}";
-        File.WriteAllText(statePath, restored);
-        store.KeepRestoredFile();
-
-        store.Pin(note!.Id, true, out _);
-
-        Assert.Equal(restored, File.ReadAllText(statePath));
-    }
-
-    [Fact]
     public void AWindowMoveAfterARestoreDoesNotReplaceTheRestoredPlacement()
     {
         WindowPlacementStore.Save(new WindowPlacement(10, 20, 1600, 900, false, 1));

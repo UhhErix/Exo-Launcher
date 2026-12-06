@@ -3467,7 +3467,7 @@ public sealed partial class WebHostBridge
             LocalFileHost.Url(CoverArtService.VirtualHost, ""),
             CoverArtService.CacheRoot,
             "",
-            NoteStore.Shared.PhotosFolder,
+            "",
             _services.HeadlessCapture.CaptureFolder,
             HeadlessCaptureService.ThumbsDir);
 

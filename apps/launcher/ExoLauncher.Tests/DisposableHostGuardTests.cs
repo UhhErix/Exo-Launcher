@@ -31,11 +31,6 @@ public sealed class DisposableHostGuardTests
         ("ExoLauncher/Services/WebHostBridge.Shaders.cs", "void KeepShadersPrepared()"),
         ("ExoLauncher/Services/WebHostBridge.Shaders.cs", "Task ShaderPrepareTickAsync("),
         ("ExoLauncher/Services/WebHostBridge.Shaders.cs", "Task<object> ShaderPrepareStartAsync("),
-        ("ExoLauncher/Services/WebHostBridge.ControllerSetup.cs", "void HideControllerSoundSoon()"),
-        ("ExoLauncher/Services/WebHostBridge.ControllerSetup.cs", "void ReapplyCalibrationsSoon("),
-        ("ExoLauncher/Services/WebHostBridge.ControllerSetup.cs", "void ApplyGameProfile("),
-        ("ExoLauncher/Services/WebHostBridge.ControllerSetup.cs", "Task<object> ControllerCalibrateAsync("),
-        ("ExoLauncher/Services/WebHostBridge.ControllerSetup.cs", "Task<object> ControllerSettingsAsync("),
         ("ExoLauncher/Services/WebHostBridge.Startup.cs", "Task<object> StartupChangeAsync("),
         ("ExoLauncher/Services/WebHostBridge.Startup.cs", "Task<object> StartupCleanAsync("),
         ("ExoLauncher/Services/WebHostBridge.Display.cs", "string? SetScalingOverride("),
@@ -53,12 +48,6 @@ public sealed class DisposableHostGuardTests
         ("ExoLauncher/Adapters/SteamLoginUsers.cs", "bool WriteRemove("),
         ("ExoLauncher/Adapters/SteamLoginUsers.cs", "bool WriteSwitch("),
         ("ExoLauncher/Helpers/Afmf3Preview.cs", "public void Write(int? value)"),
-        ("ExoLauncher/Services/ExoEq.cs", "string? WriteLocked(bool force)"),
-        ("ExoLauncher/Services/ExoEq.cs", "void Save(EqStore store)"),
-        ("ExoLauncher/Services/ExoEq.cs", "string? LucidOff()"),
-        ("ExoLauncher/Services/ExoEq.cs", "void Remove()"),
-        ("ExoLauncher/Services/EqualizerApo.cs", "Task<string?> InstallAsync("),
-        ("ExoLauncher/Services/LucidRetire.cs", "internal static void Once()"),
         ("ExoLauncher/Adapters/SteamOverlayConfig.cs", "void WriteFile(string path, string text)"),
         ("ExoLauncher/Adapters/SteamClientUpdate.cs", "void JoinBeta(string root)"),
         ("ExoLauncher/Adapters/SteamAdapter.cs", "public async Task<InstallResult> InstallAsync("),
@@ -67,10 +56,6 @@ public sealed class DisposableHostGuardTests
         ("ExoLauncher/Adapters/SteamLoginUsers.Offline.cs", "bool WriteOnline("),
         ("ExoLauncher/Adapters/SteamOfflineOwed.cs", "static bool ResolvedAtStart("),
         ("ExoLauncher/Adapters/SteamOfflineOwed.cs", "static bool PutBackWhenSteamClosed("),
-        ("ExoLauncher/Services/Hid/HidService.cs", "Task SendReportAsync("),
-        ("ExoLauncher/Services/Hid/HidService.cs", "Task SendFeatureReportAsync("),
-        ("ExoLauncher/Services/ControllerLab.Pad.cs", "bool Set(byte id, ReadOnlySpan<byte> payload)"),
-        ("ExoLauncher/Services/ControllerLab.Pad.cs", "bool Output(byte[] report)"),
         ("ExoLauncher/Services/AppUpdateService.cs", "void CleanupUpdateArtifacts()"),
         ("ExoLauncher/Adapters/AmazonAdapter.cs", "Task<AuthResult> AuthenticateAsync("),
         ("ExoLauncher/Services/ExoLinks.cs", "internal static void Register()"),
@@ -79,8 +64,6 @@ public sealed class DisposableHostGuardTests
         ("ExoLauncher/Services/WindowsRegistry.cs", "public void Delete(string key, string name)"),
         ("ExoLauncher/Services/WindowsRegistry.cs", "public void WriteTree(string key, RegTree tree)"),
         ("ExoLauncher/Services/WindowsRegistry.cs", "public void DeleteTree(string key)"),
-        ("ExoLauncher/Services/NoteTextFiles.cs", "internal static bool Offer(string exe)"),
-        ("ExoLauncher/Services/NoteTextFiles.cs", "internal static void Withdraw()"),
         ("ExoLauncher/Services/GpuPreference.cs", "internal void UseWindowedGames()"),
         ("ExoLauncher/Services/GpuPreference.cs", "internal bool UndoWindowedGames(bool remember = true)"),
         ("ExoLauncher/Services/GpuPreference.cs", "internal int Recheck()"),
@@ -98,7 +81,6 @@ public sealed class DisposableHostGuardTests
         ("ExoLauncher/Helpers/StartupApps.cs", "internal static IReadOnlyList<string> HandOff(RegistryKey? run,"),
         ("ExoLauncher/Helpers/StartupApps.cs", "internal static IReadOnlyList<string> GiveBack(IReadOnlySet<string> handed)"),
         ("ExoLauncher/Helpers/StartupApps.cs", "internal static IReadOnlyList<string> HandOff(IReadOnlySet<string> handed)"),
-        // The id-only writers hand off to these; the guard is in the body that does the work.
         ("ExoLauncher/Services/StartupEntries.Change.cs", "internal static string? Remove(IStartupHost host, string id)"),
         ("ExoLauncher/Services/StartupEntries.Change.cs", "internal static string? Restore(IStartupHost host, string id)"),
         ("ExoLauncher/Services/StartupEntries.Change.cs", "internal static (int Removed, string? Error) Clean(IStartupHost host)"),
@@ -116,15 +98,8 @@ public sealed class DisposableHostGuardTests
         ("ExoLauncher/Helpers/NvidiaVideo.cs", "internal static string? Write(string gdiName, int component, int value)"),
         ("ExoLauncher/Helpers/NvidiaColor.cs", "internal static string? Apply(WindowsHdr.Screen screen, Values values)"),
         ("ExoLauncher/Helpers/NvidiaColor.cs", "internal static (List<string> Done, List<string> Failed) ApplySaved(SettingsService settings)"),
-        ("ExoLauncher/Services/Notes.cs", "internal NoteInfo? Create(string text, bool markdown, string? gameId, out string? problem)"),
-        ("ExoLauncher/Services/Notes.cs", "internal string? AddPhoto(byte[] bytes, out string? problem)"),
-        ("ExoLauncher/Services/Notes.cs", "private static void WriteFile(NoteEntry entry, string text, bool fresh)"),
-        ("ExoLauncher/Services/Notes.cs", "private static void FollowFirstLine(NoteEntry entry, string text)"),
-        ("ExoLauncher/Services/Notes.cs", "internal NoteInfo? Rename(string id, string name, out string? problem)"),
-        ("ExoLauncher/Services/Notes.cs", "internal NoteInfo? SetKind(string id, bool markdown, out string? problem)"),
         ("ExoLauncher/Services/HeadlessCaptureService.cs", "internal async Task<object> SaveImageAsync(string? id, string? base64)"),
         ("ExoLauncher/Services/HeadlessCaptureService.cs", "private async Task ConfigureAsync(bool retry = false)"),
-        ("ExoLauncher/Services/MouseBridgeRetirement.cs", "private static bool WriteProfilesBack()"),
         ("ExoLauncher/Services/GameSettings.CallOfDuty.cs", "internal static bool ClearLeftoverMarker(Models.GameEntry game, Func<string, (bool Read, int? Pid)>? read = null,"),
         ("ExoLauncher/Services/GameSettings.CallOfDuty.cs", "internal static void ClearShaderCaches(IEnumerable<string> caches)"),
         ("ExoLauncher/Adapters/RiotAccounts.cs", "internal static bool Restore(string dataDir, string storeDir, string key)"),
@@ -252,14 +227,6 @@ public sealed class DisposableHostGuardTests
     }
 
     [Fact]
-    public void A_disposable_host_registers_no_file_type()
-    {
-        using var forced = HostMode.ForceForTest(true);
-        Assert.True(HostMode.IsDisposable);
-        Assert.False(NoteTextFiles.Offer("C:\\Exo\\ExoLauncher.exe"));
-    }
-
-    [Fact]
     public void A_disposable_host_sets_no_graphics_preference()
     {
         using var forced = HostMode.ForceForTest(true);
@@ -291,15 +258,10 @@ public sealed class DisposableHostGuardTests
     }
 
     [Fact]
-    public void A_disposable_host_writes_no_note_or_game_folder_file()
+    public void A_disposable_host_writes_no_game_folder_file()
     {
         using var forced = HostMode.ForceForTest(true);
         Assert.True(HostMode.IsDisposable);
-        var folder = Path.Combine(TestDataDirectory.Root, "notes-" + Guid.NewGuid().ToString("N"));
-        var store = new NoteStore(Path.Combine(TestDataDirectory.Root, "notes-state-" + Guid.NewGuid().ToString("N") + ".json"), folder);
-        Assert.Null(store.Create("A note", markdown: false, gameId: null, out var problem));
-        Assert.Equal(HostMode.Refusal, problem);
-        Assert.False(Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any());
         Assert.False(RiotAccounts.Restore("C:\\Exo\\no-riot-live", "C:\\Exo\\no-riot-store", "key"));
     }
 
