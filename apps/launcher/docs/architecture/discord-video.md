@@ -103,7 +103,10 @@ and a camera frame is small.
   `user_id`, `session_id`, `token`, `max_dave_protocol_version`, `video: true`,
   `streams: [{ type, rid: "100", quality: 100 }]`, where `type` is `"video"` on a call's connection and `"screen"` on
   Go Live's own (`MediaEngineStore.getVideoStreamParameters` for the stream context). READY answers with the streams'
-  `ssrc` and `rtx_ssrc`.
+  `ssrc` and `rtx_ssrc`. Go Live's own connection keeps DAVE 1 like a call's. Its session must exist before READY: the
+  gateway sends the external sender and the epoch that starts a lone streamer's group around READY, and a message that
+  arrives before the session exists is one it never repeats (a call repairs that at its next epoch, a stream alone never
+  does). Its frames then go out sealed, and the server takes them (a receiver report whose `seq` moves, on the video ssrc).
 - SELECT_PROTOCOL: `codecs` lists Opus (payload type 120), then H.265 (103, RTX 104) ahead of H.264 (101, RTX 102),
   each with `encode`/`decode`, as Discord's apps list them (AV1, H.265, H.264, VP8; payload types from 101 by twos).
   Exo encodes H.265 only on Go Live, where Exo Capture's card encodes HEVC, and decodes it where the page's WebCodecs
@@ -114,9 +117,14 @@ and a camera frame is small.
   codec 5, and viewers' libwebrtc leaves its SPS alone.
 - Op 12 VIDEO: who sends video on which SSRC (`user_id`, `audio_ssrc`, `video_ssrc`, `rtx_ssrc`,
   `streams`). Sent by Exo to start or stop its own video (`streams: []` to stop), each stream with READY's type,
-  `active`, `max_bitrate`, `max_framerate` and `max_resolution` (`fixed` with the size).
+  `active`, `max_bitrate`, `max_framerate` and `max_resolution` (`fixed` with the size). A stream's connection sends it at
+  READY from the capture's plan, again when the connection is up, and again when the server changes the codec;
+  `max_bitrate` is announced at 10 Mbit/s at most, as Discord's clients do, whatever the encoder's plan (1080p60 asks 12).
 - Op 15 MEDIA_SINK_WANTS: which video this client wants. Discord's client names an SSRC
   (`{ "<ssrc>": 100, pixelCounts }`); Exo asks for all of it (`{ "any": 100 }`).
+- Preview: your live stream posts a JPEG of its picture (add-on `stream.preview`, a data URL) to
+  `POST /streams/{stream_key}/preview` when it goes live and every five minutes, so Discord's clients and the call's tile
+  show what is being shared; your own tile plays the very frames the stream sends, and carries no Watch stream button.
 - Main gateway Go Live: op 18 STREAM_CREATE `{ type, guild_id, channel_id, preferred_region }`,
   op 22 STREAM_SET_PAUSED, op 19 STREAM_DELETE, op 20 STREAM_WATCH `{ stream_key }`. Discord answers
   with STREAM_CREATE (`stream_key`, `rtc_server_id`) and STREAM_SERVER_UPDATE (`endpoint`, `token`).

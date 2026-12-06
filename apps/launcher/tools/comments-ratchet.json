@@ -563,7 +563,7 @@
     "ExoLauncher/Helpers/YouTubeMusicNative.cs": 32,
     "ExoLauncher/Models/AchievementModels.cs": 9,
     "ExoLauncher/Models/GameEntry.cs": 239,
-    "ExoLauncher/NetworkDestinations.cs": 84,
+    "ExoLauncher/NetworkDestinations.cs": 89,
     "ExoLauncher/Services/Account/AccountDevices.cs": 7,
     "ExoLauncher/Services/Account/AccountExport.cs": 4,
     "ExoLauncher/Services/Account/AccountMessages.cs": 7,

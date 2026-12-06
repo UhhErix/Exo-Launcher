@@ -397,7 +397,8 @@ fn participant_tile(
             scale,
         ));
 
-    if m.stream {
+    let is_me = s.discord.home.me.as_ref().is_some_and(|me| me.id == m.id);
+    if m.stream && !is_me {
         center_col = center_col.child(
             row()
                 .key(format!("dc-watch-{}", m.id))
@@ -537,11 +538,15 @@ fn my_stream_tile(s: &AppState, members: &[DiscordVoiceMember], tile_w: f32, sca
         .fill(BG);
 
     if let Some(me_id) = s.discord.home.me.as_ref().map(|m| m.id.as_str())
-        && let Some((px, _)) = s.discord.voice_ui.stream_pixels_for(me_id)
+        && let Some(dec) = s
+            .discord
+            .voice_ui
+            .decoders
+            .get(&("self".to_string(), me_id.to_string()))
     {
         tile = tile.child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .pixels_fit(&px, SurfaceFit::Fit),
+                .pixels_fit(&dec.pixels, SurfaceFit::Fit),
         );
     } else {
         tile = tile.child(
@@ -555,26 +560,43 @@ fn my_stream_tile(s: &AppState, members: &[DiscordVoiceMember], tile_w: f32, sca
         );
     }
 
-    tile = tile.child(
-        row()
-            .pin(None, Some(10.0), Some(10.0), None)
-            .gap(6.0)
-            .child(
-                Btn::quiet("dc-mystream-hide", "Hide preview")
-                    .compact()
-                    .on_press(|s: &mut AppState| {
-                        s.discord.voice_ui.golive_preview_shown = false;
-                    }),
-            )
-            .child(
-                Btn::destructive("dc-mystream-stop", "Stop streaming")
-                    .compact()
-                    .icon(icon_close(12.0, bad()))
-                    .on_press(|s: &mut AppState| s.stop_discord_golive()),
-            ),
-    );
+    let narrow = tile_w < 300.0;
+    let mut controls = row().pin(None, Some(8.0), Some(8.0), None).gap(6.0);
+    controls = controls.child(if narrow {
+        IconBtn::plain(
+            "dc-mystream-hide",
+            "Hide preview",
+            icon_screen_share(14.0, fg_secondary()),
+        )
+        .build()
+        .size(28.0, 28.0)
+    } else {
+        Btn::quiet("dc-mystream-hide", "Hide preview")
+            .compact()
+            .on_press(|s: &mut AppState| {
+                s.discord.voice_ui.golive_preview_shown = false;
+                s.want_own_stream_frames(false);
+            })
+    });
+    controls = controls.child(if narrow {
+        IconBtn::new(
+            BtnKind::Destructive,
+            "dc-mystream-stop",
+            "Stop streaming",
+            icon_close(14.0, bad()),
+        )
+        .build()
+        .size(28.0, 28.0)
+    } else {
+        Btn::destructive("dc-mystream-stop", "Stop streaming")
+            .compact()
+            .icon(icon_close(12.0, bad()))
+            .on_press(|s: &mut AppState| s.stop_discord_golive())
+    });
+    tile = tile.child(controls);
 
     let badge_text = match stats_line {
+        Some(st) if narrow => st,
         Some(st) => format!("{title} · {st}"),
         None => title,
     };
@@ -845,6 +867,7 @@ fn golive_modal(s: &AppState) -> El {
                     .icon(icon_screen_share(16.0, PRIMARY_FG))
                     .on_press(|s: &mut AppState| {
                         s.discord.voice_ui.golive_preview_shown = true;
+                        s.want_own_stream_frames(true);
                         s.start_discord_golive();
                     })
                     .autofocus(),
@@ -2061,7 +2084,7 @@ pub fn voice_stage_view(
                 st.width,
                 st.height,
                 st.fps,
-                st.bitrate / 1000.0,
+                st.bitrate / 1_000_000.0,
                 if viewer_count == 1 {
                     "viewer"
                 } else {
