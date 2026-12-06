@@ -7,12 +7,12 @@ use crate::state::{
 };
 use exo_kit::normalize_folder_color;
 use exo_rpc::{
-    ActionResult, FolderArtReply, Game, GameExtras, GameGetReply, LibraryFolder, LibraryPayload,
+    ActionResult, FolderArtReply, Game, GameExtras, LibraryFolder, LibraryPayload,
     LibraryRefreshAllReply, METHOD_ACCOUNTS_LIST, METHOD_ACCOUNTS_SWITCH, METHOD_GAME_EXTRAS,
-    METHOD_GAME_GET, METHOD_GAME_INSTALL, METHOD_GAME_LAUNCH, METHOD_GAME_STOP,
-    METHOD_GAME_UNINSTALL, METHOD_LIBRARY_FOLDER_ART, METHOD_LIBRARY_REFRESH,
-    METHOD_LIBRARY_REFRESH_ALL, METHOD_SETTINGS_SET, METHOD_SHELL_PICK_PROGRAM, PickPathReply,
-    RiotSavedAccount, StoreAccountsReply, UninstallReply, base64,
+    METHOD_GAME_INSTALL, METHOD_GAME_LAUNCH, METHOD_GAME_UNINSTALL, METHOD_LIBRARY_FOLDER_ART,
+    METHOD_LIBRARY_REFRESH, METHOD_LIBRARY_REFRESH_ALL, METHOD_SETTINGS_SET,
+    METHOD_SHELL_PICK_PROGRAM, PickPathReply, RiotSavedAccount, StoreAccountsReply, UninstallReply,
+    base64,
 };
 use rune::{DropReorder, Image, Key, KeyEvent, Pixels, ReorderAxis, TextEdit, Tx};
 use serde_json::json;
@@ -40,13 +40,6 @@ pub enum LibraryDragPayload {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GameHold {
     Starting,
-    Closing,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HoldPress {
-    Play,
-    Stop,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -169,7 +162,6 @@ pub struct LibraryExtraState {
     pub riot_other_accounts: Vec<RiotSavedAccount>,
     pub accounts_loaded: bool,
     pub game_holds: HashMap<String, GameHoldEntry>,
-    pub optimize_held_titles: HashSet<String>,
     pub library_error: Option<String>,
     pub refresh_error: Option<String>,
     pub refresh_all_active: bool,
@@ -208,7 +200,6 @@ impl Default for LibraryExtraState {
             riot_other_accounts: Vec::new(),
             accounts_loaded: false,
             game_holds: HashMap::new(),
-            optimize_held_titles: HashSet::new(),
             library_error: None,
             refresh_error: None,
             refresh_all_active: false,
@@ -233,13 +224,10 @@ pub fn folder_tile_id(folder_id: &str) -> String {
     format!("{FOLDER_TILE_PREFIX}{folder_id}")
 }
 
-pub fn press_outcome(held: Option<GameHold>, press: HoldPress, title: &str) -> Result<(), String> {
-    match (held, press) {
-        (None, _) => Ok(()),
-        (Some(GameHold::Starting), HoldPress::Play) => Err(format!("{title} is already starting.")),
-        (Some(GameHold::Starting), HoldPress::Stop) => Err(format!("{title} is still starting.")),
-        (Some(GameHold::Closing), HoldPress::Play) => Err(format!("{title} is closing.")),
-        (Some(GameHold::Closing), HoldPress::Stop) => Err(format!("{title} is already closing.")),
+pub fn press_outcome(held: Option<GameHold>, title: &str) -> Result<(), String> {
+    match held {
+        None => Ok(()),
+        Some(GameHold::Starting) => Err(format!("{title} is already starting.")),
     }
 }
 
@@ -2031,7 +2019,7 @@ impl AppState {
             .find(|g| g.id == id)
             .map(|g| g.title.clone())
             .unwrap_or_else(|| id.to_string());
-        if let Err(say) = press_outcome(self.is_game_held(id), HoldPress::Play, &title) {
+        if let Err(say) = press_outcome(self.is_game_held(id), &title) {
             self.push_notice(say, NoticeTone::Neutral);
             return;
         }
@@ -2087,90 +2075,6 @@ impl AppState {
                 release_at: Some(release_at),
             },
         );
-    }
-
-    pub fn stop_game_held(&mut self, id: &str) {
-        let title = self
-            .games
-            .iter()
-            .find(|g| g.id == id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| id.to_string());
-        if let Err(say) = press_outcome(self.is_game_held(id), HoldPress::Stop, &title) {
-            self.push_notice(say, NoticeTone::Neutral);
-            return;
-        }
-        self.lib.game_holds.insert(
-            id.to_string(),
-            GameHoldEntry {
-                kind: GameHold::Closing,
-                release_at: None,
-            },
-        );
-        self.push_notice(format!("Closing {title}…"), NoticeTone::Neutral);
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            let gid = id.to_string();
-            let rpc_get = rpc.clone();
-            let handle_get = handle.clone();
-            rpc.call::<_, ActionResult>(METHOD_GAME_STOP, &json!({ "id": gid }), move |res| {
-                handle.update(move |s, _| {
-                    s.lib.game_holds.remove(&gid);
-                    match res {
-                        Ok(r) if r.ok => {
-                            if let Some(g) = s.games.iter_mut().find(|g| g.id == gid) {
-                                g.is_running = false;
-                                g.can_stop = false;
-                            }
-                            s.sync_any_game_running();
-                            s.bump_library_revision();
-                            if let Some(msg) = r.message.filter(|m| !m.trim().is_empty()) {
-                                s.push_notice(msg, NoticeTone::Neutral);
-                            }
-                            let gid_r = gid.clone();
-                            rpc_get.call::<_, GameGetReply>(
-                                METHOD_GAME_GET,
-                                &json!({ "id": gid_r }),
-                                move |gr| {
-                                    if let Ok(reply) = gr
-                                        && reply.ok
-                                        && let Some(fresh) = reply.game
-                                    {
-                                        handle_get.update(move |st, _| {
-                                            if let Some(slot) =
-                                                st.games.iter_mut().find(|g| g.id == fresh.id)
-                                            {
-                                                *slot = fresh;
-                                            }
-                                            st.sync_any_game_running();
-                                            st.bump_library_revision();
-                                        });
-                                    }
-                                },
-                            );
-                        }
-                        Ok(r) => {
-                            s.push_notice(
-                                r.message
-                                    .filter(|m| !m.trim().is_empty())
-                                    .unwrap_or_else(|| {
-                                        "Could not close the game. Try again.".into()
-                                    }),
-                                NoticeTone::Bad,
-                            );
-                        }
-                        Err(_) => {
-                            s.push_notice(
-                                "Exo couldn’t close the game. Try again.",
-                                NoticeTone::Bad,
-                            );
-                        }
-                    }
-                });
-            });
-            return;
-        }
-        self.lib.game_holds.remove(id);
     }
 
     #[cfg(test)]
@@ -2643,22 +2547,10 @@ mod tests {
 
     #[test]
     fn press_outcome_matches_game_hold_table() {
-        assert!(press_outcome(None, HoldPress::Play, "Hades").is_ok());
+        assert!(press_outcome(None, "Hades").is_ok());
         assert_eq!(
-            press_outcome(Some(GameHold::Starting), HoldPress::Play, "Hades").unwrap_err(),
+            press_outcome(Some(GameHold::Starting), "Hades").unwrap_err(),
             "Hades is already starting."
-        );
-        assert_eq!(
-            press_outcome(Some(GameHold::Starting), HoldPress::Stop, "Hades").unwrap_err(),
-            "Hades is still starting."
-        );
-        assert_eq!(
-            press_outcome(Some(GameHold::Closing), HoldPress::Play, "Hades").unwrap_err(),
-            "Hades is closing."
-        );
-        assert_eq!(
-            press_outcome(Some(GameHold::Closing), HoldPress::Stop, "Hades").unwrap_err(),
-            "Hades is already closing."
         );
     }
 

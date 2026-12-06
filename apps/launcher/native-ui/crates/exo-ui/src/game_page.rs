@@ -825,17 +825,9 @@ mod tests {
             "Game page should render real Liquid Glass across top bar and hero controls, got {glass_shapes}"
         );
 
-        let (perf_rect, _) = rt
-            .presented("gp-perf-card")
-            .expect("gp-perf-card presented");
-        let (props_rect, _) = rt
-            .presented("gp-props-card")
-            .expect("gp-props-card presented");
         assert!(
-            (perf_rect[1] - props_rect[1]).abs() <= 1.0,
-            "top cards not aligned: perf_y={} props_y={}",
-            perf_rect[1],
-            props_rect[1]
+            rt.presented("gp-perf-card").is_none(),
+            "the Drive card only shows when the drive slowed this game"
         );
         assert!(
             rt.presented("gp-graphics-features-card").is_none(),
@@ -845,17 +837,20 @@ mod tests {
             rt.presented("gp-fc-row").is_none(),
             "frame cap row should be removed"
         );
+        let (props_rect, _) = rt
+            .presented("gp-props-card")
+            .expect("gp-props-card presented");
 
         let (ach_rect, _) = rt
             .presented("gp-achievements")
             .expect("achievements panel presented");
         assert!(
-            (ach_rect[1] - perf_rect[1]).abs() <= 1.0 && (ach_rect[3] - perf_rect[3]).abs() <= 1.0,
-            "panels share one top and height: perf {perf_rect:?} achievements {ach_rect:?}"
+            (ach_rect[1] - props_rect[1]).abs() <= 1.0,
+            "panels share one top: props {props_rect:?} achievements {ach_rect:?}"
         );
         assert!(
-            (props_rect[3] - perf_rect[3]).abs() <= 1.0,
-            "panels share one height: perf {perf_rect:?} props {props_rect:?}"
+            (ach_rect[3] - props_rect[3]).abs() <= 1.0,
+            "panels share one height: props {props_rect:?} achievements {ach_rect:?}"
         );
         let tree = rt.accessibility_tree();
         assert!(

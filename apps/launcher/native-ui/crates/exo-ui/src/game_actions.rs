@@ -56,52 +56,6 @@ pub struct PendingChoice {
     pub danger: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LineWord {
-    pub text: String,
-    pub good: bool,
-    pub bad: bool,
-    pub working: bool,
-}
-
-impl LineWord {
-    pub fn plain(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            good: false,
-            bad: false,
-            working: false,
-        }
-    }
-
-    pub fn good(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            good: true,
-            bad: false,
-            working: false,
-        }
-    }
-
-    pub fn bad(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            good: false,
-            bad: true,
-            working: false,
-        }
-    }
-
-    pub fn working(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            good: false,
-            bad: false,
-            working: true,
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct GamePageState {
     pub generation: u64,
@@ -685,14 +639,6 @@ pub fn is_noise_status(message: &str) -> bool {
         base,
         "canceled" | "uninstalled" | "removed" | "installed" | "up to date" | "running"
     ) || ((t.starts_with("removing ") || t.starts_with("uninstalling ")) && t.ends_with('…'))
-}
-
-pub fn trim_stop(text: Option<&str>) -> String {
-    text.unwrap_or("").trim().trim_end_matches('.').to_string()
-}
-
-pub fn curly_quotes(text: &str) -> String {
-    text.replace('\'', "’")
 }
 
 pub fn sections_for(props: &GameProperties) -> Vec<(PropsSectionId, String)> {

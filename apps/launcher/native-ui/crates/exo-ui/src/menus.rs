@@ -2386,8 +2386,7 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
                 &["top-bar", "sort-cycle"],
             )
         }
-        OpenDropdown::GameDisplayMode
-        | OpenDropdown::GameLanguage
+        OpenDropdown::GameLanguage
         | OpenDropdown::GameBeta
         | OpenDropdown::GameFolder
         | OpenDropdown::GameAntiCheat => crate::game_props::dropdown_overlay(s, which),

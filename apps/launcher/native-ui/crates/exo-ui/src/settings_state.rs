@@ -367,6 +367,14 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         keywords: &["automatic updates", "auto update"],
     },
     SettingsIndexEntry {
+        id: "downloads-upscalers",
+        label: "Update DLSS, FSR and XeSS in anti-cheat games",
+        section: SettingsSection::Downloads,
+        page_label: "Library and downloads",
+        scroll_key: None,
+        keywords: &["dlss", "fsr", "xess", "upscalers", "anti-cheat"],
+    },
+    SettingsIndexEntry {
         id: "ingame-achievements",
         label: "Show achievement pop-ups",
         section: SettingsSection::InGame,
@@ -1405,18 +1413,6 @@ pub fn baseline_summary_parts(baseline: Option<&RiotBaseline>) -> Vec<String> {
             (!h.is_empty()).then(|| format!("{name} {h} h"))
         })
         .collect()
-}
-
-pub fn format_bytes_short(bytes: u64) -> String {
-    if bytes >= 1_000_000_000 {
-        format!("{:.1} GB", bytes as f64 / 1e9)
-    } else if bytes >= 1_000_000 {
-        format!("{} MB", (bytes as f64 / 1e6).round() as u64)
-    } else if bytes > 0 {
-        format!("{} KB", ((bytes as f64 / 1e3).round() as u64).max(1))
-    } else {
-        String::new()
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

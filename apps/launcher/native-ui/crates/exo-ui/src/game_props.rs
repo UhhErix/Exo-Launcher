@@ -997,25 +997,6 @@ pub fn dropdown_overlay(s: &AppState, which: OpenDropdown) -> Vec<El> {
     let game_id = s.current_open_game_id().unwrap_or_default();
 
     match which {
-        OpenDropdown::GameDisplayMode => {
-            let current = s.game_display_mode.clone();
-            select_menu_layers(SelectMenuSpec {
-                id: "dd-game-display".into(),
-                trigger_key: "gp-display-mode-select".into(),
-                selected: current,
-                options: vec![
-                    SelectOption::new("borderless", "Borderless"),
-                    SelectOption::new("fullscreen", "Fullscreen"),
-                ],
-                width: 180.0,
-                align: Align::End,
-                gamepad_focus,
-                on_select: Rc::new(|st: &mut AppState, val: &str, _: &mut Tx| {
-                    st.game_display_mode = val.to_string();
-                }),
-                on_dismiss: dismiss,
-            })
-        }
         OpenDropdown::GameLanguage => {
             let current = s
                 .game_props

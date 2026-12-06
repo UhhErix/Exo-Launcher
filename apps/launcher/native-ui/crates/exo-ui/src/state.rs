@@ -33,7 +33,7 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[cfg(windows)]
 use exo_rpc::{RequestId, RpcClient};
@@ -43,13 +43,6 @@ pub enum RemoteImageStatus {
     Loaded(Image),
     Loading,
     Failed,
-}
-
-#[derive(Clone, Debug)]
-pub enum LogoArt {
-    Ready(Image),
-    Pending,
-    Missing,
 }
 
 #[cfg(test)]
@@ -602,7 +595,6 @@ pub enum OpenDropdown {
     TextSize,
     MusicService,
     LibrarySort,
-    GameDisplayMode,
     GameLanguage,
     GameBeta,
     GameFolder,
@@ -665,11 +657,6 @@ pub enum NoticeTone {
     Neutral,
     Good,
     Bad,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoticeAction {
-    DownloadNewerUpscalers,
 }
 
 #[derive(Clone, Debug)]
@@ -947,8 +934,6 @@ pub struct AppState {
     pub game_display_mode: String,
     pub deck_scroll: Rc<Cell<ScrollPos>>,
     pub deck_scroll_x: f32,
-    pub store_shelf_scrolls: [Rc<Cell<ScrollPos>>; 4],
-    pub store_shelf_x: [f32; 4],
     pub filters: Vec<LibraryChip>,
     pub library_filter_open: bool,
     pub lib: crate::library_state::LibraryExtraState,
@@ -1070,8 +1055,6 @@ impl AppState {
             game_display_mode: "borderless".into(),
             deck_scroll: Rc::new(Cell::new(ScrollPos::default())),
             deck_scroll_x: 0.0,
-            store_shelf_scrolls: std::array::from_fn(|_| Rc::new(Cell::new(ScrollPos::default()))),
-            store_shelf_x: [0.0; 4],
             filters: Vec::new(),
             library_filter_open: false,
             lib: crate::library_state::LibraryExtraState::default(),
@@ -1207,8 +1190,6 @@ impl AppState {
             game_display_mode: "borderless".into(),
             deck_scroll: Rc::new(Cell::new(ScrollPos::default())),
             deck_scroll_x: 0.0,
-            store_shelf_scrolls: std::array::from_fn(|_| Rc::new(Cell::new(ScrollPos::default()))),
-            store_shelf_x: [0.0; 4],
             filters: Vec::new(),
             library_filter_open: false,
             lib: crate::library_state::LibraryExtraState::default(),
@@ -3925,6 +3906,13 @@ impl AppState {
             self.close_all_games();
             return true;
         }
+        if !self.notices.is_empty() {
+            return self.dismiss_newest_notice();
+        }
+        if self.notice.is_some() {
+            self.notice = None;
+            self.notice_last_synced = None;
+        }
         false
     }
 
@@ -4016,27 +4004,11 @@ impl AppState {
     }
 
     pub fn push_notice(&mut self, text: impl Into<String>, tone: NoticeTone) -> u64 {
-        self.push_notice_inner(text.into(), tone, None, None)
+        self.push_notice_inner(text.into(), tone)
     }
 
-    pub fn push_notice_with_action(
-        &mut self,
-        text: impl Into<String>,
-        tone: NoticeTone,
-        action_label: impl Into<String>,
-        action: NoticeAction,
-    ) -> u64 {
-        self.push_notice_inner(text.into(), tone, Some(action_label.into()), Some(action))
-    }
-
-    fn push_notice_inner(
-        &mut self,
-        text: String,
-        tone: NoticeTone,
-        action_label: Option<String>,
-        action: Option<NoticeAction>,
-    ) -> u64 {
-        if (tone != NoticeTone::Bad && action.is_none()) || self.notice_is_repeat(text.clone()) {
+    fn push_notice_inner(&mut self, text: String, tone: NoticeTone) -> u64 {
+        if tone != NoticeTone::Bad || self.notice_is_repeat(text.clone()) {
             self.notice = Some(text.clone());
             self.notice_last_synced = Some(text);
             return 0;
@@ -4054,20 +4026,7 @@ impl AppState {
             lasting: false,
             count: 0,
             progress: None,
-            action: match (action_label, action) {
-                (Some(label), Some(NoticeAction::DownloadNewerUpscalers)) => {
-                    Some(NoticeActionSpec {
-                        label,
-                        danger: false,
-                        busy: false,
-                        confirm: None,
-                        kind: crate::notice::NoticeActionKind::DownloadNewerUpscalers {
-                            notice_id: id,
-                        },
-                    })
-                }
-                _ => None,
-            },
+            action: None,
             on_open: None,
             avatar_url: None,
             avatar_initial: None,
@@ -5714,7 +5673,7 @@ mod library_sort_and_confirm_tests {
         s.clock_secs = 1.0;
         s.whats_new.auto_shown = true;
         s.lib.last_rescan_secs = 10_000.0;
-        s.switch_room(Room::Music);
+        s.switch_room(Room::Discord);
         assert!(s.room_left_at.contains_key(&CacheRoom::Library));
 
         let mut rt = rune::Runtime::new(
@@ -6041,6 +6000,7 @@ mod library_sort_and_confirm_tests {
     #[test]
     fn m2_m4_web_host_input_zero_commits_and_controller_jitter_coalesced() {
         let mut s = AppState::with_demo_games();
+        s.web_host.active = Some(crate::web_host::WebSurfaceKind::SpotifyPlayer);
         let mut rt = rune::Runtime::new(
             s,
             crate::shell::view,

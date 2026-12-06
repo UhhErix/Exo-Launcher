@@ -39,7 +39,6 @@ mod menus;
 mod music;
 mod music_pages;
 mod music_sound;
-mod native_media;
 mod notice;
 mod palette;
 mod report;
@@ -4172,7 +4171,7 @@ mod tests {
     }
 
     #[test]
-    fn dropdowns_replace_all_five_fake_selects_with_pointer_and_keyboard() {
+    fn dropdowns_replace_fake_selects_with_pointer_and_keyboard() {
         let mut rt = Runtime::new(
             AppState::default(),
             shell::view,
@@ -4294,22 +4293,6 @@ mod tests {
         for _ in 0..30 {
             rt.frame(1.0 / 60.0);
         }
-        let (dx, dy) = rt
-            .find("gp-display-mode-select")
-            .expect("gp-display-mode-select");
-        rt.pointer_down(dx, dy);
-        rt.pointer_up(dx, dy);
-        for _ in 0..10 {
-            rt.frame(1.0 / 60.0);
-        }
-        let (fx, fy) = rt
-            .find("dd-game-display-opt-fullscreen")
-            .expect("dd-game-display-opt-fullscreen");
-        rt.pointer_down(fx, fy);
-        rt.pointer_up(fx, fy);
-        rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.game_display_mode, "fullscreen");
-
         let (lx, ly) = rt.find("gp-language-select").expect("gp-language-select");
         rt.pointer_down(lx, ly);
         rt.pointer_up(lx, ly);

@@ -308,8 +308,9 @@ fn in_game_groups(s: &AppState) -> Vec<Group> {
                 } else {
                     "Copy OBS overlay URL"
                 })
-                .on_press_tx(|_: &mut AppState, tx| {
+                .on_press_tx(|s: &mut AppState, tx| {
                     tx.copy(OBS_OVERLAY_URL);
+                    s.wp4.obs_copied_until = Some(s.wp4_now_secs() + 2.0);
                 }),
         ),
     ];
@@ -1440,21 +1441,6 @@ mod tests {
                     since: "2026-11-23".into(),
                 })
             ));
-            assert!(events.dispatch(
-                s,
-                exo_rpc::HostEvent::GiftsChanged(exo_rpc::StoreGiftsReply {
-                    ok: true,
-                    steam_signed_in: true,
-                    ..Default::default()
-                })
-            ));
-            assert!(events.dispatch(
-                s,
-                exo_rpc::HostEvent::ShadersEvent(exo_rpc::ShadersEventPayload {
-                    name: "state".into(),
-                    data: serde_json::json!({ "recorder": { "auto": true } }),
-                })
-            ));
         });
         assert_eq!(
             rt.state.wp4.backup_note.as_deref(),
@@ -1550,7 +1536,6 @@ mod tests {
         rt.update(|s, _| {
             s.close_dropdown();
             s.pc.settings_section = SettingsSection::InGame;
-            s.settings.fps_counter = true;
         });
         rt.frame(1.4);
         let (sx, sy) = rt
@@ -1559,7 +1544,7 @@ mod tests {
         rt.pointer_move(sx, sy);
         rt.frame(1.5);
         assert_eq!(rt.cursor(), rune::Cursor::Pointer);
-        assert!(rt.presented("set-fps-position").is_some());
+        assert!(rt.presented("set-ach-banners").is_some());
 
         let (bx, by) = rt.find("nav-library").expect("nav-library");
         rt.pointer_move(bx, by);
@@ -1642,7 +1627,6 @@ mod tests {
                     "Riot hours",
                     "Get another store",
                     "Show tools and soundtracks",
-                    "Improve shader pre-compiling",
                     "Install folder",
                     "Download hours",
                     "Update games automatically",
@@ -1656,9 +1640,6 @@ mod tests {
                     "Pop-up sound",
                     "Test pop-up",
                     "OBS overlay URL",
-                    "Show FPS counter",
-                    "Position",
-                    "Also show",
                     "Instant replay",
                     "Replay length",
                     "Record voice chat",
@@ -1759,6 +1740,7 @@ mod tests {
     #[test]
     fn closing_settings_clears_search_and_disabled_buttons_ignore_clicks() {
         let mut s = app_settings(SettingsSection::About);
+        s.settings.app_version = Some("v4.0.0+16da8f0b".into());
         s.wp4.caches_busy = true;
         s.wp4.privacy_viewing = true;
         s.wp4.privacy_payloads = Some(vec![
@@ -1853,7 +1835,6 @@ mod tests {
     #[test]
     fn music_service_updates_settings_immediately_and_yt_notifications_toggles_allow_block() {
         let mut s = AppState::with_demo_games();
-        assert_eq!(s.settings.fps_counter_position.as_deref(), Some("right"));
         s.wp4.web_prefs = Some(exo_rpc::WebClientOptions {
             music_service: Some("spotify".into()),
             notifications: "ask".into(),
