@@ -3163,7 +3163,7 @@ mod tests {
         let mut rt = Runtime::new(
             AppState::default(),
             shell::view,
-            (1280.0, 800.0),
+            (2560.0, 1440.0),
             Env::new(true, 1.0),
         );
         rt.update(|s, _| s.switch_room(Room::Discord));
@@ -3205,7 +3205,7 @@ mod tests {
         rt.pointer_up(vx, vy);
         rt.frame(4.0 / 60.0);
         assert_eq!(rt.state.discord.voice.state, "connected");
-        assert!(rt.find("dc-call-dock").is_some());
+        assert!(rt.find("dc-voice-panel").is_some());
 
         let (tx, ty) = rt.find("dc-me-trigger").expect("MePanel status trigger");
         rt.pointer_down(tx, ty);
@@ -3335,7 +3335,7 @@ mod tests {
             "Discord voice: {glass_draws} Liquid Glass draws, bound 7"
         );
 
-        let (gx, gy) = rt.find("dc-dock-share").expect("Share screen button");
+        let (gx, gy) = rt.find("dc-voice-share").expect("Share screen button");
         rt.pointer_down(gx, gy);
         rt.pointer_up(gx, gy);
         rt.frame(1.0 / 60.0);
@@ -3348,7 +3348,7 @@ mod tests {
         assert_eq!(rt.state.discord.voice_ui.golive_state, "live");
         assert!(rt.find("dc-golive-banner").is_some());
 
-        let (sx, sy) = rt.find("dc-dock-sb").expect("Soundboard button");
+        let (sx, sy) = rt.find("dc-voice-sb").expect("Soundboard button");
         rt.pointer_down(sx, sy);
         rt.pointer_up(sx, sy);
         rt.frame(3.0 / 60.0);
@@ -3359,7 +3359,7 @@ mod tests {
 
         rt.update(|s, _| s.open_voice_panel(discord_voice_state::VoicePanel::None));
         rt.frame(3.5 / 60.0);
-        let (ax, ay) = rt.find("dc-dock-status").expect("Audio mixer button");
+        let (ax, ay) = rt.find("dc-voice-head-diag").expect("Audio mixer button");
         rt.pointer_down(ax, ay);
         rt.pointer_up(ax, ay);
         rt.frame(4.0 / 60.0);

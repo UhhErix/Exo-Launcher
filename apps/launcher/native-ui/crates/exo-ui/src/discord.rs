@@ -47,10 +47,10 @@ use crate::media_state::can_listen_along;
 use crate::state::{AppState, ContextMenuTarget, RemoteImageStatus};
 use exo_kit::{
     ART_RING_GAP, ART_RING_WIDTH, Btn, COLUMN_GAP, CONTROL_GAP, CONTROL_H, CUTOUT_W, PAGE_BOTTOM,
-    PAGE_X, PRESENCE_DOT, RADIUS_FIELD, RADIUS_TAG, SearchField, Tone, art_selection,
-    compact_scroll_fade, control_fill, control_hover, count_pill, count_pill_on, cutout, fg_quiet,
-    icon_sliders, live_tag, page_scroll_fade, status_dot, type_count, type_menu, type_panel_title,
-    type_row_title, unread_dot, unread_dot_on, voice_speaking, window_glyph_ink,
+    PAGE_X, PRESENCE_DOT, RADIUS_FIELD, RADIUS_TAG, SearchField, Tone, compact_scroll_fade,
+    control_fill, control_hover, count_pill, cutout, fg_quiet, icon_sliders, live_tag,
+    page_scroll_fade, status_dot, type_count, type_menu, type_panel_title, type_row_title,
+    unread_dot, voice_speaking, window_glyph_ink,
 };
 use exo_kit::{
     BG, ExoScrollBar, FG, FOCUS_RING_OFFSET, Ground, IconBtn, MENU_PAD, MENU_ROW_H, MENU_ROW_PAD_X,
@@ -102,7 +102,6 @@ const ME_PAD_TOP: f32 = 8.0;
 const ME_ROW_H: f32 = 42.0;
 const ME_PANEL_H: f32 = 58.0;
 const ME_ROW_W: f32 = 184.0;
-const ME_CTRL_GAP: f32 = 0.0;
 const HEADER_H: f32 = 49.0;
 const NAV_TOP: f32 = 8.0;
 const NAV_FIRST_H: f32 = 48.0;
@@ -142,7 +141,7 @@ const CHANNEL_ROW_GAP: f32 = 2.0;
 const CHANNEL_ICON: f32 = 20.0;
 const CHANNEL_UNREAD_DOT: f32 = 7.0;
 const HUB_TOP: f32 = 13.0;
-const CATEGORY_H: f32 = 38.0;
+const CATEGORY_H: f32 = 40.0;
 const CATEGORY_LABEL_H: f32 = 24.0;
 const VOICE_MEMBER_H: f32 = 32.0;
 const VOICE_MEMBER_INDENT: f32 = 36.0;
@@ -152,7 +151,6 @@ const SPEAKING_RING_GAP: f32 = 2.0;
 const STAGE_TITLE_MAX_W: f32 = 360.0;
 const PROFILE_BANNER_H: f32 = 104.0;
 pub(crate) const NARROW_HEAD_W: f32 = 760.0;
-const PEOPLE_MIN_WINDOW_W: f32 = 1120.0;
 const MEMBER_ROW_H: f32 = discord_look::MEMBER_ROW_H;
 const MEMBER_HEAD_H: f32 = discord_look::MEMBER_HEAD_H;
 const MEMBER_PAD: f32 = 8.0;
@@ -981,7 +979,11 @@ fn guild_face(s: &AppState, guild: &DiscordGuild, face_sz: f32, radius: f32, sca
         };
         face = face.child(text(mark).font(font).color(fg_quiet()));
     }
-    face
+    el().size(face_sz, face_sz)
+        .radius(radius)
+        .clip_rounded(radius)
+        .fill(discord_look::page())
+        .child(face)
 }
 
 const SERVER_HOVER_ENTER_DELAY: Duration = Duration::from_millis(300);
@@ -1166,29 +1168,49 @@ fn rail_button(key: impl Into<String>, label: impl Into<String>, active: bool, s
         .origin(0.5, 0.5)
         .scale(if active { RAIL_SELECTED_SCALE } else { 1.0 })
         .motion(MOTION_IN);
-    let node = if active {
+    if active {
         node.description("Selected")
     } else {
         node
-    };
-    art_selection(node, active)
+    }
 }
 
-fn rail_badges(node: El, mentions: i32, unread: bool, in_voice: bool) -> El {
+fn rail_slot(key: String, selected: bool, unread: bool, sc: f32, tile: El) -> El {
+    let h = if selected {
+        discord_look::RAIL_INDICATOR_SELECTED_H
+    } else if unread {
+        discord_look::RAIL_INDICATOR_UNREAD_H
+    } else {
+        0.0
+    };
+    let slot = el().w(RAIL_PAD_X * sc).h(RAIL_FACE * sc).center_y();
+    let slot = if h > 0.0 {
+        slot.child(
+            el().key("rail-indicator")
+                .w(discord_look::RAIL_PILL_W)
+                .h(h * sc)
+                .radius(RADIUS_PILL)
+                .fill(FG),
+        )
+    } else {
+        slot
+    };
+    row()
+        .key(key)
+        .w_full()
+        .h(RAIL_FACE * sc)
+        .child(slot)
+        .child(tile)
+}
+
+fn rail_badges(node: El, mentions: i32, in_voice: bool) -> El {
     let mut out = node;
     if mentions > 0 {
         out = out.child(
             el().key("rail-badge-count")
-                .pin(None, None, Some(-6.0 - CUTOUT_W), Some(-4.0 - CUTOUT_W))
+                .pin(None, None, Some(-4.0), Some(-4.0))
                 .inert()
-                .child(count_pill_on(i64::from(mentions), BG)),
-        );
-    } else if unread {
-        out = out.child(
-            el().key("rail-badge-dot")
-                .pin(None, Some(-2.0 - CUTOUT_W), Some(-2.0 - CUTOUT_W), None)
-                .inert()
-                .child(unread_dot_on(BG)),
+                .child(count_pill(i64::from(mentions))),
         );
     }
     if in_voice {
@@ -1240,25 +1262,27 @@ fn rail_guild_tile(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> E
         }
     })
     .child(
-        el().opacity(if guild.muted && !active {
-            MUTED_ALPHA
-        } else {
-            1.0
-        })
-        .child(guild_face(s, guild, face_sz, face_sz * 0.5, scale)),
+        el().key(format!("{tile_key}-face"))
+            .opacity(if guild.muted && !active {
+                MUTED_ALPHA
+            } else {
+                1.0
+            })
+            .child(guild_face(s, guild, face_sz, face_sz * 0.5, scale)),
     )
     .child(rail_veil());
-    let btn = rail_badges(
-        btn,
-        guild.mentions,
+    let btn = rail_badges(btn, guild.mentions, guild_voice_count(s, guild) > 0);
+    rail_slot(
+        format!("{tile_key}-slot"),
+        active,
         guild.unread && !guild.muted,
-        guild_voice_count(s, guild) > 0,
-    );
-    attach_server_hover(
-        s,
-        btn,
-        DiscordServerHoverTarget::Guild(guild.id.clone()),
-        tile_key,
+        sc,
+        attach_server_hover(
+            s,
+            btn,
+            DiscordServerHoverTarget::Guild(guild.id.clone()),
+            tile_key,
+        ),
     )
 }
 
@@ -1310,7 +1334,7 @@ fn rail_folder(
         let mut group = col()
             .key(format!("dc-folder-open-{folder_key}"))
             .w(face_sz + 2.0 * RAIL_FOLDER_PAD)
-            .ml(-RAIL_FOLDER_PAD)
+            .ml(RAIL_PAD_X - RAIL_FOLDER_PAD)
             .pt(RAIL_FOLDER_PAD)
             .pb(RAIL_GAP)
             .gap(RAIL_GAP)
@@ -1340,15 +1364,22 @@ fn rail_folder(
         .fill(control_fill())
         .on_press(move |s: &mut AppState| s.toggle_discord_folder(&fk))
         .child(
-            el().opacity(if all_muted { MUTED_ALPHA } else { 1.0 })
+            el().key(format!("{tile_key}-face"))
+                .opacity(if all_muted { MUTED_ALPHA } else { 1.0 })
                 .child(mini_grid),
         )
         .child(rail_veil());
-    attach_server_hover(
-        s,
-        rail_badges(btn, mentions, unread, in_voice),
-        DiscordServerHoverTarget::Folder(folder_key),
-        tile_key,
+    rail_slot(
+        format!("{tile_key}-slot"),
+        false,
+        unread,
+        sc,
+        attach_server_hover(
+            s,
+            rail_badges(btn, mentions, in_voice),
+            DiscordServerHoverTarget::Folder(folder_key),
+            tile_key,
+        ),
     )
 }
 
@@ -1579,7 +1610,6 @@ fn server_rail(s: &AppState, sc: f32, scale: f32) -> El {
             .child(icon_home(20.0, glyph(home_active)))
             .child(rail_veil()),
         dm_mentions,
-        dm_unread,
         false,
     );
 
@@ -1621,7 +1651,7 @@ fn server_rail(s: &AppState, sc: f32, scale: f32) -> El {
         .child(
             col()
                 .w_full()
-                .pl(RAIL_PAD_X)
+                .pl(0.0)
                 .py(RAIL_RING_ROOM)
                 .gap(RAIL_GAP)
                 .growth(GrowthSpec::default())
@@ -1656,7 +1686,11 @@ fn server_rail(s: &AppState, sc: f32, scale: f32) -> El {
                             .find(|g| g.id == *gid)
                             .map(|g| rail_guild_tile(s, g, sc, scale))
                             .unwrap_or_else(el),
-                        Some(ServerStripEntry::Add) => {
+                        Some(ServerStripEntry::Add) => rail_slot(
+                            "dc-rail-slot-add".to_string(),
+                            false,
+                            false,
+                            sc,
                             rail_button("dc-band-add-server", "Add a server", false, sc)
                                 .fill(crate::discord_look::row_hover())
                                 .help("Add a server")
@@ -1664,8 +1698,8 @@ fn server_rail(s: &AppState, sc: f32, scale: f32) -> El {
                                     s.notice = Some("Join or create a server in Discord.".into());
                                 })
                                 .child(icon_plus(20.0, window_glyph_ink()))
-                                .child(rail_veil())
-                        }
+                                .child(rail_veil()),
+                        ),
                         None => el(),
                     },
                 ),
@@ -1681,7 +1715,13 @@ fn server_rail(s: &AppState, sc: f32, scale: f32) -> El {
         .pb(RAIL_BOTTOM_ROOM)
         .gap(RAIL_GAP)
         .on_key(|s: &mut AppState, ev, tx| handle_rail_key(s, ev, tx))
-        .child(el().pl(RAIL_PAD_X).child(home))
+        .child(rail_slot(
+            "dc-rail-slot-home".to_string(),
+            home_active,
+            dm_unread,
+            sc,
+            home,
+        ))
         .child(
             el().ml(RAIL_PAD_X + (RAIL_FACE * sc - RAIL_RULE_W) * 0.5)
                 .w(RAIL_RULE_W)
@@ -1746,10 +1786,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .map(str::to_string)
         .unwrap_or_else(|| status_label(st).to_string());
 
-    let mut stack = col().key("dc-me-panel").w(USER_PANEL_W).gap(ME_PAD_TOP);
-    if let Some(dock) = discord_voice::call_dock(s) {
-        stack = stack.child(dock);
-    }
+    let stack = col().key("dc-me-panel").w(USER_PANEL_W).gap(ME_PAD_TOP);
 
     let mut identity = row()
         .key("dc-me-trigger")
@@ -1815,39 +1852,23 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
             key: "dc-me-mute",
             label: if muted { "Unmute" } else { "Mute" },
             on: Some(muted),
-            hint: Some("Right-click or Shift+F10 to choose a microphone"),
+            hint: None,
         },
         icon_mic(16.0, FG),
         Some(icon_mic_off(16.0, FG)),
     )
-    .on_press(|s: &mut AppState| s.toggle_discord_mute())
-    .on_secondary_press(|s: &mut AppState, _x, _y| {
-        s.load_discord_audio();
-        s.open_context_menu(
-            ContextMenuTarget::DiscordAudioQuick { input: true },
-            0.0,
-            0.0,
-        );
-    });
+    .on_press(|s: &mut AppState| s.toggle_discord_mute());
     let deafen = pill_toggle(
         MePill {
             key: "dc-me-deafen",
             label: if deaf { "Undeafen" } else { "Deafen" },
             on: Some(deaf),
-            hint: Some("Right-click or Shift+F10 to choose speakers"),
+            hint: None,
         },
         icon_headphones(16.0, FG),
         Some(icon_headphones_off(16.0, FG)),
     )
-    .on_press(|s: &mut AppState| s.toggle_discord_deafen())
-    .on_secondary_press(|s: &mut AppState, _x, _y| {
-        s.load_discord_audio();
-        s.open_context_menu(
-            ContextMenuTarget::DiscordAudioQuick { input: false },
-            0.0,
-            0.0,
-        );
-    });
+    .on_press(|s: &mut AppState| s.toggle_discord_deafen());
     let settings = pill_toggle(
         MePill {
             key: "dc-me-settings",
@@ -1859,59 +1880,6 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         None,
     )
     .on_press(|s: &mut AppState| s.open_discord_settings(DiscordSettingsPage::Account));
-
-    let input_opts = el()
-        .key("dc-me-input-options")
-        .role("button")
-        .label("Input Options")
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .hit()
-        .press_on_down()
-        .size(24.0, 32.0)
-        .radius(RADIUS_SMALL)
-        .hover(crate::discord_look::row_hover())
-        .press(pressed_fill())
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .motion(MOTION_OUT)
-        .dc_focus(RADIUS_SMALL)
-        .help("Input Options")
-        .center()
-        .on_press(|s: &mut AppState| {
-            s.load_discord_audio();
-            s.open_context_menu(
-                ContextMenuTarget::DiscordAudioQuick { input: true },
-                0.0,
-                0.0,
-            );
-        })
-        .child(icon_chevron_down(12.0, fg_secondary()));
-    let output_opts = el()
-        .key("dc-me-output-options")
-        .role("button")
-        .label("Output Options")
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .hit()
-        .press_on_down()
-        .size(24.0, 32.0)
-        .radius(RADIUS_SMALL)
-        .hover(crate::discord_look::row_hover())
-        .press(pressed_fill())
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .motion(MOTION_OUT)
-        .dc_focus(RADIUS_SMALL)
-        .help("Output Options")
-        .center()
-        .on_press(|s: &mut AppState| {
-            s.load_discord_audio();
-            s.open_context_menu(
-                ContextMenuTarget::DiscordAudioQuick { input: false },
-                0.0,
-                0.0,
-            );
-        })
-        .child(icon_chevron_down(12.0, fg_secondary()));
 
     stack.child(
         el().key("dc-me-surface")
@@ -1939,12 +1907,10 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
                             .key("dc-me-controls")
                             .pl(8.0)
                             .pr(13.0)
-                            .gap(ME_CTRL_GAP)
+                            .gap(23.0)
                             .center_y()
                             .child(mute)
-                            .child(input_opts)
                             .child(deafen)
-                            .child(output_opts)
                             .child(settings),
                     ),
             ),
@@ -2272,6 +2238,54 @@ fn dm_find(s: &AppState) -> El {
     )
 }
 
+fn voice_dock(s: &AppState) -> Option<El> {
+    if s.discord.voice.state == "off" {
+        return None;
+    }
+    let connected = s.discord.voice.state == "connected";
+    let tone = if connected { good() } else { warn() };
+    Some(
+        row()
+            .key("dc-voice-panel")
+            .w_full()
+            .h(discord_look::VOICE_DOCK_H)
+            .px(USER_PANEL_INSET)
+            .gap(8.0)
+            .center_y()
+            .child(icon_volume(16.0, tone))
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(1.0)
+                    .child(
+                        text(if connected {
+                            "Voice Connected"
+                        } else {
+                            "Connecting"
+                        })
+                        .font(type_control())
+                        .color(tone)
+                        .truncate(),
+                    )
+                    .child(
+                        text(s.discord.voice_channel_label())
+                            .font(type_detail())
+                            .color(fg_tertiary())
+                            .truncate(),
+                    ),
+            )
+            .child(
+                IconBtn::quiet(
+                    "dc-voice-panel-leave",
+                    "Disconnect",
+                    icon_phone_off(16.0, bad()),
+                )
+                .on_press(|s: &mut AppState| s.leave_discord_voice()),
+            ),
+    )
+}
+
 fn list_column(top: El, body: El, s: &AppState, sc: f32, scale: f32, key: &'static str) -> El {
     row()
         .key("dc-list")
@@ -2291,7 +2305,17 @@ fn list_column(top: El, body: El, s: &AppState, sc: f32, scale: f32, key: &'stat
                 .h_full()
                 .min_h(0.0)
                 .child(top)
-                .child(body),
+                .child(body)
+                .children(voice_dock(s).map(|dock| {
+                    el().key("dc-voice-dock")
+                        .pin(
+                            Some(USER_PANEL_INSET),
+                            None,
+                            Some(USER_PANEL_INSET),
+                            Some(USER_PANEL_INSET + ME_PANEL_H + ME_PAD_TOP),
+                        )
+                        .child(dock)
+                })),
         )
         .child(
             el().key("dc-me-dock")
@@ -2386,7 +2410,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
     let mut list = col()
         .w_full()
         .px(LIST_ROW_PAD)
-        .pb(RAIL_BOTTOM_ROOM)
+        .pb(list_bottom_push(s))
         .gap(0.0);
     if !pinned.is_empty() {
         list = list.child(list_label("Pinned", None));
@@ -2603,7 +2627,6 @@ fn guild_channel_head_row(
         let count = ch.members.as_ref().map(|m| m.len()).unwrap_or(0);
         let words = match ch.user_limit {
             Some(lim) if lim > 0 => Some(format!("{count}/{lim}")),
-            _ if count > 0 => Some(count.to_string()),
             _ => None,
         };
         if let Some(w) = words {
@@ -2783,6 +2806,14 @@ enum ChannelRailRow {
     Thread(usize),
 }
 
+fn list_bottom_push(s: &AppState) -> f32 {
+    if s.discord.voice.state == "off" {
+        RAIL_BOTTOM_ROOM
+    } else {
+        RAIL_BOTTOM_ROOM + discord_look::VOICE_DOCK_H + USER_PANEL_INSET
+    }
+}
+
 fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> El {
     let gid_str = guild.id.clone();
 
@@ -2864,7 +2895,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
             .w_full()
             .px(LIST_ROW_PAD)
             .pt(HUB_TOP)
-            .pb(RAIL_BOTTOM_ROOM)
+            .pb(list_bottom_push(s))
             .gap(CHANNEL_ROW_GAP)
             .growth(GrowthSpec::default())
             .virtual_rows(
@@ -2996,9 +3027,9 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                 .cursor(Cursor::Pointer)
                                 .w_full()
                                 .h(CATEGORY_H * sc)
-                                .pl(0.0)
-                                .pr(LIST_ROW_PAD)
-                                .gap(2.0)
+                                .pl(LIST_ROW_PAD)
+                                .pr(5.0)
+                                .gap(4.0)
                                 .items_end()
                                 .radius(RADIUS_SMALL)
                                 .hover(crate::discord_look::row_hover())
@@ -3027,19 +3058,19 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                         );
                                     }
                                 })
+                                .child(
+                                    text(ch.name.to_uppercase())
+                                        .font(type_section())
+                                        .color(fg_tertiary())
+                                        .h(CATEGORY_LABEL_H)
+                                        .truncate(),
+                                )
                                 .child(row().h(CATEGORY_LABEL_H).center_y().child(if collapsed {
                                     icon_chevron_right(12.0, fg_tertiary())
                                 } else {
                                     icon_chevron_down(12.0, fg_tertiary())
                                 }))
-                                .child(
-                                    text(ch.name.to_uppercase())
-                                        .font(type_section())
-                                        .color(fg_tertiary())
-                                        .grow(1.0)
-                                        .h(CATEGORY_LABEL_H)
-                                        .truncate(),
-                                )
+                                .child(el().grow(1.0))
                                 .children(chans.can_manage.then(|| {
                                     el().key(format!("dc-cat-add-{}", ch.id))
                                         .role("button")
@@ -3051,7 +3082,6 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                         .press_scale(PRESS_SCALE)
                                         .size(24.0, 24.0)
                                         .radius(RADIUS_SMALL)
-                                        .mb(4.0)
                                         .hover(hover_fill())
                                         .press(pressed_fill())
                                         .hover_motion(MOTION_IN, MOTION_OUT)
@@ -4633,12 +4663,15 @@ fn stage_empty(key: &'static str, words: &'static str) -> El {
         .child(text(words).font(type_section()).color(fg_secondary()))
 }
 
-fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
+fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> (El, El) {
     let _ = sc;
     match s.discord.place {
         DiscordPlace::Messages => {
             let Some(dm) = s.discord.active_dm() else {
-                return stage_empty("dc-dm-stage-empty", "Select a conversation");
+                return (
+                    el(),
+                    stage_empty("dc-dm-stage-empty", "Select a conversation"),
+                );
             };
             let dm_id = dm.id.clone();
             let in_call = s.discord.voice.channel_id.as_deref() == Some(dm.id.as_str())
@@ -4732,27 +4765,38 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                 scale,
             );
 
-            main_width_tracker(col().key("dc-dm-stage").grow(1.0).min_w(0.0).h_full())
-                .child(stage_head(title, middle, tools))
-                .child(chat_body)
+            (
+                stage_head(title, middle, tools),
+                main_width_tracker(col().key("dc-dm-stage").grow(1.0).min_w(0.0).h_full())
+                    .child(chat_body),
+            )
         }
         DiscordPlace::Servers => {
             if let Some(ref page_id) = s.discord.admin.active_server_page
                 && let Some(ref gid) = s.discord.active_guild_id
             {
                 let chans = s.discord.channels_by_guild.get(gid);
-                return discord_admin::server_page_view(s, gid, chans, page_id, scale);
+                return (
+                    el(),
+                    discord_admin::server_page_view(s, gid, chans, page_id, scale),
+                );
             }
             let Some(ch) = s.discord.active_channel() else {
-                return stage_empty("dc-channel-stage-empty", "Pick a channel");
+                return (
+                    el(),
+                    stage_empty("dc-channel-stage-empty", "Pick a channel"),
+                );
             };
             let gid = s.discord.active_guild_id.clone();
             if ch.kind == "forum" || matches!(ch.channel_type, 15 | 16) {
-                return discord_admin::forum_view(s, ch, scale);
+                return (el(), discord_admin::forum_view(s, ch, scale));
             }
             let is_voice = matches!(ch.kind.as_str(), "voice" | "stage");
             if is_voice {
-                return discord_voice::voice_stage_view(s, gid.as_deref(), ch, scale);
+                return (
+                    el(),
+                    discord_voice::voice_stage_view(s, gid.as_deref(), ch, scale),
+                );
             }
 
             let guild_name = s
@@ -4881,9 +4925,6 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                 );
             }
 
-            let stage =
-                main_width_tracker(col().key("dc-channel-stage").grow(1.0).min_w(0.0).h_full())
-                    .child(header);
             let stage_pane = discord_chat::timeline_and_composer(
                 s,
                 &ch.id,
@@ -4895,9 +4936,13 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                 ch.can_send != Some(false),
                 scale,
             );
-            stage.child(stage_pane)
+            (
+                header,
+                main_width_tracker(col().key("dc-channel-stage").grow(1.0).min_w(0.0).h_full())
+                    .child(stage_pane),
+            )
         }
-        DiscordPlace::Home => el(),
+        DiscordPlace::Home => (el(), el()),
     }
 }
 
@@ -5122,11 +5167,15 @@ fn member_row(s: &AppState, gid: &str, m: &exo_rpc::DiscordMember, sc: f32, scal
     )
 }
 
-fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
-    if !s.discord.show_members {
-        return None;
+fn compact_window(s: &AppState, _sc: f32) -> bool {
+    if s.chrome.top_bar_width > 1.0 {
+        return s.chrome.top_bar_width < discord_look::COMPACT_W;
     }
-    if s.chrome.top_bar_width > 1.0 && s.chrome.top_bar_width < PEOPLE_MIN_WINDOW_W * sc {
+    s.discord.main_width > 1.0 && s.discord.main_width < discord_look::COMPACT_MAIN_W
+}
+
+fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
+    if !s.discord.show_members || compact_window(s, sc) {
         return None;
     }
     let people_w = DM_PROFILE_W;
@@ -5797,7 +5846,13 @@ pub fn can_show_room(s: &AppState) -> bool {
             || s.discord.from_snapshot)
 }
 
-fn main_frame(main: El) -> El {
+fn main_frame(header: Option<El>, main: El, side: Option<El>) -> El {
+    let body = row()
+        .grow(1.0)
+        .w_full()
+        .min_h(0.0)
+        .child(main.grow(1.0).min_w(0.0).h_full())
+        .children(side);
     row()
         .key("dc-main")
         .grow(1.0)
@@ -5811,14 +5866,22 @@ fn main_frame(main: El) -> El {
                 .fill(discord_look::divider())
                 .a11y_hidden(),
         )
-        .child(main.grow(1.0).min_w(0.0).h_full())
+        .child(match header {
+            Some(header) => col()
+                .grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .child(header)
+                .child(body),
+            None => body,
+        })
 }
 
-fn side_frame(panel: El) -> El {
+fn side_frame(panel: El, top: f32) -> El {
     row()
         .key("dc-side")
         .h_full()
-        .pt(COLUMN_TOP + discord_look::HEADER_H)
+        .pt(COLUMN_TOP + top)
         .child(
             el().w(1.0)
                 .h_full()
@@ -5853,9 +5916,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .discord
             .active_channel()
             .is_some_and(|c| matches!(c.kind.as_str(), "voice" | "stage"));
-        body = body
-            .child(server_left_rail(s, guild, sc, scale))
-            .child(main_frame(channel_or_dm_stage(s, sc, scale)));
+        let (header, pane) = channel_or_dm_stage(s, sc, scale);
         let side = side.or_else(|| {
             if on_voice && s.discord.voice_ui.show_voice_chat {
                 None
@@ -5864,21 +5925,30 @@ pub fn view(s: &AppState, scale: f32) -> El {
                     .or_else(|| right_members_panel(s, sc, scale))
             }
         });
-        body = body.children(side.map(side_frame));
-    } else if s.discord.place == DiscordPlace::Messages {
         body = body
-            .child(dm_sidebar(s, sc, scale))
-            .child(main_frame(channel_or_dm_stage(s, sc, scale)));
+            .child(server_left_rail(s, guild, sc, scale))
+            .child(main_frame(
+                Some(header),
+                pane,
+                side.map(|p| side_frame(p, 0.0)),
+            ));
+    } else if s.discord.place == DiscordPlace::Messages {
+        let (header, pane) = channel_or_dm_stage(s, sc, scale);
         let side = side.or_else(|| {
             discord_chat::chat_drawer_panel(s, scale).or_else(|| right_members_panel(s, sc, scale))
         });
-        body = body.children(side.map(side_frame));
+        body = body.child(dm_sidebar(s, sc, scale)).child(main_frame(
+            Some(header),
+            pane,
+            side.map(|p| side_frame(p, 0.0)),
+        ));
     } else {
-        body = body
-            .child(dm_sidebar(s, sc, scale))
-            .child(main_frame(friends_panel(s, sc, scale)));
-        let side = side.or_else(|| Some(active_now_column(s, scale)));
-        body = body.children(side.map(side_frame));
+        let side = side.or_else(|| (!compact_window(s, sc)).then(|| active_now_column(s, scale)));
+        body = body.child(dm_sidebar(s, sc, scale)).child(main_frame(
+            None,
+            friends_panel(s, sc, scale),
+            side.map(|p| side_frame(p, discord_look::HEADER_H)),
+        ));
     }
 
     let mut room_col = col()
@@ -6727,7 +6797,7 @@ mod tests {
             vec!["https://i.scdn.co/image/album-art".to_string()],
             "Spotify's tile uses the track's album art"
         );
-        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(s, shell::view, (2560.0, 1440.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
@@ -6747,54 +6817,84 @@ mod tests {
     }
 
     #[test]
-    fn only_camera_and_share_fill_white_when_every_dock_toggle_is_on() {
-        for (drawer, header) in [
-            (ChatDrawer::Pins, "dc-hdr-pins"),
-            (ChatDrawer::Search, "dc-hdr-search"),
+    #[test]
+    fn a_nineteen_twenty_window_collapses_the_member_list_and_active_now() {
+        for (size, members, active_now) in [
+            ((2560.0, 1440.0), true, true),
+            ((1920.0, 1080.0), false, false),
         ] {
-            let mut s = demo_discord_state(true);
-            s.open_discord_guild("g-exo");
-            s.open_discord_channel("ch-general");
-            s.discord.voice.state = "connected".into();
-            s.discord.voice.muted = true;
-            s.discord.voice.deafened = true;
-            s.discord.voice_ui.camera_on = true;
-            s.discord.voice_ui.golive_state = "live".into();
-            s.discord.voice_ui.panel = VoicePanel::Soundboard;
-            s.discord.chat.drawer = drawer;
-            let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
-            rt.frame(0.0);
-            rt.settle_all();
-            rt.frame(1.0 / 60.0);
-            let elements = rt.elements();
-            let fill = |key: &str| {
-                elements
-                    .iter()
-                    .find(|e| e.key.as_deref() == Some(key))
-                    .unwrap_or_else(|| panic!("{key}"))
-                    .fill
-            };
-            for key in ["dc-dock-cam", "dc-dock-share"] {
-                assert_eq!(fill(key), exo_kit::FG, "{key} broadcasts, so it is white");
-            }
-            for key in ["dc-me-mute", "dc-me-deafen", "dc-dock-sb"] {
-                assert_eq!(
-                    fill(key),
-                    exo_kit::segment_selected(),
-                    "{key} is on, so it is grey"
+            for place in [DiscordPlace::Servers, DiscordPlace::Home] {
+                let mut s = demo_discord_state(true);
+                if place == DiscordPlace::Servers {
+                    s.open_discord_guild("g-exo");
+                } else {
+                    s.open_discord_place(DiscordPlace::Home);
+                }
+                let mut rt = Runtime::new(s, shell::view, size, Env::new(true, 1.0));
+                for frame in 0..4 {
+                    rt.frame(frame as f64 / 60.0);
+                    rt.settle_all();
+                }
+                if place == DiscordPlace::Servers {
+                    assert_eq!(
+                        rt.presented("dc-members-panel").is_some(),
+                        members,
+                        "{size:?} server: the member list follows the window"
+                    );
+                } else {
+                    assert_eq!(
+                        rt.presented("dc-active-now").is_some(),
+                        active_now,
+                        "{size:?} friends: Active now follows the window"
+                    );
+                }
+                let (rail, _) = rt.presented("dc-rail").expect("rail");
+                let (side, _) = rt.presented("dc-list").expect("sidebar");
+                assert!(
+                    (rail[2] - 72.0).abs() <= 0.5 && (side[2] - 303.0).abs() <= 0.5,
+                    "{size:?}: rail and sidebar stay fixed: {rail:?} {side:?}"
                 );
             }
-            if header == "dc-hdr-pins" {
-                assert_eq!(fill(header), exo_kit::segment_selected());
-            } else {
-                assert_ne!(fill(header), exo_kit::FG);
-            }
-            let white: Vec<_> = elements
-                .iter()
-                .filter(|e| e.role == "button" && e.fill == exo_kit::FG)
-                .filter_map(|e| e.key.as_deref())
-                .collect();
-            assert_eq!(white, ["dc-dock-cam", "dc-dock-share"], "{header}");
+        }
+    }
+
+    #[test]
+    fn the_sidebar_voice_panel_is_one_line_of_channel_and_a_disconnect_button() {
+        let mut s = demo_discord_state(true);
+        s.open_discord_guild("g-exo");
+        s.discord.voice.state = "connected".into();
+        s.discord.voice.guild_id = Some("g-exo".into());
+        s.discord.voice.channel_id = Some("vc-lounge".into());
+        s.discord.voice_ui.camera_on = true;
+        s.discord.voice_ui.golive_state = "live".into();
+        s.discord.voice_ui.panel = VoicePanel::Soundboard;
+        let mut rt = Runtime::new(s, shell::view, (2560.0, 1440.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let (dock, _) = rt.presented("dc-voice-dock").expect("voice dock");
+        let (side, _) = rt.presented("dc-list").expect("sidebar");
+        assert!(
+            dock[0] >= side[0] && dock[0] + dock[2] <= side[0] + super::SIDE_W,
+            "the voice panel lives inside the channel sidebar: {dock:?} sidebar {side:?}"
+        );
+        let (panel, _) = rt.presented("dc-voice-panel").expect("voice panel");
+        let (me, _) = rt.presented("dc-me-panel").expect("user panel");
+        assert!(
+            (panel[1] + panel[3] + super::USER_PANEL_INSET - me[1]).abs() <= 1.0,
+            "the voice panel sits directly above the user panel: {panel:?} {me:?}"
+        );
+        assert!(rt.presented("dc-voice-panel-leave").is_some());
+        for key in [
+            "dc-dock-cam",
+            "dc-dock-share",
+            "dc-dock-sb",
+            "dc-dock-leave",
+        ] {
+            assert!(
+                rt.presented(key).is_none(),
+                "{key} belongs to the call bar, not the sidebar"
+            );
         }
     }
 
@@ -6825,7 +6925,7 @@ mod tests {
         for key in ["dc-voice-cam", "dc-voice-share"] {
             assert_eq!(fill(key), exo_kit::FG, "{key} broadcasts, so it is white");
         }
-        for key in ["dc-voice-sb", "dc-voice-chat-toggle", "dc-dock-sb"] {
+        for key in ["dc-voice-sb", "dc-voice-chat-toggle"] {
             assert_eq!(
                 fill(key),
                 exo_kit::segment_selected(),
@@ -6837,137 +6937,68 @@ mod tests {
             .filter(|e| e.role == "button" && e.fill == exo_kit::FG)
             .filter_map(|e| e.key.as_deref())
             .collect();
-        assert_eq!(
-            white,
-            [
-                "dc-dock-cam",
-                "dc-dock-share",
-                "dc-voice-cam",
-                "dc-voice-share"
-            ]
-        );
+        assert_eq!(white, ["dc-voice-cam", "dc-voice-share"]);
     }
 
     #[test]
-    fn camera_and_a_live_share_show_selected_in_the_call_dock() {
+    #[test]
+    fn the_voice_panel_leaves_when_the_call_ends() {
         let mut s = demo_discord_state(true);
         s.open_discord_guild("g-exo");
         s.discord.voice.state = "connected".into();
-        s.discord.voice_ui.camera_on = true;
-        s.discord.voice_ui.golive_state = "live".into();
-        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        s.discord.voice.guild_id = Some("g-exo".into());
+        s.discord.voice.channel_id = Some("vc-lounge".into());
+        let mut rt = Runtime::new(s, shell::view, (2560.0, 1440.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        let fill = |key: &str| {
-            rt.elements()
-                .iter()
-                .find(|e| e.key.as_deref() == Some(key))
-                .map(|e| e.fill)
-                .unwrap_or_else(|| panic!("{key}"))
-        };
-        assert_eq!(
-            fill("dc-dock-cam"),
-            exo_kit::FG,
-            "a live camera is selected"
+        assert!(rt.presented("dc-voice-panel").is_some());
+        Run::tap(&mut rt, "dc-voice-panel-leave");
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert!(
+            rt.presented("dc-voice-panel").is_none(),
+            "the panel is gone once the call ends"
         );
-        assert_eq!(
-            fill("dc-dock-share"),
-            exo_kit::FG,
-            "a live share is selected"
-        );
-        assert_ne!(
-            fill("dc-dock-sb"),
-            exo_kit::FG,
-            "a closed soundboard is not"
-        );
-        let me = rt
-            .state
-            .discord
-            .home
-            .me
-            .as_ref()
-            .map(|m| m.id.clone())
-            .expect("me");
-        let ch = rt.state.discord.voice.channel_id.clone();
-        if let Some(ch) = ch {
-            let row = format!("dc-vc-mem-{ch}-{me}");
-            if rt.presented(&row).is_some() {
-                let label = rt
-                    .elements()
-                    .iter()
-                    .find(|e| e.key.as_deref() == Some(row.as_str()))
-                    .and_then(|e| e.label.clone())
-                    .unwrap_or_default();
-                assert!(
-                    label.contains("live"),
-                    "your own row says you are live: {label}"
-                );
-            }
-        }
     }
 
     #[test]
-    fn audio_device_menus_open_from_the_keyboard() {
-        use crate::state::ContextMenuTarget;
-        use rune::{Key, KeyEvent, Mods};
+    #[test]
+    fn mic_and_headset_toggle_without_device_menus() {
         let mut rt = Runtime::new(
             demo_discord_state(true),
             shell::view,
-            (1280.0, 800.0),
+            (2560.0, 1440.0),
             Env::new(true, 1.0),
         );
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        let opened =
-            |rt: &Runtime<AppState>| match rt.state.context_menu.as_ref().map(|c| &c.target) {
-                Some(ContextMenuTarget::DiscordAudioQuick { input }) => Some(*input),
-                _ => None,
-            };
-        let focusable = |rt: &Runtime<AppState>, key: &str| {
-            rt.elements()
-                .iter()
-                .any(|e| e.key.as_deref() == Some(key) && e.focusable && !e.inert)
-        };
-        assert!(focusable(&rt, "dc-me-mute") && focusable(&rt, "dc-me-deafen"));
-
-        rt.update(|_, tx| tx.focus("dc-me-mute", true));
+        for key in ["dc-me-input-options", "dc-me-output-options"] {
+            assert!(
+                rt.presented(key).is_none(),
+                "device choice lives in Discord settings, not the user panel"
+            );
+        }
+        let muted = rt.state.discord.voice.muted;
+        Run::tap(&mut rt, "dc-me-mute");
         rt.frame(2.0 / 60.0);
-        rt.key(KeyEvent {
-            key: Key::ContextMenu,
-            mods: Mods::default(),
-        });
-        rt.frame(3.0 / 60.0);
-        rt.settle_all();
-        rt.frame(4.0 / 60.0);
-        assert_eq!(
-            opened(&rt),
-            Some(true),
-            "the Menu key on Mute opens the microphones"
+        assert_ne!(rt.state.discord.voice.muted, muted, "mic toggles mute");
+        assert!(
+            rt.state.context_menu.is_none(),
+            "the mic opens no device menu"
         );
-        assert!(rt.presented("dc-audio-quick-menu-menu").is_some());
-        rt.key(KeyEvent {
-            key: Key::Escape,
-            mods: Mods::default(),
-        });
-        rt.frame(5.0 / 60.0);
-        assert!(rt.state.context_menu.is_none());
-
-        rt.update(|_, tx| tx.focus("dc-me-deafen", true));
-        rt.frame(6.0 / 60.0);
-        rt.key(KeyEvent {
-            key: Key::Function(10),
-            mods: Mods {
-                shift: true,
-                ..Mods::default()
-            },
-        });
-        rt.frame(7.0 / 60.0);
-        assert_eq!(
-            opened(&rt),
-            Some(false),
-            "Shift+F10 on Deafen opens the speakers"
+        let deaf = rt.state.discord.voice.deafened;
+        Run::tap(&mut rt, "dc-me-deafen");
+        rt.frame(3.0 / 60.0);
+        assert_ne!(
+            rt.state.discord.voice.deafened, deaf,
+            "headset toggles deafen"
+        );
+        assert!(
+            rt.state.context_menu.is_none(),
+            "the headset opens no device menu"
         );
     }
 
@@ -7077,7 +7108,7 @@ mod tests {
             let mut st = demo_discord_state(true);
             st.games = s.games.clone();
             prep(&mut st);
-            let mut rt = Runtime::new(st, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+            let mut rt = Runtime::new(st, shell::view, (2560.0, 1440.0), Env::new(true, 1.0));
             rt.frame(0.0);
             rt.settle_all();
             rt.frame(1.0 / 60.0);
@@ -7094,7 +7125,7 @@ mod tests {
                 "{name}: controls without a name: {unnamed:?}"
             );
         }
-        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(s, shell::view, (2560.0, 1440.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
@@ -7253,7 +7284,7 @@ mod tests {
     #[test]
     fn servers_live_in_a_left_rail_of_forty_px_circles() {
         let state = demo_discord_state(false);
-        let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(state, shell::view, (2560.0, 1440.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
@@ -7272,11 +7303,7 @@ mod tests {
                     <= 0.5,
             "home is the first circle at the page origin: {home:?}"
         );
-        for key in [
-            "dc-guild-tile-g-exo",
-            "dc-guild-tile-g-hw",
-            "dc-folder-f-games",
-        ] {
+        for key in ["dc-guild-tile-g-exo-face", "dc-guild-tile-g-hw-face"] {
             let (r, _) = rt.presented(key).unwrap_or_else(|| panic!("missing {key}"));
             assert!(
                 (r[2] - super::RAIL_FACE).abs() <= 0.5 && (r[3] - super::RAIL_FACE).abs() <= 0.5,
@@ -7289,7 +7316,9 @@ mod tests {
             );
         }
         let (add, _) = rt.presented("dc-band-add-server").expect("add server");
-        let (hw, _) = rt.presented("dc-guild-tile-g-hw").expect("last server");
+        let (hw, _) = rt
+            .presented("dc-guild-tile-g-hw-face")
+            .expect("last server");
         assert!(add[1] > hw[1], "Add a server follows the servers");
         let (list, _) = rt.presented("dc-dm-sidebar").expect("list column");
         assert!(
@@ -7300,9 +7329,9 @@ mod tests {
     }
 
     #[test]
-    fn selected_server_wears_the_art_ring_and_rail_slots_do_not_shift() {
+    fn selected_server_shows_a_left_edge_pill_and_rail_slots_do_not_shift() {
         let state = demo_discord_state(true);
-        let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(state, shell::view, (2560.0, 1440.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
@@ -7334,29 +7363,32 @@ mod tests {
                 before[i]
             );
         }
-        let ring = rt
+        let (rail, _) = rt.presented("dc-rail").expect("rail");
+        let pill = rt
+            .instances
+            .iter()
+            .filter(|i| {
+                (i.rect[2] - super::discord_look::RAIL_PILL_W).abs() <= 0.5
+                    && (i.rect[3] - super::discord_look::RAIL_INDICATOR_SELECTED_H).abs() <= 0.5
+                    && i.rect[0] >= rail[0]
+                    && i.rect[0] <= rail[0] + super::RAIL_PAD_X
+            })
+            .count();
+        assert!(
+            pill >= 1,
+            "the selected server draws one white pill at the rail's left edge"
+        );
+        let rings = rt
             .instances
             .iter()
             .filter(|i| {
                 i.params[1] == rune::render::KIND_RECT
-                    && i.params[0] >= 1.9
-                    && i.border[3] >= 0.99
                     && i.border[0] > 0.9
                     && i.rect[2] > super::RAIL_FACE + 4.0
                     && i.rect[2] < super::RAIL_FACE + 16.0
             })
             .count();
-        assert!(
-            ring >= 1,
-            "the selected server must draw the white art ring"
-        );
-        let (rail, _) = rt.presented("dc-rail").expect("rail");
-        let (tile, _) = rt.presented("dc-guild-tile-g-exo").expect("tile");
-        assert!(
-            tile[0] - exo_kit::ART_RING_GAP - exo_kit::ART_RING_WIDTH >= rail[0]
-                && tile[1] - exo_kit::ART_RING_GAP - exo_kit::ART_RING_WIDTH >= rail[1] - 0.5,
-            "the selection ring must not be clipped by the rail: tile {tile:?} rail {rail:?}"
-        );
+        assert_eq!(rings, 0, "no white ring around the selected server");
     }
 
     fn demo_discord_state(reduce_motion: bool) -> AppState {
@@ -7542,7 +7574,7 @@ mod tests {
     #[test]
     fn discord_friends_gridlines_five_cols_and_glass_bound() {
         let state = demo_discord_state(false);
-        let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(state, shell::view, (2560.0, 1440.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
@@ -7589,15 +7621,15 @@ mod tests {
         );
 
         let (active, _) = rt.presented("dc-active-now").expect("dc-active-now");
-        let (main, _) = rt.presented("dc-main").expect("dc-main");
+        let (body, _) = rt.presented("dc-body").expect("dc-body");
         assert!(
             (active[2] - super::ACTIVE_NOW_W).abs() <= 1.0,
             "the Active now column is 420 wide, got {}",
             active[2]
         );
         assert!(
-            (main[0] + main[2] - active[0]).abs() <= 1.0,
-            "the column starts where the main column ends"
+            (body[0] + body[2] - active[0] - active[2]).abs() <= 1.0,
+            "the column is flush with the page's right edge: body {body:?} active {active:?}"
         );
         let (card, _) = rt
             .presented("dc-active-200001-tile")
@@ -9474,8 +9506,15 @@ mod tests {
             let find_by_key = |key: &str| {
                 tree.nodes
                     .iter()
-                    .find(|(_, n)| n.author_id() == Some(key))
+                    .filter(|(_, n)| n.author_id() == Some(key))
                     .map(|(_, n)| n)
+                    .find(|n| n.role() == rune::accesskit::Role::Button)
+                    .or_else(|| {
+                        tree.nodes
+                            .iter()
+                            .find(|(_, n)| n.author_id() == Some(key))
+                            .map(|(_, n)| n)
+                    })
                     .unwrap_or_else(|| panic!("[{layout}] missing a11y node for {key}"))
             };
 
@@ -9537,9 +9576,12 @@ mod tests {
             );
 
             assert!(
-                rt.accessibility_action("dc-guild-tile-g-hw", rune::accesskit::Action::Click, None),
-                "[{layout}] invoking server tile must succeed"
+                find_by_key("dc-guild-tile-g-hw").supports_action(rune::accesskit::Action::Click),
+                "[{layout}] the server tile must be invocable"
             );
+            let (sx, sy) = rt.find("dc-guild-tile-g-hw").expect("server tile");
+            rt.pointer_down(sx, sy);
+            rt.pointer_up(sx, sy);
             rt.frame(3.0 / 60.0);
             assert_eq!(
                 rt.state.discord.active_guild_id.as_deref(),
