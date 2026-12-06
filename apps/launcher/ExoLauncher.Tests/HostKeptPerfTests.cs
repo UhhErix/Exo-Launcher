@@ -3,7 +3,6 @@ using System.Text;
 using ExoLauncher.Adapters;
 using ExoLauncher.Models;
 using ExoLauncher.Services;
-using ExoLauncher.Services.Account;
 using ExoLauncher.Services.DiscordClient;
 
 namespace ExoLauncher.Tests;
@@ -102,29 +101,6 @@ public sealed class HostKeptPerfTests
         var builds = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => service.StoreMatrix())));
         Assert.All(builds, matrix => Assert.NotEmpty(matrix));
         Assert.Equal(4, counter.Count);
-    }
-
-    [Fact]
-    public async Task PasskeyStatusIsSharedWhileFreshAndAskedAgainAfterAMutation()
-    {
-        var dir = Directory.CreateTempSubdirectory("exo-passkey-perf-").FullName;
-        try
-        {
-            ExoAccountService.InvalidatePasskeyStatus();
-            var first = await ExoAccountService.PasskeyStatusAsync(dir);
-            var second = await ExoAccountService.PasskeyStatusAsync(dir);
-            Assert.Same(first, second);
-
-            ExoAccountService.InvalidatePasskeyStatus();
-            var third = await ExoAccountService.PasskeyStatusAsync(dir);
-            Assert.NotSame(first, third);
-            Assert.Equal(first.Supported, third.Supported);
-        }
-        finally
-        {
-            ExoAccountService.InvalidatePasskeyStatus();
-            DeletionGate.DeleteDirectory(dir, recursive: true);
-        }
     }
 
     [Fact]

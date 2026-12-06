@@ -1,4 +1,3 @@
-using ExoLauncher.Services.Account;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
@@ -173,9 +172,7 @@ public static class PlaytimeService
             EnsureExoLoaded_NoLock();
             var end = endedAt ?? DateTimeOffset.UtcNow;
             CreditElapsed_NoLock(gameId, start, end);
-            // Counted here: its entry, once the account has it, is never credited again on this PC (CreditSynced).
             _syncedSessions!.Add(SessionKey(gameId, start));
-            AccountSyncHooks.PlaySessionEnded(gameId, start, end, MinutesOf(end - start));
             RiotLedger.End(gameId, end);
             SaveExo_NoLock();
         }
@@ -727,10 +724,8 @@ public static class PlaytimeService
             _steamLogReadTo = TryReadStamp(doc.RootElement, "steamLogReadTo", out var readTo) ? readTo : null;
             foreach (var session in recoveredSessions)
             {
-                // Counted and synced as a session that ended is: the account gets its entry, and its copy coming back is never credited again.
                 CreditElapsed_NoLock(session.Id, session.Start, session.End);
                 _syncedSessions.Add(SessionKey(session.Id, session.Start));
-                AccountSyncHooks.PlaySessionEnded(session.Id, session.Start, session.End, MinutesOf(session.End - session.Start));
             }
             foreach (var (gameId, spans) in pendingCounted)
             {
@@ -787,7 +782,6 @@ public static class PlaytimeService
         foreach (var title in document.Xbox)
         {
             if (!_xboxSeeds!.TryAdd(title.TitleId, title)) continue;
-            AccountSyncHooks.XboxSeedAdded(title);
         }
         if (SaveExo_NoLock()) ReportedHours.Remove();
     }

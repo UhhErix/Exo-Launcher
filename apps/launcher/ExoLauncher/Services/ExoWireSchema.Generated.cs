@@ -7,19 +7,19 @@ namespace ExoLauncher.Services;
 internal static class ExoWireSchema
 {
     internal const int HostContractVersion = 1;
-    internal const ulong SchemaHash = 0x5e518316a558b64bUL;
+    internal const ulong SchemaHash = 0x0f01c7371ff78920UL;
     internal const ushort UnknownId = 0;
 
-    internal const ushort MethodLibraryGet = 156;
-    internal const ushort MethodLibraryRefresh = 157;
-    internal const ushort MethodGameGet = 140;
-    internal const ushort MethodGameExtras = 139;
-    internal const ushort MethodShellBootstrap = 173;
+    internal const ushort MethodLibraryGet = 135;
+    internal const ushort MethodLibraryRefresh = 136;
+    internal const ushort MethodGameGet = 119;
+    internal const ushort MethodGameExtras = 118;
+    internal const ushort MethodShellBootstrap = 152;
     internal const ushort MethodRpcCancel = 65535;
 
     internal const ushort EventAutopilotLive = 0;
-    internal const ushort EventInstallProgress = 47;
-    internal const ushort EventLibraryUpdated = 51;
+    internal const ushort EventInstallProgress = 46;
+    internal const ushort EventLibraryUpdated = 50;
 
     internal static readonly string[] Methods =
     [
@@ -136,27 +136,6 @@ internal static class ExoWireSchema
         "downloads.move",
         "downloads.pauseAll",
         "downloads.resumeAll",
-        "exoAccount.changePassword",
-        "exoAccount.codeConfirmed",
-        "exoAccount.create",
-        "exoAccount.delete",
-        "exoAccount.export",
-        "exoAccount.markAsked",
-        "exoAccount.newRecoveryCode",
-        "exoAccount.overview",
-        "exoAccount.passkeyDelete",
-        "exoAccount.passkeyRegister",
-        "exoAccount.passkeySignIn",
-        "exoAccount.passkeyStatus",
-        "exoAccount.probe",
-        "exoAccount.reset",
-        "exoAccount.revoke",
-        "exoAccount.saveCode",
-        "exoAccount.sessions",
-        "exoAccount.signIn",
-        "exoAccount.signOut",
-        "exoAccount.state",
-        "exoAccount.sync",
         "friends.badge",
         "game.autoUpdate",
         "game.cancelInstall",
@@ -283,7 +262,6 @@ internal static class ExoWireSchema
         "discord.video.frame",
         "discord.video.keyframe",
         "discord.voice",
-        "exoAccount.changed",
         "game.achievements",
         "game.runState",
         "install.progress",

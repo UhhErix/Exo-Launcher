@@ -75,21 +75,8 @@ internal static class RiotIdStore
         if (saved && Normalize(raw) is { } id)
         {
             if (RiotLedger.AccountKey(id) is { } account) RiotLedger.ClaimUnassigned(account);
-            Account.AccountSyncHooks.RiotIdChosen(id);
         }
         return saved;
-    }
-
-    /// <summary>A Riot ID that came from the player's other PC: written here as it is, with no sync back.</summary>
-    internal static void ApplySynced(string? raw)
-    {
-        if (Normalize(raw) is not { } riotId) return;
-        lock (Gate)
-        {
-            if (ReadFile() == riotId) return;
-            Write(riotId);
-        }
-        if (RiotLedger.AccountKey(riotId) is { } account) RiotLedger.ClaimUnassigned(account);
     }
 
     private static void Write(string riotId)

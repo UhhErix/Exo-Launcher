@@ -62,7 +62,6 @@ internal static class NetworkDestinations
     internal const string NetworkCheck = "Best settings › Network's connection check (Cloudflare's 1.1.1.1, your router, and Exo's own domain looked up)";
     internal const string AsusBios = "ASUS's BIOS list and, on your press, the BIOS file itself (`www.asus.com`, dlcdnets.asus.com)";
     internal const string SpotifyShareLinks = "Spotify share links (spotify.link, spotify.app.link)";
-    internal const string ExoAccount = "Exo account (accounts.getexo.app, on Exo's Cloudflare account)";
     internal const string ExoRelay = "Exo's relay (Cloudflare Workers)";
     internal const string LrcLib = "Synced lyrics for YouTube Music (LRCLIB, lrclib.net)";
     internal const string NvidiaAudioEffects = "NVIDIA's noise removal (Audio Effects package: `us.download.nvidia.com`)";
@@ -75,11 +74,9 @@ internal static class NetworkDestinations
         // AppUpdateService: Exo's update address (cloud/updates); it sends a release's files from Exo's own copy on Cloudflare.
         // DriverAdvisories: the signed driver advisories (/v1/advisories.json), at most once a day.
         new("updates.getexo.app", UpdateAddress),
-        // ExoAccountClient: the account service (cloud/account); sign-in, the account, and its synced items.
-        new("accounts.getexo.app", ExoAccount),
-        // CrashReport: every install (owner, 2026-11-09: no switch); cloud/reports.
+        // CrashReport: only when the player turned crash reports on (Settings > About > Privacy); cloud/reports.
         new("reports.getexo.app", CrashReports),
-        // Telemetry: every install (owner, 2026-11-09: no switch; Telemetry.cs).
+        // Telemetry: only when the player turned usage data on (Settings > About > Privacy; Telemetry.cs).
         new("reports.getexo.app", AppTelemetry),
         // UserReport: Settings > About > Report a problem, only on Send; cloud/reports files it in the private Exo-Reports repo.
         new("reports.getexo.app", UserReports),

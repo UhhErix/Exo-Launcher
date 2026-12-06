@@ -1,18 +1,18 @@
 pub const HOST_CONTRACT_VERSION: u32 = 1;
-pub const SCHEMA_HASH: u64 = 0x5e518316a558b64b;
+pub const SCHEMA_HASH: u64 = 0x0f01c7371ff78920;
 pub const METHOD_ID_UNKNOWN: u16 = 0;
 pub const EVENT_ID_UNKNOWN: u16 = 0;
 
-pub const METHOD_ID_LIBRARY_GET: u16 = 156;
-pub const METHOD_ID_LIBRARY_REFRESH: u16 = 157;
-pub const METHOD_ID_GAME_GET: u16 = 140;
-pub const METHOD_ID_GAME_EXTRAS: u16 = 139;
-pub const METHOD_ID_SHELL_BOOTSTRAP: u16 = 173;
+pub const METHOD_ID_LIBRARY_GET: u16 = 135;
+pub const METHOD_ID_LIBRARY_REFRESH: u16 = 136;
+pub const METHOD_ID_GAME_GET: u16 = 119;
+pub const METHOD_ID_GAME_EXTRAS: u16 = 118;
+pub const METHOD_ID_SHELL_BOOTSTRAP: u16 = 152;
 pub const METHOD_ID_RPC_CANCEL: u16 = 65535;
 
 pub const EVENT_ID_AUTOPILOT_LIVE: u16 = 0;
-pub const EVENT_ID_INSTALL_PROGRESS: u16 = 47;
-pub const EVENT_ID_LIBRARY_UPDATED: u16 = 51;
+pub const EVENT_ID_INSTALL_PROGRESS: u16 = 46;
+pub const EVENT_ID_LIBRARY_UPDATED: u16 = 50;
 
 pub const METHODS: &[&str] = &[
     "accounts.add",
@@ -128,27 +128,6 @@ pub const METHODS: &[&str] = &[
     "downloads.move",
     "downloads.pauseAll",
     "downloads.resumeAll",
-    "exoAccount.changePassword",
-    "exoAccount.codeConfirmed",
-    "exoAccount.create",
-    "exoAccount.delete",
-    "exoAccount.export",
-    "exoAccount.markAsked",
-    "exoAccount.newRecoveryCode",
-    "exoAccount.overview",
-    "exoAccount.passkeyDelete",
-    "exoAccount.passkeyRegister",
-    "exoAccount.passkeySignIn",
-    "exoAccount.passkeyStatus",
-    "exoAccount.probe",
-    "exoAccount.reset",
-    "exoAccount.revoke",
-    "exoAccount.saveCode",
-    "exoAccount.sessions",
-    "exoAccount.signIn",
-    "exoAccount.signOut",
-    "exoAccount.state",
-    "exoAccount.sync",
     "friends.badge",
     "game.autoUpdate",
     "game.cancelInstall",
@@ -274,7 +253,6 @@ pub const EVENTS: &[&str] = &[
     "discord.video.frame",
     "discord.video.keyframe",
     "discord.voice",
-    "exoAccount.changed",
     "game.achievements",
     "game.runState",
     "install.progress",

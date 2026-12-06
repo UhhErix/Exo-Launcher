@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Text.Json;
 using ExoLauncher.Models;
 using ExoLauncher.Services;
-using ExoLauncher.Services.Account;
 using ExoLauncher.Services.DiscordClient.Voice;
 using Xunit;
 
@@ -505,8 +504,6 @@ public sealed class VoiceLoudnessSettingsTests
         Assert.True(settings.DiscordEvenVoices);
         Assert.Equal(-20, settings.DiscordVoiceTargetLufs);
         Assert.False(settings.DiscordMicAutoGain);
-        Assert.Contains("DiscordVoiceTargetLufs", AccountSyncMap.DeviceSettings);
-        Assert.Contains("DiscordMicAutoGain", AccountSyncMap.DeviceSettings);
 
         using (var doc = JsonDocument.Parse("""{"evenVoices":false,"voiceTargetLufs":-24,"micAutoGain":true,"noiseSuppression":false,"echoCancellation":false,"autoSensitivity":false,"pushToTalk":true,"pttDelay":150,"onlyMyVoice":true}"""))
             WebHostBridge.ApplyClientSettings(settings, doc.RootElement, true, "custom", null);

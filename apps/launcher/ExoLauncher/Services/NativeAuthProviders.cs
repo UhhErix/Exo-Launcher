@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 
-namespace ExoLauncher.Services.Account;
+namespace ExoLauncher.Services;
 
 internal static class NativeAuthProviders
 {

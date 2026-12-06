@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using ExoLauncher.Models;
 using ExoLauncher.Services;
-using ExoLauncher.Services.Account;
 using ExoLauncher.Ui;
 using Windows.Graphics;
 
@@ -68,104 +67,7 @@ public sealed class HistoricalBugSafetyDomainPropertyTests
             });
     }
 
-    [Fact(DisplayName = "Prop [8c4fe22a] AccountDevices.Merge deduplicates per-PC rows, is idempotent, and preserves newest LastUsed")]
-    public void AccountDevicesMergeIdempotentAndDeduplicatedProperty()
-    {
-        PropTest.ForAll(
-            new PropertySpec(
-                "8c4fe22a (#223)",
-                "Account/AccountDevices",
-                "Duplicate Signed-in PCs rows across Exo apps on the same machine",
-                "AccountDevices.Merge emits at most one ThisPc row (always index 0), unique Device keys for other PCs, max LastUsed / min Created per group, and is idempotent"),
-            trials: 800,
-            seed: 0x4143_4301UL,
-            gen: rng =>
-            {
-                var n = rng.RangeInt(0, 14);
-                var devices = new[] { "dev-this-a", "dev-this-b", "dev-other-1", "dev-other-2", "dev-other-3" };
-                var rows = new AccountSessionRow[n];
-                for (var i = 0; i < n; i++)
-                {
-                    var d = rng.Choose<string>(devices);
-                    var created = rng.RangeLong(1000, 5000);
-                    var lastUsed = created + rng.RangeLong(0, 5000);
-                    var name = rng.NextBool() ? $"PC-{rng.NextInt(10)}" : null;
-                    rows[i] = new AccountSessionRow(d, created, lastUsed, Current: d == "dev-this-a" && rng.NextBool(), Name: name);
-                }
-                return rows;
-            },
-            shrink: PropShrink.ArrayShrink,
-            check: rows =>
-            {
-                var thisPc = new HashSet<string>(StringComparer.Ordinal) { "dev-this-a", "dev-this-b" };
-                var merged = AccountDevices.Merge(rows, "dev-this-a", thisPc);
-                var thisPcCount = merged.Count(r => r.ThisPc);
-                if (thisPcCount > 1) return $"expected <=1 ThisPc row, got {thisPcCount}";
-                if (thisPcCount == 1 && !merged[0].ThisPc) return "ThisPc row was not first";
-
-                var otherKeys = merged.Where(r => !r.ThisPc).Select(r => r.Device).ToList();
-                if (otherKeys.Count != otherKeys.Distinct(StringComparer.Ordinal).Count())
-                {
-                    return "duplicate other-PC device rows after Merge";
-                }
-
-                var remerged = AccountDevices.Merge(merged, "dev-this-a", thisPc);
-                if (remerged.Count != merged.Count) return "Merge is not idempotent (count changed)";
-                for (var i = 0; i < merged.Count; i++)
-                {
-                    if (merged[i] != remerged[i]) return $"Merge not idempotent at index {i}";
-                }
-                return null;
-            });
-    }
-
-    [Fact(DisplayName = "Prop [dc328fb0] AccountSyncRules ChangedKeys symmetry and Overlay key-isolation preserve untouched server keys")]
-    public void AccountSyncRulesOverlayAndDiffProperty()
-    {
-        PropTest.ForAll(
-            new PropertySpec(
-                "dc328fb0 (#241)",
-                "Account/AccountSyncRules",
-                "Local ReduceMotion overwritten or untouched remote settings clobbered during sync conflict",
-                "ChangedKeys(a,a) is empty, ChangedKeys(a,b) equals ChangedKeys(b,a) as sets, and Overlay(server, local, changed) preserves every non-changed server key while applying every changed local key"),
-            trials: 600,
-            seed: 0x4143_4302UL,
-            gen: rng => (
-                ServerReduceMotion: rng.NextBool(),
-                LocalReduceMotion: rng.NextBool(),
-                ServerScale: rng.RangeInt(80, 140),
-                LocalScale: rng.RangeInt(80, 140),
-                ServerOnlyVal: rng.RangeInt(1, 999)),
-            shrink: PropShrink.None,
-            check: c =>
-            {
-                var server = string.Create(CultureInfo.InvariantCulture, $"{{\"reduceMotion\":{(c.ServerReduceMotion ? "true" : "false")},\"scale\":{c.ServerScale},\"serverOnly\":{c.ServerOnlyVal}}}");
-                var local = string.Create(CultureInfo.InvariantCulture, $"{{\"reduceMotion\":{(c.LocalReduceMotion ? "true" : "false")},\"scale\":{c.LocalScale}}}");
-
-                if (AccountSyncRules.ChangedKeys(server, server).Count != 0) return "ChangedKeys(x,x) non-empty";
-                var ab = AccountSyncRules.ChangedKeys(server, local).ToHashSet(StringComparer.Ordinal);
-                var ba = AccountSyncRules.ChangedKeys(local, server).ToHashSet(StringComparer.Ordinal);
-                if (!ab.SetEquals(ba)) return "ChangedKeys not symmetric";
-
-                var overlaid = AccountSyncRules.Overlay(server, local, ["reduceMotion"]);
-                using var doc = JsonDocument.Parse(overlaid);
-                if (doc.RootElement.GetProperty("reduceMotion").GetBoolean() != c.LocalReduceMotion)
-                {
-                    return "Overlay failed to apply changed local reduceMotion";
-                }
-                if (doc.RootElement.GetProperty("scale").GetInt32() != c.ServerScale)
-                {
-                    return "Overlay clobbered untouched server scale";
-                }
-                if (doc.RootElement.GetProperty("serverOnly").GetInt32() != c.ServerOnlyVal)
-                {
-                    return "Overlay dropped untouched serverOnly key";
-                }
-                return null;
-            });
-    }
-
-    [Fact(DisplayName = "Prop [282a992b] DependencyService.DotnetFile JSON round-trip and corrupt v3.29.1 cache rejection")]
+    [Fact]
     public void DotnetReleaseCacheValidationProperty()
     {
         PropTest.ForAll(

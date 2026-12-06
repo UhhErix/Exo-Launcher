@@ -1,6 +1,5 @@
 using ExoLauncher.Helpers;
 using ExoLauncher.Models;
-using ExoLauncher.Services.Account;
 
 namespace ExoLauncher.Services;
 
@@ -61,7 +60,6 @@ public sealed class GameArtworkService
             try
             {
                 _settings.SetCustomCoverImages(ids, imported.FileName);
-                AccountSyncHooks.CoverChosen(card.Id, imported.FileName);
             }
             catch
             {
@@ -108,7 +106,6 @@ public sealed class GameArtworkService
                 .ToArray();
 
             _settings.SetCustomCoverImages(ids, null);
-            AccountSyncHooks.CoverReset(card.Id);
             DeleteUnreferenced(previous);
             var changed = await _library.PublishArtworkChangeAsync(
                 card.Id,

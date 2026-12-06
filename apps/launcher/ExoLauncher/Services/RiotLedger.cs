@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ExoLauncher.Helpers;
-using ExoLauncher.Services.Account;
 
 namespace ExoLauncher.Services;
 
@@ -185,7 +184,6 @@ internal static partial class RiotLedger
                     var row = ParseRow(line);
                     if (row is null || to.Keys.Contains(row["key"]!.GetValue<string>())) continue;
                     if (!Append(to, row)) return; // the file stays; the next claim tries again
-                    SyncLine(to, row);
                     Apply(to, line);
                 }
                 Documents.Remove(Unassigned);
@@ -343,7 +341,6 @@ internal static partial class RiotLedger
             ["source"] = "exo",
         };
         if (!Append(doc, row)) return;
-        SyncLine(doc, row);
         doc.Keys.Add(key);
         doc.Plays.Add(new PlayLine(game, session.CountedTo, whole, session.Mode));
         session.CountedTo = session.CountedTo.AddMinutes(whole);
@@ -380,8 +377,7 @@ internal static partial class RiotLedger
             }
             if (seed.Partial) row["partial"] = true;
             if (!Append(doc, row)) continue;
-            SyncLine(doc, row);
-            doc.Keys.Add(key);
+                doc.Keys.Add(key);
             doc.Seeds[game] = new SeedLine(seed.Minutes, effectiveAt, seed.Modes, seed.Partial, source);
             written = true;
         }
@@ -404,15 +400,6 @@ internal static partial class RiotLedger
             AppLog.Warn("Riot play time was not written: " + ex.GetType().Name);
             return false;
         }
-    }
-
-    /// <summary>Sends a line this PC wrote to the account's sync as a riot-ledger item (CLIENT.md 8). The line's id is the same on every PC.</summary>
-    private static void SyncLine(Document doc, JsonObject row)
-    {
-        if (doc.Account == Unassigned) return; // before a Riot ID, the minutes are this PC's until ClaimUnassigned moves them
-        var value = JsonNode.Parse(row.ToJsonString())!.AsObject();
-        value["account"] = doc.Account;
-        AccountSyncHooks.Current?.Write("riot-ledger", AccountSyncRules.RiotLineId(doc.Account, row["key"]!.GetValue<string>()), value.ToJsonString());
     }
 
     private static bool EndsWithoutNewline(string path)

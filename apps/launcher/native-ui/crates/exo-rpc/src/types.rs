@@ -1548,6 +1548,14 @@ pub struct LauncherSettings {
     #[serde(default)]
     pub app_version: Option<String>,
     #[serde(default)]
+    pub send_usage_data: bool,
+    #[serde(default)]
+    pub send_crash_reports: bool,
+    #[serde(default)]
+    pub send_diagnostic_logs: bool,
+    #[serde(default)]
+    pub privacy_choice_made: bool,
+    #[serde(default)]
     pub reduce_motion: bool,
     #[serde(default)]
     pub start_with_windows: bool,
@@ -1612,17 +1620,6 @@ pub struct LauncherSettings {
 }
 
 use std::collections::HashMap;
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExoAccountState {
-    #[serde(default)]
-    pub signed_in: bool,
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub account_asked: bool,
-}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1876,7 +1873,6 @@ pub enum HostEvent {
     GameRunState(crate::events::GameRunStateEvent),
     LaunchStatus(crate::events::LaunchStatusEvent),
     AppUpdateState(crate::events::AppUpdateStateEvent),
-    ExoAccountChanged,
     AutopilotReport(crate::events::AutopilotReportEvent),
     AutopilotLive(Option<crate::pc_types::AutopilotLive>),
     ShadersChanged,

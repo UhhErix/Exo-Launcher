@@ -412,8 +412,13 @@ internal static class LauncherBackup
         if (!File.Exists(path) || new FileInfo(path).Length > file.MaxBytes) return null;
         var bytes = File.ReadAllBytes(path);
         return PictureFileOf(bytes, Path.GetExtension(name), parts.Groups[1].Value) == name && Path.GetExtension(name) == Path.GetExtension(entry)
-            && Account.AccountSyncApply.IsPictureOf(bytes, Path.GetExtension(entry)) ? bytes : null;
+            && IsPictureOf(bytes, Path.GetExtension(entry)) ? bytes : null;
     }
+    private static bool IsPictureOf(byte[] bytes, string extension) =>
+        extension.Equals(".png", StringComparison.Ordinal)
+            ? bytes is [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, ..]
+            : bytes is [0xFF, 0xD8, 0xFF, ..];
+
     /// <summary>The bytes of one file's value, or null when its shape is wrong.</summary>
     private static byte[]? Content(string name, JsonElement value)
     {
@@ -426,7 +431,7 @@ internal static class LauncherBackup
             if (bytes.Length == 0 || bytes.Length > file.MaxBytes) return null;
             return file.Shape switch
             {
-                PlayerData.Shape.Picture => Account.AccountSyncApply.IsPictureOf(bytes, Path.GetExtension(name)) ? bytes : null,
+                PlayerData.Shape.Picture => IsPictureOf(bytes, Path.GetExtension(name)) ? bytes : null,
                 _ => bytes,
             };
         }
