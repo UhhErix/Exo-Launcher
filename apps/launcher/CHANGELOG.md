@@ -16,6 +16,7 @@
 - **Alt+Tab stays clear.** Achievement pop-ups and Exo's other web pages no longer leave entries in Alt+Tab. _Checked in code only._
 - **A switch that is on fills grey.** Camera and screen share are the only switches that turn white. _Checked in code only._
 - **First-party labels say and.** Setup, boot, Discord settings and emoji categories use and. All games More and Add a game are icon buttons, and icons are drawn at 12, 16 or 20. _Checked in code only._
+- **The captures library is gone.** Capture still records, saves instant replays and takes snips from the Bar's Capture button, which now opens its own menu; the gallery, viewer, clip editor, reels and Send to Discord are gone with their sheets, RPC calls and proof shots. _Checked in code only._
 
 ## 4.1.0 — November 29, 2026
 - **Exo is now 0.2 beta.** Build `4.1.0` reads as `0.2 beta` in Settings › About, What's New, Setup, and Windows' Installed apps. Report anything odd from Settings › About › Report a problem. _Checked in code only._

@@ -1948,41 +1948,6 @@ mod tests {
             deck_shapes >= 8,
             "Library HomeDeck should render real Liquid Glass across top bar and hero controls, got {deck_shapes}"
         );
-
-        rt.update(|s, _| s.capture_menu_open = true);
-        rt.frame(2.0 / 60.0);
-        let frame0_shapes = rt.liquid_glass_frame().shapes.len();
-        assert!(
-            frame0_shapes > deck_shapes,
-            "Captures popover must render Liquid Glass on frame 0 (deck={deck_shapes}, frame0={frame0_shapes})"
-        );
-        rt.settle_all();
-        rt.frame(3.0 / 60.0);
-
-        let cap_shapes = rt.liquid_glass_frame().shapes.len();
-        assert!(
-            cap_shapes <= exo_kit::EXO_MAX_BACKDROP_BLURS,
-            "Captures popover exceeded EXO_MAX_BACKDROP_BLURS: {cap_shapes}"
-        );
-
-        let (btn_rect, _) = rt
-            .presented("top-capture-btn")
-            .expect("top-capture-btn presented");
-        let (menu_rect, _) = rt
-            .presented("capture-popover-menu")
-            .expect("capture-popover-menu presented");
-        let want_y = btn_rect[1] + btn_rect[3] + 7.0;
-        assert!(
-            (menu_rect[1] - want_y).abs() <= 1.0,
-            "expected captures popover 7 below its button (y={want_y}), got {}",
-            menu_rect[1]
-        );
-        let btn_right = btn_rect[0] + btn_rect[2];
-        let menu_right = menu_rect[0] + menu_rect[2];
-        assert!(
-            (menu_right - btn_right).abs() <= 1.0,
-            "expected captures popover right ({menu_right}) aligned to capture button right ({btn_right})"
-        );
     }
 
     #[test]
@@ -2303,16 +2268,7 @@ mod tests {
             rt.frame(1.0 / 60.0);
         };
 
-        rt.update(|s, _| s.open_captures(None));
-        rt.frame(1.0 / 60.0);
-        assert!(rt.presented("room-library").is_some());
-        assert!(rt.presented("top-bar-scrim").is_none());
-        assert_tiles_under_scrim(&rt, "captures-frame0", 0.01);
-        settle_overlay(&mut rt);
-        assert_tiles_under_scrim(&rt, "captures-settled", 0.5);
-
         rt.update(|s, tx| {
-            s.close_captures();
             s.open_palette(tx);
         });
         rt.frame(1.0 / 60.0);
@@ -3177,8 +3133,8 @@ mod tests {
             select_menu_layers, select_trigger, switch_pill_keyed, top_tab,
         };
         use exo_rpc::{
-            CaptureItem, LibraryFolder, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard,
-            PlayerSection, PlayerTrack, remote_art,
+            LibraryFolder, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerSection,
+            PlayerTrack, remote_art,
         };
         use rune::render::{Gpu, Offscreen, Renderer};
         use rune::{Align, Cx, El, ImageCache, Side, el, row};
@@ -3974,28 +3930,6 @@ mod tests {
                 "top-capture-btn",
                 0.5,
                 format!("35-topbar-btn-{tag}.png"),
-            );
-
-            let mut cap_s = AppState::with_demo_games();
-            cap_s.media.captures_open = true;
-            cap_s.media.capture_items = vec![CaptureItem {
-                id: "cap-hov-1".into(),
-                kind: "video".into(),
-                game: "Counter-Strike 2".into(),
-                name: "Ace clutch on Mirage".into(),
-                created: "2026-11-24T19:15:00Z".into(),
-                duration_ms: Some(24_000.0),
-                favourite: true,
-                ..Default::default()
-            }];
-            hover_and_save_app(
-                &gpu,
-                &mut renderer,
-                cap_s,
-                size,
-                "cap-card-cap-hov-1",
-                0.5,
-                format!("36-captures-card-{tag}.png"),
             );
 
             let mut pal_s = lib_state();

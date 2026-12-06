@@ -7,19 +7,19 @@ namespace ExoLauncher.Services;
 internal static class ExoWireSchema
 {
     internal const int HostContractVersion = 1;
-    internal const ulong SchemaHash = 0x5e518316a558b64bUL;
+    internal const ulong SchemaHash = 0xa7e29f4b0ded7e66UL;
     internal const ushort UnknownId = 0;
 
-    internal const ushort MethodLibraryGet = 156;
-    internal const ushort MethodLibraryRefresh = 157;
-    internal const ushort MethodGameGet = 140;
-    internal const ushort MethodGameExtras = 139;
-    internal const ushort MethodShellBootstrap = 173;
+    internal const ushort MethodLibraryGet = 148;
+    internal const ushort MethodLibraryRefresh = 149;
+    internal const ushort MethodGameGet = 132;
+    internal const ushort MethodGameExtras = 131;
+    internal const ushort MethodShellBootstrap = 165;
     internal const ushort MethodRpcCancel = 65535;
 
     internal const ushort EventAutopilotLive = 0;
-    internal const ushort EventInstallProgress = 47;
-    internal const ushort EventLibraryUpdated = 51;
+    internal const ushort EventInstallProgress = 45;
+    internal const ushort EventLibraryUpdated = 49;
 
     internal static readonly string[] Methods =
     [
@@ -56,16 +56,8 @@ internal static class ExoWireSchema
         "backup.restore",
         "backup.status",
         "capture.act",
-        "capture.edit",
-        "capture.item",
-        "capture.list",
-        "capture.reel",
-        "capture.reel.cancel",
-        "capture.saveImage",
-        "capture.send",
         "capture.settings",
         "capture.status",
-        "capture.text",
         "clients.fix",
         "clients.status",
         "discord.account",
@@ -247,9 +239,7 @@ internal static class ExoWireSchema
         "app.updateProgress",
         "app.updateState",
         "backup.stopped",
-        "capture.reel",
         "capture.saved",
-        "capture.shrunk",
         "capture.state",
         "components.failed",
         "discord.call",

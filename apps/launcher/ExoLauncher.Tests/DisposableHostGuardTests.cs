@@ -89,7 +89,6 @@ public sealed class DisposableHostGuardTests
         ("ExoLauncher/Helpers/NvidiaVideo.cs", "internal static string? Write(string gdiName, int component, int value)"),
         ("ExoLauncher/Helpers/NvidiaColor.cs", "internal static string? Apply(WindowsHdr.Screen screen, Values values)"),
         ("ExoLauncher/Helpers/NvidiaColor.cs", "internal static (List<string> Done, List<string> Failed) ApplySaved(SettingsService settings)"),
-        ("ExoLauncher/Services/HeadlessCaptureService.cs", "internal async Task<object> SaveImageAsync(string? id, string? base64)"),
         ("ExoLauncher/Services/HeadlessCaptureService.cs", "private async Task ConfigureAsync(bool retry = false)"),
         ("ExoLauncher/Services/GameSettings.CallOfDuty.cs", "internal static bool ClearLeftoverMarker(Models.GameEntry game, Func<string, (bool Read, int? Pid)>? read = null,"),
         ("ExoLauncher/Services/GameSettings.CallOfDuty.cs", "internal static void ClearShaderCaches(IEnumerable<string> caches)"),

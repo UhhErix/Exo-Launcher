@@ -2947,7 +2947,6 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         || s.downloads.open
         || s.whats_new.sheet_open
         || s.props_open
-        || s.media.open_capture_id.is_some()
     {
         return None;
     }
@@ -3723,7 +3722,7 @@ mod tests {
                 artist: "Artist".into(),
                 ..Default::default()
             });
-            state.capture_menu_open = capture;
+            state.library_more_open = capture;
             state.library_more_open = !capture;
 
             assert!(mini_player(&state, 1.0, 416.0).is_some());

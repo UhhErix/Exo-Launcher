@@ -440,7 +440,6 @@ internal static class PlayerData
         new("install.dat", "OfficialInstalledLibraries", Why.Elsewhere, "a client's install record"),
         new("game_info.xml", "OfficialInstalledLibraries", Why.Elsewhere, "a game's info file from its client"),
         new("wgc_gameinfo.xml", "OfficialInstalledLibraries", Why.Elsewhere, "a Wargaming game's info file"),
-        new("index.json", "MainWindow", Why.Elsewhere, "Exo Capture's index of clips"),
         new("settings.json", "MainWindow,OverlayAdvisor", Why.Elsewhere, "Exo Capture's own settings and NVIDIA Overlay's settings.json"),
         new("discord/settings.json", "OverlayAdvisor", Why.Elsewhere, "Discord desktop app's settings.json, checked for its in-game overlay toggle"),
         new("NvBackend/ApplicationStorage.json", "OverlayAdvisor", Why.Elsewhere, "NVIDIA App's backend storage, checked for Game Filters"),

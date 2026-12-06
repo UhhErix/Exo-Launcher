@@ -46,8 +46,6 @@ pub enum HostEventKind {
     MusicStatus,
     CaptureState,
     CaptureSaved,
-    CaptureReel,
-    CaptureShrunk,
     InstallQueue,
     GameRunState,
     LaunchStatus,
@@ -105,8 +103,6 @@ impl HostEventKind {
             HostEvent::MusicStatus(_) => Self::MusicStatus,
             HostEvent::CaptureState(_) => Self::CaptureState,
             HostEvent::CaptureSaved(_) => Self::CaptureSaved,
-            HostEvent::CaptureReel(_) => Self::CaptureReel,
-            HostEvent::CaptureShrunk(_) => Self::CaptureShrunk,
             HostEvent::InstallQueue(_) => Self::InstallQueue,
             HostEvent::GameRunState(_) => Self::GameRunState,
             HostEvent::LaunchStatus(_) => Self::LaunchStatus,
@@ -318,20 +314,6 @@ fn register_media(reg: &mut EventRegistry) {
             return false;
         };
         state.apply_capture_saved(*saved);
-        true
-    });
-    reg.on(HostEventKind::CaptureReel, |state, ev| {
-        let HostEvent::CaptureReel(reel) = ev else {
-            return false;
-        };
-        state.apply_capture_reel_update(*reel);
-        true
-    });
-    reg.on(HostEventKind::CaptureShrunk, |state, ev| {
-        let HostEvent::CaptureShrunk(shrunk) = ev else {
-            return false;
-        };
-        state.apply_capture_shrunk(*shrunk);
         true
     });
 }

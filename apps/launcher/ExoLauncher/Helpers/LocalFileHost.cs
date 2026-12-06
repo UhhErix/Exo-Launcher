@@ -6,8 +6,8 @@ using Microsoft.Web.WebView2.Core;
 namespace ExoLauncher.Helpers;
 
 /// <summary>
-/// The shell WebView's private files (captures and their thumbnails, profile media, note photos, device pictures, the game
-/// art cache and its thumbnails, which tell what you own), each on
+/// The shell WebView's private files (profile media, note photos, device pictures, the game art cache and its
+/// thumbnails, which tell what you own), each on
 /// its own host, served here rather than by a folder mapping. The shell page holds content Exo doesn't control: the
 /// players its CSP frames (YouTube, Twitch, Vimeo, TikTok, SoundCloud, Spotify, Apple Music) and whatever those frames
 /// nest, Stripe's script on the pay host and the shader add-on's page. A mapping answers any of them that asks once the
@@ -26,7 +26,7 @@ internal sealed class LocalFileHost
     internal static readonly string Token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
     internal const long MaxVideoAnswer = 8L << 20;
     private const string Refused = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n";
-    /// <summary>Never kept: the user's own clips, snips, profile media, note photos and device pictures.</summary>
+    /// <summary>Never kept: the user's own profile media, note photos and device pictures.</summary>
     internal const string NoStore = "no-store";
     /// <summary>Kept by this run's browser cache; the next run's token is another address.</summary>
     internal const string KeptForRun = "private, max-age=86400";

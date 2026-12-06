@@ -91,7 +91,6 @@ Start with [ARCHITECTURE.md](../../ARCHITECTURE.md) for detailed runtime behavio
 [AGENTS.md](../../AGENTS.md) for enforced boundaries and checks, and
 [CONTEXT.md](../../CONTEXT.md) for domain terms.
 
-- [Capture editor](capture-editor.md): editor implementation review and candidate approaches.
 - [Chat rooms](chat-rooms.md): earlier Discord room design, with its replacement noted.
 - [Cinema art cache](cinema-art-cache.md): decision on caching art and metadata.
 - [Discord client](discord-client.md): native client, protocol and UI responsibilities.

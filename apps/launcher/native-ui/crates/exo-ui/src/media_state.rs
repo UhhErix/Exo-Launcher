@@ -2,21 +2,20 @@ use crate::settings_state::SettingsSection;
 use crate::state::{AppState, HostStatus, Room};
 use exo_rpc::media_types::{MUSIC_SNAPSHOT_VERSION, MusicDiskSnapshot, MusicServiceSnapshot};
 use exo_rpc::{
-    ActionResult, CaptureItem, CaptureListReply, CaptureLiveState, CaptureSettingsDto,
-    CaptureStatusReply, DiscordCallSong, DiscordCallSongsReply, DiscordRich, JamSession,
-    LyricsLine, METHOD_APPLEMUSIC_ACT, METHOD_APPLEMUSIC_START, METHOD_APPLEMUSIC_VIEW,
-    METHOD_CAPTURE_ACT, METHOD_CAPTURE_LIST, METHOD_CAPTURE_STATUS, METHOD_DISCORD_CALL_SONGS,
-    METHOD_DISCORD_FRIENDS, METHOD_MUSIC_CONTROL, METHOD_MUSIC_MATCH, METHOD_MUSIC_PLAYBACK,
-    METHOD_MUSIC_SIGN_IN, METHOD_MUSIC_VOLUME, METHOD_MUSIC_WARM, METHOD_SHELL_OPEN_URL,
-    METHOD_SPOTIFY_ACT, METHOD_SPOTIFY_LINK, METHOD_SPOTIFY_START, METHOD_SPOTIFY_VIEW,
-    METHOD_YTMUSIC_ACT, METHOD_YTMUSIC_START, METHOD_YTMUSIC_VIEW, MusicControlReply,
-    MusicMatchReply, MusicMatchSong, MusicPlayback, MusicPlaybackReply, MusicStatusEvent,
-    MusicVolumeReply, PlayerActReply, PlayerArtist, PlayerCard, PlayerDevice, PlayerFolderRef,
-    PlayerFriend, PlayerOption, PlayerSection, PlayerStartReply, PlayerStateData, PlayerStateReply,
-    PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply,
-    SpotifyLinkReply,
+    ActionResult, CaptureLiveState, CaptureSettingsDto, CaptureStatusReply, DiscordCallSong,
+    DiscordCallSongsReply, DiscordRich, JamSession, LyricsLine, METHOD_APPLEMUSIC_ACT,
+    METHOD_APPLEMUSIC_START, METHOD_APPLEMUSIC_VIEW, METHOD_CAPTURE_ACT, METHOD_CAPTURE_STATUS,
+    METHOD_DISCORD_CALL_SONGS, METHOD_DISCORD_FRIENDS, METHOD_MUSIC_CONTROL, METHOD_MUSIC_MATCH,
+    METHOD_MUSIC_PLAYBACK, METHOD_MUSIC_SIGN_IN, METHOD_MUSIC_VOLUME, METHOD_MUSIC_WARM,
+    METHOD_SHELL_OPEN_URL, METHOD_SPOTIFY_ACT, METHOD_SPOTIFY_LINK, METHOD_SPOTIFY_START,
+    METHOD_SPOTIFY_VIEW, METHOD_YTMUSIC_ACT, METHOD_YTMUSIC_START, METHOD_YTMUSIC_VIEW,
+    MusicControlReply, MusicMatchReply, MusicMatchSong, MusicPlayback, MusicPlaybackReply,
+    MusicStatusEvent, MusicVolumeReply, PlayerActReply, PlayerArtist, PlayerCard, PlayerDevice,
+    PlayerFolderRef, PlayerFriend, PlayerOption, PlayerSection, PlayerStartReply, PlayerStateData,
+    PlayerStateReply, PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio,
+    SpotifyAudioReply, SpotifyLinkReply,
 };
-use rune::{Color, Image, Live, LiveText, Player, TextEdit};
+use rune::{Color, Image, Live, LiveText, TextEdit};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -642,14 +641,6 @@ impl Default for ListenAlongState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CaptureFilter {
-    All,
-    Videos,
-    Screenshots,
-    Favorites,
-}
-
 pub struct MediaState {
     inner: Box<MediaStateInner>,
 }
@@ -1038,25 +1029,8 @@ pub struct MediaStateInner {
     #[cfg(test)]
     pub test_updates: Option<MusicTestUpdates>,
 
-    pub captures_open: bool,
-    pub capture_popover_open: bool,
-    pub capture_filter: CaptureFilter,
-    pub capture_game_filter: Option<String>,
     pub capture_status: Option<CaptureStatusReply>,
-    pub capture_items: Vec<CaptureItem>,
-    pub captures_loading: bool,
-    pub open_capture_id: Option<String>,
-    pub clip_player: Option<Player>,
-    pub clip_playing: bool,
-    pub clip_muted: bool,
-    pub trim_start_pct: f32,
-    pub trim_end_pct: f32,
-    pub clip_editor_open: bool,
-    pub viewer_note: Option<(String, bool)>,
     pub captures_ui: crate::captures::CapturesUiState,
-    pub snip_editor: Option<crate::snip_editor::SnipEditorState>,
-    pub lightbox: rune::LightboxState,
-    pub lightbox_urls: Vec<String>,
 }
 
 impl MediaState {
@@ -1261,25 +1235,8 @@ impl MediaState {
                 music_nav_req: None,
                 #[cfg(test)]
                 test_updates: None,
-                captures_open: false,
-                capture_popover_open: false,
-                capture_filter: CaptureFilter::All,
-                capture_game_filter: None,
                 capture_status: None,
-                capture_items: Vec::new(),
-                captures_loading: false,
-                open_capture_id: None,
-                clip_player: None,
-                clip_playing: false,
-                clip_muted: false,
-                trim_start_pct: 0.0,
-                trim_end_pct: 1.0,
-                clip_editor_open: false,
-                viewer_note: None,
                 captures_ui: crate::captures::CapturesUiState::default(),
-                snip_editor: None,
-                lightbox: rune::LightboxState::new(),
-                lightbox_urls: Vec::new(),
             }),
         }
     }
@@ -1481,64 +1438,6 @@ impl MediaState {
                 call_voices: false,
             }),
         });
-        s.capture_items = vec![
-            CaptureItem {
-                id: "cap0000000000001".into(),
-                kind: "video".into(),
-                game: "Counter-Strike 2".into(),
-                game_id: Some("demo:cs2".into()),
-                name: "Mirage 1v4 Clutch Replay".into(),
-                created: "2026-11-22T02:14:00Z".into(),
-                size: 64 * 1024 * 1024,
-                duration_ms: Some(42_000.0),
-                favourite: true,
-                url: String::new(),
-                thumb: None,
-                derived: false,
-            },
-            CaptureItem {
-                id: "cap0000000000002".into(),
-                kind: "video".into(),
-                game: "Cyberpunk 2077".into(),
-                game_id: Some("demo:cyberpunk".into()),
-                name: "Night City Ray-Traced Drift".into(),
-                created: "2026-11-21T23:40:00Z".into(),
-                size: 118 * 1024 * 1024,
-                duration_ms: Some(60_000.0),
-                favourite: false,
-                url: String::new(),
-                thumb: None,
-                derived: false,
-            },
-            CaptureItem {
-                id: "cap0000000000003".into(),
-                kind: "image".into(),
-                game: "Elden Ring".into(),
-                game_id: Some("demo:elden".into()),
-                name: "Leyndell Golden Vista".into(),
-                created: "2026-11-21T20:10:00Z".into(),
-                size: 4_800_000,
-                duration_ms: None,
-                favourite: true,
-                url: String::new(),
-                thumb: None,
-                derived: false,
-            },
-            CaptureItem {
-                id: "cap0000000000004".into(),
-                kind: "video".into(),
-                game: "Valorant".into(),
-                game_id: Some("demo:valorant".into()),
-                name: "Ascent Operator Ace".into(),
-                created: "2026-11-20T19:05:00Z".into(),
-                size: 51 * 1024 * 1024,
-                duration_ms: Some(28_000.0),
-                favourite: false,
-                url: String::new(),
-                thumb: None,
-                derived: false,
-            },
-        ];
         s
     }
 
@@ -6290,181 +6189,11 @@ impl AppState {
     }
 
     pub fn open_capture_settings(&mut self) {
-        self.capture_menu_open = false;
-        self.close_captures();
         self.switch_room(crate::state::Room::Settings);
         self.pc.settings_section = crate::settings_state::SettingsSection::Capture;
     }
 
-    fn clear_capture_viewer_popups(&mut self) {
-        self.media.captures_ui.viewer_more_open = false;
-        self.media.captures_ui.viewer_share_open = false;
-        self.media.captures_ui.viewer_info_open = false;
-        self.media.viewer_note = None;
-    }
-
-    pub fn open_captures(&mut self, game_id: Option<String>) {
-        self.media.captures_open = true;
-        self.media.capture_popover_open = false;
-        self.media.capture_game_filter = game_id;
-        self.media.open_capture_id = None;
-        self.media.clip_player = None;
-        self.clear_capture_viewer_popups();
-        self.load_captures();
-    }
-
-    pub fn close_captures(&mut self) {
-        self.media.captures_open = false;
-        self.media.open_capture_id = None;
-        self.media.clip_editor_open = false;
-        self.media.snip_editor = None;
-        self.media.captures_ui.send_dialog.open = false;
-        self.media.captures_ui.selection = None;
-        self.media.captures_ui.confirm_bulk_delete = false;
-        self.clear_capture_viewer_popups();
-        self.media.lightbox.close();
-        self.media.lightbox_urls.clear();
-        self.media.clip_player = None;
-    }
-
-    pub fn load_captures(&mut self) {
-        if self.status == HostStatus::Standalone {
-            return;
-        }
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            self.media.captures_loading = true;
-            self.media.captures_ui.list_failed = false;
-            let h1 = handle.clone();
-            rpc.call::<_, CaptureStatusReply>(METHOD_CAPTURE_STATUS, &json!({}), move |res| {
-                if let Ok(st) = res {
-                    h1.update(move |s, _| s.media.capture_status = Some(st));
-                }
-            });
-            let params = match &self.media.capture_game_filter {
-                Some(gid) => json!({ "gameId": gid, "limit": 60 }),
-                None => json!({ "limit": 60 }),
-            };
-            rpc.call::<_, CaptureListReply>(METHOD_CAPTURE_LIST, &params, move |res| {
-                handle.update(move |s, _| {
-                    s.media.captures_loading = false;
-                    match res {
-                        Ok(list) => {
-                            s.media.captures_ui.list_failed = false;
-                            let scale = s.effective_scale();
-                            for item in list.items.iter().take(15) {
-                                let src =
-                                    item.thumb.as_deref().filter(|u| !u.is_empty()).or_else(|| {
-                                        (item.kind == "image" && !item.url.is_empty())
-                                            .then_some(item.url.as_str())
-                                    });
-                                if let Some(u) = src {
-                                    let _ = s.capture_thumb_image(u, scale);
-                                }
-                            }
-                            s.media.capture_items = list.items;
-                        }
-                        Err(_) => {
-                            s.media.captures_ui.list_failed = true;
-                        }
-                    }
-                });
-            });
-        }
-    }
-
-    pub fn open_capture_item(&mut self, id: &str) {
-        self.media.open_capture_id = Some(id.to_string());
-        self.media.trim_start_pct = 0.0;
-        self.media.trim_end_pct = 1.0;
-        self.media.clip_player = None;
-        self.media.clip_playing = false;
-        self.media.captures_ui.clip_speed = 1.0;
-        self.media.captures_ui.clip_loop = false;
-        self.clear_capture_viewer_popups();
-
-        let Some(url) = self
-            .media
-            .capture_items
-            .iter()
-            .find(|c| c.id == id && c.kind == "video")
-            .map(|c| c.url.clone())
-        else {
-            return;
-        };
-        let art = self.art_base.clone();
-        #[cfg(windows)]
-        if let Some(handle) = self.handle.clone() {
-            let id = id.to_string();
-            std::thread::Builder::new()
-                .name("exo-clip-resolve".into())
-                .spawn(move || {
-                    if let Some(path) = art.resolve_capture_file(&url) {
-                        handle.update_if(move |s, _| s.land_clip_player(&id, path));
-                    }
-                })
-                .ok();
-            return;
-        }
-        if let Some(path) = art.resolve_capture_file(&url) {
-            self.land_clip_player(id, path);
-        }
-    }
-
-    pub(crate) fn land_clip_player(&mut self, id: &str, path: PathBuf) -> bool {
-        if self.media.open_capture_id.as_deref() != Some(id) || self.media.clip_player.is_some() {
-            return false;
-        }
-        let player = Player::file(path);
-        player.set_muted(self.media.clip_muted);
-        player.set_looping(self.media.captures_ui.clip_loop);
-        let speed = if self.media.captures_ui.clip_speed > 0.1 {
-            self.media.captures_ui.clip_speed
-        } else {
-            1.0
-        };
-        player.set_rate(speed);
-        player.play();
-        self.media.clip_player = Some(player);
-        self.media.clip_playing = true;
-        true
-    }
-
-    pub fn close_capture_item(&mut self) {
-        if let Some(ref p) = self.media.clip_player {
-            p.pause();
-        }
-        self.media.clip_player = None;
-        self.media.clip_playing = false;
-        self.media.open_capture_id = None;
-        self.media.clip_editor_open = false;
-        self.media.snip_editor = None;
-        self.media.captures_ui.clip_speed = 1.0;
-        self.media.captures_ui.clip_loop = false;
-        self.clear_capture_viewer_popups();
-    }
-
-    pub fn toggle_clip_play(&mut self) {
-        if let Some(ref p) = self.media.clip_player {
-            if self.media.clip_playing {
-                p.pause();
-                self.media.clip_playing = false;
-            } else {
-                p.play();
-                self.media.clip_playing = true;
-            }
-        }
-    }
-
-    pub fn toggle_clip_mute(&mut self) {
-        self.media.clip_muted = !self.media.clip_muted;
-        if let Some(ref p) = self.media.clip_player {
-            p.set_muted(self.media.clip_muted);
-        }
-    }
-
     pub fn capture_act(&mut self, action: &str) {
-        self.media.capture_popover_open = false;
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             rpc.call::<_, ActionResult>(
@@ -6477,7 +6206,7 @@ impl AppState {
                         {
                             s.notice = Some(msg);
                         }
-                        s.load_captures();
+                        s.load_capture_status();
                     });
                 },
             );
@@ -7110,18 +6839,6 @@ mod tests {
         assert_eq!(s.media.music_library[0].title, "Fresh");
         assert!(s.media.music_library_loaded);
         assert!(!s.media.music_home_loading);
-    }
-
-    #[test]
-    fn a_clip_resolved_off_thread_for_a_capture_the_user_left_is_not_played() {
-        let mut s = AppState::for_host_pipe();
-        s.media.open_capture_id = Some("clip-b".into());
-        assert!(!s.land_clip_player("clip-a", PathBuf::from("clip-a.mp4")));
-        assert!(s.media.clip_player.is_none());
-        s.media.open_capture_id = None;
-        assert!(!s.land_clip_player("clip-b", PathBuf::from("clip-b.mp4")));
-        assert!(s.media.clip_player.is_none());
-        assert!(!s.media.clip_playing);
     }
 
     #[test]

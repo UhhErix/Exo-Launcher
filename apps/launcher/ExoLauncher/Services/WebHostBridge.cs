@@ -814,16 +814,6 @@ public sealed partial class WebHostBridge
                 "capture.status" => _services.HeadlessCapture.Status(),
                 "capture.settings" => await _services.HeadlessCapture.UpdateSettingsAsync(paramsEl).ConfigureAwait(false),
                 "capture.act" => await _services.HeadlessCapture.ActAsync(ReadString(paramsEl, hasParams, "action"), requestToken).ConfigureAwait(false),
-                "capture.list" => await Task.Run(() => _services.HeadlessCapture.List(ReadString(paramsEl, hasParams, "gameId"), (int?)ReadDouble(paramsEl, hasParams, "limit"))).ConfigureAwait(false),
-                "capture.item" => await Task.Run(() => _services.HeadlessCapture.ItemAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "action"))).ConfigureAwait(false),
-                "capture.edit" => await Task.Run(() => _services.HeadlessCapture.EditAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "preset"),
-                    ReadDouble(paramsEl, hasParams, "startMs"), ReadDouble(paramsEl, hasParams, "endMs"), requestToken)).ConfigureAwait(false),
-                "capture.reel" => hasParams ? await Task.Run(() => _services.HeadlessCapture.ReelStart(paramsEl)).ConfigureAwait(false) : new { ok = false },
-                "capture.reel.cancel" => _services.HeadlessCapture.ReelCancel(),
-                "capture.text" => await Task.Run(() => _services.HeadlessCapture.TextAsync(ReadString(paramsEl, hasParams, "id"), ReadDouble(paramsEl, hasParams, "x"), ReadDouble(paramsEl, hasParams, "y"),
-                    ReadDouble(paramsEl, hasParams, "width"), ReadDouble(paramsEl, hasParams, "height"))).ConfigureAwait(false),
-                "capture.send" => await CaptureSendAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "capture.saveImage" => await Task.Run(() => _services.HeadlessCapture.SaveImageAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "png"))).ConfigureAwait(false),
                 "friends.badge" => new { count = DiscordClient.DiscordSession.CurrentBadge },
                 "backup.status" => await _rpcWork.RunAsync(method, BackupStatus, requestToken, coalesceKey: method).ConfigureAwait(false),
                 "backup.decline" => BackupDecline(),
@@ -3215,9 +3205,7 @@ public sealed partial class WebHostBridge
         string covers,
         string coversDir,
         string devicesDir,
-        string notesDir,
-        string capturesDir,
-        string captureThumbsDir) =>
+        string notesDir) =>
         isNamedPipe
             ? new
             {
@@ -3225,8 +3213,6 @@ public sealed partial class WebHostBridge
                 coversDir,
                 devicesDir,
                 notesDir,
-                capturesDir,
-                captureThumbsDir,
             }
             : (object)new { covers };
 
@@ -3236,9 +3222,7 @@ public sealed partial class WebHostBridge
             LocalFileHost.Url(CoverArtService.VirtualHost, ""),
             CoverArtService.CacheRoot,
             "",
-            "",
-            _services.HeadlessCapture.CaptureFolder,
-            HeadlessCaptureService.ThumbsDir);
+            "");
 
     internal static object BuildShellBootstrapResponse(
         object artBase,

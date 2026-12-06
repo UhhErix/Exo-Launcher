@@ -512,7 +512,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                         format!("Open {}", room.label()),
                     )
                     .icon(room_icon(room, false))
-                    .checked(s.room == room && !s.media.captures_open)
+                    .checked(s.room == room)
                     .on_select(move |s: &mut AppState, _| {
                         s.input_mode = InputMode::Pointer;
                         s.switch_room(room);
@@ -619,11 +619,6 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                         .on_select(|s: &mut AppState, _| s.capture_act("snip")),
                 ),
                 MenuEntry::Separator,
-                MenuEntry::item(
-                    MenuItem::new("ctx-cap-open", "Open captures")
-                        .icon(icon_camera(16.0, FG))
-                        .on_select(|s: &mut AppState, _| s.open_captures(None)),
-                ),
                 MenuEntry::item(
                     MenuItem::new("ctx-cap-settings", "Capture settings")
                         .icon(icon_settings(16.0, FG))

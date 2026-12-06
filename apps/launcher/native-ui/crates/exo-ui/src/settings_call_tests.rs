@@ -1,23 +1,22 @@
 use crate::downloads::DownloadsList;
 use crate::host_recorder::RecordingHost;
 use crate::settings_host_tests::{
-    SIZE, about, general, library_with_stores, library_without_stores, step, sync_error, words,
+    SIZE, about, general, library_with_stores, library_without_stores, step, sync_error,
 };
 use crate::settings_shell::tests::settled;
 use crate::settings_state::{PRIVACY_URL, SUPPORT_URL};
 use crate::state::AppState;
 use exo_rpc::{
     METHOD_ACCOUNTS_EPIC_REMOVE, METHOD_APP_REPAIR_CACHE, METHOD_BACKUP_EXPORT,
-    METHOD_BACKUP_IMPORT, METHOD_BACKUP_NOW, METHOD_CAPTURE_ITEM,
-    METHOD_EXO_ACCOUNT_CHANGE_PASSWORD, METHOD_EXO_ACCOUNT_DELETE,
-    METHOD_EXO_ACCOUNT_PASSKEY_DELETE, METHOD_EXO_ACCOUNT_REVOKE, METHOD_EXO_ACCOUNT_SIGN_OUT,
-    METHOD_SHELL_OPEN_URL, METHOD_TELEMETRY_DELETE,
+    METHOD_BACKUP_IMPORT, METHOD_BACKUP_NOW, METHOD_EXO_ACCOUNT_CHANGE_PASSWORD,
+    METHOD_EXO_ACCOUNT_DELETE, METHOD_EXO_ACCOUNT_PASSKEY_DELETE, METHOD_EXO_ACCOUNT_REVOKE,
+    METHOD_EXO_ACCOUNT_SIGN_OUT, METHOD_SHELL_OPEN_URL, METHOD_TELEMETRY_DELETE,
 };
 use rune::{Key, KeyEvent, Mods, Runtime, TextEdit};
 use serde_json::{Value, json};
 
 const CANCEL_INSTALL: &str = "game.cancelInstall";
-const DESTRUCTIVE: [&str; 9] = [
+const DESTRUCTIVE: [&str; 8] = [
     METHOD_EXO_ACCOUNT_SIGN_OUT,
     METHOD_EXO_ACCOUNT_REVOKE,
     METHOD_EXO_ACCOUNT_DELETE,
@@ -26,7 +25,6 @@ const DESTRUCTIVE: [&str; 9] = [
     METHOD_TELEMETRY_DELETE,
     METHOD_BACKUP_IMPORT,
     CANCEL_INSTALL,
-    METHOD_CAPTURE_ITEM,
 ];
 
 type Build = fn() -> AppState;
@@ -114,40 +112,6 @@ fn downloading() -> AppState {
     s
 }
 
-fn captures() -> AppState {
-    let mut s = AppState::with_demo_games();
-    s.media.captures_open = true;
-    s.media.capture_items = ["cap-a", "cap-b"]
-        .into_iter()
-        .map(|id| exo_rpc::CaptureItem {
-            id: id.into(),
-            kind: "image".into(),
-            game: "Hades II".into(),
-            name: format!("{id}.png"),
-            created: "2026-11-30T10:15:00Z".into(),
-            url: format!("capture://{id}.png"),
-            ..Default::default()
-        })
-        .collect();
-    s
-}
-
-fn two_picked() -> AppState {
-    let mut s = captures();
-    s.media.captures_ui.selection = Some(
-        ["cap-a".to_string(), "cap-b".to_string()]
-            .into_iter()
-            .collect(),
-    );
-    s
-}
-
-fn viewing() -> AppState {
-    let mut s = captures();
-    s.media.open_capture_id = Some("cap-a".into());
-    s
-}
-
 fn deleting_account() -> AppState {
     let mut s = sync_error();
     s.wp4.account_delete_open = true;
@@ -208,21 +172,6 @@ fn each_confirmed_action_sends_the_call_and_target_it_names() {
             downloading,
             &["dl-stop-demo:hades2", "dl-cancel-confirm"],
             vec![(CANCEL_INSTALL, json!({"id": "demo:hades2"}))],
-        ),
-        (
-            "delete picked captures",
-            two_picked,
-            &["cap-sel-delete", "cap-bulk-confirm"],
-            vec![
-                (
-                    METHOD_CAPTURE_ITEM,
-                    json!({"id": "cap-a", "action": "delete"}),
-                ),
-                (
-                    METHOD_CAPTURE_ITEM,
-                    json!({"id": "cap-b", "action": "delete"}),
-                ),
-            ],
         ),
     ];
     for (name, build, presses, expected) in cases {
@@ -310,7 +259,7 @@ fn every_link_opens_the_page_it_names() {
 
 #[test]
 fn every_confirmation_starts_on_cancel_and_enter_space_or_a_backdrop_press_never_confirm() {
-    let confirms: [(Build, &str, &str); 8] = [
+    let confirms: [(Build, &str, &str); 7] = [
         (general, "set-backup-import", "set-import"),
         (about, "set-privacy-delete", "set-privacy"),
         (library_with_stores, "epic-rem-e1", "epic-rem"),
@@ -318,15 +267,10 @@ fn every_confirmation_starts_on_cancel_and_enter_space_or_a_backdrop_press_never
         (sync_error, "set-acct-rev-d2", "set-acct-rev"),
         (sync_error, "set-acct-passkey-remove-pk1", "set-passkey"),
         (downloading, "dl-stop-demo:hades2", "dl-cancel"),
-        (two_picked, "cap-sel-delete", "cap-bulk"),
     ];
     for (build, trigger, dialog) in confirms {
         let mut rig = Rig::new(build());
-        let sheet = (
-            rig.rt.state.settings_open,
-            rig.rt.state.downloads.open,
-            rig.rt.state.media.captures_open,
-        );
+        let sheet = (rig.rt.state.settings_open, rig.rt.state.downloads.open);
         rig.tap(trigger);
         assert_eq!(
             rig.focused().as_deref(),
@@ -359,62 +303,9 @@ fn every_confirmation_starts_on_cancel_and_enter_space_or_a_backdrop_press_never
             "{dialog}: a press on the backdrop cancels"
         );
         assert_eq!(rig.destructive(), vec![], "{dialog}: backdrop confirmed");
-        let still = (
-            rig.rt.state.settings_open,
-            rig.rt.state.downloads.open,
-            rig.rt.state.media.captures_open,
-        );
+        let still = (rig.rt.state.settings_open, rig.rt.state.downloads.open);
         assert_eq!(sheet, still, "{dialog}: the sheet under it closed");
     }
-}
-
-#[test]
-fn a_capture_leaves_only_once_the_host_deleted_it_and_a_failure_shows_where_you_look() {
-    let reply = |value: Value| -> exo_rpc::CaptureItemReply {
-        serde_json::from_value(value).expect("capture reply")
-    };
-    let mut rig = Rig::new(viewing());
-    rig.press("cap-viewer-del");
-    assert_eq!(
-        rig.destructive(),
-        vec![(
-            METHOD_CAPTURE_ITEM.to_string(),
-            json!({"id": "cap-a", "action": "delete"})
-        )]
-    );
-    assert_eq!(rig.rt.state.media.capture_items.len(), 2);
-    assert_eq!(rig.rt.state.media.open_capture_id.as_deref(), Some("cap-a"));
-
-    rig.rt.update(|s, _| {
-        s.capture_action_settled(
-            "cap-a",
-            "delete",
-            Some(reply(
-                json!({"ok": false, "message": "The file is in use."}),
-            )),
-        )
-    });
-    step(&mut rig.rt, &mut rig.at);
-    assert_eq!(rig.rt.state.media.capture_items.len(), 2);
-    assert_eq!(rig.rt.state.media.open_capture_id.as_deref(), Some("cap-a"));
-    assert!(words(&rig.rt).contains("The file is in use."));
-
-    rig.press("cap-viewer-del");
-    rig.rt.update(|s, _| {
-        s.close_capture_item();
-        s.capture_action_settled("cap-a", "delete", None);
-    });
-    step(&mut rig.rt, &mut rig.at);
-    assert_eq!(rig.rt.state.media.capture_items.len(), 2);
-    assert!(words(&rig.rt).contains("Exo Capture didn’t answer. Try again."));
-
-    rig.rt.update(|s, _| {
-        s.open_capture_item("cap-a");
-        s.capture_action_settled("cap-a", "delete", Some(reply(json!({"ok": true}))));
-    });
-    step(&mut rig.rt, &mut rig.at);
-    assert_eq!(rig.rt.state.media.capture_items.len(), 1);
-    assert_eq!(rig.rt.state.media.open_capture_id, None);
 }
 
 #[test]

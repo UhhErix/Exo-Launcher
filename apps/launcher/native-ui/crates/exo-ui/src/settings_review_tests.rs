@@ -344,40 +344,8 @@ fn downloads() -> AppState {
     s
 }
 
-fn captures() -> AppState {
-    let mut s = AppState::with_demo_games();
-    s.media.captures_open = true;
-    s.media.capture_items = vec![exo_rpc::CaptureItem {
-        id: "cap-a".into(),
-        kind: "video".into(),
-        game: "Hades II".into(),
-        name: "cap-a.mp4".into(),
-        created: "2026-11-30T10:15:00Z".into(),
-        url: "capture://cap-a.mp4".into(),
-        favourite: true,
-        duration_ms: Some(20_000.0),
-        ..Default::default()
-    }];
-    s
-}
-
 #[test]
 fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_tooltip() {
-    fn picking() -> AppState {
-        let mut s = captures();
-        s.media.captures_ui.selection = Some(Default::default());
-        s
-    }
-    fn viewer() -> AppState {
-        let mut s = captures();
-        s.media.open_capture_id = Some("cap-a".into());
-        s
-    }
-    fn editor() -> AppState {
-        let mut s = viewer();
-        s.media.clip_editor_open = true;
-        s
-    }
     fn searching() -> AppState {
         let mut s = general();
         s.pc.settings_query = TextEdit::new("update");
@@ -415,7 +383,7 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         });
         s
     }
-    let scenes: [(&str, Build); 17] = [
+    let scenes: [(&str, Build); 13] = [
         ("settings general", general),
         ("settings library", library_with_stores),
         ("settings no stores", library_without_stores),
@@ -425,20 +393,14 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         ("settings about", about),
         ("settings search", searching),
         ("downloads", downloads),
-        ("captures", captures),
-        ("captures selecting", picking),
-        ("capture viewer", viewer),
-        ("clip editor", editor),
         ("report", report),
         ("key entry", key_entry),
         ("palette", palette),
         ("volume", volume),
     ];
-    const SURFACES: [&str; 11] = [
+    const SURFACES: [&str; 9] = [
         "settings-modal",
         "downloads-sheet",
-        "captures-sheet",
-        "cap-ed",
         "report-problem-modal",
         "activate-key-modal",
         "command-palette",
@@ -467,26 +429,13 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
             .flat_map(ancestors)
             .collect();
         for (i, e) in elements.iter().enumerate() {
-            let art = e
-                .key
-                .as_deref()
-                .is_some_and(|k| k.starts_with("cap-card-") && !k.starts_with("cap-card-fav-"));
             let on_surface = ancestors(i).into_iter().any(|a| {
                 elements[a].key.as_deref().is_some_and(|k| {
-                    SURFACES.iter().any(|s| k.starts_with(s))
-                        || k.starts_with("clip-")
-                        || k.starts_with("cap-viewer")
-                        || k.starts_with("notice-")
+                    SURFACES.iter().any(|s| k.starts_with(s)) || k.starts_with("notice-")
                 })
             });
             let backdrop = e.key.as_deref().is_some_and(|k| k.ends_with("-scrim"));
-            if e.role != "button"
-                || e.exiting
-                || worded.contains(&i)
-                || art
-                || backdrop
-                || !on_surface
-            {
+            if e.role != "button" || e.exiting || worded.contains(&i) || backdrop || !on_surface {
                 continue;
             }
             let key = e.key.clone().unwrap_or_else(|| e.path.clone());
@@ -509,15 +458,6 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         "dl-pause-all",
         "dl-pause-demo:hades2",
         "dl-resume-demo:bg3",
-        "cap-close",
-        "cap-open-settings",
-        "cap-sel-delete",
-        "cap-card-fav-cap-a",
-        "cap-viewer-back",
-        "cap-viewer-fav",
-        "cap-viewer-more",
-        "clip-ed-play",
-        "clip-ed-mute",
     ] {
         assert!(seen.contains(key), "{key} was not checked: {seen:?}");
     }

@@ -927,7 +927,6 @@ pub struct AppState {
     pub library_more_open: bool,
     pub library_add_open: bool,
     pub library_show_hidden: bool,
-    pub capture_menu_open: bool,
     pub context_menu: Option<ContextMenuState>,
     pub open_dropdown: Option<OpenDropdown>,
     pub deck_scroll: Rc<Cell<ScrollPos>>,
@@ -1014,7 +1013,6 @@ pub struct AppState {
     pub notice_runtime: NoticeRuntimeState,
     pub palette_extras: PaletteExtrasState,
     pub ui_discard_edit: TextEdit,
-    pub ui_discard_canvas: rune::ImageCanvasState,
     pub web_host: Box<crate::web_host::LazyWebHostState>,
     #[cfg(windows)]
     pub rpc: Option<Arc<RpcClient>>,
@@ -1047,7 +1045,6 @@ impl AppState {
             library_more_open: false,
             library_add_open: false,
             library_show_hidden: false,
-            capture_menu_open: false,
             context_menu: None,
             open_dropdown: None,
             deck_scroll: Rc::new(Cell::new(ScrollPos::default())),
@@ -1151,7 +1148,6 @@ impl AppState {
             notice_runtime: NoticeRuntimeState::default(),
             palette_extras: PaletteExtrasState::default(),
             ui_discard_edit: TextEdit::default(),
-            ui_discard_canvas: rune::ImageCanvasState::new(1, 1),
             web_host: Box::default(),
             #[cfg(windows)]
             rpc: None,
@@ -1181,7 +1177,6 @@ impl AppState {
             library_more_open: false,
             library_add_open: false,
             library_show_hidden: false,
-            capture_menu_open: false,
             context_menu: None,
             open_dropdown: None,
             deck_scroll: Rc::new(Cell::new(ScrollPos::default())),
@@ -1268,7 +1263,6 @@ impl AppState {
             notice_runtime: NoticeRuntimeState::default(),
             palette_extras: PaletteExtrasState::default(),
             ui_discard_edit: TextEdit::default(),
-            ui_discard_canvas: rune::ImageCanvasState::new(1, 1),
             web_host: Box::default(),
             #[cfg(windows)]
             rpc: None,
@@ -1513,11 +1507,6 @@ impl AppState {
         self.clock_secs
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_clock_secs(&mut self, now: f64) {
-        self.clock_secs = now;
-    }
-
     pub fn alloc_notice_id(&mut self) -> u64 {
         let id = self.next_notice_id;
         self.next_notice_id = self.next_notice_id.saturating_add(1);
@@ -1582,7 +1571,6 @@ impl AppState {
         self.open_game_id = None;
         self.props_open = false;
         self.disarm_confirm();
-        self.capture_menu_open = false;
         self.library_more_open = false;
         self.library_add_open = false;
         if room != Room::Library {
@@ -1595,9 +1583,6 @@ impl AppState {
         self.open_dropdown = None;
         self.chrome.mini_volume_open = false;
         self.island.person_menu = None;
-        if self.media.captures_open {
-            self.close_captures();
-        }
         match room {
             Room::Library => self.on_library_room_enter(),
             Room::Discord => {
@@ -1628,7 +1613,6 @@ impl AppState {
         y: f32,
         anchor_key: Option<String>,
     ) {
-        self.capture_menu_open = false;
         self.library_more_open = false;
         self.library_add_open = false;
         self.open_dropdown = None;
@@ -1667,7 +1651,6 @@ impl AppState {
 
     pub fn toggle_library_add(&mut self) {
         let next = !self.library_add_open;
-        self.capture_menu_open = false;
         self.library_more_open = false;
         self.context_menu = None;
         self.open_dropdown = None;
@@ -1709,7 +1692,6 @@ impl AppState {
     }
 
     pub fn toggle_dropdown(&mut self, which: OpenDropdown) {
-        self.capture_menu_open = false;
         self.library_more_open = false;
         self.library_add_open = false;
         self.context_menu = None;
@@ -1794,7 +1776,6 @@ impl AppState {
         }
         self.context_menu = None;
         self.open_dropdown = None;
-        self.capture_menu_open = false;
         self.library_more_open = false;
         self.library_add_open = false;
         self.library_filter_open = false;
@@ -2727,38 +2708,6 @@ impl AppState {
         let _ = (url, canonical, scale, room);
     }
 
-    pub fn capture_thumb_image(&self, url: &str, scale: f32) -> Option<Image> {
-        self.image_cache.as_ref()?;
-        self.sync_budget_for_scale(scale);
-        let dim = bucket_dim(320.0);
-        self.local_file_image(
-            format!("cap:{url}"),
-            &self.art_base.capture_thumb_paths(url),
-            dim,
-            scale,
-            CacheRoom::Global,
-        )
-    }
-
-    pub fn capture_full_image(&self, url: &str, scale: f32) -> Option<Image> {
-        self.image_cache.as_ref()?;
-        self.sync_budget_for_scale(scale);
-        let dim = bucket_dim(1280.0);
-        let mut paths = self.art_base.capture_file_paths(url);
-        for thumb in self.art_base.capture_thumb_paths(url) {
-            if !paths.contains(&thumb) {
-                paths.push(thumb);
-            }
-        }
-        self.local_file_image(
-            format!("cap-full:{url}"),
-            &paths,
-            dim,
-            scale,
-            CacheRoom::Global,
-        )
-    }
-
     pub fn remote_image_sized(&self, url: &str, max_dim: f32, scale: f32) -> Option<Image> {
         self.remote_image_in_room(url, max_dim, scale, self.current_cache_room())
     }
@@ -3288,11 +3237,6 @@ impl AppState {
     }
 
     #[cfg(test)]
-    pub fn wait_pending_art(&self) {
-        self.images.borrow().wait_pending();
-    }
-
-    #[cfg(test)]
     pub fn art_is_settled(&self) -> bool {
         self.test_remote_completions.borrow().is_empty()
             && self.images.borrow().pending_len() == 0
@@ -3689,10 +3633,6 @@ impl AppState {
             self.wp4.account_menu_confirm_id = None;
             return true;
         }
-        if self.capture_menu_open {
-            self.capture_menu_open = false;
-            return true;
-        }
         if self.library_more_open {
             self.library_more_open = false;
             return true;
@@ -3811,35 +3751,6 @@ impl AppState {
             && self.discord.voice_ui.panel != crate::discord_voice_state::VoicePanel::None
         {
             self.discord.voice_ui.panel = crate::discord_voice_state::VoicePanel::None;
-            return true;
-        }
-        if self.media.lightbox.is_open() {
-            self.media.lightbox.close();
-            return true;
-        }
-        if self.media.captures_ui.send_dialog.open {
-            self.media.captures_ui.send_dialog.open = false;
-            return true;
-        }
-        if self.media.snip_editor.is_some() {
-            self.close_snip_editor();
-            return true;
-        }
-        if self.media.clip_editor_open {
-            self.media.clip_editor_open = false;
-            return true;
-        }
-        if self.media.captures_ui.viewer_more_open || self.media.captures_ui.viewer_share_open {
-            self.media.captures_ui.viewer_more_open = false;
-            self.media.captures_ui.viewer_share_open = false;
-            return true;
-        }
-        if self.media.open_capture_id.is_some() {
-            self.close_capture_item();
-            return true;
-        }
-        if self.media.captures_open {
-            self.close_captures();
             return true;
         }
         if let Some(cid) = self.discord.voice_ui.ringing_channel_id.clone() {
@@ -4578,17 +4489,8 @@ impl AppState {
     }
 
     pub fn apply_capture_saved(&mut self, ev: CaptureSavedEvent) {
-        let id = ev.item.id.clone();
-        let name = ev.item.name.clone();
-        let edit = ev.edit || ev.item.kind == "image";
-        self.media.capture_items.retain(|it| it.id != id);
-        self.media.capture_items.insert(0, ev.item);
-        if edit {
-            self.open_captures(None);
-            self.open_capture_item(&id);
-            self.open_snip_editor(&id);
-        } else if !name.is_empty() {
-            self.notice = Some(format!("Saved {name}."));
+        if !ev.name.is_empty() {
+            self.notice = Some(format!("Saved {}.", ev.name));
         }
     }
 
@@ -4799,7 +4701,7 @@ fn demo_games() -> Vec<Game> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use exo_rpc::{CaptureItem, DiscordStatus, MusicPlayback, MusicPlaybackReply};
+    use exo_rpc::{DiscordStatus, MusicPlayback, MusicPlaybackReply};
 
     #[test]
     fn achievement_unlocked_pushes_a_banner_only_when_enabled() {
@@ -4902,15 +4804,11 @@ mod tests {
                 .is_some_and(|st| st.recording)
         );
 
+        s.notice = None;
         s.apply_capture_saved(CaptureSavedEvent {
-            item: CaptureItem {
-                id: "cap-new".into(),
-                name: "Clutch Clip".into(),
-                ..Default::default()
-            },
-            edit: false,
+            name: "Clutch Clip".into(),
         });
-        assert_eq!(s.media.capture_items[0].id, "cap-new");
+        assert_eq!(s.notice.as_deref(), Some("Saved Clutch Clip."));
 
         s.apply_game_run_state(GameRunStateEvent {
             id: "demo:cs2".into(),
@@ -6122,15 +6020,6 @@ mod library_sort_and_confirm_tests {
         assert!(s.dismiss_top_layer_tx(&mut tx));
         assert!(!s.discord.dm_search_open);
         assert!(s.discord.dm_search_query.text.is_empty());
-
-        s.media.captures_open = true;
-        s.media.open_capture_id = Some("cap-1".into());
-        s.media.lightbox.open(0);
-        let ev = rune::KeyEvent {
-            key: rune::Key::Right,
-            mods: rune::Mods::default(),
-        };
-        assert!(!s.handle_captures_key(&ev, &mut tx));
     }
 
     #[test]

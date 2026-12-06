@@ -2172,7 +2172,7 @@ impl AppState {
 }
 
 pub fn handle_library_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.room != Room::Library || s.open_game_id.is_some() || s.media.captures_open {
+    if s.room != Room::Library || s.open_game_id.is_some() {
         return false;
     }
 

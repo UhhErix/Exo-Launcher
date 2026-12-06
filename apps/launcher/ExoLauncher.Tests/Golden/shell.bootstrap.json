@@ -8,9 +8,7 @@
       "covers": "https://covers.exo-launcher.local/<TOKEN>/",
       "coversDir": "<PATH>",
       "devicesDir": "<PATH>",
-      "notesDir": "<PATH>",
-      "capturesDir": "<PATH>",
-      "captureThumbsDir": "<PATH>"
+      "notesDir": "<PATH>"
     },
     "settings": {
       "appVersion": "3.29.0",

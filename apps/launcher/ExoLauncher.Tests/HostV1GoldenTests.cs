@@ -25,8 +25,6 @@ public sealed partial class HostV1GoldenTests
         "coversDir",
         "devicesDir",
         "notesDir",
-        "capturesDir",
-        "captureThumbsDir",
         "defaultInstallRoot",
     };
 
@@ -332,9 +330,7 @@ public sealed partial class HostV1GoldenTests
             covers: LocalFileHost.Url(CoverArtService.VirtualHost, ""),
             coversDir: @"C:\Users\Fixture\AppData\Local\ExoLauncher\covers",
             devicesDir: @"C:\Users\Fixture\AppData\Local\ExoLauncher\devices",
-            notesDir: @"C:\Users\Fixture\AppData\Local\ExoLauncher\notes",
-            capturesDir: @"C:\Users\Fixture\Videos\Exo Captures",
-            captureThumbsDir: @"C:\Users\Fixture\AppData\Local\ExoLauncher\thumbs");
+            notesDir: @"C:\Users\Fixture\AppData\Local\ExoLauncher\notes");
 
     private static object DispatchFixed(NamedPipeHostTransport pipe, string method, JsonElement paramsEl, bool hasParams) =>
         method switch
