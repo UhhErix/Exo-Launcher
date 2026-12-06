@@ -33,7 +33,6 @@ public sealed partial class WebHostBridge
     private int _backgroundMonitorsStarted;
     private Action<UpdateFlow.State>? _updaterStateChanged;
     private Action? _libraryAntiCheatWarm;
-    private Action<string, System.Text.Json.Nodes.JsonNode?>? _shadersHostEvent;
     internal Action? RequestHostShutdown { get; set; }
 
     private CancellationTokenSource? _keyWatchCts;
@@ -71,7 +70,6 @@ public sealed partial class WebHostBridge
         SystemSpecs.WarmInBackground();
         // The adapter and the store opener start Steam without the bridge at hand; the waiting settings go in first.
         SteamPendingSettings.Attach(this);
-        SteamSignIn.SteamWebsiteToken.Fetch = SteamWebsiteTokenAsync;
         _windowWatch = new GameWindowWatch(pid => ProcessHelper.TryGetExecutablePath((int)pid),
             new GameFolderSet(() => InstalledGames().Select(game => game.Path!).ToArray()));
         // The update's state as the host holds it (UpdateFlow): the UI draws the update from this alone.
@@ -82,16 +80,8 @@ public sealed partial class WebHostBridge
         _services.Launcher.GameSessionCompleted += OnGameSessionCompleted;
         _services.Launcher.GameLaunched += OnGameLaunched;
         _services.Launcher.GameRunStateChanged += OnGameRunStateChanged;
-        _services.Shaders.Changed += OnShadersChanged;
-        _shadersHostEvent = PostShadersEvent;
-        _services.ShadersHost.Event += _shadersHostEvent;
-        _services.HdrHost.WarningRaised += OnHdrWarning;
-        _services.ShaderPrepare.Changed += OnShadersChanged;
-        ShaderRebuildWatch.Changed += OnShadersRebuildChanged;
-        _services.Store.Changed += OnStoreChanged;
         LauncherBackup.StopAnnounced += OnBackupStopped;
         _services.Achievements.SummaryChanged += OnAchievementsChanged;
-        _services.Store.SaleFound += OnStoreSale;
         _services.Library.LibraryUpdated += OnLibraryUpdated;
         // Play and Properties find each installed game's anti-cheat answer kept, walked behind everything else.
         _libraryAntiCheatWarm = () => AntiCheatCheck.Warm(_services.Library.PeekCachedLibrary());
@@ -100,11 +90,6 @@ public sealed partial class WebHostBridge
         _services.Library.LibraryUpdated += SteamOverlaySoon;
         InstalledSizeCache.MeasurementUpdated += OnLibraryUpdated;
         ExoComponents.FailedTwice += OnComponentFailed;
-        GameSettings.AppliedAgain += OnOptimizedAgain;
-        AutopilotWatch.Reported += OnAutopilotReported;
-        AutopilotWatch.Shared.LiveChanged += OnAutopilotLiveChanged;
-        InitGpuAndDisplayCaches();
-        GameSettings.WindowModeHeld += OnOptimizeHeld;
         Account.AccountSessionStore.Changed += OnAccountChanged;
         _runStatePoll = new System.Threading.Timer(_ => PollRunStates(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         ForegroundWatcher.WindowActivity += OnWindowActivity;
@@ -117,10 +102,6 @@ public sealed partial class WebHostBridge
         ArmRunStatePoll(TimeSpan.FromSeconds(10));
         _services.Launcher.GameSessionCompleted += SteamOnlineAfterFamily;
         _services.Launcher.LaunchNotice += OnLaunchNotice;
-        _services.Dependencies.DeferredProgress += PostRuntimeProgress;
-        _services.Dependencies.DeferredCompleted += PostRuntimeDone;
-        GpuManualTuningService.Shared.StateChanged += PostGpuTuningChanged;
-        GpuManualTuningService.Shared.TestProgressChanged += PostGpuTuningTestProgress;
     }
 
     /// <summary>
@@ -130,11 +111,8 @@ public sealed partial class WebHostBridge
     internal void StartBackgroundMonitors()
     {
         if (_detached || Interlocked.Exchange(ref _backgroundMonitorsStarted, 1) != 0) return;
-        WatchGpuAndDisplayHardware();
         KeepSteamClientCurrent();
-        KeepShadersPrepared();
         WatchVersions();
-        ExoAiCoordinator.Shared.Start(() => _services.Settings.Current);
         _ = Task.Run(() => EpicQuietSettings.HandToExo(EpicQuietWanted()));
     }
 
@@ -180,9 +158,8 @@ public sealed partial class WebHostBridge
                 AppLog.Info($"Game running signal: no game process for {sessionOnlyFor.TotalSeconds:0} s; the open session no longer counts.");
             _runStateSessionOnly = running && !found;
             GameRunningSignal.Update(running, generation);
-            var playing = installed.Where(game => runningIds.Contains(game.Id) && !_services.ShaderPrepare.Preparing(game.Id)).ToArray();
+            var playing = installed.Where(game => runningIds.Contains(game.Id)).ToArray();
             FpsCounter.Follow(_services.Launcher, playing);
-            Autopilot.Follow(_services.Launcher, playing);
         }
         catch (Exception ex) { AppLog.Debug("Run-state poll failed: " + ex.GetType().Name); }
         finally
@@ -343,17 +320,8 @@ public sealed partial class WebHostBridge
         _services.Launcher.LaunchNotice -= OnLaunchNotice;
         _services.Launcher.GameLaunched -= OnGameLaunched;
         _services.Launcher.GameRunStateChanged -= OnGameRunStateChanged;
-        _services.Shaders.Changed -= OnShadersChanged;
-        if (_shadersHostEvent is { } shadersEvt) _services.ShadersHost.Event -= shadersEvt;
-        _services.HdrHost.WarningRaised -= OnHdrWarning;
-        _shadersHostEvent = null;
-        UnwireCompress();
-        _services.ShaderPrepare.Changed -= OnShadersChanged;
-        ShaderRebuildWatch.Changed -= OnShadersRebuildChanged;
-        _services.Store.Changed -= OnStoreChanged;
         LauncherBackup.StopAnnounced -= OnBackupStopped;
         _services.Achievements.SummaryChanged -= OnAchievementsChanged;
-        _services.Store.SaleFound -= OnStoreSale;
         _services.Library.LibraryUpdated -= OnLibraryUpdated;
         if (_libraryAntiCheatWarm is { } warmHandler) _services.Library.LibraryUpdated -= warmHandler;
         _libraryAntiCheatWarm = null;
@@ -361,33 +329,17 @@ public sealed partial class WebHostBridge
         _services.Library.LibraryUpdated -= SteamOverlaySoon;
         InstalledSizeCache.MeasurementUpdated -= OnLibraryUpdated;
         ExoComponents.FailedTwice -= OnComponentFailed;
-        GameSettings.AppliedAgain -= OnOptimizedAgain;
-        AutopilotWatch.Reported -= OnAutopilotReported;
-        AutopilotWatch.Shared.LiveChanged -= OnAutopilotLiveChanged;
-        DetachGpuAndDisplayCaches();
-        GameSettings.WindowModeHeld -= OnOptimizeHeld;
         Account.AccountSessionStore.Changed -= OnAccountChanged;
-        if (Volatile.Read(ref _driverEvents) is { } driverEvents)
-        {
-            NvidiaDriverService.Changed -= driverEvents;
-            GpuDriverUpdate.Changed -= driverEvents;
-            DriverInstallSignal.Changed -= PostDriverInstall;
-        }
         // Static events: a bridge left subscribed would keep posting to its page, and stay alive with it.
         if (_discordEvents)
         {
             DiscordClient.DiscordSession.Event -= PostEvent;
             DiscordClient.DiscordSession.VideoFrame -= PostVideoFrame;
         }
-        StopGiftsTimer();
-        CloseGifts();
-        DetachAppsCache();
         Interlocked.Exchange(ref _versionWatch, null)?.Dispose();
         Interlocked.Exchange(ref _steamClientPoll, null)?.Dispose();
-        Interlocked.Exchange(ref _shaderPreparePoll, null)?.Dispose();
         Interlocked.Exchange(ref _steamOutagePoll, null)?.Dispose();
         StopPendingWriteCheck();
-        if (SteamSignIn.SteamWebsiteToken.Fetch == SteamWebsiteTokenAsync) SteamSignIn.SteamWebsiteToken.Fetch = null;
         _runStatePoll?.Dispose();
         _runStatePoll = null;
         ForegroundWatcher.WindowActivity -= OnWindowActivity;
@@ -396,10 +348,6 @@ public sealed partial class WebHostBridge
         _services.Launcher.GameLaunching -= OnGameLaunchingAllowance;
         _services.Launcher.GameSessionCompleted -= OnGameSessionEndedScan;
         _services.Launcher.GameLaunchFailed -= OnGameSessionEndedScan;
-        _services.Dependencies.DeferredProgress -= PostRuntimeProgress;
-        _services.Dependencies.DeferredCompleted -= PostRuntimeDone;
-        GpuManualTuningService.Shared.StateChanged -= PostGpuTuningChanged;
-        GpuManualTuningService.Shared.TestProgressChanged -= PostGpuTuningTestProgress;
         FpsCounter.Stop();
     }
 
@@ -1312,9 +1260,6 @@ public sealed partial class WebHostBridge
                 return new { ok = false, message = "Game not found. Refresh the library." };
         }
 
-        await RecorderOutOfTheWayAsync(game).ConfigureAwait(true);
-        if (ScsKillerStatus.LooksUnreal(game.Path))
-            await Task.Run(() => UnrealShaderIni.Apply(game, _dlss.AntiCheatAnswer(game, _bridgeLifetime.Token), () => _services.Launcher.GetGameRunState(game).IsRunning)).ConfigureAwait(true);
 
         // Steam can't sign in because its servers are down: Play offers its offline mode instead of waiting on it.
         // Both Steam checks read its logs, process table and appinfo: off the UI thread.
@@ -1558,8 +1503,6 @@ public sealed partial class WebHostBridge
 
         // A drive left nearly full slows down and can't patch: said on the game's line with the roomiest SSD named, never
         // asked a second time (the Install press already asked, DESIGN.md › Confirm); one it can't fit on is refused.
-        var room = gameId == Adapters.LocalAdapter.AddPortableId ? null : await InstallRoomAsync(game, path).ConfigureAwait(true);
-        if (room is { Fits: false }) return new { ok = false, message = room.Value.Words };
 
         var result = await _services.Launcher.InstallAsync(game, path, skipDeps).ConfigureAwait(true);
         if (result.Ok)
@@ -1568,7 +1511,7 @@ public sealed partial class WebHostBridge
         return new
         {
             ok = result.Ok,
-            message = result.Ok && room is { Words: var low } ? string.Join(" ", new[] { result.Message, low }.Where(words => !string.IsNullOrEmpty(words))) : result.Message,
+            message = result.Message,
             handoffOnly = result.HandoffOnly,
             needsDependencies = result.NeedsDependencies,
             missingDependencies = MapMissingDeps(result.MissingDependencies),
@@ -1758,17 +1701,15 @@ public sealed partial class WebHostBridge
             return new { ok = false, message = "Game not found." };
 
         // Who the game is, read while it is still there: what Windows keeps about it goes once it is gone.
-        var trail = await Task.Run(() => GameTrail(game)).ConfigureAwait(true);
         var antiCheatBefore = await Task.Run(DependencyService.AntiCheatPresent).ConfigureAwait(true);
         var result = await _services.Launcher.UninstallAsync(game).ConfigureAwait(true);
         if (result.Ok && !result.Queued && antiCheatBefore.Count > 0) _ = WatchAntiCheatAsync(game, antiCheatBefore);
         if (result.Ok && !result.Queued && !result.HandoffOnly)
         {
             _services.Library.Invalidate();
-            if (trail is not null) _ = Task.Run(() => ClearGameTraces(game.Title, trail));
         }
         if (result.Ok && result.HandoffOnly)
-            _ = FollowStoreRemovalAsync(game, trail);
+            _ = FollowStoreRemovalAsync(game);
         return new
         {
             ok = result.Ok,
@@ -1779,6 +1720,7 @@ public sealed partial class WebHostBridge
             message = result.Message,
         };
     }
+
 
     /// <summary>
     /// A store's uninstall can take Easy Anti-Cheat with the game: it runs the anti-cheat's own uninstall, and the service
@@ -1826,7 +1768,7 @@ public sealed partial class WebHostBridge
     /// is gone (20 minutes at most), then that store is re-read so the card changes by itself: GOG, Ubisoft and
     /// Battle.net keep installs in the registry, where no library watcher sees one go.
     /// </summary>
-    private async Task FollowStoreRemovalAsync(GameEntry game, Trail? trail)
+    private async Task FollowStoreRemovalAsync(GameEntry game)
     {
         Func<bool> stillInstalled = game.Store == StoreKind.Gog && GogAdapter.ExtractGogId(game) is { Length: > 0 } gogId
             ? () => GogAdapter.GogRegistryStillInstalled(gogId)
@@ -1839,7 +1781,6 @@ public sealed partial class WebHostBridge
                 await Task.Delay(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
                 if (await Task.Run(stillInstalled, ct).ConfigureAwait(false)) continue;
                 AppLog.Info($"Store removal finished: gameId={game.Id}.");
-                if (trail is not null) ClearGameTraces(game.Title, trail);
                 await _services.Library.RefreshStoreAsync(game.Store, ct).ConfigureAwait(false);
                 return;
             }
@@ -2455,7 +2396,7 @@ public sealed partial class WebHostBridge
             musicService,
             riotId,
             RiotBaselineFor(riotId),
-            DlssSwapService.FrameGenEverywhereCard(SystemSpecs.FastFrameGenGpu) is not null,
+            false,
             ChipsetUpdate.ThisPc is { } update && update.Installed() is not null ? update.Vendor : null,
             _folderArt.ResolveUrl);
     }
@@ -2615,8 +2556,6 @@ public sealed partial class WebHostBridge
             whatsNewSeen: whatsNewSeen,
             frameGenEverywhere: frameGenEverywhere,
             graphicsFeaturesBestSettings: graphicsFeaturesBestSettings);
-        if (hdrForGames is not null || hdrSdrGamma is not null) _services.HdrHost.SyncSoon();
-        if (frameGenEverywhere is not null) DlssSwapService.FrameGenEverywhereSoon();
         if (showLibraryTools is { } tools && tools != previousShowLibraryTools)
             RefreshLibraryAfterToolsToggle();
         ApplyDownloadSettings(p);
@@ -3019,172 +2958,6 @@ public sealed partial class WebHostBridge
         await _services.Library.GetLibraryAsync().WaitAsync(ct).ConfigureAwait(false);
         return _services.Library.Find(gameId);
     }
-
-    private async Task<object> DlssStatusAsync(JsonElement p, bool hasParams, CancellationToken ct)
-    {
-        var gameId = ReadString(p, hasParams, "id");
-        if (string.IsNullOrWhiteSpace(gameId))
-            return new { ok = false, message = "Pick a game first.", items = Array.Empty<object>() };
-
-        var game = _services.Library.Find(gameId!);
-        if (game is null)
-            return new { ok = false, message = "Game not found.", items = Array.Empty<object>() };
-
-        var refresh = ReadBool(p, hasParams, "refresh") == true;
-        var consented = _services.Settings.UpscalerConsent(game.Id);
-        // The folder check too: a sleeping or network drive would hold the UI thread while it answers.
-        return await Task.Run(() => DlssSwapService.ResolveInstallRoot(game.Path) is null
-            ? new { ok = false, message = "The install folder is unavailable. Refresh the library or reconnect the drive.", items = Array.Empty<object>() }
-            : MapDlssStatus(_dlss.GetStatus(game, refresh, consented, ct)), ct).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// The game sheet's confirmation. <c>allow</c> true with the
-    /// <c>antiCheat</c> the page showed: saves the user's acceptance of the ban
-    /// risk for this game, only if a fresh walk finds that same anti-cheat and
-    /// it is not a Riot game or Riot Vanguard. <c>allow</c> false: withdraws it.
-    /// </summary>
-    private async Task<object> DlssConsentAsync(JsonElement p, bool hasParams, CancellationToken ct)
-    {
-        var game = await FindGameAsync(ReadString(p, hasParams, "id"), ct).ConfigureAwait(false);
-        if (game is null)
-            return new { ok = false, message = "Game not found." };
-
-        if (ReadBool(p, hasParams, "allow") != true)
-        {
-            _services.Settings.SetUpscalerConsent(game.Id, null);
-            AppLog.Info($"Upscaler consent withdrawn: gameId={game.Id}.");
-            return new { ok = true, message = "Exo will not change this game's files." };
-        }
-
-        var shown = ReadString(p, hasParams, "antiCheat");
-        var antiCheat = await Task.Run(() => _dlss.AntiCheatNow(game, ct), ct).ConfigureAwait(false);
-        if (antiCheat is null)
-            return new { ok = false, message = "Exo found no anti-cheat in this game, so there is nothing to allow." };
-        if (DlssSwapService.NeverAllowed(game, antiCheat))
-        {
-            AppLog.Info($"Upscaler consent refused: gameId={game.Id}; antiCheat={antiCheat}.");
-            return new { ok = false, message = DlssSwapService.AntiCheatMessage(game, antiCheat, null) };
-        }
-        if (!string.Equals(shown, antiCheat, StringComparison.OrdinalIgnoreCase))
-            return new { ok = false, message = $"This game now shows {antiCheat}. Check the warning again before allowing changes." };
-
-        _services.Settings.SetUpscalerConsent(game.Id, antiCheat);
-        AppLog.Info($"Upscaler consent: gameId={game.Id}; anti-cheat {antiCheat}; user accepted the risk.");
-        return new { ok = true, message = "Allowed for this game. Any ban is your risk." };
-    }
-
-    /// <summary>
-    /// No <c>file</c>: every file to the newest release. With <c>file</c> (the
-    /// row key from dlss.status) and <c>release</c>: that file to exactly that
-    /// release, or <c>latest</c>. Anti-cheat games are refused by the service
-    /// unless this game's saved consent names the anti-cheat found under the
-    /// write lock.
-    /// </summary>
-    /// <summary>What the last check listed as newer than what is installed, for the notice that offers the download.</summary>
-    private static object DlssNewer() => new
-    {
-        ok = true,
-        items = DlssSwapService.AvailableUpscalers().Select(item => new { family = item.Family, version = item.Version }).ToArray(),
-    };
-
-    /// <summary>The notice's button: downloads and verifies what was listed. <c>message</c> is the failure, null when it ran.</summary>
-    private async Task<object> DlssDownloadNewerAsync(CancellationToken ct)
-    {
-        var message = await Task.Run(() => DlssSwapService.DownloadAvailableUpscalersAsync(ct), ct).ConfigureAwait(false);
-        return new { ok = message is null, message };
-    }
-
-    private async Task<object> DlssUpdateAllAsync(JsonElement p, bool hasParams, CancellationToken ct)
-    {
-        var game = await FindGameAsync(ReadString(p, hasParams, "id"), ct).ConfigureAwait(false);
-        if (game is null)
-            return new { ok = false, message = "Game not found." };
-        // A store writing the game's files would leave a half-written original behind.
-        if (_services.Launcher.IsGameBusy(game))
-            return new { ok = false, message = "Wait for the game's update to finish." };
-
-        try
-        {
-            var file = ReadString(p, hasParams, "file");
-            var release = ReadString(p, hasParams, "release");
-            var result = await Task.Run(() => _dlss.ApplyAsync(game, file, release, () => _services.Settings.UpscalerConsent(game.Id), ct), ct).ConfigureAwait(false);
-            return MapDlssRun(result);
-        }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
-        {
-            AppLog.Warn("dlss.updateAll failed: " + ex.Message);
-            return new { ok = false, updated = 0, skipped = 0, failed = 0, message = "Could not update." };
-        }
-    }
-
-    private async Task<object> DlssRestoreAsync(JsonElement p, bool hasParams)
-    {
-        var game = await FindGameAsync(ReadString(p, hasParams, "id"), _bridgeLifetime.Token).ConfigureAwait(true);
-        if (game is null)
-            return new { ok = false, message = "Game not found." };
-        if (_services.Launcher.IsGameBusy(game))
-            return new { ok = false, message = "Wait for the game's update to finish." };
-
-        // Once a restore has started, finish its owned file transaction even if
-        // the requesting page goes away. The next status read observes the result.
-        var file = ReadString(p, hasParams, "file");
-        var result = await Task.Run(() => _dlss.RestoreGame(game, file), _bridgeLifetime.Token).ConfigureAwait(false);
-        return MapDlssRun(result);
-    }
-
-    /// <summary>One press, reported per file with its version before and after.</summary>
-    private static object MapDlssRun(DlssSwapService.UpdateResult result) => new
-    {
-        ok = result.Ok,
-        updated = result.Updated,
-        skipped = result.Skipped,
-        failed = result.Failed,
-        message = result.Message,
-        files = (result.Files ?? []).Select(file => new
-        {
-            fileName = file.FileName,
-            folder = file.Folder,
-            state = file.State,
-            before = file.Before,
-            after = file.After,
-            message = file.Message,
-        }).ToList(),
-    };
-
-    /// <summary>
-    /// Bounded DTO: a file's place in the game is its path relative to the
-    /// install folder, never an absolute path.
-    /// </summary>
-    private static object MapDlssStatus(DlssSwapService.StatusResult status) => new
-    {
-        ok = status.Ok,
-        message = status.Message,
-        antiCheat = status.AntiCheat,
-        consent = status.Consent,
-        items = status.Rows.Select(row => new
-        {
-            key = row.Dll.RelativePath,
-            fileName = row.Dll.FileName,
-            folder = DlssSwapService.FolderOf(row.Dll.RelativePath),
-            displayName = DlssSwapService.DisplayName(row.Dll.FileName),
-            api = DlssSwapService.ApiName(row.Dll.FileName),
-            currentVersion = DlssSwapService.DisplayVersion(row.Dll),
-            fileVersion = row.Dll.CurrentVersion,
-            currentRelease = row.Dll.MatchedRelease,
-            latestVersion = row.Latest?.Display,
-            latestRelease = row.Latest?.Release,
-            state = row.State,
-            origin = row.Dll.Origin,
-            originalVersion = DlssSwapService.TrimVersion(row.Dll.OriginalVersion),
-            originalState = row.Dll.OriginalState,
-            canUpdate = row.CanUpdate,
-            canRestore = row.CanRestore,
-            skipReason = row.Dll.SkipReason,
-            mod = row.Dll.Mod,
-        }).ToList(),
-    };
 
     /// <summary>A launch target the page may see: a store id or a store URI, never a file path (AGENTS.md).</summary>
     internal static string? PageTarget(string? target)

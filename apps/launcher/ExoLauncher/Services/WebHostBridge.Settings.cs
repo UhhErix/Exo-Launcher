@@ -2,42 +2,8 @@ using System.Text.Json;
 
 namespace ExoLauncher.Services;
 
-/// <summary>
-/// bios.update: PC › Updates' BIOS for ASUS boards (<see cref="BiosPrep"/>). No action: what is staged. "prepare":
-/// downloaded from ASUS, checked against ASUS's SHA-256 and put on the EFI partition for EZ Flash, BitLocker paused for
-/// one restart; Windows' one prompt is its confirm. "restart": the PC restarts into the BIOS, asked in place on the page
-/// (DESIGN.md › Confirm), what to do there on its row. "windows": a plain restart (the driver screen's Restart now). "bios" and "recovery": a restart into either, on any PC, asked the
-/// same way, with Windows' prompt after it. Each answers with what is staged after.
-/// </summary>
 public sealed partial class WebHostBridge
 {
-    private async Task<object> BiosUpdateAsync(JsonElement p, bool hasParams, CancellationToken ct)
-    {
-        var action = ReadString(p, hasParams, "action");
-        string? message = null;
-        if (action == "prepare")
-            message = await Task.Run(() => BiosPrep.PrepareAsync(new Progress<double>(share => PostEvent("bios.progress", new { share })), ct)).ConfigureAwait(true);
-        else if (action == "restart")
-            message = BiosPrep.RestartIntoBios();
-        else if (action == "windows")
-            message = _services.Launcher.AnyGameRunning ? "Close the game first." : BiosPrep.RestartWindows();
-        else if (action is "bios" or "recovery")
-            message = _services.Launcher.AnyGameRunning ? "Close the game first." : BiosPrep.RestartInto(action == "bios");
-        else if (action is not null) message = "Exo doesn't know that change.";
-        var now = BiosPrep.Current();
-        return new
-        {
-            ok = message is null,
-            message,
-            staged = now is null ? null : new { version = now.Version, file = now.File, bitlocker = now.BitLockerPaused },
-        };
-    }
-}
-
-/// <summary>achievements.preview: a sample in-game banner of a rarity and kind (Settings' Preview).</summary>
-public sealed partial class WebHostBridge
-{
-    /// <summary>Settings › Achievements: banners on or off and their sound's volume (0 to 100), each saved as it changes.</summary>
     private void ApplyAchievementSettings(JsonElement p)
     {
         if (p.TryGetProperty("achievementBanners", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False)
@@ -54,7 +20,6 @@ public sealed partial class WebHostBridge
     }
 }
 
-/// <summary>Settings' FPS counter: its switch (which may show Windows' prompt) and state, its place, its preview (<see cref="FpsCounter"/>).</summary>
 public sealed partial class WebHostBridge
 {
     private void ApplyFpsCounterSettings(JsonElement p)
@@ -80,7 +45,6 @@ public sealed partial class WebHostBridge
         if (changed) FpsCounter.SettingsChanged();
     }
 
-    /// <summary>No "on": the state now. Off the window's thread: the state asks Windows, and the switch may wait on its prompt.</summary>
     private static async Task<object> FpsCounterRpcAsync(JsonElement p, bool hasParams)
     {
         bool? on = hasParams && p.TryGetProperty("on", out var wanted) && wanted.ValueKind is JsonValueKind.True or JsonValueKind.False ? wanted.GetBoolean() : null;
@@ -95,4 +59,35 @@ public sealed partial class WebHostBridge
         "bottom-right" or "bottomright" => "bottom-right",
         _ => "right",
     };
+}
+
+public sealed partial class WebHostBridge
+{
+    internal static bool UninstallerThere(string command)
+    {
+        var text = command.TrimStart().TrimStart('"');
+        return text.StartsWith("msiexec", StringComparison.OrdinalIgnoreCase) || text.Contains(@"\msiexec", StringComparison.OrdinalIgnoreCase) || Rooted(command) is not null;
+    }
+
+    private static string? Rooted(string command)
+    {
+        var (file, arguments) = Adapters.OfficialInstalledLibraries.SplitCommand(command);
+        file = Environment.ExpandEnvironmentVariables(file);
+        if (Path.IsPathFullyQualified(file)) return File.Exists(file) ? command : null;
+        if (file.Length == 0 || file.IndexOfAny(['\\', '/']) >= 0) return null;
+        foreach (var folder in new[] { Environment.SystemDirectory, Environment.GetFolderPath(Environment.SpecialFolder.Windows) })
+        {
+            var full = Path.Combine(folder, file);
+            if (!File.Exists(full) && File.Exists(full + ".exe")) full += ".exe";
+            if (File.Exists(full)) return $"\"{full}\" {arguments}".TrimEnd();
+        }
+        return null;
+    }
+
+    internal static string BareName(string name)
+    {
+        var bare = System.Text.RegularExpressions.Regex.Replace(name, @"\s*\((x64|x86|64-bit|32-bit|User|Machine)\)\s*", " ", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        bare = System.Text.RegularExpressions.Regex.Replace(bare, @"\s+(version\s+)?v?\d+(\.\d+)+.*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return bare.Trim();
+    }
 }
