@@ -3722,8 +3722,15 @@ mod tests {
                 artist: "Artist".into(),
                 ..Default::default()
             });
-            state.library_more_open = capture;
-            state.library_more_open = !capture;
+            if capture {
+                state.open_context_menu(
+                    crate::state::ContextMenuTarget::CaptureButton,
+                    1740.0,
+                    30.0,
+                );
+            } else {
+                state.library_more_open = true;
+            }
 
             assert!(mini_player(&state, 1.0, 416.0).is_some());
 
