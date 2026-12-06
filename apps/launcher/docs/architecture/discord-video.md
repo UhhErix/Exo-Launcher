@@ -103,9 +103,10 @@ and a camera frame is small.
   `user_id`, `session_id`, `token`, `max_dave_protocol_version`, `video: true`,
   `streams: [{ type, rid: "100", quality: 100 }]`, where `type` is `"video"` on a call's connection and `"screen"` on
   Go Live's own (`MediaEngineStore.getVideoStreamParameters` for the stream context). READY answers with the streams'
-  `ssrc` and `rtx_ssrc`. Go Live's own connection offers no DAVE (`max_dave_protocol_version` 0): its group holds only
-  the streamer, so the gateway never starts an epoch on it, and a connection that answers DAVE 1 and then sends its
-  frames in the clear ("+0 bytes from DAVE") gets none of them taken (`RR 7028 … seq 0`, no block for the video ssrc).
+  `ssrc` and `rtx_ssrc`. Go Live's own connection keeps DAVE 1 like a call's. Its session must exist before READY: the
+  gateway sends the external sender and the epoch that starts a lone streamer's group around READY, and a message that
+  arrives before the session exists is one it never repeats (a call repairs that at its next epoch, a stream alone never
+  does). Its frames then go out sealed, and the server takes them (a receiver report whose `seq` moves, on the video ssrc).
 - SELECT_PROTOCOL: `codecs` lists Opus (payload type 120), then H.265 (103, RTX 104) ahead of H.264 (101, RTX 102),
   each with `encode`/`decode`, as Discord's apps list them (AV1, H.265, H.264, VP8; payload types from 101 by twos).
   Exo encodes H.265 only on Go Live, where Exo Capture's card encodes HEVC, and decodes it where the page's WebCodecs

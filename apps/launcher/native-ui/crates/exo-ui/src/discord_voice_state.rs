@@ -326,7 +326,7 @@ impl AppState {
         }
     }
 
-    /// <summary>The own stream's tile is on screen: the host sends this client's capture's own frames for it.</summary>
+    /// The own stream's tile is on screen: the host sends this client's capture's own frames for it.
     pub fn want_own_stream_frames(&mut self, on: bool) {
         if self.status != HostStatus::Connected {
             return;

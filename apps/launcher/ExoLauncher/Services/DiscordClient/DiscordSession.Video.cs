@@ -184,7 +184,6 @@ internal sealed partial class DiscordSession
 
     internal Task<string?> GoLivePreviewAsync(int width) => _liveCapture?.PreviewAsync(width) ?? Task.FromResult<string?>(null);
 
-    /// <summary>Discord's stream preview: a JPEG of the picture on screen, posted for the stream's key when it goes live and again every five minutes, so the call's tile and Discord's own client show what is being shared before anyone watches.</summary>
     private Timer? _livePreviewTimer;
     private int _livePreviewSent;
 

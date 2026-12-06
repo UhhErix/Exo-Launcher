@@ -35,13 +35,8 @@ internal sealed partial class DiscordRest
     internal Task<Reply> PollEndAsync(string channelId, string messageId, CancellationToken ct) =>
         SendAsync(HttpMethod.Post, $"channels/{Id(channelId)}/polls/{Id(messageId)}/expire", null, ct);
 
-    /// <summary>Your live stream's preview picture (a JPEG data URL), as Discord's own client posts it every few minutes.</summary>
     internal Task<Reply> PostStreamPreviewAsync(string streamKey, string dataUrl, CancellationToken ct) =>
         SendAsync(HttpMethod.Post, $"streams/{Uri.EscapeDataString(streamKey)}/preview", new JsonObject { ["thumbnail"] = dataUrl }, ct);
-
-    /// <summary>Where someone's live stream's preview picture is, as Discord's own clients show it in the call.</summary>
-    internal Task<Reply> StreamPreviewAsync(string streamKey, CancellationToken ct) =>
-        SendAsync(HttpMethod.Get, $"streams/{Uri.EscapeDataString(streamKey)}/preview", null, ct);
 
     /// <summary>Discord's default soundboard sounds.</summary>
     internal Task<Reply> SoundboardDefaultsAsync(CancellationToken ct) =>

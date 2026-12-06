@@ -45,6 +45,11 @@ internal sealed class VoiceConnection : IAsyncDisposable
     private ClientWebSocket? _ws;
     private VoiceTransport? _transport;
     private DaveSession? _dave;
+    private int _daveDropped;
+
+    internal DaveSession? DaveNow => _dave;
+
+    internal int DaveDropped => Volatile.Read(ref _daveDropped);
     private VoiceAudio? _audio;
     // The microphone's processing: the same chain Voice Check and Voice Tune play back.
     private readonly VoiceChain _chain = new();
@@ -156,6 +161,7 @@ internal sealed class VoiceConnection : IAsyncDisposable
         _userId = userId;
         _sessionId = sessionId;
         _token = token;
+        _ = EnsureDave();
     }
 
     // Calls that never got their UDP leg up, in a row, across calls (CrashReport kind DiscordVoice). Reset by any call that does.
@@ -255,7 +261,7 @@ internal sealed class VoiceConnection : IAsyncDisposable
                 if (resume && _transport is not null)
                     await SendJsonAsync(7, new { server_id = _serverId, session_id = _sessionId, token = _token, seq_ack = _seqAck }).ConfigureAwait(false);
                 else
-                    await SendJsonAsync(0, Identify(_serverId, _channelId, _userId, _sessionId, _token, _videoType, OfferDave)).ConfigureAwait(false);
+                    await SendJsonAsync(0, Identify(_serverId, _channelId, _userId, _sessionId, _token, _videoType, DaveSession.MaxVersion)).ConfigureAwait(false);
                 break;
             case 6:
                 _acked = true;
@@ -294,9 +300,9 @@ internal sealed class VoiceConnection : IAsyncDisposable
                 AppLog.Info("Discord video: your stream's viewers want " + d.GetRawText() + ".");
                 break;
             case 12: OnVideo(d); break;
-            case 21: _dave?.OnPrepareTransition(d.GetProperty("transition_id").GetUInt16(), d.GetProperty("protocol_version").GetUInt16()); break;
-            case 22: _dave?.OnExecuteTransition(d.GetProperty("transition_id").GetUInt16()); break;
-            case 24: _dave?.OnPrepareEpoch(d.GetProperty("epoch").GetUInt64(), d.GetProperty("protocol_version").GetUInt16()); break;
+            case 21: EnsureDave()?.OnPrepareTransition(d.GetProperty("transition_id").GetUInt16(), d.GetProperty("protocol_version").GetUInt16()); break;
+            case 22: EnsureDave()?.OnExecuteTransition(d.GetProperty("transition_id").GetUInt16()); break;
+            case 24: EnsureDave()?.OnPrepareEpoch(d.GetProperty("epoch").GetUInt64(), d.GetProperty("protocol_version").GetUInt16()); break;
         }
     }
 
@@ -317,18 +323,36 @@ internal sealed class VoiceConnection : IAsyncDisposable
     }
 
     // Binary DAVE messages from the server: [seq u16][op u8][payload].
-    private void OnBinary(byte[] message)
+    internal void OnBinary(byte[] message)
     {
-        if (message.Length < 3 || _dave is null) return;
+        if (message.Length < 3) return;
         _seqAck = BinaryPrimitives.ReadUInt16BigEndian(message);
+        if (message[2] is not (25 or 27 or 29 or 30)) return;
+        if (EnsureDave() is not { } dave)
+        {
+            if (Interlocked.Increment(ref _daveDropped) is var dropped && (dropped == 1 || dropped % 50 == 0) && _screen)
+                AppLog.Info($"Discord video: {dropped} DAVE messages arrived with no session (this build has no libdave beside it).");
+            return;
+        }
         var payload = message.AsSpan(3);
         switch (message[2])
         {
-            case 25: _dave.OnExternalSender(payload); break;
-            case 27: _dave.OnProposals(payload); break;
-            case 29 when payload.Length > 2: _dave.OnAnnounceCommit(BinaryPrimitives.ReadUInt16BigEndian(payload), payload[2..]); break;
-            case 30 when payload.Length > 2: _dave.OnWelcome(BinaryPrimitives.ReadUInt16BigEndian(payload), payload[2..]); break;
+            case 25: dave.OnExternalSender(payload); break;
+            case 27: dave.OnProposals(payload); break;
+            case 29 when payload.Length > 2: dave.OnAnnounceCommit(BinaryPrimitives.ReadUInt16BigEndian(payload), payload[2..]); break;
+            case 30 when payload.Length > 2: dave.OnWelcome(BinaryPrimitives.ReadUInt16BigEndian(payload), payload[2..]); break;
         }
+    }
+
+    /// <summary>The call's or stream's DAVE session, made before any message can reach this connection: a call has other members whose epochs repair a lost one, a stream alone never does.</summary>
+    private DaveSession? EnsureDave()
+    {
+        if (_dave is not null || DaveSession.MaxVersion == 0) return _dave;
+        var dave = new DaveSession(_userId, _groupId, (op, payload) => _ = SendBinaryAsync(op, payload), (op, body) => _ = SendJsonAsync(op, body)) { Verbose = _screen || _listening };
+        _dave = dave;
+        if (_screen) dave.OwnKeysChanged += () => KeyframeRequested?.Invoke();
+        else if (!_listening) dave.CallSecretChanged += secret => CallSecret?.Invoke(secret);
+        return dave;
     }
 
     private async Task OnReadyAsync(JsonElement d, CancellationToken ct)
@@ -351,15 +375,9 @@ internal sealed class VoiceConnection : IAsyncDisposable
         _videoTimer ??= new Timer(_ => PollVideo(), null, 20, 20);
         var (address, port) = await _transport.DiscoverAsync(ct).ConfigureAwait(false);
         _reachedReady = true;
-        if (_dave is null)
-        {
-            _dave = new DaveSession(_userId, _groupId, (op, payload) => _ = SendBinaryAsync(op, payload), (op, body) => _ = SendJsonAsync(op, body)) { Verbose = _screen || _listening };
-            // New keys (a viewer joined or left): a key frame under them at once, as viewers can't decode the frames before.
-            if (_screen) _dave.OwnKeysChanged += () => KeyframeRequested?.Invoke();
-            else if (!_listening) _dave.CallSecretChanged += secret => CallSecret?.Invoke(secret);
-        }
-        _dave.AssignSsrc(_ssrc);
-        if (_videoSsrc != 0) _dave.AssignSsrc(_videoSsrc, _hevc ? Dave.CodecH265 : Dave.CodecH264);
+        var session = EnsureDave();
+        session?.AssignSsrc(_ssrc);
+        if (_videoSsrc != 0) session?.AssignSsrc(_videoSsrc, _hevc ? Dave.CodecH265 : Dave.CodecH264);
         if (_screen && StreamPlan is { } planned) await AnnounceAsync(planned).ConfigureAwait(false);
         await SendJsonAsync(1, new
         {
@@ -383,9 +401,8 @@ internal sealed class VoiceConnection : IAsyncDisposable
         var version = d.TryGetProperty("dave_protocol_version", out var v) && v.ValueKind == JsonValueKind.Number ? v.GetUInt16() : (ushort)0;
         if (_screen || _listening)
             AppLog.Info($"Discord video: {(_screen ? "your stream's" : "the watched stream's")} connection is up (video codec {(d.TryGetProperty("video_codec", out var codec) ? codec.GetString() : "none")}, DAVE {version}).");
-        if (_screen) AppLog.Info("Discord video: your stream's connection offers " + (OfferDave == 0 ? "no DAVE: its frames go as they are, as an open Go Live sender's do" : "DAVE") + ".");
         UseCodec(d);
-        _dave!.OnSessionDescription(version);
+        _dave?.OnSessionDescription(version);
         if (_audio is null)
         {
             _encoder = Opus.NewEncoder(_bitrate);
@@ -510,8 +527,9 @@ internal sealed class VoiceConnection : IAsyncDisposable
     // A frame of Opus through DAVE onto the socket; whether it went.
     private bool SendFrame(ReadOnlySpan<byte> opus)
     {
+        if (_dave is not { } dave) return false;
         Span<byte> sealedFrame = stackalloc byte[opus.Length + 64];
-        var length = _dave!.EncryptFrame(_ssrc, opus, sealedFrame);
+        var length = dave.EncryptFrame(_ssrc, opus, sealedFrame);
         if (length <= 0) return false;
         _transport!.Send(sealedFrame[..length]);
         return true;
@@ -1034,13 +1052,11 @@ internal sealed class VoiceConnection : IAsyncDisposable
     /// <summary>(user, RTP time, keyframe, Annex B frame, video-orientation byte: bit 2 flip, bits 0-1 quarter turns).</summary>
     internal event Action<string, uint, bool, byte[], int, bool>? Frame;
 
-    /// <summary>The most a stream's picture announces to Discord: its own clients announce 10 Mbit/s whatever the encoder's plan.</summary>
     internal const int StreamMost = 10_000_000;
 
-    /// <summary>Go Live: the picture announced at READY, before the capture's first frame.</summary>
     internal (int Width, int Height, int Fps, int Bitrate)? StreamPlan { get; set; }
 
-    /// <summary>Turns this client's own video on (with its size, frame rate and top bit rate) or off (op 12).</summary>
+    /// <summary>Turns this client's own video on (size, frame rate and top bit rate) or off (op 12); a stream announces at most <see cref="StreamMost"/>, as Discord's clients do, and says it again at READY and at a codec change.</summary>
     internal Task SetVideoAsync(int width, int height, int fps, int maxBitrate = 8_000_000)
     {
         if (width > 0) StreamPlan = (width, height, fps, maxBitrate);
@@ -1123,11 +1139,6 @@ internal sealed class VoiceConnection : IAsyncDisposable
 
     /// <summary>Go Live: Exo Capture can encode HEVC, so the stream's connection offers to send H.265. Set before Start.</summary>
     internal bool EncodesH265 { get; set; }
-
-    /// <summary>The DAVE version a connection offers: none on Go Live's own, whose group holds only this client and so never gets an epoch to key frames with (its frames then leave in the clear, which is what a stream server takes from it).</summary>
-    internal static ushort DaveOffer(string videoType) => videoType == "screen" ? (ushort)0 : DaveSession.MaxVersion;
-
-    private ushort OfferDave => DaveOffer(_videoType);
 
     // The codec the server picked for this client's video (SESSION_DESCRIPTION, then SESSION_UPDATE when a viewer changes
     // what everyone can play): true for H.265. Only Go Live follows it; a call's camera is always H.264.
