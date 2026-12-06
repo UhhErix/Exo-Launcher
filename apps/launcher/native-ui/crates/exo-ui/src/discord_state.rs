@@ -35,6 +35,7 @@ const DISCORD_READY_BURST_SUPPRESS: Duration = Duration::from_millis(250);
 const DISCORD_PREFETCH_WORKERS: usize = 6;
 const DISCORD_MEMBERS_PAGE_THROTTLE: Duration = Duration::from_secs(4);
 const DISCORD_CACHE_CAP: usize = 4096;
+const NAV_HISTORY_MAX: usize = 50;
 
 fn cap_url_set(set: &mut HashSet<String>) {
     if set.len() > DISCORD_CACHE_CAP {
@@ -114,12 +115,22 @@ pub enum DiscordPlace {
     Servers,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiscordNavTarget {
+    Channel {
+        guild_id: String,
+        channel_id: String,
+    },
+    Dm(String),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiscordFriendsTab {
     Online,
     All,
     Pending,
     Blocked,
+    AddFriend,
 }
 
 impl DiscordFriendsTab {
@@ -129,6 +140,7 @@ impl DiscordFriendsTab {
             Self::All => "dc-friends-tab-all",
             Self::Pending => "dc-friends-tab-pending",
             Self::Blocked => "dc-friends-tab-blocked",
+            Self::AddFriend => "dc-friends-tab-add",
         }
     }
 }
@@ -212,6 +224,9 @@ pub struct DiscordState {
     pub active_guild_id: Option<String>,
     pub active_channel_id: Option<String>,
     pub topic_expanded_channel: Option<String>,
+    pub nav_history: Vec<DiscordNavTarget>,
+    pub nav_at: usize,
+    pub nav_replaying: bool,
     pub channels_by_guild: HashMap<String, DiscordChannels>,
     pub members_by_guild: HashMap<String, DiscordMemberList>,
     pub collapsed_categories: HashSet<String>,
@@ -219,7 +234,6 @@ pub struct DiscordState {
     pub show_members: bool,
     pub status_menu_open: bool,
     pub accounts_menu_open: bool,
-    pub add_friend_open: bool,
     pub dm_search_open: bool,
     pub shop_open: bool,
     pub inbox_open: bool,
@@ -299,6 +313,9 @@ impl DiscordState {
             active_guild_id: None,
             active_channel_id: None,
             topic_expanded_channel: None,
+            nav_history: Vec::new(),
+            nav_at: 0,
+            nav_replaying: false,
             channels_by_guild: HashMap::new(),
             members_by_guild: HashMap::new(),
             collapsed_categories: HashSet::new(),
@@ -306,7 +323,6 @@ impl DiscordState {
             show_members: true,
             status_menu_open: false,
             accounts_menu_open: false,
-            add_friend_open: false,
             dm_search_open: false,
             shop_open: false,
             inbox_open: false,
@@ -1886,6 +1902,58 @@ impl AppState {
         }
     }
 
+    fn record_discord_nav(&mut self, target: DiscordNavTarget) {
+        if self.discord.nav_replaying {
+            return;
+        }
+        if self.discord.nav_history.get(self.discord.nav_at) == Some(&target) {
+            return;
+        }
+        self.discord.nav_history.truncate(self.discord.nav_at + 1);
+        self.discord.nav_history.push(target);
+        if self.discord.nav_history.len() > NAV_HISTORY_MAX {
+            self.discord.nav_history.remove(0);
+        }
+        self.discord.nav_at = self.discord.nav_history.len() - 1;
+    }
+
+    fn apply_discord_nav(&mut self, target: DiscordNavTarget) {
+        self.discord.nav_replaying = true;
+        match target {
+            DiscordNavTarget::Dm(id) => self.open_discord_dm(&id),
+            DiscordNavTarget::Channel {
+                guild_id,
+                channel_id,
+            } => {
+                self.discord.place = DiscordPlace::Servers;
+                self.discord.active_guild_id = Some(guild_id);
+                self.discord.active_dm_id = None;
+                self.open_discord_channel(&channel_id);
+            }
+        }
+        self.discord.nav_replaying = false;
+    }
+
+    pub fn discord_nav_back(&mut self) -> bool {
+        if self.discord.nav_at == 0 || self.discord.nav_history.is_empty() {
+            return false;
+        }
+        self.discord.nav_at -= 1;
+        let target = self.discord.nav_history[self.discord.nav_at].clone();
+        self.apply_discord_nav(target);
+        true
+    }
+
+    pub fn discord_nav_forward(&mut self) -> bool {
+        if self.discord.nav_at + 1 >= self.discord.nav_history.len() {
+            return false;
+        }
+        self.discord.nav_at += 1;
+        let target = self.discord.nav_history[self.discord.nav_at].clone();
+        self.apply_discord_nav(target);
+        true
+    }
+
     pub fn open_discord_dm(&mut self, dm_id: &str) {
         let prev = self.active_chat_channel_id();
         if prev.as_deref() != Some(dm_id) {
@@ -1895,6 +1963,7 @@ impl AppState {
         self.discord.place = DiscordPlace::Messages;
         self.discord.active_guild_id = None;
         self.discord.active_dm_id = Some(dm_id.to_string());
+        self.record_discord_nav(DiscordNavTarget::Dm(dm_id.to_string()));
         if self.discord.shop_open {
             self.discord.shop_open = false;
             self.discord.admin.pause_shop_animations();
@@ -1954,6 +2023,12 @@ impl AppState {
             }
         } else {
             self.discord.active_channel_id = None;
+        }
+        if let Some(cid) = self.discord.active_channel_id.clone() {
+            self.record_discord_nav(DiscordNavTarget::Channel {
+                guild_id: guild_id.to_string(),
+                channel_id: cid,
+            });
         }
         self.load_discord_guild(guild_id, true);
         self.load_discord_guild_colors(guild_id);
@@ -2030,6 +2105,12 @@ impl AppState {
         } else {
             self.notify_discord_view(channel_id);
             self.load_discord_messages(channel_id, None);
+        }
+        if let Some(gid) = self.discord.active_guild_id.clone() {
+            self.record_discord_nav(DiscordNavTarget::Channel {
+                guild_id: gid,
+                channel_id: channel_id.to_string(),
+            });
         }
         if self.discord.show_members
             && let Some(gid) = self.discord.active_guild_id.clone()
@@ -2317,7 +2398,6 @@ impl AppState {
             return;
         }
         self.discord.add_friend_input = TextEdit::default();
-        self.discord.add_friend_open = false;
         if self.status != HostStatus::Connected {
             self.notice = Some(format!("Friend request sent to @{username}"));
             return;

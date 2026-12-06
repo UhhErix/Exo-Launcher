@@ -13,8 +13,8 @@ use exo_kit::{
     avatar_fill, bad, chip_row, control_fill, discount_tag, fg_secondary, good, hairline, hex,
     hover_fill, icon_check, icon_chevron_right, icon_close, icon_eye, icon_pause, icon_play,
     icon_plus, icon_search, icon_settings, icon_sparkles, modal_host, placeholder_fill,
-    pressed_fill, selected_fill, status_text, switch_pill_keyed, type_body, type_control,
-    type_detail, type_label, type_section, type_title,
+    pressed_fill, status_text, switch_pill_keyed, type_body, type_control, type_detail, type_label,
+    type_section, type_title,
 };
 use exo_rpc::discord_types::{DiscordDecoration, DiscordLook, DiscordNameplate};
 use exo_rpc::{
@@ -7567,14 +7567,19 @@ fn channel_settings_modal(s: &AppState) -> El {
         .unwrap_or(true);
 
     let mut nav = col()
+        .key("dc-chset-nav")
         .role("tablist")
         .focus_group()
-        .w(196.0)
+        .w(264.0)
         .h_full()
-        .py(16.0)
-        .px(12.0)
+        .py(20.0)
+        .px(20.0)
         .gap(4.0)
-        .border_sides([0.0, 1.0, 0.0, 0.0], hairline());
+        .fill(dc_nav_ground())
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(dc_scroll_fade());
     if can_manage {
         let active = ad.channel_settings_tab == ChannelSettingsTab::Overview;
         let tab = row()
@@ -7584,17 +7589,21 @@ fn channel_settings_modal(s: &AppState) -> El {
             .checked(active)
             .focus_selected(active)
             .focusable(true)
-            .dc_focus(RADIUS_SMALL)
+            .dc_focus(DC_NAV_RADIUS)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
             .press_scale(ROW_PRESS_SCALE)
             .w_full()
-            .h(32.0)
+            .h(DC_NAV_ROW_H)
             .px(10.0)
             .center_y()
-            .radius(RADIUS_SMALL)
-            .fill(if active { selected_fill() } else { TRANSPARENT })
+            .radius(DC_NAV_RADIUS)
+            .fill(if active {
+                dc_nav_selected()
+            } else {
+                TRANSPARENT
+            })
             .hover(hover_fill())
             .press(pressed_fill())
             .hover_motion(MOTION_IN, MOTION_OUT)
@@ -7614,17 +7623,21 @@ fn channel_settings_modal(s: &AppState) -> El {
             .checked(active)
             .focus_selected(active)
             .focusable(true)
-            .dc_focus(RADIUS_SMALL)
+            .dc_focus(DC_NAV_RADIUS)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
             .press_scale(ROW_PRESS_SCALE)
             .w_full()
-            .h(32.0)
+            .h(DC_NAV_ROW_H)
             .px(10.0)
             .center_y()
-            .radius(RADIUS_SMALL)
-            .fill(if active { selected_fill() } else { TRANSPARENT })
+            .radius(DC_NAV_RADIUS)
+            .fill(if active {
+                dc_nav_selected()
+            } else {
+                TRANSPARENT
+            })
             .hover(hover_fill())
             .press(pressed_fill())
             .hover_motion(MOTION_IN, MOTION_OUT)
@@ -10874,6 +10887,33 @@ mod tests {
             );
         }
         let _ = std::fs::remove_dir_all(&cache_dir);
+    }
+
+    #[test]
+    fn channel_settings_nav_matches_the_server_sheet() {
+        let mut s = AppState::default();
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        s.discord.admin.channel_settings_id = Some("ch-1".into());
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| el().w_full().h_full().child(channel_settings_modal(st)),
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let (nav, _) = rt.presented("dc-chset-nav").expect("channel settings nav");
+        assert!(
+            (nav[2] - 264.0).abs() <= 1.0,
+            "the channel settings nav takes the server sheet's 264 px column: {nav:?}"
+        );
+        let (tab, _) = rt.presented("dc-chset-tab-ov").expect("overview tab");
+        assert!(
+            (tab[3] - DC_NAV_ROW_H).abs() <= 1.0,
+            "nav rows keep the sheet's 36 px height: {tab:?}"
+        );
     }
 
     #[test]

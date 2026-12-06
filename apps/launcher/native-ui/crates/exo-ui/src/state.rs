@@ -3815,8 +3815,11 @@ impl AppState {
             self.discord.dm_search_query = TextEdit::default();
             return true;
         }
-        if self.room == Room::Discord && self.discord.add_friend_open {
-            self.discord.add_friend_open = false;
+        if self.room == Room::Discord
+            && self.discord.place == crate::discord_state::DiscordPlace::Home
+            && self.discord.friends_tab == crate::discord_state::DiscordFriendsTab::AddFriend
+        {
+            self.discord.friends_tab = crate::discord_state::DiscordFriendsTab::Online;
             return true;
         }
         if self.room == Room::Discord && self.discord.chat.editing.is_some() {

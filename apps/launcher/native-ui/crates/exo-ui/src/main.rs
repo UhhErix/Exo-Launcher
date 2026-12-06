@@ -232,6 +232,27 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.should_show_boot_gate() {
         return false;
     }
+    if s.room == state::Room::Discord
+        && ev.mods.alt
+        && !ev.mods.ctrl
+        && !ev.mods.shift
+        && !ev.mods.logo
+        && !s.palette_open
+        && !s.key_modal_open
+        && !s.downloads.open
+    {
+        match ev.key {
+            Key::Left => {
+                tx.instant();
+                return s.discord_nav_back();
+            }
+            Key::Right => {
+                tx.instant();
+                return s.discord_nav_forward();
+            }
+            _ => {}
+        }
+    }
     if ev.is_command('k') && !ev.mods.alt && !ev.mods.shift {
         tx.instant();
         if s.palette_open {

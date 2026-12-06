@@ -15,14 +15,14 @@ use exo_kit::{
     BG, Btn, DISABLED_ALPHA, ExoScrollBar, FG, Ground, IconBtn, MENU_PAD, MENU_ROW_GAP, MENU_ROW_H,
     MENU_ROW_PAD_X, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG,
     RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, bad,
-    fg_secondary, fg_tertiary, good, hairline, hover_fill, icon_apps, icon_arrow_up, icon_bell,
-    icon_bell_off, icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_right,
-    icon_chevron_up, icon_close, icon_copy, icon_download, icon_edit, icon_external, icon_gift,
-    icon_grid, icon_hash, icon_inbox, icon_more_horiz, icon_paperclip, icon_phone, icon_pin,
-    icon_plus, icon_reply, icon_search, icon_smile, icon_sparkles, icon_thread, icon_user_filled,
-    icon_user_plus, icon_users, material, placeholder_fill, popover_transition_from, pressed_fill,
-    primary_button, quiet_button, raised, scrim_fill, selected_fill, text_scale, type_body,
-    type_control, type_detail, type_label, type_page_title, type_section,
+    fg_secondary, fg_tertiary, good, hairline, hover_fill, icon_arrow_up, icon_bell, icon_bell_off,
+    icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_right, icon_chevron_up,
+    icon_close, icon_copy, icon_download, icon_edit, icon_external, icon_grid, icon_hash,
+    icon_inbox, icon_more_horiz, icon_paperclip, icon_phone, icon_pin, icon_plus, icon_reply,
+    icon_search, icon_smile, icon_sparkles, icon_user_plus, icon_users, material, placeholder_fill,
+    popover_transition_from, pressed_fill, primary_button, quiet_button, raised, scrim_fill,
+    selected_fill, text_scale, type_body, type_control, type_detail, type_label, type_page_title,
+    type_section,
 };
 use exo_kit::{
     BtnKind, CONTROL_H, RADIUS_TAG, TAG_H, control_fill, control_pressed, hairline_strong,
@@ -420,7 +420,7 @@ fn hover_action(key: impl Into<String>, label: &'static str, icon: El) -> El {
 }
 
 fn header_tool(key: &'static str, label: &'static str, icon: El) -> IconBtn {
-    IconBtn::quiet(key, label, icon).size_px(HEADER_TOOL)
+    IconBtn::plain(key, label, icon).size_px(HEADER_TOOL)
 }
 
 fn mention_accent() -> El {
@@ -4690,11 +4690,6 @@ pub fn timeline_and_composer(
                 }),
             )
             .child(middle)
-            .child(composer_action(
-                "dc-composer-gift",
-                "Send a gift",
-                icon_gift(18.0, window_glyph_ink()),
-            ))
             .child(
                 composer_action(
                     "dc-composer-gif",
@@ -4732,12 +4727,7 @@ pub fn timeline_and_composer(
                 .on_press(|s: &mut AppState| {
                     s.open_expression_picker_for_composer(ExpressionTab::Emoji);
                 }),
-            )
-            .child(composer_action(
-                "dc-composer-apps",
-                "Apps",
-                icon_apps(18.0, window_glyph_ink()),
-            ));
+            );
         composer = composer.child(
             IconBtn::new(
                 if ready {
@@ -5820,44 +5810,44 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
     let dm = s.discord.place == crate::discord_state::DiscordPlace::Messages;
     let inbox_open = s.discord.inbox_open;
     let members_hidden = !s.discord.show_members;
+    let inbox = header_tool("dc-hdr-inbox", "Inbox", icon_inbox(16.0, FG))
+        .checked_icon(exo_kit::icon_inbox_filled(16.0, FG))
+        .checked(inbox_open)
+        .on_press(|s: &mut AppState| {
+            if s.discord.inbox_open {
+                s.discord.inbox_open = false;
+            } else {
+                s.open_discord_inbox(crate::discord_chat_state::InboxTab::ForYou);
+            }
+        });
+    let pins = header_tool("dc-hdr-pins", "Pinned messages", icon_pin(16.0, FG))
+        .checked_icon(exo_kit::icon_pin_filled(16.0, FG))
+        .checked(pins_open)
+        .on_press(|s: &mut AppState| s.toggle_discord_pins_drawer());
     let mut tools = row().gap(HEADER_TOOL_PITCH - HEADER_TOOL).center_y();
     if dm {
         tools = tools
-            .child(
-                header_tool("dc-hdr-pins", "Pinned messages", icon_pin(16.0, FG))
-                    .checked_icon(exo_kit::icon_pin_filled(16.0, FG))
-                    .checked(pins_open)
-                    .on_press(|s: &mut AppState| s.toggle_discord_pins_drawer()),
-            )
+            .child(pins)
             .child(
                 header_tool("dc-hdr-add-dm", "Add to DM", icon_user_plus(16.0, FG))
                     .on_press(|s: &mut AppState| s.open_create_dm_dialog()),
             )
-            .child(
-                header_tool(
-                    "dc-hdr-hide-profile",
-                    "Hide user profile",
-                    icon_user_filled(16.0, FG),
-                )
-                .build(),
-            );
+            .child(inbox);
     } else {
         tools = tools
-            .child(header_tool("dc-hdr-threads", "Threads", icon_thread(16.0, FG)).build())
             .child(
                 header_tool(
                     "dc-hdr-notify",
                     "Notification settings",
                     icon_bell(16.0, FG),
                 )
-                .build(),
+                .on_press(|s: &mut AppState| {
+                    if let Some(target) = channel_menu_target(s) {
+                        s.open_context_menu_at_element(target, "dc-hdr-notify");
+                    }
+                }),
             )
-            .child(
-                header_tool("dc-hdr-pins", "Pinned messages", icon_pin(16.0, FG))
-                    .checked_icon(exo_kit::icon_pin_filled(16.0, FG))
-                    .checked(pins_open)
-                    .on_press(|s: &mut AppState| s.toggle_discord_pins_drawer()),
-            )
+            .child(pins)
             .child(
                 header_tool(
                     "dc-hdr-members",
@@ -5874,20 +5864,29 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
                 )
                 .on_press(|s: &mut AppState| s.discord.show_members = !s.discord.show_members),
             )
-            .child(
-                header_tool("dc-hdr-inbox", "Inbox", icon_inbox(16.0, FG))
-                    .checked_icon(exo_kit::icon_inbox_filled(16.0, FG))
-                    .checked(inbox_open)
-                    .on_press(|s: &mut AppState| {
-                        if s.discord.inbox_open {
-                            s.discord.inbox_open = false;
-                        } else {
-                            s.open_discord_inbox(crate::discord_chat_state::InboxTab::ForYou);
-                        }
-                    }),
-            );
+            .child(inbox);
     }
     row().gap(8.0).center_y().child(tools).child(search)
+}
+
+fn channel_menu_target(s: &AppState) -> Option<crate::state::ContextMenuTarget> {
+    let guild_id = s.discord.active_guild_id.clone()?;
+    let ch = s.discord.active_channel()?;
+    let can_manage = s
+        .discord
+        .channels_by_guild
+        .get(&guild_id)
+        .is_some_and(|c| c.can_manage);
+    Some(crate::state::ContextMenuTarget::DiscordChannel {
+        guild_id,
+        channel_id: ch.id.clone(),
+        name: ch.name.clone(),
+        kind: ch.kind.clone(),
+        unread: ch.unread || ch.mentions > 0,
+        muted: ch.muted,
+        can_edit: ch.can_edit,
+        can_manage,
+    })
 }
 
 #[cfg(test)]

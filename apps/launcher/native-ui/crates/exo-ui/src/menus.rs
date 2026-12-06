@@ -364,6 +364,19 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
     let Some(ref cm) = s.context_menu else {
         return Vec::new();
     };
+    let discord_menu = matches!(
+        cm.target,
+        ContextMenuTarget::DiscordStatusMenu
+            | ContextMenuTarget::DiscordAudioQuick { .. }
+            | ContextMenuTarget::DiscordGoLiveMenu
+            | ContextMenuTarget::DiscordDm { .. }
+            | ContextMenuTarget::DiscordChannel { .. }
+            | ContextMenuTarget::DiscordCategory { .. }
+            | ContextMenuTarget::DiscordServer { .. }
+            | ContextMenuTarget::DiscordMessage { .. }
+            | ContextMenuTarget::DiscordMember { .. }
+    );
+    let _menu_style = discord_menu.then(exo_kit::MenuStyleScope::discord);
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
     let return_focus = match &cm.target {
         ContextMenuTarget::SearchCapsule => Some("search-capsule".to_string()),
