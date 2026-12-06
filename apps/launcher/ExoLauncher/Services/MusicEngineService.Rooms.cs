@@ -57,10 +57,6 @@ internal sealed partial class MusicEngineService
             () => OnUiAsync(() => WebMusicViewCoreAsync(service, view, uri, query, offset)));
     }
 
-    /// <summary>
-    /// A page read twice at once is one CDP call, not two: the flight is shared and its answer kept for a moment. Any action
-    /// that changes playback (<see cref="InvalidateMusicViews"/>) drops them, so a page is never shown from an old state.
-    /// </summary>
     private Task<object> SharedMusicView(string key, Func<Task<object>> load)
     {
         lock (_musicViewGate)
@@ -100,7 +96,6 @@ internal sealed partial class MusicEngineService
         }
     }
 
-    /// <summary>Playback changed: the next view asks the player again.</summary>
     internal void InvalidateMusicViews()
     {
         lock (_musicViewGate) _musicViews.Clear();

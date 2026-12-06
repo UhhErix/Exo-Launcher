@@ -5,14 +5,8 @@ using System.Runtime.InteropServices;
 
 namespace ExoLauncher.Helpers;
 
-/// <summary>
 /// Releases working-set pages for our own process tree while Exo is in the
 /// background. Never touches processes outside the tree.
-/// </summary>
-/// <summary>
-/// Exo's own process tree follows its window: minimized or hidden, the host drops EcoQoS-off, low priority and released
-/// pages; back in front they are restored at once. Never while live sound runs in the host (a call): its noise model stays in.
-/// </summary>
 internal static class HostTrim
 {
     private static int _hidden = -1;

@@ -61,14 +61,12 @@ internal static class ExoAccountService
     private static (DateTime At, PasskeyStatus Status)? _passkeyStatus;
     private static int _passkeyStatusGeneration;
 
-    /// <summary>A passkey was added or removed: the next status asks the service again.</summary>
     internal static void InvalidatePasskeyStatus()
     {
         lock (PasskeyStatusGate) _passkeyStatusGeneration++;
         _passkeyStatus = null;
     }
 
-    /// <summary>The passkey list the account sheet shows, kept for a minute and shared by everyone asking at once.</summary>
     internal static async Task<PasskeyStatus> PasskeyStatusAsync(string dataDir, HttpMessageHandler? handler = null, Uri? service = null)
     {
         int generation;

@@ -873,11 +873,9 @@ internal static partial class AntiCheatCheck
             return full.Equals(_root, StringComparison.OrdinalIgnoreCase) || _exeDir is not null && full.Equals(_exeDir, StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>
         /// Where to walk for a link: its target, once; null when there is nothing more to read (a target inside the
         /// install, read where it is, or one already walked). A reparse point that is no link (a OneDrive placeholder) is
         /// read as the folder it is. A target that is gone or can't be resolved makes the walk unreadable.
-        /// </summary>
         internal string? Link(DirectoryInfo link)
         {
             try
@@ -1047,7 +1045,6 @@ internal static partial class AntiCheatCheck
     internal sealed class AnswerCache(Func<GameEntry, string?> walk, Func<GameEntry, string?, Answer> compose, Func<DateTime>? now = null, bool refreshBehind = true)
     {
         private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(10);
-        /// <summary>A kept answer inside this window is shown as it is: a page projection never stats a game's files.</summary>
         private static readonly TimeSpan DisplayFresh = TimeSpan.FromMinutes(10);
         private readonly Lock _gate = new();
         private readonly Dictionary<string, (string Stamp, DateTime At, string? Walked)> _kept = new(StringComparer.OrdinalIgnoreCase);
@@ -1066,10 +1063,6 @@ internal static partial class AntiCheatCheck
             return compose(game, walked);
         }
 
-        /// <summary>
-        /// The kept answer for a read-only projection: the walk's own stamp is reused while it is fresh, so a page read costs
-        /// no file stat at all. Never used to decide what Exo may launch, write or capture (that is <see cref="For"/>).
-        /// </summary>
         internal Answer? PeekDisplay(GameEntry game)
         {
             var now = _now();
@@ -1157,7 +1150,6 @@ internal static partial class AntiCheatCheck
 
     internal static Answer? PeekCached(GameEntry game) => Kept.Peek(game);
 
-    /// <summary>The kept answer for a page projection: no file stat while it is fresh (never a launch, write or capture decision).</summary>
     internal static Answer? PeekDisplay(GameEntry game) => Kept.PeekDisplay(game);
 
     /// <summary>

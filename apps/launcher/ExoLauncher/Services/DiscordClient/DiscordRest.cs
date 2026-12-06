@@ -101,11 +101,9 @@ internal sealed partial class DiscordRest : IDisposable
     internal static string ContextProperties(string location) =>
         Convert.ToBase64String(Encoding.UTF8.GetBytes(new JsonObject { ["location"] = location }.ToJsonString()));
 
-    /// <summary>
     /// Reads the build number of Discord's web client from discord.com's own scripts, at most once a day: it is kept in
     /// Exo's data folder (reading it fetched discord.com/login and up to eight of its scripts, several MB, every start),
     /// and read again when the gateway refuses the connection (<see cref="ForgetBuild"/>).
-    /// </summary>
     internal static async Task LoadBuildAsync(CancellationToken ct)
     {
         if (_build is not null) return;
@@ -251,14 +249,8 @@ internal sealed partial class DiscordRest : IDisposable
             SendAsync(HttpMethod.Get, $"channels/{id}/messages?limit=50" + query, null, ct));
     }
 
-    /// <summary>A message landed, changed or went: the page kept for that channel is asked for again.</summary>
     internal static void ForgetMessages(string channelId) => PageCache.Forget(Id(channelId));
 
-    /// <summary>
-    /// One page's answer, kept briefly and shared while it is on its way: a channel read twice at once asks Discord once,
-    /// and a burst of reads a second apart reads the copy. Forgetting it (a gateway message event, a send, a delete, an
-    /// ack) makes the next read ask again.
-    /// </summary>
     internal sealed class SharedPages(TimeSpan ttl, Func<DateTime>? now = null)
     {
         private const int MaxPages = 256;
@@ -645,11 +637,9 @@ internal sealed partial class DiscordRest : IDisposable
     internal Task<Reply> ServerGuideAsync(string guildId, CancellationToken ct) =>
         SendAsync(HttpMethod.Get, $"guilds/{Id(guildId)}/new-member-welcome", null, ct);
 
-    /// <summary>
     /// Discord's Members page: a chunk of 250 members in a sort (1 joined newest, 2 joined oldest, 3 account newest,
     /// 4 account oldest: Discord's order_by), matching a name or id, after the last member of the chunk before
     /// (their join time and id, Discord's cursor), with the total that match.
-    /// </summary>
     internal Task<Reply> MembersSearchAsync(string guildId, int sort, string? query, (long JoinedAt, string UserId)? after, CancellationToken ct)
     {
         var body = new JsonObject { ["limit"] = 250, ["sort"] = sort, ["or_query"] = new JsonObject(), ["and_query"] = MemberQuery(query, null) };

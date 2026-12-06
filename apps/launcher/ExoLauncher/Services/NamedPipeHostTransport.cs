@@ -79,7 +79,6 @@ public sealed class NamedPipeHostTransport : IHostTransport
     public string FullPipePath => $@"\\.\pipe\{PipeName}";
     public string FullMediaPipePath => $@"\\.\pipe\{MediaPipeName}";
     internal bool IsBinaryWireActive => Volatile.Read(ref _wireMode) == WireModeExoWireV1;
-    /// <summary>A reply small enough to overtake a queued bulk one: a heartbeat or a cancel never waits behind a library answer.</summary>
     internal static bool IsControlReply(string? method) => method is "shell.heartbeat" or "rpc.cancel";
     internal System.Threading.Channels.ChannelReader<ExoWireOutboundFrame> ControlLane => _control.Reader;
     internal System.Threading.Channels.ChannelReader<ExoWireOutboundFrame> ReliableLane => _reliable.Reader;
@@ -125,7 +124,6 @@ public sealed class NamedPipeHostTransport : IHostTransport
 
     public void PostJsonUtf8(byte[] utf8Json) => PostJsonUtf8(utf8Json, control: false);
 
-    /// <summary>A small control reply (heartbeat, cancel): it is written before the bulk queue on the next drain.</summary>
     internal void PostJsonUtf8Control(byte[] utf8Json) => PostJsonUtf8(utf8Json, control: true);
 
     private void PostJsonUtf8(byte[] utf8Json, bool control)
