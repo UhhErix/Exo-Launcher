@@ -1869,7 +1869,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 av_size * 0.5,
                 status_dot,
                 false,
-                true,
+                false,
                 scale,
             ))
             .child(actions),
