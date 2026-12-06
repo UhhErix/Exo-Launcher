@@ -187,7 +187,7 @@ pub struct SettingsIndexEntry {
 impl SettingsIndexEntry {
     pub fn reveal_key(&self) -> String {
         self.scroll_key.map(str::to_string).unwrap_or_else(|| {
-            if SETTINGS_KEYED_ROWS.contains(&self.id) || self.id.starts_with("about-account-") {
+            if SETTINGS_KEYED_ROWS.contains(&self.id) {
                 format!("{}-label", self.id)
             } else {
                 format!("set-label-{}", self.label)
@@ -202,6 +202,9 @@ pub const SETTINGS_KEYED_ROWS: &[&str] = &[
     "general-backup-file",
     "about-privacy-sent",
     "about-privacy-delete",
+    "about-privacy-usage",
+    "about-privacy-crash",
+    "about-privacy-logs",
     "library-riot-id",
     "library-riot-hours",
     "library-get-store",
@@ -605,6 +608,30 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         keywords: &[
             "bug", "feedback", "issue", "report", "problem", "logs", "help",
         ],
+    },
+    SettingsIndexEntry {
+        id: "about-privacy-usage",
+        label: "Usage data",
+        section: SettingsSection::About,
+        page_label: "About and privacy",
+        scroll_key: None,
+        keywords: &["telemetry", "app data", "privacy"],
+    },
+    SettingsIndexEntry {
+        id: "about-privacy-crash",
+        label: "Crash reports",
+        section: SettingsSection::About,
+        page_label: "About and privacy",
+        scroll_key: None,
+        keywords: &["crash", "freeze", "reports", "privacy"],
+    },
+    SettingsIndexEntry {
+        id: "about-privacy-logs",
+        label: "Diagnostic logs",
+        section: SettingsSection::About,
+        page_label: "About and privacy",
+        scroll_key: None,
+        keywords: &["logs", "diagnostics", "privacy"],
     },
     SettingsIndexEntry {
         id: "about-privacy-sent",
