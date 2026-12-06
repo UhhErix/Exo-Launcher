@@ -1026,7 +1026,7 @@ pub(crate) fn render_markdown_full<'a>(
                 .px(12.0)
                 .py(10.0)
                 .gap(6.0)
-                .radius(RADIUS_SMALL)
+                .radius(crate::discord_look::RADIUS)
                 .fill(md_code_block_bg());
             if !lang.is_empty() {
                 slab = slab.child(text(lang).font(type_label()).color(fg_tertiary()));

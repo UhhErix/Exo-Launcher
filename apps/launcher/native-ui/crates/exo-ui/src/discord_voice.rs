@@ -1748,15 +1748,7 @@ pub fn voice_stage_view(
     );
     let chat_open = s.discord.voice_ui.show_voice_chat;
 
-    let count_text = if members.is_empty() {
-        "Nobody here".to_string()
-    } else if members.len() == 1 {
-        "1 here".to_string()
-    } else {
-        format!("{} here", members.len())
-    };
-
-    let mut head_left = row()
+    let head_left = row()
         .gap(10.0)
         .center_y()
         .grow(1.0)
@@ -1767,43 +1759,7 @@ pub fn voice_stage_view(
                 .font(type_title())
                 .color(FG)
                 .truncate(),
-        )
-        .child(text(count_text).font(type_detail()).color(fg_secondary()));
-
-    if in_this_voice {
-        let connected = s.discord.voice.state == "connected";
-        let tone = if connected { good() } else { warn() };
-        let status_label = if connected {
-            "Voice connected"
-        } else {
-            "Connecting"
-        };
-        head_left = head_left.child(
-            row()
-                .key("dc-voice-head-diag")
-                .role("button")
-                .label("Voice diagnostics")
-                .focusable(true)
-                .dc_focus(RADIUS_PILL)
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
-                .press_scale(PRESS_SCALE)
-                .min_h(26.0)
-                .px(10.0)
-                .gap(6.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .fill(control_fill())
-                .hover(exo_kit::control_hover())
-                .press(exo_kit::control_pressed())
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .motion(MOTION_OUT)
-                .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Audio))
-                .child(el().size(6.0, 6.0).radius(3.0).fill(tone))
-                .child(text(status_label).font(type_label()).color(tone)),
         );
-    }
 
     let head_right = row().gap(8.0).center_y().child(
         IconBtn::plain(
