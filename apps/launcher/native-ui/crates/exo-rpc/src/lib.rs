@@ -66,7 +66,7 @@ pub use discord_types::{
     DiscordMemberItem, DiscordMemberList, DiscordMemberRow, DiscordMemberRowInner,
     DiscordMemberSearch, DiscordMessage, DiscordMessageEvent, DiscordMessageMember,
     DiscordMessageRef, DiscordMessagesReply, DiscordMicHeard, DiscordMicLevel,
-    DiscordMicMonitorReply, DiscordModeration, DiscordMyVoiceReply, DiscordPinsReply, DiscordPrep,
+    DiscordMicMonitorReply, DiscordModeration, DiscordMyVoiceReply, DiscordPinsReply,
     DiscordPresenceEvent, DiscordRailItem, DiscordReaction, DiscordReactionEmoji,
     DiscordReactionEvent, DiscordReportButton, DiscordReportElement, DiscordReportMenu,
     DiscordReportNode, DiscordReportReply, DiscordResource, DiscordRich, DiscordRole,

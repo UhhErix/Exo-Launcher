@@ -292,7 +292,7 @@ internal static class NetworkDestinations
         new("openal.org", Installers),
         new("us.download.nvidia.com", Installers),
 
-        // Exo's relay: sealed messages between the Exo apps in one Discord call, and between friends' Exo apps (relay/README.md).
+        // Exo's relay: sealed messages between the Exo apps in one Discord call (relay/README.md).
         new("exo-relay.exo-erix.workers.dev", ExoRelay),
     ];
 

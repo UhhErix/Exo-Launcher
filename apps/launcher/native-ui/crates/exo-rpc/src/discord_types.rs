@@ -613,19 +613,6 @@ pub struct DiscordRich {
     pub uri: Option<String>,
     #[serde(default)]
     pub image: Option<String>,
-    #[serde(default)]
-    pub through_exo: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DiscordPrep {
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub kind: String,
-    #[serde(default)]
-    pub percent: Option<i32>,
 }
 
 pub type DiscordLookTag = DiscordGuildTag;
@@ -654,8 +641,6 @@ pub struct DiscordFriend {
     pub activity_type: Option<i32>,
     #[serde(default)]
     pub rich: Option<DiscordRich>,
-    #[serde(default)]
-    pub prep: Option<DiscordPrep>,
     #[serde(default)]
     pub dm_id: Option<String>,
 }
@@ -782,8 +767,6 @@ pub struct DiscordPresenceEvent {
     pub activity_type: Option<i32>,
     #[serde(default)]
     pub rich: Option<DiscordRich>,
-    #[serde(default)]
-    pub prep: Option<DiscordPrep>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

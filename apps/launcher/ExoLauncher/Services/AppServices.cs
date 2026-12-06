@@ -183,8 +183,6 @@ public sealed class AppServices
         AntiCheatCheck.ChoseWithoutAntiCheat = game => Settings.SteamWithoutAntiCheat(game.Id);
         var startWithWindows = Settings.Current.StartWithWindows;
         _ = Task.Run(() => StartWithWindows.Apply(startWithWindows));
-        DiscordClient.DiscordSession.WatchGames(Launcher, Settings, Library);
-        DiscordClient.DiscordSession.WatchPrep(Launcher, ShaderPrepare, Settings, Library);
         _ = Task.Run(async () =>
         {
             try

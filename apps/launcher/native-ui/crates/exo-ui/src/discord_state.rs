@@ -621,9 +621,7 @@ impl DiscordState {
                     sync_id: None,
                     uri: None,
                     image: None,
-                    through_exo: true,
                 }),
-                prep: None,
                 dm_id: Some("dm-ada".into()),
             },
             DiscordFriend {
@@ -646,9 +644,7 @@ impl DiscordState {
                     sync_id: None,
                     uri: None,
                     image: None,
-                    through_exo: true,
                 }),
-                prep: None,
                 dm_id: None,
             },
             DiscordFriend {
@@ -671,9 +667,7 @@ impl DiscordState {
                     sync_id: None,
                     uri: None,
                     image: None,
-                    through_exo: false,
                 }),
-                prep: None,
                 dm_id: Some("dm-mina".into()),
             },
             DiscordFriend {
@@ -687,7 +681,6 @@ impl DiscordState {
                 activity: Some("Midnight City — M83".into()),
                 activity_type: Some(2),
                 rich: None,
-                prep: None,
                 dm_id: Some("dm-sol".into()),
             },
             DiscordFriend {
@@ -701,7 +694,6 @@ impl DiscordState {
                 activity: None,
                 activity_type: None,
                 rich: None,
-                prep: None,
                 dm_id: None,
             },
         ];
@@ -2675,14 +2667,12 @@ impl AppState {
                 let diff = f.status != ev.status
                     || f.activity != ev.activity
                     || f.activity_type != ev.activity_type
-                    || f.rich != ev.rich
-                    || f.prep != ev.prep;
+                    || f.rich != ev.rich;
                 if diff {
                     f.status = ev.status.clone();
                     f.activity = ev.activity.clone();
                     f.activity_type = ev.activity_type;
                     f.rich = ev.rich.clone();
-                    f.prep = ev.prep.clone();
                     changed = true;
                 }
             }

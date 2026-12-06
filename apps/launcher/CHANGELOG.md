@@ -1,6 +1,7 @@
 # Changelog
 
 ## 4.2.0 — December 1, 2026
+- **Share my games is gone.** Exo no longer pairs with a friend's Exo app or says which game you opened, and no longer puts a friend-link key in your Discord presence; the friend link, its sealed-time format, its `game` and `prep` sections, the prep tracker, the friends-list readiness line and the `prep` and `throughExo` fields are gone. Exo's relay still carries a call's listen-along. _Checked in code only._
 - **Retired leftovers are gone.** Exo no longer carries the Store gifts poller with its hidden Steam and Epic gift pages, the stale host method names of retired rooms, the notes request size, the Steam website token path only the gifts page fed, or the OBS overlay server and its Settings › In game › OBS overlay URL row; the in-game achievement pop-ups and their sound stay. _Checked in code only._
 - **Exo never sells anything.** The Discord Shop is gone, with its product cards, try-on and animated previews, its checkout, the card form and gift claims; the window is lighter and nothing in it can spend. _Checked in code only._
 - **Mouse profiles follow the game again.** A linked mouse profile switches on when that game starts and back to Desktop when it closes, including while Devices is closed and when the game was already running. _Checked in code only._

@@ -5407,7 +5407,6 @@ mod library_sort_and_confirm_tests {
                 activity: Some(format!("Game {}", i % 10)),
                 activity_type: Some(0),
                 rich: None,
-                prep: None,
             });
             if s.apply_host_event(ev) {
                 library_discord_redraws += 1;

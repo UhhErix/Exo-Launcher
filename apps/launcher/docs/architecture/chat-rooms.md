@@ -1,6 +1,6 @@
 # Chat rooms: Exo's own face on Discord
 
-> **Play was retired in 3.26.0** (owner: "I don't want that room at all"): Games, Party and Clips, `discord.shareClip` and `discord.voiceNow` are gone. What stays is the friend link's `prep` section, always on with Share my games (no switches since 3.26.0), said under a friend's name in the friends list. The rest of this page is the record of what Play was.
+> **Play was retired in 3.26.0** (owner: "I don't want that room at all"): Games, Party and Clips, `discord.shareClip` and `discord.voiceNow` are gone. So is the friend link (4.2.0, owner: delete it): Share my games, its `game` and `prep` sections and the key in the presence are gone. The rest of this page is the record of what Play was.
 >
 > **The room was remade in 3.26** (`discord-remade.md`): the band of Home, Messages and Servers described below is now one list (Now, Friends, your conversations, your servers as rows). Where this page says the band or Home, read that list and Now; Play, Games, Party and Clips are unchanged.
 
@@ -14,20 +14,17 @@ In the chat, a **place** is somewhere people are (a server, a conversation, a ca
 2. **Calm by default.** No count on anything that is not addressed to you. Mentions and friend requests are counted (they ask something of you); nothing else is: not unread channels, not clips, not people online. A room's activity is a word (Playing, Compiling shaders, Ready) or a green dot while it is live, never a number that grows. Nothing to catch up on, nothing drawn; with no one around, one quiet line.
 3. **Status that means something.** One short vocabulary, each word from something Exo or Discord actually knows (table below). Never invented ("last seen", typing in a room you are not in), never a guess at what a friend is doing.
 4. **Exo's own tools in the chat.** A game's room carries the lines of the game page (Optimize, Shaders), a clip's one press is Exo Capture's, a party's ready check is Exo Shaders' and the Library's. What only Exo has is what makes the room Exo's.
-5. **What exists only for other Exo users goes over the friend link, never through Discord** (`discord-client.md`, Share my games and the friend link), each new kind of information a switch the person turns on, off until they do.
+5. **Nothing exists only for other Exo users** (owner, 4.2.0): the friend link is gone, so nothing is told to a friend's Exo app that Discord doesn't carry.
 6. **Catch me up.** A single block, on coming back after a while (or pressed), that says what changed while you were away from what Exo already holds: your mentions and the conversations that are waiting (Discord's own marks), who is in voice now, which friends started a game since you looked (this session's events, in memory), events starting soon. Deterministic, no model, no message text read for the summary and nothing written to disk about other people. Not built in this slice (see Phases).
 
 ## The status vocabulary
 
 | Word | Means | From | Who sees it | Default |
 | --- | --- | --- | --- | --- |
-| Playing | on a game now, how long, what they do in it | Discord's activity; for friends on Exo, the game they opened from Exo (friend link, `game`) | friends | off until Share my games is on |
+| Playing | on a game now, how long, what they do in it | Discord's activity | friends | Discord's |
 | Listening | a song, listen along with one press | Discord's Listening activity; for a call, Exo's call relay | friends / the call | on (existing) |
 | In voice | in a voice channel or call | Discord's voice state | people who can see the channel | Discord's |
 | Streaming | live | Discord's activity | friends | Discord's |
-| Installing 60% | getting the game (in tens) | the Launcher's own install events, over the friend link (`prep`) | friends on Exo | **off** until Share when I'm getting ready is on |
-| Compiling shaders | Prepare is building this game's shaders | `ShaderPrepare` state, `prep` | friends on Exo | off, same switch |
-| Ready | installed and prepared, said for 30 minutes | the same events, `prep` | friends on Exo | off, same switch |
 
 A friend without Exo, or with the switch off, shows only what Discord says: on the game, in voice, online.
 
