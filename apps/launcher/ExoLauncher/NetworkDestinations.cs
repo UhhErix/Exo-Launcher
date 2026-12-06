@@ -237,6 +237,26 @@ internal static class NetworkDestinations
         new("open.spotify.com", DiscordPlayers),
         new("embed.music.apple.com", DiscordPlayers),
 
+        // AutoEqCatalog: AutoEq's recommended list (at most weekly) and the one model's ParametricEQ.txt the player picks.
+        new("raw.githubusercontent.com", AutoEq),
+        // EqualizerApo.InstallAsync: the pinned installer, only on Install; SourceForge redirects to one of its mirrors.
+        new("downloads.sourceforge.net", EqualizerApo),
+        new("*.sourceforge.net", EqualizerApo),
+        new("fwupdater.dl.playstation.net", ControllerFirmware),
+        // PcAbout: which Windows version is newest, for PC > Overview's About card.
+        new("learn.microsoft.com", WindowsRelease),
+        // BiosUpdate: the newest BIOS ASUS lists for an ASUS board or laptop, by its model.
+        new("1.1.1.1", NetworkCheck),
+        new("dns.msftncsi.com", NetworkCheck),
+        new("www.asus.com", AsusBios),
+        new("dlcdnets.asus.com", AsusBios),
+        new("api.modrinth.com", ModrinthMods),
+        new("cdn.modrinth.com", ModrinthMods),
+
+        // DeviceImages: one product picture per device model, from the links in Assets/device-images.json (exact hosts only).
+        new("gmedia.playstation.com", DevicePictures),
+        new("cdn-dynmedia-1.microsoft.com", DevicePictures),
+        new("assets.nintendo.com", DevicePictures),
         new("cdn.shopify.com", DevicePictures), // makers' own stores, and headphone and IEM stores' copies
         new("hyperx.com", DevicePictures),
         new("ca.sennheiser-hearing.com", DevicePictures),
