@@ -3635,12 +3635,4 @@ public sealed partial class WebHostBridge
         DiscordClient.DiscordNotifier.ShowApp(title, body);
         return new { ok = true };
     }
-
-    private static string NormalizePosition(string? raw) => raw?.Trim().ToLowerInvariant() switch
-    {
-        "top-left" or "topleft" => "top-left",
-        "bottom-left" or "bottomleft" => "bottom-left",
-        "bottom-right" or "bottomright" => "bottom-right",
-        _ => "right",
-    };
-}
+}
