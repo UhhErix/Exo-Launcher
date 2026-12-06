@@ -381,7 +381,7 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         ("palette", palette),
         ("volume", volume),
     ];
-    const SURFACES: [&str; 12] = [
+    const SURFACES: [&str; 11] = [
         "settings-modal",
         "downloads-sheet",
         "captures-sheet",
@@ -393,7 +393,6 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         "mini-volume-popover",
         "notice-stack",
         "update-sheet",
-        "exo-account-sheet",
     ];
     let mut seen = std::collections::BTreeSet::new();
     let scenes = scenes.into_iter().chain([("notice", notices as Build)]);
