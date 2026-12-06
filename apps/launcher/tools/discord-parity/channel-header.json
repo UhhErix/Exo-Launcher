@@ -1,0 +1,191 @@
+{
+  "surface": "channel-header",
+  "scene": "discord-server",
+  "phoenix": "17-channel-general",
+  "phoenixOffsetY": 28,
+  "notes": [
+    "Message rows are not mapped: the reference conversation and Exo's fixture are different messages, so row boxes carry no comparable geometry; the list container, header tools, search field and composer buttons are.",
+    "Phoenix moves the Inbox button into its title row (the header keeps four tools); Exo keeps Inbox in the header as a fifth tool, so it has no reference."
+  ],
+  "allowed": [
+    {
+      "id": "exo-font",
+      "axes": [
+        "dw",
+        "dh"
+      ],
+      "reason": "Exo keeps Katagami Sans/Mono, so a text box is not Phoenix's gg sans box; control boxes, positions and colours stay enforced"
+    }
+  ],
+  "elements": [
+    {
+      "key": "dc-stage-head",
+      "phoenix": {
+        "index": 288,
+        "role": "Group",
+        "rect": [
+          376,
+          33,
+          2184,
+          49
+        ]
+      }
+    },
+    {
+      "key": "dc-channel-title",
+      "phoenix": {
+        "index": 290,
+        "role": "Text",
+        "rect": [
+          420,
+          45,
+          51,
+          24
+        ]
+      },
+      "allowed": [
+        "exo-font"
+      ]
+    },
+    {
+      "key": "dc-hdr-threads",
+      "phoenix": {
+        "index": 296,
+        "role": "Button",
+        "rect": [
+          2144,
+          41,
+          32,
+          32
+        ]
+      }
+    },
+    {
+      "key": "dc-hdr-notify",
+      "phoenix": {
+        "index": 297,
+        "role": "Button",
+        "rect": [
+          2184,
+          41,
+          32,
+          32
+        ]
+      }
+    },
+    {
+      "key": "dc-hdr-pins",
+      "phoenix": {
+        "index": 298,
+        "role": "Button",
+        "rect": [
+          2224,
+          41,
+          32,
+          32
+        ]
+      }
+    },
+    {
+      "key": "dc-hdr-members",
+      "phoenix": {
+        "index": 299,
+        "role": "Button",
+        "rect": [
+          2264,
+          41,
+          32,
+          32
+        ]
+      }
+    },
+    {
+      "key": "dc-hdr-search",
+      "phoenix": {
+        "index": 300,
+        "role": "ComboBox",
+        "rect": [
+          2309,
+          46,
+          218,
+          22
+        ]
+      }
+    },
+    {
+      "key": "dc-timeline-ch-general",
+      "phoenix": {
+        "index": 301,
+        "role": "Group",
+        "rect": [
+          376,
+          82,
+          1919,
+          1358
+        ]
+      },
+      "anchor": "bottom"
+    },
+    {
+      "key": "dc-composer-plus",
+      "phoenix": {
+        "index": 517,
+        "role": "Button",
+        "rect": [
+          396,
+          1387,
+          32,
+          32
+        ]
+      }
+    },
+    {
+      "key": "dc-composer-apps",
+      "phoenix": {
+        "index": 525,
+        "role": "Button",
+        "rect": [
+          2242,
+          1387,
+          32,
+          32
+        ]
+      }
+    }
+  ],
+  "colours": [
+    {
+      "name": "header ground",
+      "exo": [
+        1500,
+        80
+      ],
+      "phoenix": [
+        1500,
+        52
+      ]
+    },
+    {
+      "name": "messages ground",
+      "exo": [
+        1500,
+        690
+      ],
+      "phoenix": [
+        1500,
+        662
+      ]
+    },
+    {
+      "name": "composer fill",
+      "exo": [
+        1200,
+        1350
+      ],
+      "phoenix": [
+        1200,
+        1408
+      ]
+    }
+  ]
+}
