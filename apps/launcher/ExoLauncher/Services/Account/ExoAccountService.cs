@@ -55,7 +55,47 @@ internal static class ExoAccountService
 
     internal sealed record PasskeyStatus(bool Supported, uint ApiVersion, bool PlatformAvailable, IReadOnlyList<PasskeyRow> Passkeys);
 
+    private static readonly TimeSpan PasskeyStatusTtl = TimeSpan.FromSeconds(60);
+    private static readonly Lock PasskeyStatusGate = new();
+    private static readonly SemaphoreSlim PasskeyStatusFlight = new(1, 1);
+    private static (DateTime At, PasskeyStatus Status)? _passkeyStatus;
+    private static int _passkeyStatusGeneration;
+
+    /// <summary>A passkey was added or removed: the next status asks the service again.</summary>
+    internal static void InvalidatePasskeyStatus()
+    {
+        lock (PasskeyStatusGate) _passkeyStatusGeneration++;
+        _passkeyStatus = null;
+    }
+
+    /// <summary>The passkey list the account sheet shows, kept for a minute and shared by everyone asking at once.</summary>
     internal static async Task<PasskeyStatus> PasskeyStatusAsync(string dataDir, HttpMessageHandler? handler = null, Uri? service = null)
+    {
+        int generation;
+        lock (PasskeyStatusGate)
+        {
+            if (_passkeyStatus is { } kept && DateTime.UtcNow - kept.At < PasskeyStatusTtl) return kept.Status;
+            generation = _passkeyStatusGeneration;
+        }
+        await PasskeyStatusFlight.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            lock (PasskeyStatusGate)
+                if (_passkeyStatus is { } landed && DateTime.UtcNow - landed.At < PasskeyStatusTtl) return landed.Status;
+            var status = await LoadPasskeyStatusAsync(dataDir, handler, service).ConfigureAwait(false);
+            lock (PasskeyStatusGate)
+            {
+                if (generation == _passkeyStatusGeneration) _passkeyStatus = (DateTime.UtcNow, status);
+            }
+            return status;
+        }
+        finally
+        {
+            PasskeyStatusFlight.Release();
+        }
+    }
+
+    private static async Task<PasskeyStatus> LoadPasskeyStatusAsync(string dataDir, HttpMessageHandler? handler, Uri? service)
     {
         var avail = WindowsWebAuthn.Probe();
         var session = AccountSessionStore.Load(dataDir);
@@ -113,6 +153,7 @@ internal static class ExoAccountService
             proof.Value.ClientDataJson,
             proof.Value.AttestationObject,
             string.IsNullOrWhiteSpace(label) ? Environment.MachineName : label.Trim());
+        if (finish.Ok) InvalidatePasskeyStatus();
         return finish.Ok ? ExoAccountOutcome.Done() : ExoAccountOutcome.From(finish);
     }
 
@@ -141,6 +182,7 @@ internal static class ExoAccountService
             proof.Value.AuthenticatorData,
             proof.Value.Signature);
         var resolvedEmail = finish.Body?["account"]?["email"]?.GetValue<string>() ?? "";
+        if (finish.Ok) InvalidatePasskeyStatus();
         return Finish(dataDir, finish, resolvedEmail);
     }
 
@@ -151,6 +193,7 @@ internal static class ExoAccountService
         if (session is null) return new ExoAccountOutcome(false, AccountMessages.For("signed-out"), "signed-out", null, false, null);
         using var client = new ExoAccountClient(handler, service);
         var reply = await client.DeletePasskeyAsync(session.Token, credentialId);
+        if (reply.Ok) InvalidatePasskeyStatus();
         return reply.Ok ? ExoAccountOutcome.Done() : ExoAccountOutcome.From(reply);
     }
 

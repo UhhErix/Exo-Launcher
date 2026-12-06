@@ -705,6 +705,7 @@ public sealed partial class WebHostBridge
         byte binaryFlags,
         long started)
     {
+        var control = NamedPipeHostTransport.IsControlReply(method);
         string? perfKey = null;
         BridgeRequestRegistry.Lease? scope = null;
         try
@@ -923,7 +924,7 @@ public sealed partial class WebHostBridge
                 "accounts.epicRemove" => await AccountsEpicRemoveAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "shell.minimize" => MinimizeWindow(),
                 "shell.maximize" => ToggleMaximize(),
-                "shell.windowState" => WindowState(),
+                "shell.windowState" => WindowState(paramsEl, hasParams),
                 "shell.close" => CloseWindow(),
                 "shell.openUrl" => OpenUrl(paramsEl, hasParams),
                 "shell.showStore" => await ShowStoreAsync(paramsEl, hasParams).ConfigureAwait(true),
@@ -1008,13 +1009,13 @@ public sealed partial class WebHostBridge
             };
 
             if (!_detached && scope?.Token.IsCancellationRequested != true)
-                PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: true, result: result, elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: true, result: result, elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds, control: control);
             if (result is ExoUpdateResponse { ShouldExit: true })
                 ScheduleUpdateExit();
         }
         catch (OperationCanceledException)
         {
-            if (!_detached && id is not null) PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: false, error: "The request was canceled or timed out.", elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            if (!_detached && id is not null) PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: false, error: "The request was canceled or timed out.", elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds, control: control);
         }
         catch (BridgeRequestRegistry.DuplicateRequestException)
         {
@@ -1025,7 +1026,7 @@ public sealed partial class WebHostBridge
             AppLog.Warn($"RPC {method} {id}: {ex.Message}");
             if (FailureReportRules.IsHostCallBug(ex)) CrashReport.Submit("HostCallFailed", FailureReportRules.HostCallReason(method ?? "unknown", ex), "rpc");
             if (!_detached && id is not null)
-                PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: false, error: UserMessage(ex, "Exo could not finish that. The details are in the log."), elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: false, error: UserMessage(ex, "Exo could not finish that. The details are in the log."), elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds, control: control);
         }
         finally
         {
@@ -1061,7 +1062,7 @@ public sealed partial class WebHostBridge
         var libraryMs = Stopwatch.GetElapsedTime(libraryStarted).TotalMilliseconds;
         var settings = _services.Settings.Current;
         var projectionStarted = Stopwatch.GetTimestamp();
-        var mapped = await Task.Run(() => games.Select(game => MapGame(game)).ToList()).ConfigureAwait(false);
+        var mapped = await Task.Run(() => ProjectLibrary(games)).ConfigureAwait(false);
         var projectionMs = Stopwatch.GetElapsedTime(projectionStarted).TotalMilliseconds;
         if (Interlocked.Exchange(ref _libraryTimingLogged, 1) == 0)
         {
@@ -1078,6 +1079,21 @@ public sealed partial class WebHostBridge
             _services.Launcher.PausedDownloads,
             settings.SortMode,
             settings.Recent);
+    }
+
+    private List<GamePageDto> ProjectLibrary(IReadOnlyList<GameEntry> games)
+    {
+        if (games.Count == 0) return [];
+        var entries = new List<GameEntry>(games.Count);
+        foreach (var game in games)
+        {
+            entries.Add(game);
+            foreach (var variant in game.Variants) entries.Add(variant.ToGameEntry(game));
+        }
+        var runStates = _services.Launcher.GetGameRunStates(entries, underRootOnly: true);
+        var mapped = new List<GamePageDto>(games.Count);
+        foreach (var game in games) mapped.Add(MapGame(game, runStates));
+        return mapped;
     }
 
     internal static object BuildLibraryResponse(
@@ -2719,7 +2735,15 @@ public sealed partial class WebHostBridge
 
     private static object ToggleMaximize() => new { ok = true, maximized = false };
 
-    private static object WindowState() => new { ok = true, maximized = false };
+    private object WindowState(JsonElement p, bool hasParams)
+    {
+        var minimized = ReadBool(p, hasParams, "minimized");
+        var hidden = ReadBool(p, hasParams, "hidden");
+        var visible = ReadBool(p, hasParams, "visible");
+        if (minimized is not null || hidden is not null || visible is not null)
+            HostTrim.SetHidden(minimized == true || hidden == true || visible == false);
+        return new { ok = true, maximized = false };
+    }
 
     private static object SetChrome(JsonElement p, bool hasParams)
     {
@@ -3192,8 +3216,14 @@ public sealed partial class WebHostBridge
     }
 
     private GamePageDto MapGame(GameEntry g, bool discoverExternalRunningGame = false) =>
-        GameForPage(g, _services.Launcher.GetGameRunState(g, discoverExternalRunningGame),
-            variant => _services.Launcher.GetGameRunState(variant.ToGameEntry(g), discoverExternalRunningGame));
+        MapGame(g, null, discoverExternalRunningGame);
+
+    private GamePageDto MapGame(GameEntry g, IReadOnlyDictionary<string, GameRunState>? runStates, bool discoverExternalRunningGame = false) =>
+        GameForPage(g, RunStateOf(g, runStates, discoverExternalRunningGame),
+            variant => RunStateOf(variant.ToGameEntry(g), runStates, discoverExternalRunningGame), display: true);
+
+    private GameRunState RunStateOf(GameEntry game, IReadOnlyDictionary<string, GameRunState>? runStates, bool discoverExternalRunningGame) =>
+        runStates is not null && runStates.TryGetValue(game.Id, out var state) ? state : _services.Launcher.GetGameRunState(game, discoverExternalRunningGame);
 
     /// <summary>
     /// The line a failed call may show the player. A <see cref="UserFacingException"/>, or an InvalidOperation or InvalidData
@@ -3252,7 +3282,7 @@ public sealed partial class WebHostBridge
         string.IsNullOrEmpty(text) || PathInText.IsMatch(text) ? "" : text;
 
     /// <summary>What the page may know about one game: ids, flags and words, never a file path (AGENTS.md).</summary>
-    internal static GamePageDto GameForPage(GameEntry g, GameRunState runState, Func<GameVariant, GameRunState> variantRunState)
+    internal static GamePageDto GameForPage(GameEntry g, GameRunState runState, Func<GameVariant, GameRunState> variantRunState, bool display = false)
     {
         return new GamePageDto
         {
@@ -3313,7 +3343,7 @@ public sealed partial class WebHostBridge
             CanStop = runState.CanStop,
             BuyUrl = Storefront.BuyUrl(g),
             Tags = SteamAppTags.For(g),
-            AntiCheatClass = AntiCheatClass.WireClass(g, AntiCheatCheck.PeekCached(g)),
+            AntiCheatClass = AntiCheatClass.WireClass(g, display ? AntiCheatCheck.PeekDisplay(g) : AntiCheatCheck.PeekCached(g)),
         };
     }
 
@@ -3377,6 +3407,7 @@ public sealed partial class WebHostBridge
             hwnd = (nint)raw;
         var active = ReadBool(p, hasParams, "active");
         HostWindow.SetNativeState(hwnd, active);
+        if (active is { } shown) HostTrim.SetHidden(!shown);
         if (active == false) _musicLevel.SetWatching(false);
         if (active == true && DiscordClient.DiscordSession.Viewing is { } open) DiscordClient.DiscordSession.ClearNotices(open);
         return new { ok = true };
@@ -3503,7 +3534,7 @@ public sealed partial class WebHostBridge
     private void PostResponse(string id, bool ok, object? result = null, string? error = null, double elapsedMs = 0) =>
         PostResponseCore(id, 0, 0, isWire: false, ok, result, error, elapsedMs);
 
-    private void PostResponseCore(string id, ulong wireReqId, ushort wireMethodId, bool isWire, bool ok, object? result = null, string? error = null, double elapsedMs = 0)
+    private void PostResponseCore(string id, ulong wireReqId, ushort wireMethodId, bool isWire, bool ok, object? result = null, string? error = null, double elapsedMs = 0, bool control = false)
     {
         var transport = _transport;
         if (transport is null || _detached) return;
@@ -3514,7 +3545,9 @@ public sealed partial class WebHostBridge
             try
             {
                 if (isWire && pipeTransport.IsBinaryWireActive)
-                    pipeTransport.PostWireResponse(wireReqId, wireMethodId, ok, result, error);
+                    pipeTransport.PostWireResponse(wireReqId, wireMethodId, ok, result, error, control);
+                else if (control)
+                    pipeTransport.PostJsonUtf8Control(ExoBridgeProtocol.SerializeResponseUtf8(id, ok, result, error));
                 else
                     pipeTransport.PostJsonUtf8(ExoBridgeProtocol.SerializeResponseUtf8(id, ok, result, error));
             }

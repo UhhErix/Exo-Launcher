@@ -423,6 +423,7 @@ internal sealed partial class MusicEngineService
             if (released && await MusicWebUpAsync(_musicWebService!))
                 await MusicWebPolicy.WaitUntilAsync(() => MediaSessions.Current is { HasTrack: true }, () => false, MusicWebSongLimit, _lifetimeCts.Token);
         }
+        InvalidateMusicViews();
         var reply = await MediaSessions.ControlAsync(action, positionMs);
         if (!reply.Refused || _musicWebService != "spotify") return new { ok = reply.Ok, message = reply.Message };
         var cause = MusicControlRefusal.Classify(await SpotifyDevicesAsync());
@@ -435,6 +436,7 @@ internal sealed partial class MusicEngineService
     private async Task<object> MusicVolumeCoreAsync(double? level, bool? muted)
     {
         var change = level is not null || muted is not null;
+        if (change) InvalidateMusicViews();
         if (level is { } yours && muted is null) _musicVolumeYours = (_musicWebService, yours);
         if (change && MusicWebPolicy.IsService(_musicWebService)) WakeMusicWeb();
         var target = muted == true ? 0 : level;
@@ -464,15 +466,18 @@ internal sealed partial class MusicEngineService
         return new { ok = true, level = chosen, muted = chosen is <= 0, pending = true, source = "app" };
     }
 
+    private static readonly int[] VolumeLandingDelays = [100, 250, 500, 1000, 1500, 1500];
+
     private async Task LandMusicVolumeAsync()
     {
         if (_musicVolumeLanding) return;
         _musicVolumeLanding = true;
         try
         {
-            for (var attempt = 0; attempt < 30 && _musicVolumeWanted is not null && !_musicWebClosed; attempt++)
+            foreach (var step in VolumeLandingDelays)
             {
-                await Task.Delay(1000, _lifetimeCts.Token);
+                if (_musicVolumeWanted is null || _musicWebClosed) return;
+                await Task.Delay(step, _lifetimeCts.Token);
                 if (_musicVolumeWanted is not { } latest || MusicAppLevel() is not { } app) return;
                 WakeMusicWeb();
                 if (await app.WriteAsync(latest) is not { } value || !ReferenceEquals(app, _musicAppVolume)) continue;

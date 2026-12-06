@@ -9,6 +9,39 @@ namespace ExoLauncher.Helpers;
 /// Releases working-set pages for our own process tree while Exo is in the
 /// background. Never touches processes outside the tree.
 /// </summary>
+/// <summary>
+/// Exo's own process tree follows its window: minimized or hidden, the host drops EcoQoS-off, low priority and released
+/// pages; back in front they are restored at once. Never while live sound runs in the host (a call): its noise model stays in.
+/// </summary>
+internal static class HostTrim
+{
+    private static int _hidden = -1;
+
+    internal static void SetHidden(bool hidden)
+    {
+        if (Interlocked.Exchange(ref _hidden, hidden ? 1 : 0) == (hidden ? 1 : 0)) return;
+        BackgroundTrim.SetHostEfficiencyMode(hidden);
+        _ = Task.Run(() => ApplyTree(hidden));
+    }
+
+    private static void ApplyTree(bool hidden)
+    {
+        try
+        {
+            var self = Environment.ProcessId;
+            var low = hidden && !Services.DiscordClient.Voice.LiveAudio.Active;
+            var identities = new List<ManagedProcessIdentity>();
+            foreach (var pid in BackgroundTrim.TreePids(self))
+                if (ManagedProcessResources.Identify(pid) is { } identity) identities.Add(identity);
+            foreach (var identity in identities) BackgroundTrim.ApplyManaged(identity, low, low);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            AppLog.Debug("Background: the window's trim failed: " + ex.GetType().Name);
+        }
+    }
+}
+
 internal static class BackgroundTrim
 {
     private const uint ProcessQueryInformation = 0x0400;

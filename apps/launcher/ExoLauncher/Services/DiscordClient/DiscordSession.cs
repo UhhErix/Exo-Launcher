@@ -466,14 +466,18 @@ internal sealed partial class DiscordSession
                 DiscordToken.Save(rotated);
             }
             Cache.LoadReady(data);
-            AskForMyRoles();
-            AskVoiceMembers();
             AppLog.Info("Discord client: ready.");
             if (Cache.MeCard is { } me) DiscordAccounts.Remember(me.Id, me.Name, me.Avatar, _token);
             SetState("ready");
             Event?.Invoke("discord.changed", new { guildId = (string?)null });
-            PublishBadge();
-            Resubscribe();
+            _ = Task.Run(() =>
+            {
+                if (_stop.IsCancellationRequested) return;
+                PublishBadge();
+                Resubscribe();
+                AskForMyRoles();
+                AskVoiceMembers();
+            });
             _ = Task.Run(RunPostReadyMaintenanceAsync);
             OnGatewayReady(freshSession: true);
             UpdateKeyTick();
@@ -901,7 +905,7 @@ internal sealed partial class DiscordSession
     internal static async Task<(JsonDocument? Doc, int WireBytes, int JsonBytes)> ReceiveFrameAsync(
         ClientWebSocket ws, int maxBytes, GatewayZlibInflater? inflater, CancellationToken ct)
     {
-        var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        var buffer = ArrayPool<byte>.Shared.Rent(Math.Min(256 * 1024, Math.Max(16 * 1024, maxBytes)));
         try
         {
             var count = 0;
