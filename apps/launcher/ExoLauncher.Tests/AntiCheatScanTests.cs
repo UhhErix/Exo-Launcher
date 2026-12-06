@@ -18,7 +18,7 @@ public sealed class AntiCheatScanTests : IDisposable
     private string? Scan()
     {
         var walk = new AntiCheatCheck.Walker(_root, null);
-        DlssSwapService.Walk(_root, [], walk, 0, CancellationToken.None);
+        AntiCheatTree.Walk(_root, walk, 0, CancellationToken.None);
         return walk.Result;
     }
 

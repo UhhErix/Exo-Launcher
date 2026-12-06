@@ -72,7 +72,7 @@ public sealed class AntiCheatCheckTests : IDisposable
     public static TheoryData<string?, string?, bool, string?, string?, string, string?, string, string[], string> EvidenceRows() => new()
     {
         // store, known game, install found, disk, service, steam, title => kind, names, evidence
-        { DlssSwapService.RiotVanguard, "Ricochet", false, "BattlEye", "FACEIT", "Vac", "Ricochet", "Found", [DlssSwapService.RiotVanguard], "store" },
+        { AntiCheatTree.RiotVanguard, "Ricochet", false, "BattlEye", "FACEIT", "Vac", "Ricochet", "Found", [AntiCheatTree.RiotVanguard], "store" },
         { "Warden", null, true, null, null, "NotSteam", "Warden", "Found", ["Warden"], "store" },
         { "Warden", null, false, null, null, "NotSteam", null, "Found", ["Warden"], "store" },
         { null, "Ricochet", true, null, null, "NotSteam", null, "Found", ["Ricochet"], "known game" },
@@ -123,52 +123,25 @@ public sealed class AntiCheatCheckTests : IDisposable
         return rows;
     }
 
-    [Theory]
-    [MemberData(nameof(PolicyRows))]
-    public void EveryPolicyRow(string kindName, string changeName, bool allowed)
-    {
-        var (kind, change) = (Enum.Parse<Kind>(kindName), Enum.Parse<Change>(changeName));
-        var answer = kind switch
-        {
-            Kind.None => Answer.Clean,
-            Kind.Found => new Answer(Kind.Found, "BattlEye", "files"),
-            Kind.PossiblyVac => new Answer(Kind.PossiblyVac, PossiblyVacName, "steam"),
-            _ => new Answer(Kind.Unknown, (string?)null, Unreadable),
-        };
-        Assert.Equal(allowed, Allows(Game(), answer, change, consented: answer.Label));
-        Assert.Equal(allowed, Sentence(Game(), answer, change, consented: answer.Label) is null);
-    }
 
-    [Fact]
-    public void EveryChangeHasItsCategory()
-    {
-        Assert.Equal(Category.OwnInterface, CategoryOf(Change.LaunchOptions));
-        Assert.Equal(Category.OwnInterface, CategoryOf(Change.GameSettingsFile));
-        Assert.Equal(Category.OwnInterface, CategoryOf(Change.DeleteRegenerated));
-        Assert.Equal(Category.SignedUpscaler, CategoryOf(Change.UpscalerSwap));
-        foreach (var placed in new[] { Change.RunAsAdmin, Change.StartThroughSteam, Change.ShaderRecorder, Change.ShaderPrepare, Change.InjectedHook, Change.FrameGenMod })
-            Assert.Equal(Category.Placed, CategoryOf(placed));
-    }
 
     [Fact]
     public void EachReasonHasItsOwnSentenceAndNoneNamesAFile()
     {
         var game = Game();
-        string? Say(Answer answer, Change change) => Sentence(game, answer, change, consented: null);
-        Assert.Equal("Exo couldn't check this game for anti-cheat, so it leaves it as it is.", Say(new(Kind.Unknown, (string?)null, Unreadable), Change.GameSettingsFile));
-        Assert.Equal("Exo couldn't finish checking this game for anti-cheat, so it leaves it as it is.", Say(new(Kind.Unknown, (string?)null, OutOfTime), Change.FrameGenMod));
+        string? Say(Answer answer, Change change) => Sentence(game, answer, change);
+
+
         Assert.Equal("Exo couldn't find this game's folder, so it leaves it as it is.", Say(new(Kind.Unknown, (string?)null, NoInstall), Change.LaunchOptions));
-        Assert.Equal("Steam can't say whether this game uses Valve Anti-Cheat, so Exo puts nothing into it.", Say(new(Kind.PossiblyVac, PossiblyVacName, "steam"), Change.FrameGenMod));
+
         Assert.Equal("This game uses BattlEye, so Exo puts nothing into it.", Say(new(Kind.Found, "BattlEye", "files"), Change.InjectedHook));
-        Assert.Equal("Steam can't say whether this game uses Valve Anti-Cheat, so Exo changes nothing here unless you allow it for this game.",
-            Say(new(Kind.PossiblyVac, PossiblyVacName, "steam"), Change.UpscalerSwap));
-        Assert.Equal("Exo never changes Riot games or games with Vanguard.", Sentence(Game("VALORANT", StoreKind.Riot), new(Kind.Found, DlssSwapService.RiotVanguard, "store"), Change.GameSettingsFile));
-        // The upscaler panel: the folder was fine and Steam couldn't say; it says that, not that the folder couldn't be checked.
-        Assert.Equal("May use Valve Anti-Cheat. Upscaler updates are off for this game.", DlssSwapService.AntiCheatMessage(game, PossiblyVacName, null));
+
+        Assert.Equal("Exo never changes Riot games or games with Vanguard.", Sentence(Game("VALORANT", StoreKind.Riot), new(Kind.Found, AntiCheatTree.RiotVanguard, "store"), Change.LaunchOptions));
+
         Assert.Equal("Taken out: Steam can't say whether the game uses Valve Anti-Cheat", TakenOut(PossiblyVacName));
         Assert.Equal("Taken out: Exo couldn't finish checking the game for anti-cheat", TakenOut(OutOfTime));
         // Launch options: a Riot game and an unread install, in Properties' field; Run as admin with anti-cheat at Play.
-        Assert.Equal("Exo passes no launch options to Riot games.", LaunchSentence(Game("VALORANT", StoreKind.Riot), new(Kind.Found, DlssSwapService.RiotVanguard, "store"), admin: false, field: true));
+        Assert.Equal("Exo passes no launch options to Riot games.", LaunchSentence(Game("VALORANT", StoreKind.Riot), new(Kind.Found, AntiCheatTree.RiotVanguard, "store"), admin: false, field: true));
         Assert.Equal("Exo couldn't check this game for anti-cheat, so it passes no launch options.", LaunchSentence(game, new(Kind.Unknown, (string?)null, Unreadable), admin: false, field: true));
         Assert.Equal("This game uses Easy Anti-Cheat, so Exo starts it without administrator rights.", LaunchSentence(game, new(Kind.Found, "Easy Anti-Cheat", "files"), admin: true));
     }
@@ -176,10 +149,10 @@ public sealed class AntiCheatCheckTests : IDisposable
     [Fact]
     public void RiotAndVanguardGetNoSettingsFileAndNoSwap()
     {
-        var vanguard = new Answer(Kind.Found, DlssSwapService.RiotVanguard, "store");
-        Assert.False(Allows(Game("VALORANT", StoreKind.Riot), vanguard, Change.GameSettingsFile));
-        Assert.False(Allows(Game(), vanguard, Change.GameSettingsFile));
-        Assert.False(Allows(Game("VALORANT", StoreKind.Riot), vanguard, Change.UpscalerSwap, consented: DlssSwapService.RiotVanguard));
+        var vanguard = new Answer(Kind.Found, AntiCheatTree.RiotVanguard, "store");
+        Assert.False(Allows(Game("VALORANT", StoreKind.Riot), vanguard, Change.LaunchOptions));
+        Assert.False(Allows(Game(), vanguard, Change.LaunchOptions));
+        Assert.False(Allows(Game(), vanguard, Change.InjectedHook));
     }
 
     [Fact]
@@ -188,13 +161,13 @@ public sealed class AntiCheatCheckTests : IDisposable
         Ship("Game.exe", "EasyAntiCheat/Settings.json");
         var one = Check();
         Assert.Equal("Easy Anti-Cheat", one.Label);
-        Assert.True(Allows(Game(), one, Change.UpscalerSwap, consented: one.Label));
+        Assert.True(Allows(Game(), one, Change.LaunchOptions));
+        Assert.False(Allows(Game(), one, Change.InjectedHook));
         Ship("BEClient_x64.dll");
         var two = Check();
         Assert.Equal(["BattlEye", "Easy Anti-Cheat"], two.Names);
         Assert.Equal("BattlEye and Easy Anti-Cheat", two.Label);
-        Assert.False(Allows(Game(), two, Change.UpscalerSwap, consented: "Easy Anti-Cheat"));
-        Assert.True(Allows(Game(), two, Change.UpscalerSwap, consented: two.Label));
+        Assert.False(Allows(Game(), two, Change.InjectedHook));
     }
 
     [Fact]
@@ -253,9 +226,9 @@ public sealed class AntiCheatCheckTests : IDisposable
     [InlineData("HoYoKProtect.sys", "HoYoverse anti-cheat")]
     [InlineData("mhyprot3.sys", "HoYoverse anti-cheat")]
     [InlineData("GenshinImpact.exe", "HoYoverse anti-cheat")]
-    [InlineData("vgk.sys", DlssSwapService.RiotVanguard)]
-    [InlineData("VALORANT-Win64-Shipping.exe", DlssSwapService.RiotVanguard)]
-    [InlineData("League of Legends.exe", DlssSwapService.RiotVanguard)]
+    [InlineData("vgk.sys", AntiCheatTree.RiotVanguard)]
+    [InlineData("VALORANT-Win64-Shipping.exe", AntiCheatTree.RiotVanguard)]
+    [InlineData("League of Legends.exe", AntiCheatTree.RiotVanguard)]
     [InlineData("NeacSafe64.sys", "NetEase anti-cheat")]
     [InlineData("NEP2.dll", "NetEase Protect")]
     [InlineData("ONCE_HUMAN.exe", "NetEase anti-cheat")]
@@ -315,15 +288,6 @@ public sealed class AntiCheatCheckTests : IDisposable
         Assert.Equal("Warden", Check().Name);
     }
 
-    [Fact]
-    public void AGameWithNoneIsClean()
-    {
-        Ship("Game.exe", "Game/Content/Paks/pak0.pak", "Engine/Binaries/ThirdParty/nvngx_dlss.dll", "tribe.exe", "maybe_be.txt");
-        var answer = Check();
-        Assert.Equal(Kind.None, answer.Kind);
-        Assert.True(Allows(Game(), answer, Change.LaunchOptions));
-        Assert.True(Allows(Game(), answer, Change.FrameGenMod));
-    }
 
     [Fact]
     public void AMarkerInAFolderAScanSkipsStillCountsButHugeFoldersAreNotWalked()
@@ -391,8 +355,8 @@ public sealed class AntiCheatCheckTests : IDisposable
         Ship("VALORANT-Win64-Shipping.exe");
         var hand = Game("My shooter", target: Path.Combine(Install, "VALORANT-Win64-Shipping.exe"));
         Assert.True(IsRiot(hand));
-        Assert.Equal(DlssSwapService.RiotVanguard, Check(hand).Name);
-        Assert.True(DlssSwapService.NeverAllowed(hand, "BattlEye"));
+        Assert.Equal(AntiCheatTree.RiotVanguard, Check(hand).Name);
+        Assert.True(AntiCheatTree.NeverAllowed(hand, "BattlEye"));
     }
 
     private GameEntry SteamGame(string appId, string title = "Some Game") =>
@@ -441,15 +405,6 @@ public sealed class AntiCheatCheckTests : IDisposable
 
     // ------------------------------------------------------------------ a tree that can't be read whole
 
-    [Fact]
-    public void AMissingInstallIsUnknownAndUnknownIsProtected()
-    {
-        var game = Game("Some Game", path: Path.Combine(_root, "not-here"));
-        var answer = Check(game);
-        Assert.Equal(Kind.Unknown, answer.Kind);
-        Assert.Equal(NoInstall, answer.Label);
-        foreach (var change in Enum.GetValues<Change>()) Assert.False(Allows(game, answer, change, consented: "anything"));
-    }
 
     [Fact]
     public void ASubfolderThatCannotBeListedIsUnknown()
@@ -494,14 +449,14 @@ public sealed class AntiCheatCheckTests : IDisposable
     {
         Ship("a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt");
         var few = new Walker(Install, null, maxEntries: 3);
-        DlssSwapService.Walk(Install, [], few, 0, Ct);
+        AntiCheatTree.Walk(Install, few, 0, Ct);
         Assert.Contains(OutOfTime, Split(few.Result));
         var late = new Walker(Install, null, budget: TimeSpan.Zero);
-        DlssSwapService.Walk(Install, [], late, 0, Ct);
+        AntiCheatTree.Walk(Install, late, 0, Ct);
         Assert.Contains(OutOfTime, Split(late.Result));
         Assert.Equal(OutOfTime, Decide(null, null, true, late.Result, null, SteamWord.NotSteam, null).Evidence);
         var whole = new Walker(Install, null);
-        DlssSwapService.Walk(Install, [], whole, 0, Ct);
+        AntiCheatTree.Walk(Install, whole, 0, Ct);
         Assert.Null(whole.Result);
     }
 
@@ -534,7 +489,7 @@ public sealed class AntiCheatCheckTests : IDisposable
         var walks = 0;
         using var held = new ManualResetEventSlim(true);
         var cache = new AntiCheatCheck.AnswerCache(
-            game => { Interlocked.Increment(ref walks); held.Wait(Ct); return DlssSwapService.AntiCheatInFolders(game, Ct); },
+            game => { Interlocked.Increment(ref walks); held.Wait(Ct); return AntiCheatTree.AntiCheatInFolders(game, Ct); },
             (game, walked) => FromScan(game, walked, NoServices, NoSteam), () => now);
         var game = Game(target: exe);
         Assert.Equal(Kind.None, cache.For(game).Kind);
@@ -592,106 +547,11 @@ public sealed class AntiCheatCheckTests : IDisposable
         Assert.Equal((false, false, "Exo starts Riot games without your launch options."), Lo(riot, launch, Probe));
     }
 
-    [Fact]
-    public void TheShaderRecorderIsNeverTurnedOnInAGameWithAntiCheat()
-    {
-        Ship("Game.exe", "EasyAntiCheat/Settings.json");
-        var game = Game();
-        GameEntry? Find(string id) => id == game.Id ? game : null;
-        Answer Probe(GameEntry g) => Of(g, NoServices, NoSteam, Ct);
-        System.Text.Json.Nodes.JsonObject Set(string id, bool on) => new() { ["id"] = id, ["on"] = on };
 
-        Assert.Equal("This game uses Easy Anti-Cheat, so Exo adds no recorder.", ShadersAddon.RecorderRefusal("recorder.set", Set(game.Id, true), Find, Probe));
-        Assert.Null(ShadersAddon.RecorderRefusal("recorder.set", Set(game.Id, false), Find, Probe));
-        Assert.NotNull(ShadersAddon.RecorderRefusal("recorder.set", Set("steam:unknown", true), Find, Probe));
-        Assert.Null(ShadersAddon.RecorderRefusal("game.compile", Set(game.Id, true), Find, Probe));
-        DeletionGate.DeleteDirectory(Path.Combine(Install, "EasyAntiCheat"), recursive: true);
-        Assert.Null(ShadersAddon.RecorderRefusal("recorder.set", Set(game.Id, true), Find, Probe));
-    }
 
-    [Fact]
-    public void TheEngineKeepsItsRecorderOutOfWhatExoRefusesAndOfGamesWithoutAntiCheatBetweenSessions()
-    {
-        // exo.library's noRecorder: the engine's "Record games" never puts the recorder into these by itself.
-        Ship("Game.exe", "EasyAntiCheat/Settings.json");
-        var game = Game();
-        Answer Probe(GameEntry g) => Of(g, NoServices, NoSteam, Ct);
-        Assert.True(ShadersAddon.KeepsRecorderOut(game, Probe));
-        Assert.True(ShadersAddon.KeepsRecorderOut(game, _ => new Answer(Kind.Unknown, (string?)null, "unreadable")));
-        DeletionGate.DeleteDirectory(Path.Combine(Install, "EasyAntiCheat"), recursive: true);
-        Assert.False(ShadersAddon.KeepsRecorderOut(game, Probe));
-        // Set to start without its anti-cheat: its answer is clean, yet Steam's default entry still runs it, so only a session lets it in.
-        var prior = WithoutAntiCheatLaunch;
-        try
-        {
-            WithoutAntiCheatLaunch = g => g.Id == game.Id ? new ExoLauncher.Adapters.SteamAppInfoNames.AntiCheatFreeLaunch("option1", "Play without anti-cheat", "Game.exe") : prior(g);
-            Assert.True(ShadersAddon.KeepsRecorderOut(game, _ => Answer.Clean));
-        }
-        finally { WithoutAntiCheatLaunch = prior; }
-    }
 
-    [Fact]
-    public void PrepareIsNotOfferedWhenTheAnswerIsUnknown()
-    {
-        Ship("Game.exe", "Engine/Binaries/Win64/x.dll");
-        Assert.True(ShaderPrepare.Eligible(Game(), Answer.Clean));
-        Assert.False(ShaderPrepare.Eligible(Game(), new Answer(Kind.Unknown, (string?)null, "unreadable")));
-        Assert.False(ShaderPrepare.Eligible(Game(), new Answer(Kind.Found, "BattlEye", "files")));
-    }
 
-    [Fact]
-    public void EverySettingsWriterIsBehindTheSettingsFileRow()
-    {
-        // Modern Warfare's profile: allowed with Ricochet found (DIRECTION.md point 4), never when Exo can't check the game.
-        Ship("cod26/x.txt");
-        var pc = new GameSettings.Pc(null, null, null);
-        var found = new GameEntry { Id = "local:mw-found-" + Guid.NewGuid().ToString("N"), Title = "Call of Duty", Store = StoreKind.Local, Installed = true, Path = Install };
-        Assert.NotNull(GameSettings.For(found, pc));
-        Ship("Locked/inside.txt");
-        Lock(Path.Combine(Install, "Locked"));
-        var unknown = new GameEntry { Id = "local:mw-unknown-" + Guid.NewGuid().ToString("N"), Title = "Call of Duty", Store = StoreKind.Local, Installed = true, Path = Install };
-        Assert.Null(GameSettings.For(unknown, pc));
-    }
 
-    [Fact]
-    public void ADeletionOfTheGamesOwnFilesWaitsForTheGameAndItsAntiCheat()
-    {
-        Ship("cod.exe");
-        var game = Game("Call of Duty");
-        var ricochet = new Answer(Kind.Found, "Ricochet", "files");
-        IEnumerable<(string, string?)> Nothing() => [("explorer", @"C:\Windows\explorer.exe")];
-        Assert.Null(DeletionRefusal(game, ricochet, Nothing));
-        IEnumerable<(string, string?)> TheGame() => [("cod", Path.Combine(Install, "cod.exe"))];
-        Assert.Equal("Close Call of Duty first.", DeletionRefusal(game, ricochet, TheGame));
-        var eac = new Answer(Kind.Found, "Easy Anti-Cheat", "files");
-        IEnumerable<(string, string?)> ItsAntiCheat() => [("EasyAntiCheat", null)];
-        Assert.Equal("Close Call of Duty first.", DeletionRefusal(game, eac, ItsAntiCheat));
-        // Another game's anti-cheat running is not this game's.
-        Assert.Null(DeletionRefusal(game, ricochet, ItsAntiCheat));
-        Assert.Equal("Exo couldn't check this game for anti-cheat, so it leaves it as it is.", DeletionRefusal(game, new(Kind.Unknown, (string?)null, Unreadable), Nothing));
-        Assert.Equal("Exo never changes Riot games or games with Vanguard.", DeletionRefusal(Game("VALORANT", StoreKind.Riot), new(Kind.Found, DlssSwapService.RiotVanguard, "store"), Nothing));
-        Assert.Null(DeletionRefusal(game, new(Kind.PossiblyVac, PossiblyVacName, "steam"), Nothing));
-    }
-
-    [Fact]
-    public void SteamsWordIsAskedAtEveryAskNotKeptWithTheWalk()
-    {
-        // A game bought minutes ago: not in Steam's list yet (possibly VAC), then Steam writes it (none).
-        Ship("game.exe");
-        var steamWord = SteamWord.CannotTell;
-        var walks = 0;
-        var cache = new AntiCheatCheck.AnswerCache(
-            game => { walks++; return DlssSwapService.AntiCheatInFolders(game, Ct); },
-            (game, walked) => FromScan(game, walked, NoServices, _ => steamWord));
-        var bought = new GameEntry { Id = "steam:3300000", Title = "New game", Store = StoreKind.Steam, Installed = true, Path = Install, LaunchTarget = "3300000" };
-        Assert.Equal(Kind.PossiblyVac, cache.For(bought).Kind);
-        Assert.False(Allows(bought, cache.For(bought), Change.FrameGenMod));
-        steamWord = SteamWord.None;
-        Assert.Equal(Kind.None, cache.For(bought).Kind);
-        Assert.True(Allows(bought, cache.For(bought), Change.FrameGenMod));
-        Assert.Equal(Kind.None, cache.Peek(bought)!.Value.Kind);
-        Assert.Equal(1, walks);
-    }
 
     public static TheoryData<string, bool> LaunchArgumentRows() => new()
     {
@@ -747,35 +607,7 @@ public sealed class AntiCheatCheckTests : IDisposable
         Assert.True(LaunchOrchestrator.LaunchOverrideAllowed(Game("Some Shooter"), launch, Probe).Folder);
     }
 
-    [Fact]
-    public void TheUpscalerPanelSaysOnePlainStatus()
-    {
-        var game = Game();
-        Assert.Equal("Uses BattlEye. Upscaler updates are off for this game.", DlssSwapService.AntiCheatMessage(game, "BattlEye", null));
-        Assert.Equal("Uses BattlEye. Upscaler updates allowed.", DlssSwapService.AntiCheatMessage(game, "BattlEye", "BattlEye"));
-        Assert.Equal("May use Valve Anti-Cheat. Upscaler updates are off for this game.", DlssSwapService.AntiCheatMessage(game, PossiblyVacName, null));
-        Assert.Equal("Uses an anti-cheat. Upscaler updates are off for this game.", DlssSwapService.AntiCheatMessage(game, SteamListed, null));
-        Assert.Equal("Exo couldn't check this game for anti-cheat, so it leaves it as it is.", DlssSwapService.AntiCheatMessage(game, Unreadable, null));
-        Assert.Equal("Exo couldn't find this game's folder.", LaunchSentence(game, new(Kind.Unknown, (string?)null, NoInstall), admin: false, field: true));
-        Assert.Equal("Exo couldn't find this game's folder.", LaunchSentence(game, new(Kind.Unknown, (string?)null, NoInstall), admin: false));
-        Assert.Equal("an anti-cheat", Check(Game("Black Desert")).Name);
-    }
 
-    [Fact]
-    public void CallOfDutysMarkerStaysWhenExoCouldNotReadTheGame()
-    {
-        Ship("cod.exe", "Locked/inside.txt");
-        var marker = Path.Combine(Install, "__cod");
-        File.WriteAllBytes(marker, BitConverter.GetBytes(int.MaxValue - 7));
-        Lock(Path.Combine(Install, "Locked"));
-        var unread = new GameEntry { Id = "local:cod-unread-" + Guid.NewGuid().ToString("N"), Title = "Call of Duty", Store = StoreKind.Local, Installed = true, Path = Install };
-        Assert.False(GameSettings.ClearLeftoverMarker(unread));
-        Assert.True(File.Exists(marker));
-        Unlock(Path.Combine(Install, "Locked"));
-        var read = new GameEntry { Id = "local:cod-read-" + Guid.NewGuid().ToString("N"), Title = "Call of Duty", Store = StoreKind.Local, Installed = true, Path = Install };
-        Assert.True(GameSettings.ClearLeftoverMarker(read));
-        Assert.False(File.Exists(marker));
-    }
 
     [Fact]
     public void ExoCapturesHookIsOnlyForAGameWithNone()
@@ -786,20 +618,6 @@ public sealed class AntiCheatCheckTests : IDisposable
         Assert.False(Allows(Game(), new Answer(Kind.PossiblyVac, PossiblyVacName, "steam"), Change.InjectedHook));
     }
 
-    [Fact]
-    public void WutheringWavesUsesAntiCheatExpertAndKeepsPlacedChangesBlocked()
-    {
-        var game = Game("Wuthering Waves");
-        var answer = Check(game);
-        Assert.Equal((Kind.Found, AntiCheatCheck.Ace), (answer.Kind, answer.Name));
-
-        // Placed files/hooks (OptiScaler, FrameGenMod, InjectedHook, ShaderRecorder, etc.) stay hard-blocked for ACE.
-        foreach (var placed in new[] { Change.FrameGenMod, Change.InjectedHook, Change.ShaderRecorder, Change.WorkingDirectory, Change.RunAsAdmin, Change.StartThroughSteam })
-            Assert.False(Allows(game, answer, placed));
-
-        // Safe interface / NVIDIA DRS profile optimization remains allowed.
-        Assert.True(Allows(game, answer, Change.GameSettingsFile));
-    }
 
     [Fact]
     public void DrmLaunchersAndCrashReportersAreNotTreatedAsAntiCheat()

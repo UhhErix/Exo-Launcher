@@ -48,17 +48,8 @@ public sealed partial class SettingsJsonSourceGenTests : IDisposable
         var settings = new AppSettings
         {
             AppVersion = "4.0.0-test",
-            RtxVideoSuperResolution = 5,
-            RtxVideoHdr = true,
             DownloadHoursStart = 2,
             DownloadHoursEnd = 6,
-            NvidiaGsync = true,
-            FrameCap = new Dictionary<string, GameFrameCapPref>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["steam:730"] = new GameFrameCapPref { Tier = "max", CapFps = 240, Backend = "nvidia_drs" },
-            },
-            Autopilot = new AutopilotSettings { On = true, GamePriority = "high", AlwaysDemote = ["OneDrive"] },
-            ExoAi = new ExoAiSettings { FanPreset = "quiet" },
             DiscordKeybinds = [new DiscordKeybind { Action = "mute", Keys = [162, 77] }],
             LibraryFolders = [new LibraryFolder { Id = "f1", Name = "FPS", Games = ["steam:730"] }],
             UiPrefs = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
@@ -71,13 +62,8 @@ public sealed partial class SettingsJsonSourceGenTests : IDisposable
         var roundTripped = JsonSerializer.Deserialize(json, SettingsJsonContext.Default.AppSettings);
         Assert.NotNull(roundTripped);
         Assert.Equal("4.0.0-test", roundTripped!.AppVersion);
-        Assert.Equal(5, roundTripped.RtxVideoSuperResolution);
-        Assert.True(roundTripped.RtxVideoHdr);
         Assert.Equal(2, roundTripped.DownloadHoursStart);
         Assert.Equal(6, roundTripped.DownloadHoursEnd);
-        Assert.Equal(240, roundTripped.FrameCap["steam:730"].CapFps);
-        Assert.Equal("high", roundTripped.Autopilot.GamePriority);
-        Assert.Equal("quiet", roundTripped.ExoAi.FanPreset);
         Assert.Single(roundTripped.DiscordKeybinds);
         Assert.Single(roundTripped.LibraryFolders);
         Assert.Equal(JsonValueKind.True, roundTripped.UiPrefs["voiceChat"].ValueKind);
@@ -90,7 +76,6 @@ public sealed partial class SettingsJsonSourceGenTests : IDisposable
         service.Load();
         service.UpdateProfile(s =>
         {
-            s.RtxVideoSuperResolution = 4;
             s.DownloadHoursStart = 1;
             s.DownloadHoursEnd = 7;
         });
@@ -99,17 +84,15 @@ public sealed partial class SettingsJsonSourceGenTests : IDisposable
         var reloaded = new SettingsService();
         reloaded.Load();
         Assert.Equal("4.0.0-test", reloaded.Current.AppVersion);
-        Assert.Equal(4, reloaded.Current.RtxVideoSuperResolution);
         Assert.Equal(1, reloaded.Current.DownloadHoursStart);
         Assert.Equal(7, reloaded.Current.DownloadHoursEnd);
 
         File.WriteAllText(
             PathHelper.SettingsPath,
-            """{"appVersion":"4.0.0-test","rtxVideoSuperResolution":"not-an-int","downloadHoursStart":3,"downloadHoursEnd":8}""");
+            """{"appVersion":"4.0.0-test","downloadHoursStart":"not-an-int","downloadHoursEnd":8}""");
         var salvaged = new SettingsService();
         salvaged.Load();
-        Assert.Null(salvaged.Current.RtxVideoSuperResolution);
-        Assert.Equal(3, salvaged.Current.DownloadHoursStart);
+        Assert.Null(salvaged.Current.DownloadHoursStart);
         Assert.Equal(8, salvaged.Current.DownloadHoursEnd);
     }
 
