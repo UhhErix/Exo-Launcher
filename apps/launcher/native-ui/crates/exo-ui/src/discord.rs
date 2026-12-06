@@ -3248,6 +3248,9 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
     }
     let meta = meta_parts.join(" · ");
 
+    let name_w = rune::text::measure(&guild.name, &[], type_panel_title(), None)
+        .0
+        .min(200.0);
     let name_btn = row()
         .key("dc-server-head")
         .role("button")
@@ -3281,15 +3284,21 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
         .child(
             row()
                 .gap(4.0)
-                .center_y()
+                .h(20.0)
                 .min_w(0.0)
+                .center_y()
                 .child(
                     text(guild.name.clone())
                         .font(type_panel_title())
                         .color(FG)
+                        .w(name_w)
                         .truncate(),
                 )
-                .child(icon_chevron_down(14.0, fg_secondary())),
+                .child(
+                    el().h(20.0)
+                        .center_y()
+                        .child(icon_chevron_down(14.0, fg_secondary())),
+                ),
         );
 
     let invite = IconBtn::quiet(
