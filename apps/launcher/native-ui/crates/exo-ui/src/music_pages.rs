@@ -15,17 +15,16 @@ use exo_kit::{
     MEDIA_ROW_TALL_H, MEDIA_THUMB, MEDIA_THUMB_OPEN, MEDIA_TILE_GAP, MEDIA_TIME_W, Material,
     MediaRow, PAGE_TOP, PAGE_X, PRIMARY_FG, RADIUS_COVER, RADIUS_FIELD, RADIUS_PILL, RADIUS_SMALL,
     RADIUS_TAG, TOP_BAR_H, bad, chip_row, divider, divider_strong, fg_on_art, fg_secondary,
-    fg_tertiary, focus_within_rings, good, icon_check, icon_chevron_left,
-    icon_clock, icon_close, icon_download, icon_filter,
-    icon_heart_outline, icon_more_horiz, icon_pause, icon_play, icon_plus, icon_shuffle, icon_sort,
-    item_art_size, media_detail, media_link, media_list_head, modal_host, placeholder_fill,
-    playing_bars, scaled, scrim_fill, search_field, section_action, section_head,
-    shadow_cover_lifted, store_logo, tag_fill, text_field, type_body, type_control, type_count,
-    type_detail, type_item_title, type_page_title, type_section, type_title,
+    fg_tertiary, focus_within_rings, good, icon_check, icon_chevron_left, icon_clock, icon_close,
+    icon_download, icon_filter, icon_heart_outline, icon_more_horiz, icon_pause, icon_play,
+    icon_plus, icon_shuffle, icon_sort, item_art_size, media_detail, media_link, media_list_head,
+    modal_host, placeholder_fill, playing_bars, scaled, scrim_fill, search_field, section_action,
+    section_head, shadow_cover_lifted, store_logo, tag_fill, text_field, type_body, type_control,
+    type_count, type_detail, type_item_title, type_page_title, type_section, type_title,
 };
 use exo_rpc::{
-    PlayerArtist, PlayerCard, PlayerHeader, PlayerLink, PlayerSection,
-    PlayerTrack, PlayerViewData, format_duration_ms,
+    PlayerArtist, PlayerCard, PlayerHeader, PlayerLink, PlayerSection, PlayerTrack, PlayerViewData,
+    format_duration_ms,
 };
 use rune::{
     Cursor, El, FileDialogOptions, GrowthSpec, ScrollFade, ScrollSpec, Shadow, col, edit_access,

@@ -980,7 +980,6 @@ pub(crate) fn devices_panel(s: &AppState) -> El {
     body.child(open_rows(rows))
 }
 
-
 fn listen_along_panel(s: &AppState, scale: f32) -> El {
     let mut c = col().key("music-listen-along").w_full().gap(8.0);
     let along = &s.media.music_listen_along;
@@ -1152,7 +1151,6 @@ fn listen_along_panel(s: &AppState, scale: f32) -> El {
     }
     c
 }
-
 
 fn sound_panel(s: &AppState) -> El {
     let svc = s.media.music_service;

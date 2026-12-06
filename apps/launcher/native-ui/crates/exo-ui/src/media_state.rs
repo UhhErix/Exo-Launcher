@@ -3,18 +3,17 @@ use crate::state::{AppState, HostStatus, Room};
 use exo_rpc::media_types::{MUSIC_SNAPSHOT_VERSION, MusicDiskSnapshot, MusicServiceSnapshot};
 use exo_rpc::{
     ActionResult, CaptureItem, CaptureListReply, CaptureLiveState, CaptureSettingsDto,
-    CaptureStatusReply, DiscordCallSong, DiscordCallSongsReply, DiscordRich,
-    LyricsLine, METHOD_APPLEMUSIC_ACT, METHOD_APPLEMUSIC_START, METHOD_APPLEMUSIC_VIEW,
-    METHOD_CAPTURE_ACT, METHOD_CAPTURE_LIST, METHOD_CAPTURE_STATUS, METHOD_DISCORD_CALL_SONGS,
-    METHOD_DISCORD_FRIENDS, METHOD_MUSIC_CONTROL, METHOD_MUSIC_MATCH, METHOD_MUSIC_PLAYBACK,
-    METHOD_MUSIC_SIGN_IN, METHOD_MUSIC_VOLUME, METHOD_MUSIC_WARM, METHOD_SHELL_OPEN_URL,
-    METHOD_SPOTIFY_ACT, METHOD_SPOTIFY_LINK, METHOD_SPOTIFY_START, METHOD_SPOTIFY_VIEW,
-    METHOD_YTMUSIC_ACT, METHOD_YTMUSIC_START, METHOD_YTMUSIC_VIEW, MusicControlReply,
-    MusicMatchReply, MusicMatchSong, MusicPlayback, MusicPlaybackReply, MusicStatusEvent,
-    MusicVolumeReply, PlayerActReply, PlayerArtist, PlayerCard, PlayerDevice, PlayerFolderRef,
-    PlayerOption, PlayerSection, PlayerStartReply, PlayerStateData, PlayerStateReply,
-    PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply,
-    SpotifyLinkReply,
+    CaptureStatusReply, DiscordCallSong, DiscordCallSongsReply, DiscordRich, LyricsLine,
+    METHOD_APPLEMUSIC_ACT, METHOD_APPLEMUSIC_START, METHOD_APPLEMUSIC_VIEW, METHOD_CAPTURE_ACT,
+    METHOD_CAPTURE_LIST, METHOD_CAPTURE_STATUS, METHOD_DISCORD_CALL_SONGS, METHOD_DISCORD_FRIENDS,
+    METHOD_MUSIC_CONTROL, METHOD_MUSIC_MATCH, METHOD_MUSIC_PLAYBACK, METHOD_MUSIC_SIGN_IN,
+    METHOD_MUSIC_VOLUME, METHOD_MUSIC_WARM, METHOD_SHELL_OPEN_URL, METHOD_SPOTIFY_ACT,
+    METHOD_SPOTIFY_LINK, METHOD_SPOTIFY_START, METHOD_SPOTIFY_VIEW, METHOD_YTMUSIC_ACT,
+    METHOD_YTMUSIC_START, METHOD_YTMUSIC_VIEW, MusicControlReply, MusicMatchReply, MusicMatchSong,
+    MusicPlayback, MusicPlaybackReply, MusicStatusEvent, MusicVolumeReply, PlayerActReply,
+    PlayerArtist, PlayerCard, PlayerDevice, PlayerFolderRef, PlayerOption, PlayerSection,
+    PlayerStartReply, PlayerStateData, PlayerStateReply, PlayerTrack, PlayerViewData,
+    PlayerViewReply, SpotifyAudio, SpotifyAudioReply, SpotifyLinkReply,
 };
 use rune::{Color, Image, Live, LiveText, Player, TextEdit};
 use serde_json::{Value, json};
@@ -944,9 +943,6 @@ pub struct MediaStateInner {
     pub music_devices_loaded: bool,
     pub music_devices_error: Option<String>,
 
-
-
-
     pub music_sound_spotify: Option<SpotifyAudio>,
     pub music_sound_qualities: Vec<PlayerOption>,
     pub music_sound_quality: String,
@@ -1681,7 +1677,6 @@ pub fn should_correct_listen_drift(
     }
     (actual - expected_ms).abs() > tolerance
 }
-
 
 pub fn validate_cover_image(bytes: &[u8]) -> Result<String, &'static str> {
     if bytes.len() < 24 {

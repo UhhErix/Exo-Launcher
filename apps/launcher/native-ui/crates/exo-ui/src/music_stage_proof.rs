@@ -5,9 +5,8 @@ use crate::state::{AppState, Room};
 use exo_kit::proof::{Proof, out_dir, settle};
 use exo_rpc::{
     LyricsLine, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerDevice,
-    PlayerHeader,
-    PlayerLink, PlayerOption, PlayerSection, PlayerTrack, PlayerViewData, SpotifyAudio, SpotifyEq,
-    SpotifyEqFilter, remote_art,
+    PlayerHeader, PlayerLink, PlayerOption, PlayerSection, PlayerTrack, PlayerViewData,
+    SpotifyAudio, SpotifyEq, SpotifyEqFilter, remote_art,
 };
 use rune::{ImageCache, Runtime};
 
@@ -470,7 +469,14 @@ pub(crate) fn artist_state() -> AppState {
                 card(
                     "artist",
                     &format!("rel{i}"),
-                    ["North Choir", "Moth Parade", "Chrome Signal", "Hollow Pines", "Paper Lantern", "Quiet Bureau"][i],
+                    [
+                        "North Choir",
+                        "Moth Parade",
+                        "Chrome Signal",
+                        "Hollow Pines",
+                        "Paper Lantern",
+                        "Quiet Bureau",
+                    ][i],
                     "",
                     i + 4,
                 )

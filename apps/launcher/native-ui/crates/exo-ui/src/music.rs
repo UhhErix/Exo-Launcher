@@ -5105,7 +5105,6 @@ mod tests {
             rt3.wake_deadline().is_some(),
             "listen-along timer must schedule a wake_at"
         );
-
     }
 
     #[test]
