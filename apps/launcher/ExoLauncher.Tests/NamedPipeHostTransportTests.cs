@@ -58,9 +58,9 @@ public sealed class NamedPipeHostTransportTests
         using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
         using var reader = new StreamReader(client, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
 
-        await writer.WriteLineAsync("""{"id":"1","method":"system.about"}""".AsMemory(), ct);
+        await writer.WriteLineAsync("""{"id":"1","method":"library.get"}""".AsMemory(), ct);
         var gotInbound = await received.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
-        Assert.Equal("""{"id":"1","method":"system.about"}""", gotInbound);
+        Assert.Equal("""{"id":"1","method":"library.get"}""", gotInbound);
 
         transport.PostJson("""{"id":"1","result":{"ok":true}}""");
         var gotOutbound = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);

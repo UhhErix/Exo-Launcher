@@ -81,9 +81,9 @@ test('a missing or failing counter never changes the answer', async () => {
   assert.equal(await (await wrapped.fetch(new Request('https://x.test/'), broken, {})).text(), 'ok')
 })
 
-test('the four Workers carry the same signal.js', () => {
+test('the three Workers carry the same signal.js', () => {
   const copy = (name) => readFileSync(new URL(`../../${name}/src/signal.js`, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
-  for (const name of ['reports', 'covers', 'riot']) assert.equal(copy(name), copy('updates'), name)
+  for (const name of ['reports', 'covers']) assert.equal(copy(name), copy('updates'), name)
 })
 
 test('the update address counts its routes: the cache, health and any other path', async () => {
