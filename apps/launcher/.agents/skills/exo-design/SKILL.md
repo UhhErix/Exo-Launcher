@@ -23,7 +23,7 @@ The sources are the truth; this file points at them. Read `DESIGN.md` and `.impe
 
 - US spelling everywhere: color, gray, favorite, center, behavior.
 - No source notes under values ("From tracker.gg"); show the value alone.
-- The Discord room is Exo's own client in Exo's look, not Discord's: a rail of 40 px server circles (the selected one takes the art selection ring), conversations and members on Void separated by space and one vertical hairline at most, friends' games first as a shelf of art tiles (DESIGN.md > Rooms > Discord); tokens, rows, menus, materials and motion from DESIGN.md, never Discord's palette or an accent colour. Every room is one ecosystem.
+- The Discord room is a carbon copy of Discord's Phoenix client (owner's rule): its layout, sizes, states and behaviour, checked with `node tools/discord-parity.mjs check` and against Phoenix on screen. Exo keeps its own font, icons and top Bar, ships no Discord code or art, and has no purchases, Quests, Activities or link-outs. Differences: a click on a person opens the full profile (no popout); animations on hover only.
 - Icons come from `native-ui/crates/exo-kit/src/icons.rs`: Exo's own set, generated from the SVG pairs in `native-ui/crates/exo-kit/assets/icons` (20 px masters, 16 px drawings in `16/`) by `node tools/gen-icons.mjs`; selected states use `icon_*_filled`; never edit the generated Rust; no emoji. Tooltips are Rune's `.help()` in the kit's look (`help_look()`); `IconBtn` names itself.
 - Ideas and brainstorms: show rendered PNG mockups; DESIGN.md is the current state, not a limit on ideas.
 
