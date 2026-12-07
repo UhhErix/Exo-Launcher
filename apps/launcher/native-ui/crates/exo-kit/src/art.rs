@@ -1,14 +1,18 @@
+use crate::button::IconBtn;
 use crate::focus::focus_rings_at;
+use crate::material::Ground;
 use crate::tokens::{
-    AMBIENT_TEXT_CAP, ART_RING_GAP, ART_RING_WIDTH, BG, CONTROL_GAP, COVER_GRID_SCALE, COVER_LIFT,
-    COVER_LIFT_SCALE, COVER_RATIO, FG, FOCUS_RING_OFFSET, HERO_SHADE_BLUR, HERO_SHADE_PAD,
-    MOTION_ART_FADE, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_EDGE_FADE, SHELF_GAP,
+    AMBIENT_TEXT_CAP, ART_RING_GAP, ART_RING_WIDTH, BG, CONTROL_GAP, CONTROL_H, COVER_GRID_SCALE,
+    COVER_LIFT, COVER_LIFT_SCALE, COVER_RATIO, FG, FOCUS_RING_OFFSET, HERO_SHADE_BLUR,
+    HERO_SHADE_PAD, MOTION_ART_FADE, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER,
+    SHELF_ARROW_INSET, SHELF_EDGE_FADE, SHELF_GAP, SHELF_HEAD_GAP, SHELF_HEAD_PAD,
     SHELF_MAX_COVER_H, SHELF_ROOM_BOTTOM, SHELF_ROOM_TOP, SHELF_ROOM_X, TRANSPARENT, art_ring,
-    cover_veil, fg_on_art, motion_reduced, placeholder_fill, shadow_contact, shadow_cover_lifted,
-    type_body, type_detail, type_display, type_row_title,
+    control_fill_raised, cover_veil, fg_on_art, fg_on_art_faint, fg_secondary, motion_reduced,
+    placeholder_fill, raised, shadow_contact, shadow_cover_lifted, type_body, type_detail,
+    type_display, type_row_title, type_section, type_title,
 };
 use rune::color::srgb_encode;
-use rune::{Anim, Cursor, El, Pixels, Shadow, SurfaceFit, Tx, col, el, row, text};
+use rune::{Anim, Cursor, El, Pixels, ScrollPos, Shadow, SurfaceFit, Tx, col, el, row, text};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -693,6 +697,260 @@ impl AmbientHero {
                     .children(self.actions)
             }))
             .children(self.footer)
+    }
+}
+
+pub fn missing_art_face(title: &str, detail: Option<&str>, dim: bool) -> El {
+    let ink = if dim { fg_secondary() } else { FG };
+    let mark: String = title
+        .trim()
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default();
+    col()
+        .w_full()
+        .h_full()
+        .fill(control_fill_raised())
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .linear_gradient(0.5, [(0.0, raised()), (1.0, TRANSPARENT)])
+                .inert()
+                .a11y_hidden(),
+        )
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .center()
+                .inert()
+                .a11y_hidden()
+                .child(text(mark).font(type_display()).color(if dim {
+                    fg_on_art_faint()
+                } else {
+                    FG.alpha(0.12)
+                })),
+        )
+        .child(
+            el().pin(Some(0.0), None, Some(0.0), Some(0.0))
+                .linear_gradient(
+                    std::f32::consts::PI,
+                    [
+                        (0.0, TRANSPARENT),
+                        (0.55, TRANSPARENT),
+                        (1.0, BG.alpha(0.62)),
+                    ],
+                )
+                .inert()
+                .a11y_hidden(),
+        )
+        .child(
+            col()
+                .pin(Some(14.0), None, Some(14.0), Some(14.0))
+                .gap(3.0)
+                .inert()
+                .child(
+                    text(title.to_string())
+                        .font(type_row_title())
+                        .color(ink)
+                        .w_full()
+                        .max_lines(3)
+                        .wrap(),
+                )
+                .children(detail.map(|d| {
+                    text(d.to_string())
+                        .font(type_detail())
+                        .color(fg_on_art())
+                        .w_full()
+                        .truncate()
+                })),
+        )
+}
+
+pub struct ShelfHead {
+    key: Option<String>,
+    title: String,
+    aside: Option<String>,
+    action: Option<El>,
+}
+
+impl ShelfHead {
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            key: None,
+            title: title.into(),
+            aside: None,
+            action: None,
+        }
+    }
+
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    pub fn count(self, count: usize) -> Self {
+        self.aside(count.to_string())
+    }
+
+    pub fn aside(mut self, words: impl Into<String>) -> Self {
+        self.aside = Some(words.into());
+        self
+    }
+
+    pub fn action(mut self, action: El) -> Self {
+        self.action = Some(action);
+        self
+    }
+
+    pub fn build(self) -> El {
+        let mut head = row()
+            .key(
+                self.key
+                    .clone()
+                    .unwrap_or_else(|| format!("shelf-head-{}", self.title)),
+            )
+            .w_full()
+            .pb(SHELF_HEAD_PAD)
+            .gap(SHELF_HEAD_GAP)
+            .center_y()
+            .justify_between()
+            .child(
+                row()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(SHELF_HEAD_GAP)
+                    .center_y()
+                    .child(
+                        text(self.title)
+                            .font(type_title())
+                            .color(FG)
+                            .min_w(0.0)
+                            .truncate(),
+                    )
+                    .children(self.aside.map(|aside| {
+                        text(aside)
+                            .font(type_section())
+                            .color(fg_secondary())
+                            .min_w(0.0)
+                            .truncate()
+                    })),
+            );
+        if let Some(action) = self.action {
+            head = head.child(action);
+        }
+        head
+    }
+}
+
+type RailPage<S> = Rc<dyn Fn(&mut S, f32, &mut Tx)>;
+
+pub struct CoverRail<S: 'static> {
+    key: String,
+    cover_h: f32,
+    ground: Ground,
+    can_prev: bool,
+    can_next: bool,
+    on_scroll: Option<Rc<dyn Fn(ScrollPos)>>,
+    on_page: Option<RailPage<S>>,
+    strip: Option<El>,
+}
+
+impl<S: 'static> CoverRail<S> {
+    pub fn new(key: impl Into<String>, cover_h: f32, ground: Ground) -> Self {
+        Self {
+            key: key.into(),
+            cover_h,
+            ground,
+            can_prev: false,
+            can_next: false,
+            on_scroll: None,
+            on_page: None,
+            strip: None,
+        }
+    }
+
+    pub fn edges(mut self, can_prev: bool, can_next: bool) -> Self {
+        self.can_prev = can_prev;
+        self.can_next = can_next;
+        self
+    }
+
+    pub fn on_scroll(mut self, f: impl Fn(ScrollPos) + 'static) -> Self {
+        self.on_scroll = Some(Rc::new(f));
+        self
+    }
+
+    pub fn on_page(mut self, f: impl Fn(&mut S, f32, &mut Tx) + 'static) -> Self {
+        self.on_page = Some(Rc::new(f));
+        self
+    }
+
+    pub fn strip(mut self, strip: El) -> Self {
+        self.strip = Some(strip);
+        self
+    }
+
+    pub fn build(self) -> El {
+        let (top, ring) = shelf_room(self.cover_h);
+        let key = self.key;
+        let mut track = row()
+            .key(format!("{key}-track"))
+            .w_full()
+            .h(self.cover_h + top + ring)
+            .pt(top)
+            .pb(ring)
+            .px(PAGE_X)
+            .items_end()
+            .scroll_x()
+            .clip_fade_linear(
+                if self.can_prev { SHELF_EDGE_FADE } else { 0.0 },
+                0.0,
+                if self.can_next { SHELF_EDGE_FADE } else { 0.0 },
+                0.0,
+            );
+        if let Some(f) = self.on_scroll {
+            track = track.on_scroll_offset(move |pos| f(pos));
+        }
+        let mut rail = el()
+            .key(key.clone())
+            .w_full()
+            .hover_group()
+            .child(track.children(self.strip));
+        let pager_y = top + self.cover_h * 0.5 - CONTROL_H * 0.5;
+        if self.can_prev
+            && let Some(page) = self.on_page.clone()
+        {
+            rail = rail.child(
+                el().pin(Some(SHELF_ARROW_INSET), Some(pager_y), None, None)
+                    .group_opacity(0.0, 1.0)
+                    .child(
+                        IconBtn::quiet(
+                            format!("{key}-prev"),
+                            "Show earlier",
+                            crate::icons::icon_chevron_left(16.0, FG),
+                        )
+                        .ground(self.ground)
+                        .on_press_tx(move |s: &mut S, tx: &mut Tx| page(s, -1.0, tx)),
+                    ),
+            );
+        }
+        if self.can_next
+            && let Some(page) = self.on_page
+        {
+            rail = rail.child(
+                el().pin(None, Some(pager_y), Some(SHELF_ARROW_INSET), None)
+                    .group_opacity(0.0, 1.0)
+                    .child(
+                        IconBtn::quiet(
+                            format!("{key}-next"),
+                            "Show later",
+                            crate::icons::icon_chevron_right(16.0, FG),
+                        )
+                        .ground(self.ground)
+                        .on_press_tx(move |s: &mut S, tx: &mut Tx| page(s, 1.0, tx)),
+                    ),
+            );
+        }
+        rail
     }
 }
 

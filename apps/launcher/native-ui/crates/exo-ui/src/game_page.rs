@@ -1,7 +1,7 @@
 use crate::game_actions::{
-    PrimaryActionKind, hosted_buy_url, install_verb, is_installing_game, is_noise_status,
-    primary_cta_label, resolve_primary_action, transfer_for_game, transfer_meta_line,
-    transfer_share, unavailable_reason,
+    PrimaryActionKind, format_played_opt, format_relative_last_played, hosted_buy_url,
+    install_verb, is_installing_game, is_noise_status, primary_cta_label, resolve_primary_action,
+    transfer_for_game, transfer_meta_line, transfer_share, unavailable_reason,
 };
 use crate::game_props::properties_panel;
 use crate::state::{AppState, ContextMenuTarget, InputMode};
@@ -281,6 +281,10 @@ const HERO_LOCKUP_MAX_H: f32 = 160.0;
 const HERO_LOCKUP_MIN_W: f32 = 330.0;
 const HERO_LOCKUP_MIN_H: f32 = 120.0;
 const HERO_STACK_GAP: f32 = 18.0;
+const HERO_FLOOR_FADE: f32 = 132.0;
+const RAIL_MIN_W: f32 = 280.0;
+const RAIL_MAX_W: f32 = 380.0;
+const BODY_MAX_W: f32 = 1680.0;
 
 pub(crate) fn hero_lockup_slot_size(window_width: f32) -> (f32, f32) {
     let w = if window_width > 0.0 {
@@ -348,9 +352,7 @@ fn achievements_panel(s: &AppState, ground: Ground) -> Option<El> {
     let pct = (share * 100.0).round() as u32;
     Some(
         panel("gp-achievements", Some("Achievements"), ground)
-            .w(0.0)
-            .grow(0.62)
-            .min_w(200.0)
+            .w_full()
             .child(
                 row()
                     .key("gp-ach-count")
@@ -383,6 +385,102 @@ fn achievements_panel(s: &AppState, ground: Ground) -> Option<El> {
                     .color(fg_secondary())
                     .pb(PANEL_GAP),
             ),
+    )
+}
+
+fn detail_row(key: &str, label: &str, value: Option<String>, ground: Ground) -> Option<El> {
+    let value = value.filter(|v| !v.trim().is_empty())?;
+    Some(
+        exo_kit::ListRow::new(label)
+            .key(key)
+            .ground(ground)
+            .divider(false)
+            .detail(Some(value))
+            .build(),
+    )
+}
+
+fn details_panel(game: &Game, ground: Ground) -> El {
+    let state_words = if game.is_running {
+        "Playing"
+    } else if !game.installed {
+        "Not installed"
+    } else if game.update_available {
+        "Update available"
+    } else {
+        "Installed"
+    };
+    let mut rows: Vec<El> = Vec::new();
+    rows.extend(detail_row(
+        "gp-detail-status",
+        "Status",
+        Some(state_words.to_string()),
+        ground,
+    ));
+    rows.extend(detail_row(
+        "gp-detail-store",
+        "Store",
+        Some(game.store_display().to_string()),
+        ground,
+    ));
+    rows.extend(detail_row(
+        "gp-detail-size",
+        "Install size",
+        game.size_bytes
+            .filter(|&b| b > 0)
+            .map(crate::game_actions::format_size),
+        ground,
+    ));
+    rows.extend(detail_row(
+        "gp-detail-playtime",
+        "Playtime",
+        format_played_opt(game.playtime_minutes),
+        ground,
+    ));
+    rows.extend(detail_row(
+        "gp-detail-last-played",
+        "Last played",
+        format_relative_last_played(game.last_played_utc.as_deref()),
+        ground,
+    ));
+    rows.extend(detail_row(
+        "gp-detail-note",
+        "Status note",
+        game.status.clone(),
+        ground,
+    ));
+    panel("gp-details", Some("Details"), ground)
+        .w_full()
+        .children(joined(rows))
+}
+
+fn friends_panel(s: &AppState, game: &Game, ground: Ground) -> Option<El> {
+    let title = game.title.to_lowercase();
+    let playing: Vec<El> = s
+        .discord
+        .friends
+        .iter()
+        .filter(|f| f.kind == "friend" && f.status != "offline")
+        .filter_map(|f| {
+            let words = f.activity.as_deref()?.trim();
+            if words.is_empty() || !words.to_lowercase().contains(&title) {
+                return None;
+            }
+            detail_row(
+                &format!("gp-friend-{}", f.id),
+                &f.name,
+                Some(words.to_string()),
+                ground,
+            )
+        })
+        .collect();
+    if playing.is_empty() {
+        return None;
+    }
+    Some(
+        panel("gp-friends", Some("Friends playing"), ground)
+            .w_full()
+            .children(joined(playing)),
     )
 }
 
@@ -446,7 +544,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         format!("game-{}", base_game.id),
         art.as_ref().map(|img| img.pixels()),
     )
-    .hero(HeroHeight::Points((vh * HERO_ART_FRACTION).round()))
+    .hero(HeroHeight::Points((panels_y * HERO_ART_FRACTION).round()))
     .focus(0.5, 0.22)
     .fade_from(0.5)
     .left_shade(0.55)
@@ -580,7 +678,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .iter()
         .map(|reading| reading.rect[2])
         .fold(0.0, f32::max);
-    let ambient = ambient.build(vh);
+    let ambient = ambient.build(panels_y);
 
     let lockup = col()
         .key("gp-lockup")
@@ -604,15 +702,6 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .child(row().child(back_btn))
         .child(lockup);
 
-    let mut panels = row()
-        .key("gp-panels")
-        .w_full()
-        .mt(SECTION_GAP + PANEL_GAP)
-        .px(PANEL_INSET_X)
-        .gap(PANEL_GAP)
-        .items_stretch()
-        .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT)));
-
     let mut lead_rows: Vec<El> = Vec::new();
     lead_rows.extend(sources_row(
         &game,
@@ -621,13 +710,16 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         row_ground,
     ));
     lead_rows.extend(shared_row(&game, row_ground));
+
+    let mut left = col()
+        .key("gp-left")
+        .w(0.0)
+        .grow(1.0)
+        .min_w(280.0)
+        .gap(PANEL_GAP)
+        .items_stretch();
     if installed_actions {
-        panels = panels.child(
-            properties_panel(s, &game, ground, lead_rows)
-                .w(0.0)
-                .grow(1.0)
-                .min_w(320.0),
-        );
+        left = left.child(properties_panel(s, &game, ground, lead_rows).w_full());
     } else if artwork_enabled || !lead_rows.is_empty() {
         let mut rows = lead_rows;
         if artwork_enabled {
@@ -640,15 +732,38 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                     .build(),
             );
         }
-        panels = panels.child(
+        left = left.child(
             panel("gp-props-card", Some("Properties"), ground)
-                .w(0.0)
-                .grow(1.0)
-                .min_w(320.0)
+                .w_full()
                 .children(joined(rows)),
         );
     }
-    panels = panels.children(achievements_panel(s, ground));
+    left = left.children(achievements_panel(s, ground));
+
+    let rail_w = (vw * 0.3).clamp(RAIL_MIN_W, RAIL_MAX_W).round();
+    let mut right = col()
+        .key("gp-rail")
+        .w(rail_w)
+        .gap(PANEL_GAP)
+        .items_stretch();
+    right = right.child(details_panel(&game, row_ground));
+    right = right.children(friends_panel(s, &game, row_ground));
+
+    let panels = row()
+        .key("gp-panels")
+        .w_full()
+        .px(PANEL_INSET_X)
+        .justify_center()
+        .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT)))
+        .child(
+            row()
+                .w_full()
+                .max_w(BODY_MAX_W)
+                .gap(PANEL_GAP)
+                .items_start()
+                .child(left)
+                .child(right),
+        );
 
     let mut dismiss_slot =
         el().key("gp-dismiss-slot")
@@ -668,14 +783,31 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         );
     }
 
+    let hero_floor = el()
+        .key("gp-hero-floor")
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .h(HERO_FLOOR_FADE)
+        .linear_gradient(
+            std::f32::consts::PI,
+            [(0.0, exo_kit::BG.alpha(0.0)), (1.0, exo_kit::BG)],
+        )
+        .inert()
+        .a11y_hidden();
+    let hero = el()
+        .key("gp-hero")
+        .w_full()
+        .h(panels_y)
+        .child(ambient)
+        .child(hero_floor)
+        .child(stage);
+
     col()
         .key(format!("game-page-{}", base_game.id))
         .w_full()
         .min_h(vh)
         .pb(SECTION_GAP)
-        .child(ambient)
+        .child(hero)
         .child(dismiss_slot)
-        .child(stage)
         .child(panels)
 }
 
@@ -761,13 +893,27 @@ mod tests {
         let (ach_rect, _) = rt
             .presented("gp-achievements")
             .expect("achievements panel presented");
+        let (rail_rect, _) = rt.presented("gp-details").expect("details rail presented");
         assert!(
-            (ach_rect[1] - props_rect[1]).abs() <= 1.0,
-            "panels share one top: props {props_rect:?} achievements {ach_rect:?}"
+            (ach_rect[0] - props_rect[0]).abs() <= 1.0,
+            "achievements stack in the left column: props {props_rect:?} achievements {ach_rect:?}"
         );
         assert!(
-            (ach_rect[3] - props_rect[3]).abs() <= 1.0,
-            "panels share one height: props {props_rect:?} achievements {ach_rect:?}"
+            ach_rect[1] >= props_rect[1] + props_rect[3] + super::PANEL_GAP - 1.0,
+            "achievements sit under the properties card: props {props_rect:?} achievements {ach_rect:?}"
+        );
+        assert!(
+            rail_rect[0] >= props_rect[0] + props_rect[2] + super::PANEL_GAP - 1.0,
+            "the details rail sits to the right of the left column: rail {rail_rect:?} props {props_rect:?}"
+        );
+        assert!(
+            (super::RAIL_MIN_W..=super::RAIL_MAX_W).contains(&rail_rect[2]),
+            "rail width {} outside the readable band",
+            rail_rect[2]
+        );
+        assert!(
+            (rail_rect[1] - props_rect[1]).abs() <= 1.0,
+            "both columns start on one line: rail {rail_rect:?} props {props_rect:?}"
         );
         let tree = rt.accessibility_tree();
         assert!(

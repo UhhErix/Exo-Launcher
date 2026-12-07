@@ -8,10 +8,12 @@ use exo_rpc::{
     METHOD_GAME_UNINSTALL, METHOD_LIBRARY_REFRESH, METHOD_LIBRARY_REFRESH_ALL, METHOD_SETTINGS_SET,
     METHOD_SHELL_PICK_PROGRAM, PickPathReply, RiotSavedAccount, StoreAccountsReply, UninstallReply,
 };
-use rune::{Key, KeyEvent, Tx};
+use rune::{Key, KeyEvent, ScrollPos, Tx};
 use serde_json::json;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::rc::Rc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const CONTINUE_MAX: usize = 20;
 pub const RESCAN_SECS: f64 = 30.0 * 60.0;
@@ -70,6 +72,47 @@ pub struct LibraryExtraState {
     pub adding_portable: bool,
     pub home_extras_pending_id: Option<String>,
     pub home_extras_due_secs: f64,
+    pub filter: LibraryFilter,
+    pub store_filter: Option<String>,
+    pub first_seen: HashMap<String, u64>,
+    pub first_seen_baseline: u64,
+    pub first_seen_revision: u64,
+    pub shelf_scroll: RefCell<HashMap<String, Rc<Cell<ScrollPos>>>>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LibraryFilter {
+    #[default]
+    All,
+    Installed,
+    Played,
+    Unplayed,
+}
+
+impl LibraryFilter {
+    pub const ALL: [Self; 4] = [Self::All, Self::Installed, Self::Played, Self::Unplayed];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Installed => "Installed",
+            Self::Played => "Played",
+            Self::Unplayed => "Unplayed",
+        }
+    }
+
+    pub fn matches(self, game: &Game) -> bool {
+        match self {
+            Self::All => true,
+            Self::Installed => game.installed,
+            Self::Played => game.playtime_minutes > 0,
+            Self::Unplayed => game.playtime_minutes == 0,
+        }
+    }
+
+    pub fn active(self) -> bool {
+        self != Self::All
+    }
 }
 
 impl Default for LibraryExtraState {
@@ -95,6 +138,12 @@ impl Default for LibraryExtraState {
             adding_portable: false,
             home_extras_pending_id: None,
             home_extras_due_secs: 0.0,
+            filter: LibraryFilter::All,
+            store_filter: None,
+            first_seen: HashMap::new(),
+            first_seen_baseline: 0,
+            first_seen_revision: u64::MAX,
+            shelf_scroll: RefCell::new(HashMap::new()),
         }
     }
 }
@@ -615,6 +664,8 @@ impl AppState {
         self.lib.type_find.clear();
         self.lib.type_find_at = 0.0;
         self.lib.grid_focused_id = None;
+        self.lib.store_filter = None;
+        self.lib.filter = LibraryFilter::All;
     }
 
     pub fn exit_select_mode(&mut self) {
@@ -779,6 +830,7 @@ impl AppState {
     }
 
     pub fn on_library_room_enter(&mut self) {
+        self.note_library_first_seen();
         self.warm_home_deck_extras();
     }
 
@@ -1101,6 +1153,7 @@ impl AppState {
     }
 
     pub fn tick_library_with_tx(&mut self, now: f64, tx: Option<&mut rune::Tx>) -> bool {
+        self.note_library_first_seen();
         let mut changed = false;
         let mut next_wake: Option<f64> = None;
         let mut schedule = |due: f64| {
@@ -1173,6 +1226,91 @@ impl AppState {
         self.lib.library_error = None;
         self.lib.refresh_error = None;
         self.refresh_library();
+    }
+}
+
+fn unix_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+impl AppState {
+    pub fn shelf_scroll(&self, key: &str) -> Rc<Cell<ScrollPos>> {
+        if let Some(cell) = self.lib.shelf_scroll.borrow().get(key) {
+            return Rc::clone(cell);
+        }
+        let cell = Rc::new(Cell::new(ScrollPos::default()));
+        self.lib
+            .shelf_scroll
+            .borrow_mut()
+            .insert(key.to_string(), Rc::clone(&cell));
+        cell
+    }
+
+    pub fn shelf_can_page(&self, key: &str) -> (bool, bool) {
+        let pos = self.shelf_scroll(key).get();
+        let can_prev = pos.offset[0] > 2.0;
+        let can_next = pos.max[0] > 2.0 && pos.offset[0] + 2.0 < pos.max[0];
+        (can_prev, can_next)
+    }
+
+    pub fn page_shelf(&mut self, key: &str, dir: f32, tx: &mut Tx) {
+        let cell = self.shelf_scroll(key);
+        let pos = cell.get();
+        let viewport = pos.viewport[0].max(320.0);
+        let step = (viewport * 0.82).max(320.0);
+        let target = (pos.offset[0] + dir * step).clamp(0.0, pos.max[0].max(0.0));
+        let track = format!("{key}-track");
+        if self.effective_reduce_motion() {
+            tx.scroll_to_instant(track, target, 0.0);
+        } else {
+            tx.scroll_to_with(track, target, 0.0, rune::Spring::new(0.18, 0.0));
+        }
+    }
+
+    pub fn set_library_filter(&mut self, filter: LibraryFilter) {
+        if self.lib.filter != filter {
+            self.lib.filter = filter;
+            self.lib.grid_focused_id = None;
+            self.bump_library_revision();
+        }
+    }
+
+    pub fn set_store_filter(&mut self, store: Option<String>) {
+        if self.lib.store_filter != store {
+            self.lib.store_filter = store;
+            self.lib.grid_focused_id = None;
+            self.bump_library_revision();
+        }
+    }
+
+    pub fn note_library_first_seen(&mut self) {
+        if self.lib.first_seen_revision == self.library_revision {
+            return;
+        }
+        self.lib.first_seen_revision = self.library_revision;
+        let now = unix_seconds();
+        if self.lib.first_seen_baseline == 0 {
+            self.lib.first_seen_baseline = now;
+        }
+        self.lib
+            .first_seen
+            .retain(|id, _| self.games.iter().any(|g| &g.id == id));
+        for game in &self.games {
+            self.lib.first_seen.entry(game.id.clone()).or_insert(now);
+        }
+    }
+
+    pub fn recently_added_ids(&self) -> Vec<String> {
+        let mut added: Vec<(&String, &u64)> = self
+            .lib
+            .first_seen
+            .iter()
+            .filter(|(_, at)| **at > self.lib.first_seen_baseline)
+            .collect();
+        added.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+        added.into_iter().map(|(id, _)| id.clone()).collect()
     }
 }
 
