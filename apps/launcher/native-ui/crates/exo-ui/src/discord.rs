@@ -109,7 +109,8 @@ const LIST_LABEL_H: f32 = 24.0;
 const LIST_LABEL_TOP: f32 = 25.0;
 const USER_PANEL_W: f32 = 359.0;
 const USER_PANEL_INSET: f32 = 8.0;
-const USER_PANEL_LINE: u32 = 0x1e1e20;
+const ME_CONTROLS_PAD: f32 = 13.0;
+const ME_CONTROL_PITCH: f32 = 57.0;
 pub(crate) const LIST_ROW_PAD: f32 = 8.0;
 const DM_ROW_H: f32 = 44.0;
 const DM_AVATAR: f32 = 32.0;
@@ -1752,7 +1753,9 @@ fn pill_toggle(pill: MePill, icon: El, twin: Option<El>) -> El {
         Some(hint) => format!("{}. {hint}", pill.label),
         None => pill.label.to_string(),
     };
-    let mut btn = IconBtn::quiet(pill.key, pill.label, icon).tooltip(false);
+    let mut btn = IconBtn::quiet(pill.key, pill.label, icon)
+        .size_px(discord_look::ICON_BTN)
+        .tooltip(false);
     if let Some(twin) = twin {
         btn = btn.checked_icon(twin);
     }
@@ -1873,37 +1876,24 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
     .on_press(|s: &mut AppState| s.open_discord_settings(DiscordSettingsPage::Account));
 
     stack.child(
-        el().key("dc-me-surface")
+        row()
+            .key("dc-me-surface")
             .w(USER_PANEL_W)
             .h(ME_PANEL_H)
-            .px(1.0)
-            .py(1.0)
-            .radius(RADIUS_SMALL)
-            .fill(exo_kit::tokens::hex(USER_PANEL_LINE, 1.0))
-            .clip_rounded(RADIUS_SMALL)
+            .pl(USER_PANEL_INSET)
+            .pr(ME_CONTROLS_PAD)
+            .gap(0.0)
+            .center_y()
+            .child(identity)
+            .child(el().grow(1.0))
             .child(
                 row()
-                    .w(USER_PANEL_W - 2.0)
-                    .h(ME_PANEL_H - 2.0)
-                    .radius(RADIUS_SMALL)
-                    .fill(BG)
-                    .px(USER_PANEL_INSET - 1.0)
-                    .py(USER_PANEL_INSET - 1.0)
-                    .gap(0.0)
+                    .key("dc-me-controls")
+                    .gap(ME_CONTROL_PITCH - discord_look::ICON_BTN)
                     .center_y()
-                    .child(identity)
-                    .child(el().grow(1.0))
-                    .child(
-                        row()
-                            .key("dc-me-controls")
-                            .pl(8.0)
-                            .pr(13.0)
-                            .gap(23.0)
-                            .center_y()
-                            .child(mute)
-                            .child(deafen)
-                            .child(settings),
-                    ),
+                    .child(mute)
+                    .child(deafen)
+                    .child(settings),
             ),
     )
 }
@@ -3222,7 +3212,6 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
         .expanded(menu_open_on(s, "dc-server-head"))
         .focusable(true)
         .cursor(Cursor::Pointer)
-        .grow(1.0)
         .min_w(0.0)
         .h(32.0)
         .gap(6.0)
@@ -3266,6 +3255,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
         format!("Invite people to {}", guild.name),
         icon_user_plus(16.0, FG),
     )
+    .size_px(discord_look::ICON_BTN)
     .ground(Ground::from_media(on_art))
     .on_press(move |s: &mut AppState| {
         if let Some(ch) = s
@@ -3295,6 +3285,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
         .gap(CONTROL_GAP)
         .items_end()
         .child(name_btn)
+        .child(el().grow(1.0))
         .child(invite);
     let head = match banner {
         Some(img) => el()
@@ -3325,7 +3316,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
             .w_full()
             .h(HEADER_H)
             .px(LIST_ROW_PAD)
-            .pb(ME_PAD_TOP)
+            .pb(HEADER_H - 32.0 - LIST_ROW_PAD)
             .items_end()
             .child(head_row),
     };
