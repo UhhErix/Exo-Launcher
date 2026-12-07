@@ -1,0 +1,39 @@
+{
+  "surface": "message-embeds",
+  "scene": "discord-embed",
+  "phoenix": "17-channel-general",
+  "notes": [
+    "Phoenix's captures hold no embed, so an embed card has no reference box of its own. What is comparable is where it starts: Phoenix's message content column begins at x 448, and an embed card hangs in that column.",
+    "The card's width, height and vertical position carry allowances: Phoenix's content column is 1807 px and its captured messages are different ones, so only the left edge is enforced here. The 432 px card cap, the 4 px colour bar, the provider/author/title ink and the description clamp are enforced by the rust tests in discord_chat.rs and by the message-embeds proof render."
+  ],
+  "allowed": [
+    {
+      "id": "no-phoenix-embed",
+      "axes": [
+        "dy",
+        "dw",
+        "dh"
+      ],
+      "reason": "Phoenix's capture has no embed and a 1807 px content column, so the card's own box has no reference; only the left edge it shares with the content column is enforced"
+    }
+  ],
+  "elements": [
+    {
+      "key": "dc-embed-1309000000000000801-0",
+      "phoenix": {
+        "index": 314,
+        "role": "Text",
+        "rect": [
+          448,
+          116,
+          1807,
+          21
+        ]
+      },
+      "allowed": [
+        "no-phoenix-embed"
+      ]
+    }
+  ],
+  "colours": []
+}

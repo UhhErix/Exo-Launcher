@@ -1,0 +1,156 @@
+{
+  "surface": "dm-header",
+  "scene": "discord-messages",
+  "phoenix": "04-dm",
+  "phoenixOffsetY": 27,
+  "notes": [
+    "Phoenix moves Inbox into its 32 px title row, which Exo does not draw; Exo keeps Inbox in the conversation header, so the four shared tools sit one 40 px pitch left of Phoenix's and the search field keeps its own right edge.",
+    "Phoenix names the conversation on one line; the member count under it is Exo's group-DM line and has no reference here.",
+    "The DM right panel is a separate surface (profiles); this one holds the header row only."
+  ],
+  "allowed": [
+    {
+      "id": "exo-font",
+      "axes": [
+        "dx",
+        "dw",
+        "dh"
+      ],
+      "reason": "Exo keeps Katagami Sans, so the title's origin and box are not Phoenix's gg sans ones; the control boxes, their positions and the colours stay enforced"
+    },
+    {
+      "id": "extra-inbox-tool",
+      "axes": [
+        "dx"
+      ],
+      "reason": "Exo keeps Phoenix's title-row Inbox as an extra header tool (this file's notes), so the five shared tools sit 40 px left of Phoenix's positions and the search field 39 px left; button sizes and every colour stay enforced"
+    }
+  ],
+  "elements": [
+    {
+      "key": "dc-dm-title",
+      "phoenix": {
+        "index": 308,
+        "role": "Text",
+        "rect": [
+          420,
+          47,
+          46,
+          20
+        ]
+      },
+      "allowed": [
+        "exo-font"
+      ]
+    },
+    {
+      "key": "dc-dm-call",
+      "phoenix": {
+        "index": 311,
+        "role": "Button",
+        "rect": [
+          2104,
+          41,
+          32,
+          32
+        ]
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
+    },
+    {
+      "key": "dc-dm-video",
+      "phoenix": {
+        "index": 312,
+        "role": "Button",
+        "rect": [
+          2144,
+          41,
+          32,
+          32
+        ]
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
+    },
+    {
+      "key": "dc-hdr-pins",
+      "phoenix": {
+        "index": 313,
+        "role": "Button",
+        "rect": [
+          2184,
+          41,
+          32,
+          32
+        ]
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
+    },
+    {
+      "key": "dc-hdr-add-dm",
+      "phoenix": {
+        "index": 314,
+        "role": "Button",
+        "rect": [
+          2224,
+          41,
+          32,
+          32
+        ]
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
+    },
+    {
+      "key": "dc-hdr-hide-profile",
+      "phoenix": {
+        "index": 315,
+        "role": "Button",
+        "rect": [
+          2264,
+          41,
+          32,
+          32
+        ]
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
+    },
+    {
+      "key": "dc-hdr-search",
+      "phoenix": {
+        "index": 316,
+        "role": "ComboBox",
+        "rect": [
+          2309,
+          46,
+          218,
+          22
+        ]
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
+    }
+  ],
+  "colours": [
+    {
+      "name": "header ground",
+      "exo": [
+        1500,
+        80
+      ],
+      "phoenix": [
+        1500,
+        52
+      ]
+    }
+  ]
+}

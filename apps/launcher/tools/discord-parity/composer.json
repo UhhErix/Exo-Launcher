@@ -1,0 +1,97 @@
+{
+  "surface": "composer",
+  "scene": "discord-server",
+  "phoenix": "17-channel-general",
+  "notes": [
+    "The composer row is bottom-anchored: Exo keeps its 60 px top bar, so anything pinned to the window's bottom edge sits at Phoenix's own y there (no content offset applies).",
+    "Phoenix draws five 32 px tools at a 40 px pitch: Send a gift, GIF, sticker, emoji, Apps. Exo draws no gift (Exo has no purchases) and puts its send button in that slot, so the four picker tools and the send button land on Phoenix's five positions at the same right edge.",
+    "The apps tool opens Exo's slash-command entry in the composer (it inserts / and focuses the input), which works without a host; the host only adds the app-command list.",
+    "Exo's +/- left tool and the input are the chat layout's; only the right tool row is mapped here."
+  ],
+  "allowed": [],
+  "elements": [
+    {
+      "key": "dc-composer-send",
+      "phoenix": {
+        "index": 519,
+        "role": "Button",
+        "rect": [
+          2082,
+          1387,
+          32,
+          32
+        ]
+      },
+      "anchor": "bottom"
+    },
+    {
+      "key": "dc-composer-gif",
+      "phoenix": {
+        "index": 521,
+        "role": "Button",
+        "rect": [
+          2122,
+          1387,
+          32,
+          32
+        ]
+      },
+      "anchor": "bottom"
+    },
+    {
+      "key": "dc-composer-sticker",
+      "phoenix": {
+        "index": 523,
+        "role": "Button",
+        "rect": [
+          2162,
+          1387,
+          32,
+          32
+        ]
+      },
+      "anchor": "bottom"
+    },
+    {
+      "key": "dc-composer-emoji",
+      "phoenix": {
+        "index": 524,
+        "role": "Button",
+        "rect": [
+          2202,
+          1387,
+          32,
+          32
+        ]
+      },
+      "anchor": "bottom"
+    },
+    {
+      "key": "dc-composer-apps",
+      "phoenix": {
+        "index": 525,
+        "role": "Button",
+        "rect": [
+          2242,
+          1387,
+          32,
+          32
+        ]
+      },
+      "anchor": "bottom"
+    }
+  ],
+  "colours": [
+    {
+      "name": "composer fill",
+      "exo": [
+        1200,
+        1408
+      ],
+      "phoenix": [
+        1200,
+        1408
+      ]
+    }
+  ]
+}

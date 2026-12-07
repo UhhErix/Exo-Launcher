@@ -1773,6 +1773,62 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
         }
         add_square_icon_guild(s);
     }),
+    ("discord-embed", |s: &mut AppState| {
+        s.switch_room(state::Room::Discord);
+        let gid = s
+            .discord
+            .home
+            .guilds
+            .iter()
+            .find(|g| g.id == "g-exo")
+            .map(|g| g.id.clone())
+            .or_else(|| s.discord.home.guilds.first().map(|g| g.id.clone()));
+        if let Some(gid) = gid {
+            s.open_discord_guild(&gid);
+        }
+        s.open_discord_channel("ch-general");
+        let author = s
+            .discord
+            .chat
+            .messages_by_channel
+            .get("ch-general")
+            .and_then(|v| v.first())
+            .map(|m| m.author.clone())
+            .unwrap_or_default();
+        let embed = exo_rpc::DiscordMessage {
+            id: "1309000000000000801".into(),
+            channel_id: "ch-general".into(),
+            author,
+            content: String::new(),
+            timestamp: "2026-11-22T18:24:00.000Z".into(),
+            embeds: vec![exo_rpc::DiscordEmbed {
+                kind: Some("rich".into()),
+                title: Some("Exo 1.4 is out".into()),
+                url: Some("https://getexo.app/changelog".into()),
+                description: Some(
+                    "Everything that changed in this build, and what comes next.".into(),
+                ),
+                color: Some(0x00ff0000),
+                provider: Some(exo_rpc::DiscordEmbedProvider {
+                    name: Some("YouTube".into()),
+                    url: Some("https://youtube.com".into()),
+                }),
+                author: Some(exo_rpc::DiscordEmbedAuthor {
+                    name: Some("Exo".into()),
+                    url: Some("https://getexo.app".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        s.discord
+            .chat
+            .messages_by_channel
+            .entry("ch-general".into())
+            .or_default()
+            .push(embed);
+    }),
     ("discord-long", |s: &mut AppState| {
         s.switch_room(state::Room::Discord);
         let gid = s
