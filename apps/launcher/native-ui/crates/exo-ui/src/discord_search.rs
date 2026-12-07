@@ -1123,9 +1123,9 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                     "{}: {}",
                                     m.display_name(),
                                     if m.content.is_empty() {
-                                        "Attachment"
+                                        "Attachment".to_string()
                                     } else {
-                                        m.content.as_str()
+                                        crate::discord_chat::reply_preview_line(&m.content)
                                     }
                                 ))
                                 .font(type_label())
