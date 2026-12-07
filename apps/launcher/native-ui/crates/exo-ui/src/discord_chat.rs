@@ -212,6 +212,16 @@ fn reply_name_line(display_name: &str) -> String {
     format!("@{display_name}")
 }
 
+fn custom_emoji_ahead(rest: impl Iterator<Item = char>) -> Option<(String, usize)> {
+    let body: String = rest.take(96).take_while(|c| *c != '>').collect();
+    let skip = body.chars().count() + 1;
+    let inner = body.strip_prefix("a:").or_else(|| body.strip_prefix(':'))?;
+    let (name, id) = inner.split_once(':')?;
+    let named = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let numbered = !id.is_empty() && id.chars().all(|c| c.is_ascii_digit());
+    (named && numbered).then(|| (name.to_string(), skip))
+}
+
 pub(crate) fn reply_preview_line(content: &str) -> String {
     let mut out = String::with_capacity(content.len());
     let mut chars = content.chars().peekable();
@@ -243,6 +253,13 @@ pub(crate) fn reply_preview_line(content: &str) -> String {
                         if x == '>' {
                             break;
                         }
+                    }
+                } else if let Some((name, skip)) = custom_emoji_ahead(chars.clone()) {
+                    out.push(':');
+                    out.push_str(&name);
+                    out.push(':');
+                    for _ in 0..skip {
+                        chars.next();
                     }
                 } else {
                     out.push('<');
@@ -7022,6 +7039,12 @@ mod tests {
             "first line second code hidden link"
         );
         assert_eq!(super::reply_preview_line("   "), "");
+        assert_eq!(
+            super::reply_preview_line(
+                "Imagine <:HatsukaBlush:1009893120458113085> <a:wave:42> 1 < 2 <t:5:R>"
+            ),
+            "Imagine :HatsukaBlush: :wave: 1 < 2 <t:5:R>"
+        );
         let long = "word ".repeat(60);
         assert_eq!(
             super::reply_preview_line(&long).len(),
