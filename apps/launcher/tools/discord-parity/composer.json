@@ -4,26 +4,27 @@
   "phoenix": "17-channel-general",
   "notes": [
     "The composer row is bottom-anchored: Exo keeps its 60 px top bar, so anything pinned to the window's bottom edge sits at Phoenix's own y there (no content offset applies).",
-    "Phoenix draws five 32 px tools at a 40 px pitch: Send a gift, GIF, sticker, emoji, Apps. Exo draws no gift (Exo has no purchases) and puts its send button in that slot, so the four picker tools and the send button land on Phoenix's five positions at the same right edge.",
+    "Phoenix's right row is Gift, GIF, sticker, emoji, Apps at a 40 px pitch. Exo has no gift (no purchases), so its four pickers keep Phoenix's order but sit one slot left of Phoenix's same-named tools, and Send is Exo's own extra control at the right end, after the pickers.",
     "The apps tool opens Exo's slash-command entry in the composer (it inserts / and focuses the input), which works without a host; the host only adds the app-command list.",
     "Exo's +/- left tool and the input are the chat layout's; only the right tool row is mapped here."
   ],
-  "allowed": [],
-  "elements": [
+  "allowed": [
     {
-      "key": "dc-composer-send",
-      "phoenix": {
-        "index": 519,
-        "role": "Button",
-        "rect": [
-          2082,
-          1387,
-          32,
-          32
-        ]
-      },
-      "anchor": "bottom"
+      "id": "no-gift-left-shift",
+      "axes": [
+        "dx"
+      ],
+      "reason": "Exo draws no gift, so its four picker tools sit one 40 px slot left of Phoenix's same-named tools; their boxes, their bottom edge and every colour stay enforced"
     },
+    {
+      "id": "send-extra-right",
+      "axes": [
+        "dx"
+      ],
+      "reason": "Phoenix has no send control in its composer; Exo puts Send last at the right end after the pickers, so only its 32 px box, its bottom edge and the colours are compared, not its column"
+    }
+  ],
+  "elements": [
     {
       "key": "dc-composer-gif",
       "phoenix": {
@@ -36,7 +37,10 @@
           32
         ]
       },
-      "anchor": "bottom"
+      "anchor": "bottom",
+      "allowed": [
+        "no-gift-left-shift"
+      ]
     },
     {
       "key": "dc-composer-sticker",
@@ -50,7 +54,10 @@
           32
         ]
       },
-      "anchor": "bottom"
+      "anchor": "bottom",
+      "allowed": [
+        "no-gift-left-shift"
+      ]
     },
     {
       "key": "dc-composer-emoji",
@@ -64,7 +71,10 @@
           32
         ]
       },
-      "anchor": "bottom"
+      "anchor": "bottom",
+      "allowed": [
+        "no-gift-left-shift"
+      ]
     },
     {
       "key": "dc-composer-apps",
@@ -78,7 +88,27 @@
           32
         ]
       },
-      "anchor": "bottom"
+      "anchor": "bottom",
+      "allowed": [
+        "no-gift-left-shift"
+      ]
+    },
+    {
+      "key": "dc-composer-send",
+      "phoenix": {
+        "index": 519,
+        "role": "Button",
+        "rect": [
+          2082,
+          1387,
+          32,
+          32
+        ]
+      },
+      "anchor": "bottom",
+      "allowed": [
+        "send-extra-right"
+      ]
     }
   ],
   "colours": [

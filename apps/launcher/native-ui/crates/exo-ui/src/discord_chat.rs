@@ -5039,20 +5039,6 @@ pub fn timeline_and_composer(
                 }),
             )
             .child(middle)
-            .child(
-                IconBtn::new(
-                    if ready {
-                        BtnKind::Primary
-                    } else {
-                        BtnKind::Plain
-                    },
-                    "dc-composer-send",
-                    "Send message",
-                    icon_arrow_up(16.0, if ready { PRIMARY_FG } else { fg_tertiary() }),
-                )
-                .size_px(HEADER_TOOL)
-                .on_press_tx(send_with_launch),
-            )
             .child(composer_expression_action(
                 s,
                 "dc-composer-gif",
@@ -5088,6 +5074,20 @@ pub fn timeline_and_composer(
                 }),
             );
         }
+        composer = composer.child(
+            IconBtn::new(
+                if ready {
+                    BtnKind::Primary
+                } else {
+                    BtnKind::Plain
+                },
+                "dc-composer-send",
+                "Send message",
+                icon_arrow_up(16.0, if ready { PRIMARY_FG } else { fg_tertiary() }),
+            )
+            .size_px(HEADER_TOOL)
+            .on_press_tx(send_with_launch),
+        );
         let typing = s
             .discord
             .chat
@@ -7399,6 +7399,31 @@ mod tests {
         assert!(
             !keys.iter().any(|k| k == "dc-composer-gift"),
             "Exo has no gifts"
+        );
+
+        let xs: Vec<f32> = [
+            "dc-composer-gif",
+            "dc-composer-sticker",
+            "dc-composer-emoji",
+            "dc-composer-apps",
+            "dc-composer-send",
+        ]
+        .iter()
+        .map(|k| {
+            rt.presented(k)
+                .unwrap_or_else(|| panic!("{k} in the composer"))
+                .0[0]
+        })
+        .collect();
+        let pitches: Vec<f32> = xs.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(
+            pitches.iter().all(|p| (*p - pitches[0]).abs() <= 1.0)
+                && (pitches[0] - 40.0).abs() <= 1.0,
+            "the tools share one 40 px pitch, got {pitches:?}"
+        );
+        assert!(
+            pitches[0] > 0.0,
+            "the pickers run left to right and Send is the last control, got {xs:?}"
         );
 
         for (key, tab) in [
