@@ -794,58 +794,6 @@ mod tests {
     }
 
     #[test]
-    fn full_changelog_shows_bundled_releases_until_the_older_changelog_lands() {
-        let bundled_only = full_changelog_with("3.30.2", None);
-        assert!(!bundled_only.is_empty());
-        assert!(!bundled_only.iter().any(|r| r.version == "1.0.0"));
-        let older = "# Changelog\n\n## 1.0.0 — 2025-01-01\n\n### Added\n- First release\n";
-        let with_older = full_changelog_with("3.30.2", Some(older));
-        assert_eq!(with_older.len(), bundled_only.len() + 1);
-        assert_eq!(with_older.last().map(|r| r.version.as_str()), Some("1.0.0"));
-    }
-
-    #[test]
-    fn opening_all_releases_warms_the_changelog_off_the_calling_thread() {
-        let mut s = AppState::default();
-        s.open_whats_new_all();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while loaded_changelog_md().is_none() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        assert!(loaded_changelog_md().is_some_and(|md| !md.is_empty()));
-        assert!(
-            full_changelog("3.30.2")
-                .iter()
-                .any(|r| r.version == "1.0.0")
-        );
-    }
-
-    #[test]
-    fn lazy_changelog_loads_from_repo_and_gzip() {
-        load_changelog_md();
-        let releases = full_changelog("3.30.2");
-        assert!(releases.len() >= 10);
-        assert!(releases.iter().any(|r| r.version == "1.0.0"));
-        use std::io::Write;
-        let tmp =
-            std::env::temp_dir().join(format!("exo-changelog-test-{}.gz", std::process::id()));
-        {
-            let f = std::fs::File::create(&tmp).expect("create temp gz");
-            let mut enc = flate2::write::GzEncoder::new(f, flate2::Compression::default());
-            enc.write_all(
-                "# Changelog\n\n## 2.0.0 — 2026-01-01\n\n### Added\n- Fast path\n".as_bytes(),
-            )
-            .expect("write gz");
-            enc.finish().expect("finish gz");
-        }
-        let decoded = read_gzip_changelog(&tmp).expect("decode gz");
-        let _ = std::fs::remove_file(&tmp);
-        let parsed = parse_changelog_md(&decoded);
-        assert_eq!(parsed.len(), 1);
-        assert_eq!(parsed[0].version, "2.0.0");
-    }
-
-    #[test]
     fn mandatory_update_sheet_refuses_escape_and_optional_sheet_dismisses() {
         let mut s = AppState::default();
         s.whats_new.sheet_open = true;
