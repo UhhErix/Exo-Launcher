@@ -4426,53 +4426,48 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> (El, El) {
             let dm_id = dm.id.clone();
             let in_call = s.discord.voice.channel_id.as_deref() == Some(dm.id.as_str())
                 && s.discord.voice.state != "off";
-            let subtitle = if dm.group {
+            let subtitle = dm.group.then(|| {
                 let count = dm.members.as_ref().map(|m| m.len() + 1).unwrap_or(2);
                 format!("{count} {}", if count == 1 { "member" } else { "members" })
-            } else {
-                dm.subtitle
-                    .as_deref()
-                    .map(|sub| sub.split_whitespace().collect::<Vec<_>>().join(" "))
-                    .filter(|sub| !sub.is_empty())
-                    .unwrap_or_else(|| {
-                        status_label(dm.status.as_deref().unwrap_or("offline")).into()
-                    })
-            };
-            let title = row()
-                .gap(8.0)
-                .center_y()
-                .child(avatar_with_look(
-                    s,
-                    dm.avatar.as_deref(),
-                    dm.look.as_ref(),
-                    &dm.name,
-                    DM_HEAD_AVATAR,
-                    DM_HEAD_AVATAR * 0.5,
-                    if dm.group { None } else { dm.status.as_deref() },
-                    false,
-                    BG,
-                    scale,
-                ))
-                .child(
-                    col()
-                        .min_w(0.0)
-                        .max_w(STAGE_TITLE_MAX_W)
-                        .child(
-                            text(dm.name.clone())
-                                .key("dc-dm-title")
-                                .role("heading")
-                                .font(type_panel_title())
-                                .color(FG)
-                                .truncate(),
-                        )
-                        .children(dm_head_room(s).then(|| {
-                            text(subtitle)
-                                .key("dc-dm-activity")
-                                .font(type_detail())
-                                .color(fg_secondary())
-                                .truncate()
-                        })),
-                );
+            });
+            let title =
+                row()
+                    .gap(8.0)
+                    .center_y()
+                    .child(avatar_with_look(
+                        s,
+                        dm.avatar.as_deref(),
+                        dm.look.as_ref(),
+                        &dm.name,
+                        DM_HEAD_AVATAR,
+                        DM_HEAD_AVATAR * 0.5,
+                        if dm.group { None } else { dm.status.as_deref() },
+                        false,
+                        BG,
+                        scale,
+                    ))
+                    .child(
+                        col()
+                            .min_w(0.0)
+                            .max_w(STAGE_TITLE_MAX_W)
+                            .child(
+                                text(dm.name.clone())
+                                    .key("dc-dm-title")
+                                    .role("heading")
+                                    .font(type_panel_title())
+                                    .color(FG)
+                                    .truncate(),
+                            )
+                            .children(dm_head_room(s).then_some(subtitle).flatten().map(
+                                |subtitle| {
+                                    text(subtitle)
+                                        .key("dc-dm-activity")
+                                        .font(type_detail())
+                                        .color(fg_secondary())
+                                        .truncate()
+                                },
+                            )),
+                    );
             let middle = el();
             let dm_id_vid = dm.id.clone();
             let call = if in_call {
@@ -4487,7 +4482,7 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> (El, El) {
             let video = IconBtn::plain(
                 "dc-dm-video",
                 "Start video call",
-                exo_kit::icon_camera(16.0, FG),
+                exo_kit::icon_video(16.0, FG),
             )
             .size_px(discord_look::ICON_BTN)
             .disabled(in_call)
@@ -4941,6 +4936,9 @@ pub(crate) fn members_as_column(s: &AppState) -> bool {
 
 fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
     if !s.discord.show_members || !members_as_column(s) {
+        return None;
+    }
+    if s.discord.place == DiscordPlace::Messages && s.discord.chat.dm_profile_hidden {
         return None;
     }
     members_panel(s, sc, scale)
@@ -6318,7 +6316,7 @@ mod tests {
     }
 
     #[test]
-    fn dm_header_puts_the_activity_under_the_name_or_drops_it_when_narrow() {
+    fn the_dm_header_names_a_person_on_one_line_and_a_group_by_its_members() {
         for (w, h) in [(1920.0, 1080.0), (1280.0, 800.0), (1000.0, 760.0)] {
             let mut s = demo_discord_state(true);
             s.open_discord_dm("dm-ada");
@@ -6328,24 +6326,39 @@ mod tests {
             rt.frame(1.0 / 60.0);
             rt.settle_all();
             rt.frame(2.0 / 60.0);
-            let main = rt.state.discord.main_width;
-            let (name, _) = rt.presented("dc-dm-title").expect("dm name");
+            assert!(
+                rt.presented("dc-dm-title").is_some(),
+                "{w}x{h}: the conversation is named"
+            );
+            assert!(
+                rt.presented("dc-dm-activity").is_none(),
+                "{w}x{h}: a person's status lives in the sidebar, not under the name"
+            );
+
+            let mut group = demo_discord_state(true);
+            group.open_discord_dm("dm-squad");
+            let mut rt = Runtime::new(group, shell::view, (w, h), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            let (name, _) = rt.presented("dc-dm-title").expect("group dm name");
             match rt.presented("dc-dm-activity") {
-                Some((act, _)) => {
-                    assert!(
-                        main >= super::NARROW_HEAD_W,
-                        "{w}x{h}: shown at main width {main}"
-                    );
-                    assert!(
-                        act[1] >= name[1] + name[3] - 0.5,
-                        "activity sits under the name"
-                    );
-                    assert!(act[2] >= 84.0, "{w}x{h}: the activity has room: {act:?}");
-                }
-                None => assert!(
-                    main < super::NARROW_HEAD_W,
-                    "{w}x{h}: the activity is dropped only when narrow (main {main})"
+                Some((activity, _)) => assert!(
+                    activity[1] >= name[1] + name[3] - 0.5,
+                    "{w}x{h}: the member count sits under the name"
                 ),
+                None => assert!(
+                    rt.state.discord.main_width < super::NARROW_HEAD_W,
+                    "{w}x{h}: a group DM counts its members whenever the header has room"
+                ),
+            }
+            if w >= 1920.0 {
+                assert!(
+                    rt.presented("dc-dm-activity").is_some(),
+                    "{w}x{h}: a group DM counts its members"
+                );
             }
         }
     }
@@ -7811,13 +7824,7 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         let keys: Vec<String> = rt.elements().iter().filter_map(|e| e.key.clone()).collect();
-        for gone in [
-            "dc-band-inbox",
-            "dc-hdr-threads",
-            "dc-hdr-hide-profile",
-            "dc-composer-gift",
-            "dc-composer-apps",
-        ] {
+        for gone in ["dc-band-inbox", "dc-hdr-threads", "dc-composer-gift"] {
             assert!(
                 !keys.iter().any(|k| k == gone),
                 "{gone} has no feature behind it and must not be drawn"
