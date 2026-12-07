@@ -151,7 +151,7 @@ public sealed class FailFastHardeningTests
     public void EveryUnmanagedCallersOnlyMethodHasTopLevelTryCatch()
     {
         var unguarded = new List<string>();
-        foreach (var rootName in new[] { "ExoLauncher", "ExoLauncher.Host" })
+        foreach (var rootName in new[] { "ExoLauncher" })
         {
             var root = Repo.PathOf(rootName);
             foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
@@ -183,10 +183,8 @@ public sealed class FailFastHardeningTests
     {
         var buildRelease = File.ReadAllText(Repo.PathOf("tools", "Build-Release.ps1"));
         Assert.Contains("cargo build --profile release-cdylib --locked -p exo-voice-ml", buildRelease, StringComparison.Ordinal);
-        Assert.Contains("cargo build --profile release-cdylib --locked -p exo-audio-apo --lib", buildRelease, StringComparison.Ordinal);
 
         var csproj = File.ReadAllText(Repo.PathOf("ExoLauncher", "ExoLauncher.csproj"));
         Assert.Contains(@"native-ui\target\release-cdylib\exo_voice_ml.dll", csproj, StringComparison.Ordinal);
-        Assert.Contains(@"native-ui\target\release-cdylib\exo_apo.dll", csproj, StringComparison.Ordinal);
     }
 }

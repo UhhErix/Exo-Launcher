@@ -1,5 +1,7 @@
 # Exo Shaders black-box acceptance gate
 
+> **The subject is gone.** Exo Shaders and the gate adapter it was measured through (`exo-shaders-gate-adapter.exe`) were removed from this repository, so the paths in the examples below no longer exist and the harness has nothing to compare here. The harness and its own tests (`gate.test.mjs`, mock services) still run.
+
 Compares Exo's clean-room MIT native in-launcher shader engine (invoked via its thin NDJSON test/gate adapter binary) against the built SCSKiller fork service (`ExoShaders.Service.exe`, used strictly as the black-box reference) over identical fixture game directories through `shaders/engine/CONTRACT.md`.
 
 The harness never imports or reads either engine's source code. It only spawns the executables passed on the command line, speaks NDJSON over stdio, inspects process metrics, and verifies file-tree integrity on isolated synthetic fixture folders. The native engine is switched on in Exo Launcher only after the owner reviews the complete 13-capability progress summary table and manual real-game checks.

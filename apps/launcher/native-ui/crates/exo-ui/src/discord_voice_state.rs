@@ -100,7 +100,7 @@ impl DiscordVoiceUiState {
     pub fn empty() -> Self {
         Self {
             panel: VoicePanel::None,
-            show_voice_chat: true,
+            show_voice_chat: false,
             watching_stream: None,
             fullscreen_stream: false,
             active_video_feeds: HashSet::new(),
@@ -301,15 +301,6 @@ impl AppState {
     pub fn watch_discord_stream(&mut self, user_id: &str) {
         let uid = user_id.to_string();
         self.discord.voice_ui.watching_stream = Some(uid.clone());
-        let key = ("stream".to_string(), uid.clone());
-        let handle = self
-            .discord
-            .voice_ui
-            .decoders
-            .entry(key.clone())
-            .or_insert_with(|| VideoStreamHandle::spawn("h264"))
-            .clone();
-        self.video_router.register(key, handle);
         if self.status != HostStatus::Connected {
             return;
         }
@@ -333,6 +324,28 @@ impl AppState {
                 },
             );
         }
+    }
+
+    /// The own stream's tile is on screen: the host sends this client's capture's own frames for it.
+    pub fn want_own_stream_frames(&mut self, on: bool) {
+        if self.status != HostStatus::Connected {
+            return;
+        }
+        #[cfg(windows)]
+        self.call_host_async(
+            METHOD_DISCORD_GOLIVE,
+            json!({ "action": "self", "on": on }),
+            |_s, _res: Result<ActionResult, String>| {},
+        );
+    }
+
+    fn stop_own_stream_frames(&mut self) {
+        if let Some(me_id) = self.discord.home.me.as_ref().map(|m| m.id.clone()) {
+            let key = ("self".to_string(), me_id);
+            self.discord.voice_ui.decoders.remove(&key);
+            self.video_router.remove(&key);
+        }
+        self.want_own_stream_frames(false);
     }
 
     pub fn stop_watching_discord_stream(&mut self) {
@@ -479,6 +492,7 @@ impl AppState {
     }
 
     pub fn stop_discord_golive(&mut self) {
+        self.stop_own_stream_frames();
         self.discord.voice_ui.golive_state = "off".into();
         self.discord.voice_ui.golive_title = None;
         self.discord.voice_ui.golive_stats = None;
@@ -715,14 +729,6 @@ impl AppState {
         let key = (ev.source.clone(), ev.user_id.clone());
         if ev.active {
             self.discord.voice_ui.active_video_feeds.insert(key.clone());
-            let handle = self
-                .discord
-                .voice_ui
-                .decoders
-                .entry(key.clone())
-                .or_insert_with(|| VideoStreamHandle::spawn("h264"))
-                .clone();
-            self.video_router.register(key, handle);
         } else {
             self.discord.voice_ui.active_video_feeds.remove(&key);
             self.discord.voice_ui.decoders.remove(&key);
@@ -738,13 +744,27 @@ impl AppState {
 
     pub fn handle_discord_video_frame(&mut self, frame: DiscordVideoFrame) {
         let key = (frame.source.clone(), frame.user_id.clone());
-        let handle = self
-            .discord
-            .voice_ui
-            .decoders
-            .entry(key.clone())
-            .or_insert_with(|| VideoStreamHandle::spawn(&frame.codec))
-            .clone();
+        let handle = match self.discord.voice_ui.decoders.get(&key) {
+            Some(existing)
+                if !frame.codec.is_empty() && existing.snapshot_stats().codec != frame.codec =>
+            {
+                let next = VideoStreamHandle::spawn(&frame.codec);
+                self.discord
+                    .voice_ui
+                    .decoders
+                    .insert(key.clone(), next.clone());
+                next
+            }
+            Some(existing) => existing.clone(),
+            None => {
+                let next = VideoStreamHandle::spawn(&frame.codec);
+                self.discord
+                    .voice_ui
+                    .decoders
+                    .insert(key.clone(), next.clone());
+                next
+            }
+        };
         self.video_router.register(key, handle.clone());
         handle.push(VideoPacket {
             data: frame.data,
@@ -757,6 +777,11 @@ impl AppState {
 
     pub fn handle_discord_golive_state(&mut self, ev: DiscordGoLiveStateEvent) {
         self.discord.voice_ui.golive_state = ev.state;
+        match self.discord.voice_ui.golive_state.as_str() {
+            "live" => self.want_own_stream_frames(self.discord.voice_ui.golive_preview_shown),
+            "off" | "disconnected" => self.want_own_stream_frames(false),
+            _ => {}
+        }
         self.discord.voice_ui.golive_title = ev.title;
         if let Some(msg) = ev.message {
             self.notice = Some(msg);
@@ -1016,6 +1041,11 @@ mod tests {
     use super::*;
     use crate::state::Room;
     use exo_rpc::{DiscordChannel, DiscordChannels, DiscordVoiceMember};
+
+    #[test]
+    fn joining_a_voice_channel_opens_the_call_not_its_text_chat() {
+        assert!(!DiscordVoiceUiState::empty().show_voice_chat);
+    }
 
     #[test]
     fn has_visible_speaking_surface_gates_off_room_rebuilds() {

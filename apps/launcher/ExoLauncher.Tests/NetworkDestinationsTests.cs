@@ -32,7 +32,6 @@ public sealed partial class NetworkDestinationsTests
         ["wargaming.com"] = "browser",
         ["itch.io"] = "browser",
         ["playruneterra.com"] = "browser",
-        ["tracker.gg"] = "browser (profile link; also the Origin header of api.tracker.gg requests)",
         // A keyboard's own app, or its download page, opened in the user's browser (Peripherals.Apps).
         ["wootility.io"] = "browser",
         ["launcher.keychron.com"] = "browser",
@@ -67,6 +66,8 @@ public sealed partial class NetworkDestinationsTests
         ["knowledgebase.frame.work"] = "browser",
         // The cover cache's Worker (cloud/covers) asks this store search itself; the PC never does.
         ["catalog.gog.com"] = "asked by the cover cache's Worker",
+        // The removed Store room's client (StoreService) still holds this address, and nothing starts it: no room or RPC reaches it.
+        ["www.cheapshark.com"] = "the Store room's leftover client, which nothing starts",
         // GIF hosts Discord's messages and picker point to: Exo's page loads them (Discord's row says so); native code requests none.
         ["klipy.com"] = "page loads GIFs",
         ["tenor.com"] = "page loads GIFs",
@@ -85,9 +86,8 @@ public sealed partial class NetworkDestinationsTests
         ["xboxlive.com"] = "relying party name",
         ["accounts.google.com"] = "WebView sign-in",
         ["accounts.spotify.com"] = "WebView sign-in",
-        // Steam's website in the hidden gifts page and its sign-in window (StoreGifts).
+        // Steam's own sign-in window (StoreAuthWindow).
         ["login.steampowered.com"] = "WebView page",
-        ["help.steampowered.com"] = "WebView page",
         // Web music players hosted in WebView2, and scripts that run inside Spotify's own page.
         ["music.youtube.com"] = "WebView page",
         ["music.apple.com"] = "WebView page",
@@ -96,7 +96,6 @@ public sealed partial class NetworkDestinationsTests
         ["app.exo-launcher.local"] = "virtual host",
         ["covers.exo-launcher.local"] = "virtual host",
         ["thumbs.exo-launcher.local"] = "virtual host",
-        ["devices.exo-launcher.local"] = "virtual host",
     };
 
     private static IReadOnlyList<string> PrivacyRows()
@@ -139,8 +138,6 @@ public sealed partial class NetworkDestinationsTests
     {
         NetworkDestinations.CoverArt,         // "the image servers a store's own data points to": a class of hosts
         NetworkDestinations.MusicArtwork,     // the services' image servers
-        NetworkDestinations.StoreRoom,        // Steam store, Steam Web API and CheapShark by name
-        NetworkDestinations.StoreTags,        // IStoreService/GetTagList on the Steam Web API
         NetworkDestinations.SteamAccount,     // the Steam Web API: its host is in the row's own title
         NetworkDestinations.SpotifyShareLinks,
         NetworkDestinations.ExoRelay,         // "Cloudflare Workers": the Worker's address is not the player's to read
@@ -199,18 +196,12 @@ public sealed partial class NetworkDestinationsTests
     }
 
     /// <summary>
-    /// GitHub is contacted only for the vendors' upscaler files and the frame generation mods (UpstreamSource), each with
-    /// Exo's cache behind it, and for Exo EQ's AutoEq list and corrections (kept on the PC once fetched), and no code line
-    /// writes a GitHub URL out (UpstreamSource's host names build them). Ways it could fail: a GitHub host listed for
-    /// another row (store tools), or a request string
-    /// naming api.github.com, github.com, a raw or release file host, or GitHub Pages. Comment lines are skipped: they name
-    /// upstream pages as credits.
+    /// No code requests GitHub: its pages are licence credits and upstream paths in comments.
     /// </summary>
     [Fact]
-    public void GitHubIsAskedOnlyForUpscalersFrameGenerationAndAutoEq()
+    public void NoSourceRequestsGitHub()
     {
-        Assert.All(NetworkDestinations.Hosts.Where(host => host.Host.Contains("github", StringComparison.OrdinalIgnoreCase)),
-            host => Assert.Contains(host.PrivacyRow, new[] { NetworkDestinations.Upscalers, NetworkDestinations.FrameGenMod, NetworkDestinations.AutoEq }));
+        Assert.DoesNotContain(NetworkDestinations.Hosts, host => host.Host.Contains("github", StringComparison.OrdinalIgnoreCase));
         var github = new Regex(@"https?://[A-Za-z0-9.-]*(github\.com|githubusercontent\.com|github\.io)", RegexOptions.IgnoreCase);
         var offenders = Repo.HostSources()
             .SelectMany(path => File.ReadLines(path).Select((line, index) => (path, line, index)))
@@ -227,7 +218,7 @@ public sealed partial class NetworkDestinationsTests
     public void RowsWithoutNativeHostsReallyHaveNone() =>
         Assert.DoesNotContain(NetworkDestinations.Hosts, host => NetworkDestinations.RowsWithoutNativeHosts.Contains(host.PrivacyRow));
 
-    /// <summary>Exo Shaders' build is local-only: nothing Exo lists may be SCSKiller's servers or Patreon.</summary>
+    /// <summary>Nothing Exo lists may be SCSKiller's servers or Patreon.</summary>
     [Fact]
     public void NothingListedIsSCSKillerOrPatreon() =>
         Assert.DoesNotContain(NetworkDestinations.Hosts, host => host.Host.Contains("scskiller", StringComparison.OrdinalIgnoreCase) ||

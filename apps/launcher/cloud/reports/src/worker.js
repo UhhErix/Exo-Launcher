@@ -6,8 +6,6 @@ import { addCrashIndex, deleteCrashReports, pruneCrashIndex, removeCrashIndex } 
 import { ContactError, contactLimits, parseContact } from './contact.js'
 import { ALERT_AT, alertOf, claimAlert, countReport, dailyMessage, digestOf, discordBody, heldBack, isDiscordWebhook, pausedAlert, pruneAlertDays, pruneCrashDays, userAlertOf } from './triage.js'
 import { isTestRun, isVersionSkew } from './fingerprint.js'
-import { fileCrash, fileUserReport, flush, pruneIssueDays, queueUserReport } from './issues.js'
-import { gitHubOf } from './github.js'
 import { parseUserReport, userLimits } from './user-report.js'
 import { counted } from './signal.js'
 import { selfTest } from './selftest.js'
@@ -51,20 +49,16 @@ const worker = counted('reports', ROUTES, {
     if (!env.TELEMETRY) return
     const now = Date.now()
     const db = env.TELEMETRY
-    const gh = gitHubOf(env)
     const failed = []
     const steps = [
       ['retention', () => runRetention(db, now)],
       ['crash index pruning', () => pruneCrashIndex(db, now)],
       ['crash count pruning', () => pruneCrashDays(db, now)],
       ['alert tally pruning', () => pruneAlertDays(db, now)],
-      ['issue tally pruning', () => pruneIssueDays(db, now)],
-      ...(gh ? [['GitHub', () => flush(env, now)]] : []),
     ]
     for (const [name, step] of steps) {
       try { await step() } catch { failed.push(name) }
     }
-    if (gh) return
     let digest = null
     try { digest = await digestOf(db, now) } catch { failed.push('digest') }
     const yesterday = utcDay(now - 24 * HOUR_MS)
@@ -77,18 +71,16 @@ export default worker
 
 async function triage(env, report, key, day) {
   if (!env.TELEMETRY) return
-  const withGitHub = gitHubOf(env) !== null
   const testRun = isTestRun(report)
   const suppress = testRun || isVersionSkew(report)
   try {
     const total = await countReport(env.TELEMETRY, report, key, day)
-    if (!suppress && !withGitHub && ALERT_AT.includes(total)) {
+    if (!suppress && ALERT_AT.includes(total)) {
       const does = await claimAlert(env.TELEMETRY, day)
       if (does === 'send') await tellTeam(env, alertOf(report, total))
       else if (does === 'pause') await tellTeam(env, pausedAlert(day))
     }
   } catch {}
-  if (!testRun) await fileCrash(env, report, key, day)
 }
 
 async function tellTeam(env, { subject, text }) {
@@ -181,14 +173,8 @@ async function receiveUserReport(request, env) {
     throw error
   }
 
-  const gh = gitHubOf(env)
-  let issue = null
-  if (gh && env.TELEMETRY) {
-    try { issue = await fileUserReport(env, gh, stored, day) } catch { issue = null }
-  }
-  if (!gh) await tellTeam(env, userAlertOf(stored, key)).catch(() => {})
-  if (issue === null && env.TELEMETRY) await queueUserReport(env.TELEMETRY, ref, key, day).catch(() => {})
-  return Response.json(issue === null ? { ref } : { issue }, { status: 202 })
+  await tellTeam(env, userAlertOf(stored, key)).catch(() => {})
+  return Response.json({ ref }, { status: 202 })
 }
 
 async function telemetry(request, env, path) {

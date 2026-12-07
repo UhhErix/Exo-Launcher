@@ -16,6 +16,6 @@ internal static class SteamSignInRuntime
 
     internal static SteamSignInService Service => Shared.Value;
 
-    /// <summary>Steam's web API, for a call made with the Steam website sign-in's token (<see cref="SteamWebsiteToken"/>).</summary>
+    /// <summary>Steam's web API.</summary>
     internal static SteamWebApi Api => SharedApi.Value;
 }

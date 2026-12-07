@@ -662,8 +662,6 @@ pub struct GameExtras {
     #[serde(default)]
     pub achievements_total: Option<u32>,
     #[serde(default)]
-    pub drive_heat: Option<crate::game_types::DriveHeat>,
-    #[serde(default)]
     pub message: Option<String>,
 }
 
@@ -1418,32 +1416,6 @@ pub struct StoreOtherOffers {
     pub lowest: Option<StoreLowest>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct LibraryFolder {
-    pub id: String,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub color: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub art: Option<String>,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub games: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderArtReply {
-    #[serde(default)]
-    pub ok: bool,
-    #[serde(default)]
-    pub message: Option<String>,
-    #[serde(default)]
-    pub art: Option<String>,
-}
-
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryRefreshAllReply {
@@ -1453,34 +1425,6 @@ pub struct LibraryRefreshAllReply {
     pub achievements: u64,
     #[serde(default)]
     pub covers: u64,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct StoreGift {
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub store: String,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub id: String,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub title: String,
-    #[serde(default)]
-    pub image: Option<String>,
-    #[serde(default)]
-    pub sender: Option<String>,
-    #[serde(default)]
-    pub message: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct StoreGifts {
-    #[serde(default)]
-    pub ok: bool,
-    #[serde(default)]
-    pub steam_signed_in: bool,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub gifts: Vec<StoreGift>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
@@ -1548,6 +1492,14 @@ pub struct LauncherSettings {
     #[serde(default)]
     pub app_version: Option<String>,
     #[serde(default)]
+    pub send_usage_data: bool,
+    #[serde(default)]
+    pub send_crash_reports: bool,
+    #[serde(default)]
+    pub send_diagnostic_logs: bool,
+    #[serde(default)]
+    pub privacy_choice_made: bool,
+    #[serde(default)]
     pub reduce_motion: bool,
     #[serde(default)]
     pub start_with_windows: bool,
@@ -1566,24 +1518,6 @@ pub struct LauncherSettings {
     #[serde(default)]
     pub achievement_volume: Option<i32>,
     #[serde(default)]
-    pub fps_counter: bool,
-    #[serde(default)]
-    pub fps_counter_position: Option<String>,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub fps_counter_items: Vec<String>,
-    #[serde(default)]
-    pub hdr_for_games: bool,
-    #[serde(default)]
-    pub frame_gen_everywhere: bool,
-    #[serde(default)]
-    pub frame_gen_everywhere_card: bool,
-    #[serde(default)]
-    pub auto_update_upscalers: bool,
-    #[serde(default)]
-    pub auto_update_chipset: bool,
-    #[serde(default)]
-    pub upscaler_anti_cheat_everywhere: bool,
-    #[serde(default)]
     pub default_install_root: Option<String>,
     #[serde(default)]
     pub download_hours_start: Option<i32>,
@@ -1592,17 +1526,11 @@ pub struct LauncherSettings {
     #[serde(default)]
     pub text_size: Option<String>,
     #[serde(default)]
-    pub riot_id: Option<String>,
-    #[serde(default)]
-    pub riot_baseline: Option<crate::settings_types::RiotBaseline>,
-    #[serde(default)]
     pub onboarding_complete: Option<bool>,
     #[serde(default)]
     pub ui_prefs: HashMap<String, Value>,
     #[serde(default, deserialize_with = "null_as_default")]
     pub hidden_games: Vec<String>,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub library_folders: Vec<LibraryFolder>,
     #[serde(default)]
     pub sort_mode: Option<String>,
     #[serde(default, deserialize_with = "null_as_default")]
@@ -1615,17 +1543,6 @@ use std::collections::HashMap;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ExoAccountState {
-    #[serde(default)]
-    pub signed_in: bool,
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub account_asked: bool,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ArtBase {
     #[serde(default)]
     pub covers: String,
@@ -1633,10 +1550,6 @@ pub struct ArtBase {
     pub covers_dir: Option<String>,
     #[serde(default)]
     pub devices_dir: Option<String>,
-    #[serde(default)]
-    pub captures_dir: Option<String>,
-    #[serde(default)]
-    pub capture_thumbs_dir: Option<String>,
 }
 
 impl ArtBase {
@@ -1655,17 +1568,6 @@ impl ArtBase {
             return None;
         }
         Some(Path::new(root).join(&decoded))
-    }
-
-    pub fn folder_art_paths(&self, value: &str) -> Vec<PathBuf> {
-        let mut out: Vec<PathBuf> = self.local_cover_path(value).into_iter().collect();
-        let leaf = value.trim().split('?').next().unwrap_or("");
-        if let Some(root) = self.covers_dir.as_deref()
-            && is_safe_leaf(leaf)
-        {
-            out.push(Path::new(root).join(leaf));
-        }
-        out
     }
 
     pub fn sanitized_portrait_paths(&self, game: &Game) -> Vec<PathBuf> {
@@ -1710,66 +1612,6 @@ impl ArtBase {
             return None;
         }
         Some(Path::new(root).join(decoded))
-    }
-
-    pub fn capture_thumb_paths(&self, thumb_url: &str) -> Vec<PathBuf> {
-        let Some(rest) = thumb_url.strip_prefix("https://capture-thumbs.exo-launcher.local/")
-        else {
-            return self.capture_file_paths(thumb_url);
-        };
-        let Some(root) = self.capture_thumbs_dir.as_deref() else {
-            return Vec::new();
-        };
-        rest.split('?')
-            .next()
-            .unwrap_or(rest)
-            .rsplit('/')
-            .next()
-            .and_then(percent_decode_simple)
-            .filter(|decoded| is_safe_leaf(decoded))
-            .map(|decoded| Path::new(root).join(decoded))
-            .into_iter()
-            .collect()
-    }
-
-    pub fn resolve_capture_thumb(&self, thumb_url: &str) -> Option<PathBuf> {
-        first_file(self.capture_thumb_paths(thumb_url))
-    }
-
-    pub fn capture_file_paths(&self, media_url: &str) -> Vec<PathBuf> {
-        let Some(root) = self.captures_dir.as_deref() else {
-            return Vec::new();
-        };
-        let Some(rest) = media_url.strip_prefix("https://captures.exo-launcher.local/") else {
-            return Vec::new();
-        };
-        let without_query = rest.split('?').next().unwrap_or(rest);
-        let mut segments: Vec<String> = Vec::new();
-        for seg in without_query.split('/') {
-            if seg.is_empty() {
-                continue;
-            }
-            let Some(decoded) = percent_decode_simple(seg).filter(|d| is_safe_leaf(d)) else {
-                return Vec::new();
-            };
-            segments.push(decoded);
-        }
-        if segments.is_empty() {
-            return Vec::new();
-        }
-        let join = |segs: &[String]| {
-            segs.iter()
-                .fold(PathBuf::from(root), |acc, seg| acc.join(seg))
-        };
-        let mut out = vec![join(&segments)];
-        if segments.len() >= 2 {
-            out.push(join(&segments[1..]));
-        }
-        out
-    }
-
-    pub fn resolve_capture_file(&self, media_url: &str) -> Option<PathBuf> {
-        first_file(self.capture_file_paths(media_url))
     }
 }
 
@@ -1827,7 +1669,7 @@ pub struct ActionResult {
 pub enum HostEvent {
     LibraryUpdated(LibraryPayload),
     InstallProgress(InstallProgress),
-    UpdateProgress(crate::pc_types::UpdateProgress),
+    UpdateProgress(crate::app_types::UpdateProgress),
     MusicPlayback(Option<crate::media_types::MusicPlayback>),
     DiscordState(crate::discord_types::DiscordStateEvent),
     DiscordSignIn(crate::discord_types::DiscordSignInStep),
@@ -1861,47 +1703,27 @@ pub enum HostEvent {
     DiscordTts(crate::discord_types::DiscordTtsEvent),
     DiscordUserSettings(Value),
     DiscordVideoKeyframe { source: String },
-    DevicesChanged,
     ControllerState(crate::device_types::ControllerStateEvent),
     HidChanged,
     HidInput(crate::device_types::HidInputEvent),
-    AppsChanged,
     MusicVolume(crate::events::MusicVolumeEvent),
     MusicStatus(crate::media_types::MusicStatusEvent),
     CaptureState(crate::media_types::CaptureLiveState),
     CaptureSaved(Box<crate::events::CaptureSavedEvent>),
-    CaptureReel(Box<crate::events::CaptureReelEvent>),
-    CaptureShrunk(Box<crate::events::CaptureShrunkEvent>),
     InstallQueue(crate::events::InstallQueueEvent),
     GameRunState(crate::events::GameRunStateEvent),
     LaunchStatus(crate::events::LaunchStatusEvent),
     AppUpdateState(crate::events::AppUpdateStateEvent),
-    ExoAccountChanged,
-    AutopilotReport(crate::events::AutopilotReportEvent),
-    AutopilotLive(Option<crate::pc_types::AutopilotLive>),
-    ShadersChanged,
-    ShadersEvent(crate::settings_types::ShadersEventPayload),
     AccountsProgress(crate::settings_types::AccountsProgressEvent),
     BackupStopped(crate::settings_types::BackupStoppedEvent),
     ComponentsFailed(crate::settings_types::ComponentsFailedEvent),
-    GiftsChanged(StoreGifts),
     StoreChanged(crate::events::StoreChangedEvent),
+    AchievementUnlocked(crate::events::AchievementUnlockedEvent),
     GameAchievements(crate::game_types::GameAchievementsEvent),
     GameOptimizedAgain(crate::game_types::GameOptimizeEvent),
     GameOptimizeHeld(crate::game_types::GameOptimizeEvent),
     CompressProgress(crate::game_types::CompressProgressEvent),
     StoreSale(crate::events::StoreSaleEvent),
-    GpuDriver(crate::pc_types::DriverProgress),
-    GpuDriverInstall(crate::events::GpuDriverInstallEvent),
-    GpuTuningChanged(crate::pc_types::GpuTuningChangedEvent),
-    GpuTuningTestProgress(Box<crate::pc_types::GpuStabilityProgress>),
-    HdrCalibrationProgress(crate::pc_types::HdrCalibrationProgress),
-    HdrWarning(crate::pc_types::HdrWarningEvent),
-    DriversStep(crate::pc_types::DriverStep),
-    BiosProgress { share: f64 },
-    RuntimesProgress(crate::pc_types::RuntimesProgress),
-    RuntimesDone(crate::pc_types::RuntimesInstallReply),
-    ShadersRebuild(crate::pc_types::ShaderRebuild),
     Raw { event: String, data: Value },
     Disconnected(String),
 }
@@ -2035,8 +1857,6 @@ mod cover_policy_tests {
         let base = ArtBase {
             covers_dir: Some(root.to_string_lossy().into_owned()),
             devices_dir: Some(root.to_string_lossy().into_owned()),
-            captures_dir: Some(root.to_string_lossy().into_owned()),
-            capture_thumbs_dir: Some(root.join("thumbs").to_string_lossy().into_owned()),
             ..Default::default()
         };
         let sanitized = sanitize_cache_id(&game.id);
@@ -2063,59 +1883,8 @@ mod cover_policy_tests {
             Some(root.join("252950_2x.jpg"))
         );
         assert_eq!(
-            base.folder_art_paths("folder.png"),
-            vec![root.join("folder.png")]
-        );
-        assert_eq!(
             base.device_image_path("https://devices.exo-launcher.local/mouse%20pro.png"),
             Some(root.join("mouse pro.png"))
         );
-        assert_eq!(
-            base.capture_file_paths("https://captures.exo-launcher.local/tok/Desktop/a.png"),
-            vec![
-                root.join("tok").join("Desktop").join("a.png"),
-                root.join("Desktop").join("a.png"),
-            ]
-        );
-        assert_eq!(
-            base.capture_thumb_paths("https://capture-thumbs.exo-launcher.local/tok/a.jpg"),
-            vec![root.join("thumbs").join("a.jpg")]
-        );
-        assert_eq!(
-            base.capture_thumb_paths("https://captures.exo-launcher.local/tok/Desktop/a.png"),
-            base.capture_file_paths("https://captures.exo-launcher.local/tok/Desktop/a.png")
-        );
-        assert!(base.resolve_local_portrait(&game).is_none());
-        assert!(
-            base.resolve_capture_file("https://captures.exo-launcher.local/tok/Desktop/a.png")
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn resolve_capture_file_strips_local_file_host_token_segment() {
-        let dir = std::env::temp_dir().join(format!("exo_rpc_capture_test_{}", std::process::id()));
-        let sub = dir.join("Desktop");
-        std::fs::create_dir_all(&sub).unwrap();
-        let file = sub.join("2026-11-24 12.15.09.png");
-        std::fs::write(&file, b"png").unwrap();
-
-        let base = ArtBase {
-            captures_dir: Some(dir.to_string_lossy().into_owned()),
-            ..Default::default()
-        };
-        assert_eq!(
-            base.resolve_capture_file(
-                "https://captures.exo-launcher.local/abc123token/Desktop/2026-11-24%2012.15.09.png?v=1"
-            ),
-            Some(file.clone())
-        );
-        assert_eq!(
-            base.resolve_capture_file(
-                "https://captures.exo-launcher.local/Desktop/2026-11-24%2012.15.09.png"
-            ),
-            Some(file)
-        );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -6,7 +6,6 @@ The Library is every game you own, from every store, as one grid of covers. Stea
 
 - **Play or install.** Click a game to open its page, or right-click it for Play, Install and Open folder.
 - **Downloads and updates** show on the game's card. **Settings > Downloads** sets the hours they run and pauses them while you play.
-- **Folders.** **More > New folder**: name it, pick a color and tick its games. A game can be in as many folders as you like, and a folder is how you keep favorites.
 - **Properties.** The sliders button on an installed game's page (or right-click its card) has launch options, language, betas, checking files, moving to another drive, DLC and **Artwork** for your own cover. Anything that downloads or deletes asks first.
 
 ## If something's wrong

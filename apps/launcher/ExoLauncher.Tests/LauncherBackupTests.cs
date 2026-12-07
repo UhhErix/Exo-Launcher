@@ -19,7 +19,7 @@ public sealed class LauncherBackupTests : IDisposable
     private const string Hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string Version = "3.25.0";
     private const string SettingsJson = """
-        {"defaultInstallRoot":"D:\\Games","libraryFolders":[{"id":"f1","name":"Favourites","games":["steam:1"]}],
+        {"defaultInstallRoot":"D:\\Games",
          "customCoverImages":{"steam:1":"custom-cover-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"},
          "onboardingComplete":true,"textSize":"large","discordGamesShared":["a"]}
         """;
@@ -69,7 +69,6 @@ public sealed class LauncherBackupTests : IDisposable
         Put("reported-hours.json", """{"xboxAt":null,"xbox":[]}""");
         Put("window-placement.json", """{"x":10,"y":20}""");
         Put("notes/notes.json", """{"notes":[]}""");
-        Put("riot-ledger/0123456789abcdef0123.jsonl", """{"at":"2026-11-01T00:00:00Z","minutes":5}""" + "\n");
         Directory.CreateDirectory(Path.Combine(Data, "covers"));
         File.WriteAllBytes(Path.Combine(Data, "covers", $"custom-cover-{Hash}.png"), Png());
         // Sign-in, token and credential files: none of them is in a backup.
@@ -92,7 +91,7 @@ public sealed class LauncherBackupTests : IDisposable
             new[]
             {
                 $"covers/custom-cover-{Hash}.png", "notes/notes.json", "playtime.json", "reported-hours.json",
-                "riot-ledger/0123456789abcdef0123.jsonl", "settings.json", "window-placement.json",
+                "settings.json", "window-placement.json",
             },
             entries.Select(entry => entry.Name).Order(StringComparer.Ordinal).ToArray());
         Assert.DoesNotContain("secret", LauncherBackup.Serialize(entries, Now, Version));
@@ -129,14 +128,12 @@ public sealed class LauncherBackupTests : IDisposable
     }
 
     [Fact]
-    public void A_restore_merges_playtime_and_the_riot_ledger_with_what_is_here()
+    public void A_restore_merges_playtime_with_what_is_here()
     {
-        // Played after the backup: the live file has minutes and a ledger line the backup does not.
+        // Played after the backup: the live file has minutes the backup does not.
         Put("playtime.json", """{"exoMinutes":{"a":100,"b":5}}""");
-        Put("riot-ledger/0123456789abcdef0123.jsonl", "{\"schema\":1,\"kind\":\"play\",\"key\":\"k1\",\"game\":\"riot:valorant\",\"minutes\":5,\"startUtc\":\"2026-11-08T10:00:00Z\",\"mode\":\"unknown\"}\n{\"schema\":1,\"kind\":\"play\",\"key\":\"k2\",\"game\":\"riot:valorant\",\"minutes\":3,\"startUtc\":\"2026-11-08T10:00:00Z\",\"mode\":\"unknown\"}\n");
         var files = LauncherBackup.Validate(Doc(
-            Text("playtime.json", """{"exoMinutes":{"a":60,"c":7}}"""),
-            Text("riot-ledger/0123456789abcdef0123.jsonl", "{\"schema\":1,\"kind\":\"play\",\"key\":\"k2\",\"game\":\"riot:valorant\",\"minutes\":3,\"startUtc\":\"2026-11-08T10:00:00Z\",\"mode\":\"unknown\"}\n{\"schema\":1,\"kind\":\"play\",\"key\":\"k3\",\"game\":\"riot:valorant\",\"minutes\":9,\"startUtc\":\"2026-11-08T10:00:00Z\",\"mode\":\"unknown\"}\n")));
+            Text("playtime.json", """{"exoMinutes":{"a":60,"c":7}}""")));
         Assert.True(files.Ok, files.Message);
 
         var outcome = LauncherBackup.Restore(Data, files.Files, Before, Now, Version);
@@ -146,10 +143,6 @@ public sealed class LauncherBackupTests : IDisposable
         Assert.Equal(100, minutes["a"]!.GetValue<int>());
         Assert.Equal(5, minutes["b"]!.GetValue<int>());
         Assert.Equal(7, minutes["c"]!.GetValue<int>());
-        var keys = File.ReadAllLines(Path.Combine(Data, "riot-ledger", "0123456789abcdef0123.jsonl"))
-            .Where(line => line.Length > 0)
-            .Select(line => JsonNode.Parse(line)!["key"]!.GetValue<string>());
-        Assert.Equal(new[] { "k1", "k2", "k3" }, keys);
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.0
+#Requires -Version 7.0
 [CmdletBinding()]
 param(
     [ValidateSet('dev', 'ci', 'ship', 'release')]
@@ -203,18 +203,6 @@ function Get-WebLayerHash {
         $p = Join-Path $RootDir $rel
         if ([IO.File]::Exists($p)) { $files.Add($p) }
     }
-    foreach ($sub in @('mouse\src', 'mouse\scripts', 'mouse\vendor\openmouse-protocol\src')) {
-        foreach ($f in (Get-FilesRecursive -BaseDir (Join-Path $RootDir $sub) -ExcludeDirNames @('node_modules', 'dist', '.vite'))) {
-            $files.Add($f)
-        }
-    }
-    foreach ($rel in @(
-        'mouse\package.json', 'mouse\package-lock.json', 'mouse\tsconfig.json', 'mouse\vite.config.ts', 'mouse\index.html',
-        'mouse\vendor\openmouse-protocol\package.json', 'mouse\vendor\openmouse-protocol\tsconfig.json'
-    )) {
-        $p = Join-Path $RootDir $rel
-        if ([IO.File]::Exists($p)) { $files.Add($p) }
-    }
     return Get-ContentFingerprint -BaseRoot $RootDir -FilePaths $files.ToArray() -ExtraTokens @('layer:web:v2')
 }
 
@@ -278,7 +266,7 @@ function Get-NativeCdylibHash {
         $p = Join-Path $RootDir $rel
         if ([IO.File]::Exists($p)) { $files.Add($p) }
     }
-    foreach ($sub in @('native-ui\crates\exo-voice-ml', 'native-ui\crates\exo-audio-apo', 'native-ui\crates\exo-rpc')) {
+    foreach ($sub in @('native-ui\crates\exo-voice-ml', 'native-ui\crates\exo-rpc')) {
         foreach ($f in (Get-FilesRecursive -BaseDir (Join-Path $RootDir $sub) -ExcludeDirNames @('target'))) {
             $files.Add($f)
         }
@@ -330,12 +318,6 @@ function Get-HostLayerHash {
     }
     $extra = @('layer:host:v1', "nor2r:$SkipR2R", $DotnetTok) + $EnvToks
     return Get-ContentFingerprint -BaseRoot $RootDir -FilePaths $files.ToArray() -ExtraTokens $extra
-}
-
-function Get-ShadersLayerHash {
-    param([string]$RootDir, [string]$DotnetTok)
-    $files = Get-FilesRecursive -BaseDir (Join-Path $RootDir 'shaders') -ExcludeDirNames @('bin', 'obj', 'out', 'TestResults')
-    return Get-ContentFingerprint -BaseRoot $RootDir -FilePaths $files -ExtraTokens @('layer:shaders:v1', $DotnetTok)
 }
 
 function Get-CaptureLayerHash {
@@ -453,7 +435,7 @@ function Restore-DirMirrored {
 
 function Test-AssembliesPrecompiled {
     param([string]$Dir)
-    $names = @('ExoLauncher.dll', 'Microsoft.WinUI.dll')
+    $names = @('ExoLauncher.dll')
     $plain = [System.Collections.Generic.List[string]]::new()
     foreach ($name in $names) {
         $full = Join-Path $Dir $name
@@ -635,14 +617,13 @@ $nativeRelHash = Get-NativeReleaseHash -RootDir $repo -ProfileName $rustProfile 
 $nativeCdylibHash = Get-NativeCdylibHash -RootDir $repo -ProfileName $cdylibProfile -RustTok $rustTok
 $steamIpcHash = Get-SteamIpcHash -RootDir $repo -DotnetTok $dotnetTok
 $hostHash = Get-HostLayerHash -RootDir $repo -SkipR2R ([bool]$NoR2R) -DotnetTok $dotnetTok -EnvToks $oauthToks
-$shadersHash = if ($IncludeAddons) { Get-ShadersLayerHash -RootDir $repo -DotnetTok $dotnetTok } else { $null }
 $captureHash = if ($IncludeAddons) { Get-CaptureLayerHash -RootDir $repo -DotnetTok $dotnetTok } else { $null }
 $hashWatch.Stop()
 
 $voiceRequired = @('dave.dll', 'opus.dll', 'exo_apm.dll', 'exo-deepfilter.dll')
-$nativeRelRequired = @('exo-ui.exe', 'exo-apo-helper.exe', 'exo-power-guard.exe')
+$nativeRelRequired = @('exo-ui.exe')
 if ($includeInstallerBin) { $nativeRelRequired += 'exo-installer.exe' }
-$nativeCdylibRequired = @('exo_voice_ml.dll', 'exo_apo.dll')
+$nativeCdylibRequired = @('exo_voice_ml.dll')
 
 $localVoiceStamp = Join-Path $repo 'ExoLauncher\obj\.exo-voice-out.sha256'
 $voiceCacheRequired = @($voiceRequired | ForEach-Object { "payload\$_" })
@@ -669,12 +650,12 @@ $voiceStatus = if ($localVoiceReady) {
 }
 
 $localWebStamp = Join-Path $repo 'ExoLauncher\obj\.exo-web-wwwroot.sha256'
-$localWebReady = (-not $NoCache) -and [IO.File]::Exists($localWebStamp) -and ((Get-Content -LiteralPath $localWebStamp -Raw).Trim() -eq $webHash) -and [IO.File]::Exists((Join-Path $repo 'ExoLauncher\wwwroot\changelog.gz')) -and [IO.File]::Exists((Join-Path $repo 'ExoLauncher\wwwroot\mouse\index.html'))
+$localWebReady = (-not $NoCache) -and [IO.File]::Exists($localWebStamp) -and ((Get-Content -LiteralPath $localWebStamp -Raw).Trim() -eq $webHash) -and [IO.File]::Exists((Join-Path $repo 'ExoLauncher\wwwroot\changelog.gz'))
 $webSeedRoot = $null
 if (-not $localWebReady -and -not $NoCache) {
     foreach ($sib in $siblingLauncherRoots) {
         $sibWww = Join-Path $sib 'ExoLauncher\wwwroot'
-        if ([IO.File]::Exists((Join-Path $sibWww 'changelog.gz')) -and [IO.File]::Exists((Join-Path $sibWww 'mouse\index.html')) -and ((Get-WebLayerHash -RootDir $sib) -eq $webHash)) {
+        if ([IO.File]::Exists((Join-Path $sibWww 'changelog.gz')) -and ((Get-WebLayerHash -RootDir $sib) -eq $webHash)) {
             $webSeedRoot = $sib
             break
         }
@@ -682,7 +663,7 @@ if (-not $localWebReady -and -not $NoCache) {
 }
 $webStatus = if ($localWebReady) {
     'local-hit'
-} elseif (Test-LayerCacheHit -Layer 'web' -Hash $webHash -RequiredRelPaths @('payload\changelog.gz', 'payload\mouse\index.html')) {
+} elseif (Test-LayerCacheHit -Layer 'web' -Hash $webHash -RequiredRelPaths @('payload\changelog.gz')) {
     'cache-hit'
 } elseif ($webSeedRoot) {
     'worktree-hit'
@@ -730,14 +711,6 @@ $hostStatus = if ($localHostReady) {
     'miss'
 }
 
-$shadersStatus = if (-not $IncludeAddons) {
-    'skipped'
-} elseif (Test-LayerCacheHit -Layer 'shaders' -Hash $shadersHash -RequiredRelPaths @('payload\engine\ExoShaders.Service.exe')) {
-    'cache-hit'
-} else {
-    'miss'
-}
-
 $captureStatus = if (-not $IncludeAddons) {
     'skipped'
 } elseif (Test-LayerCacheHit -Layer 'capture' -Hash $captureHash -RequiredRelPaths @('payload\ExoCapture.exe')) {
@@ -753,7 +726,6 @@ $planLayers = [ordered]@{
     'native-cdylib' = [ordered]@{ hash = $nativeCdylibHash; status = $nativeCdylibStatus; profile = $cdylibProfile; ms = 0 }
     'steam-ipc' = [ordered]@{ hash = $steamIpcHash; status = $steamIpcStatus; ms = 0 }
     host = [ordered]@{ hash = $hostHash; status = $hostStatus; r2r = (-not $NoR2R); ms = 0 }
-    shaders = [ordered]@{ hash = $shadersHash; status = $shadersStatus; ms = 0 }
     capture = [ordered]@{ hash = $captureHash; status = $captureStatus; ms = 0 }
 }
 
@@ -828,7 +800,7 @@ if ($webStatus -eq 'cache-hit') {
     Save-LayerCacheFromDir -Layer 'web' -Hash $webHash -SourceDir $wwwDir
     Set-Content -LiteralPath $localWebStamp -Value $webHash -NoNewline -Encoding ascii
 } elseif ($webStatus -eq 'local-hit') {
-    if (-not (Test-LayerCacheHit -Layer 'web' -Hash $webHash -RequiredRelPaths @('payload\index.html', 'payload\mouse\index.html'))) {
+    if (-not (Test-LayerCacheHit -Layer 'web' -Hash $webHash -RequiredRelPaths @('payload\changelog.gz'))) {
         Save-LayerCacheFromDir -Layer 'web' -Hash $webHash -SourceDir $wwwDir
     }
 }
@@ -885,7 +857,6 @@ if ($voiceStatus -eq 'miss') {
     })
 }
 if ($webStatus -eq 'miss') {
-    $null = Ensure-NodeModules -PkgDir (Join-Path $repo 'mouse')
     $buildTasks.Add([pscustomobject]@{
         Name = 'web'
         FileName = 'node'
@@ -897,14 +868,14 @@ if ($webStatus -eq 'miss') {
 if ($nativeRelStatus -eq 'miss' -or $nativeCdylibStatus -eq 'miss') {
     $cargoCommands = [System.Collections.Generic.List[string]]::new()
     if ($nativeRelStatus -eq 'miss') {
-        $relArgs = "cargo build --profile $rustProfile --locked -p exo-ui -p exo-audio-apo -p exo-power-guard --bin exo-ui --bin exo-apo-helper --bin exo-power-guard"
+        $relArgs = "cargo build --profile $rustProfile --locked -p exo-ui --bin exo-ui"
         if ($includeInstallerBin) {
             $relArgs = "$relArgs -p exo-installer --bin exo-installer"
         }
         $cargoCommands.Add($relArgs)
     }
     if ($nativeCdylibStatus -eq 'miss') {
-        $cargoCommands.Add("cargo build --profile $cdylibProfile --locked -p exo-voice-ml -p exo-audio-apo --lib")
+        $cargoCommands.Add("cargo build --profile $cdylibProfile --locked -p exo-voice-ml --lib")
     }
     $cargoEnv = @{ CARGO_TARGET_DIR = $cargoTargetDir }
     $sccacheCmd = Get-Command sccache -ErrorAction SilentlyContinue
@@ -940,19 +911,6 @@ if ($IncludeAddons -and $captureStatus -eq 'miss') {
         Env = @{ PATH = $pathWithVs }
     })
 }
-$shadersStageTmp = $null
-if ($IncludeAddons -and $shadersStatus -eq 'miss') {
-    $allowDirtyArg = if ($Mode -eq 'release') { '' } else { '-AllowDirty' }
-    $shadersStageTmp = Join-Path ([IO.Path]::GetTempPath()) ("exo-shaders-out-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
-    $buildTasks.Add([pscustomobject]@{
-        Name = 'shaders'
-        FileName = $pwshExe
-        Arguments = "-NoProfile -Command `"`$s = & '$(Join-Path $repo 'tools\Build-ShadersEngine.ps1')' $allowDirtyArg; New-Item -ItemType Directory -Force -Path '$shadersStageTmp' | Out-Null; robocopy `$s '$shadersStageTmp' /MIR /NFL /NDL /NJH /NJS /NP | Out-Null; if (`$LASTEXITCODE -ge 8) { exit `$LASTEXITCODE }; Remove-Item `$s -Recurse -Force`""
-        WorkingDirectory = $repo
-        Env = @{}
-    })
-}
-
 if ($buildTasks.Count -gt 0) {
     Write-Host ("Building {0} missed upstream layer(s) in parallel: {1}" -f $buildTasks.Count, (($buildTasks | ForEach-Object Name) -join ', ')) -ForegroundColor Cyan
     $buildResults = Invoke-ParallelTasks -Tasks $buildTasks.ToArray()
@@ -987,7 +945,7 @@ if ($nativeRelStatus -eq 'miss') {
     $srcDir = Join-Path $cargoTargetDir $rustProfile
     New-Item -ItemType Directory -Force -Path $localTargetRel | Out-Null
     $map = @{}
-    foreach ($fname in @('exo-ui.exe', 'exo_ui.pdb', 'exo-apo-helper.exe', 'exo_apo_helper.pdb', 'exo-power-guard.exe', 'exo-installer.exe', 'exo_installer.pdb')) {
+    foreach ($fname in @('exo-ui.exe', 'exo_ui.pdb', 'exo-installer.exe', 'exo_installer.pdb')) {
         $src = Join-Path $srcDir $fname
         if ([IO.File]::Exists($src)) {
             $dst = Join-Path $localTargetRel $fname
@@ -1004,7 +962,7 @@ if ($nativeCdylibStatus -eq 'miss') {
     $srcDir = Join-Path $cargoTargetDir $cdylibProfile
     New-Item -ItemType Directory -Force -Path $localTargetCdylib | Out-Null
     $map = @{}
-    foreach ($fname in @('exo_voice_ml.dll', 'exo_voice_ml.pdb', 'exo_apo.dll', 'exo_apo.pdb')) {
+    foreach ($fname in @('exo_voice_ml.dll', 'exo_voice_ml.pdb')) {
         $src = Join-Path $srcDir $fname
         if ([IO.File]::Exists($src)) {
             $dst = Join-Path $localTargetCdylib $fname
@@ -1029,10 +987,6 @@ if ($steamIpcStatus -eq 'miss') {
 }
 if ($IncludeAddons -and $captureStatus -eq 'miss') {
     Save-LayerCacheFromDir -Layer 'capture' -Hash $captureHash -SourceDir (Join-Path $repo 'capture\out')
-}
-if ($IncludeAddons -and $shadersStatus -eq 'miss' -and $shadersStageTmp) {
-    Save-LayerCacheFromDir -Layer 'shaders' -Hash $shadersHash -SourceDir $shadersStageTmp
-    Remove-Item -LiteralPath $shadersStageTmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 $swHost = [System.Diagnostics.Stopwatch]::StartNew()
@@ -1085,10 +1039,7 @@ if ($hostStatus -eq 'cache-hit') {
 
 foreach ($overlay in @(
     @{ Src = (Join-Path $localTargetRel 'exo-ui.exe'); Dst = (Join-Path $publishDir 'exo-ui.exe') },
-    @{ Src = (Join-Path $localTargetRel 'exo-apo-helper.exe'); Dst = (Join-Path $publishDir 'exo-apo-helper.exe') },
-    @{ Src = (Join-Path $localTargetRel 'exo-power-guard.exe'); Dst = (Join-Path $publishDir 'exo-power-guard.exe') },
     @{ Src = (Join-Path $localTargetCdylib 'exo_voice_ml.dll'); Dst = (Join-Path $publishDir 'exo_voice_ml.dll') },
-    @{ Src = (Join-Path $localTargetCdylib 'exo_apo.dll'); Dst = (Join-Path $publishDir 'exo_apo.dll') },
     @{ Src = $localSteamIpcExe; Dst = (Join-Path $publishDir 'steam-ipc\ExoLauncher.SteamIpc.exe') }
 )) {
     if ([IO.File]::Exists($overlay.Src)) {
@@ -1112,7 +1063,7 @@ foreach ($vFile in Get-ChildItem -LiteralPath $voiceOutDir -File -ErrorAction Si
         }
     }
 }
-foreach ($webSub in @('mouse', 'pay')) {
+foreach ($webSub in @('pay')) {
     $srcSub = Join-Path $wwwDir $webSub
     if (Test-Path -LiteralPath $srcSub) {
         Restore-DirMirrored -SourceDir $srcSub -DestDir (Join-Path $publishDir "wwwroot\$webSub")
@@ -1127,13 +1078,6 @@ if ([IO.File]::Exists($clGz)) {
 $voiceModelsList = @(& (Join-Path $repo 'tools\Fetch-VoiceModels.ps1') -Destination $publishDir)
 
 if ($IncludeAddons) {
-    $shadersCachePayload = Join-Path (Get-LayerCachePath -Layer 'shaders' -Hash $shadersHash) 'payload'
-    $shadersAddon = Join-Path $publishDir 'addons\shaders'
-    Restore-DirMirrored -SourceDir (Join-Path $shadersCachePayload 'engine') -DestDir (Join-Path $shadersAddon 'engine')
-    foreach ($notice in @('LICENSE', 'LICENSE-EXCEPTION.txt', 'THIRD-PARTY-NOTICES.md')) {
-        $srcNotice = Join-Path $shadersCachePayload $notice
-        if ([IO.File]::Exists($srcNotice)) { Copy-Item -LiteralPath $srcNotice -Destination (Join-Path $shadersAddon $notice) -Force }
-    }
     $captureCachePayload = Join-Path (Get-LayerCachePath -Layer 'capture' -Hash $captureHash) 'payload'
     $captureAddon = Join-Path $publishDir 'addons\capture'
     New-Item -ItemType Directory -Force -Path $captureAddon | Out-Null
@@ -1151,14 +1095,14 @@ if ($Verify) {
         $statusOut = (& git -C $workspaceRoot status --porcelain 2>$null | ForEach-Object { $_.Substring(3).Trim() })
         $changedFiles = @($diffOut + $statusOut | Where-Object { $_ } | Sort-Object -Unique)
     }
-    $runMouse = $AllGates -or ($changedFiles | Where-Object { $_ -match '^apps/launcher/mouse/' }).Count -gt 0
     $runRust = $AllGates -or ($changedFiles | Where-Object { $_ -match '^apps/launcher/(native-ui|contracts)/' }).Count -gt 0
     $runDotnet = $AllGates -or ($changedFiles | Where-Object { $_ -match '^apps/launcher/(ExoLauncher|Directory\.Build|BannedSymbols|global\.json|VERSION)' }).Count -gt 0
 
-    $tsPath = Join-Path $repo 'mouse\node_modules\typescript\lib\typescript.js'
+    $null = Ensure-NodeModules -PkgDir (Join-Path $repo 'tools')
+    $tsPath = Join-Path $repo 'tools\node_modules\typescript\lib\typescript.js'
     if (-not [IO.File]::Exists($tsPath)) {
         foreach ($sib in $siblingLauncherRoots) {
-            $sibTs = Join-Path $sib 'mouse\node_modules\typescript\lib\typescript.js'
+            $sibTs = Join-Path $sib 'tools\node_modules\typescript\lib\typescript.js'
             if ([IO.File]::Exists($sibTs)) {
                 $tsPath = $sibTs
                 break
@@ -1194,16 +1138,6 @@ if ($Verify) {
         WorkingDirectory = $repo
         Env = @{}
     })
-    if ($runMouse) {
-        $null = Ensure-NodeModules -PkgDir (Join-Path $repo 'mouse')
-        $gateTasks.Add([pscustomobject]@{
-            Name = 'mouse-check'
-            FileName = 'cmd.exe'
-            Arguments = '/c npm run -s check'
-            WorkingDirectory = (Join-Path $repo 'mouse')
-            Env = @{}
-        })
-    }
     if ($runRust) {
         $rustEnv = @{ CARGO_TARGET_DIR = $cargoTargetDir }
         $gateTasks.Add([pscustomobject]@{
@@ -1242,16 +1176,16 @@ if ($Verify) {
 
 if ($Smoke) {
     $swSmoke = [System.Diagnostics.Stopwatch]::StartNew()
-    $nativeAudio = @('dave.dll', 'opus.dll', 'exo_apm.dll', 'exo-deepfilter.dll', 'exo_voice_ml.dll', 'onnxruntime.dll', 'exo_apo.dll')
+    $nativeAudio = @('dave.dll', 'opus.dll', 'exo_apm.dll', 'exo-deepfilter.dll', 'exo_voice_ml.dll', 'onnxruntime.dll')
     if ([IO.File]::Exists((Join-Path $publishDir 'sherpa-onnx-c-api.dll'))) {
         throw 'sherpa-onnx-c-api.dll must not ship; exo_voice_ml.dll replaces it.'
     }
     $requiredParts = $nativeAudio + @(
-        'ExoLauncher.exe', 'exo-ui.exe', 'exo-apo-helper.exe', 'exo-power-guard.exe',
-        'wwwroot\mouse\index.html', 'wwwroot\changelog.gz', 'steam-ipc\ExoLauncher.SteamIpc.exe'
+        'ExoLauncher.exe', 'exo-ui.exe',
+        'wwwroot\changelog.gz', 'steam-ipc\ExoLauncher.SteamIpc.exe'
     ) + $voiceModelsList
     if ($IncludeAddons) {
-        $requiredParts += @('addons\shaders\engine\ExoShaders.Service.exe', 'addons\capture\ExoCapture.exe')
+        $requiredParts += @('addons\capture\ExoCapture.exe')
     }
     $missingParts = @($requiredParts | Where-Object { -not (Test-Path -LiteralPath (Join-Path $publishDir $_)) })
     if ($missingParts.Count -gt 0) {

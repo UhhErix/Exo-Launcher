@@ -1,6 +1,6 @@
 # Chat rooms: Exo's own face on Discord
 
-> **Play was retired in 3.26.0** (owner: "I don't want that room at all"): Games, Party and Clips, `discord.shareClip` and `discord.voiceNow` are gone. What stays is the friend link's `prep` section, always on with Share my games (no switches since 3.26.0), said under a friend's name in the friends list. The rest of this page is the record of what Play was.
+> **Play was retired in 3.26.0** (owner: "I don't want that room at all"): Games, Party and Clips, `discord.shareClip` and `discord.voiceNow` are gone. So is the friend link (4.2.0, owner: delete it): Share my games, its `game` and `prep` sections and the key in the presence are gone. The rest of this page is the record of what Play was.
 >
 > **The room was remade in 3.26** (`discord-remade.md`): the band of Home, Messages and Servers described below is now one list (Now, Friends, your conversations, your servers as rows). Where this page says the band or Home, read that list and Now; Play, Games, Party and Clips are unchanged.
 
@@ -14,20 +14,17 @@ In the chat, a **place** is somewhere people are (a server, a conversation, a ca
 2. **Calm by default.** No count on anything that is not addressed to you. Mentions and friend requests are counted (they ask something of you); nothing else is: not unread channels, not clips, not people online. A room's activity is a word (Playing, Compiling shaders, Ready) or a green dot while it is live, never a number that grows. Nothing to catch up on, nothing drawn; with no one around, one quiet line.
 3. **Status that means something.** One short vocabulary, each word from something Exo or Discord actually knows (table below). Never invented ("last seen", typing in a room you are not in), never a guess at what a friend is doing.
 4. **Exo's own tools in the chat.** A game's room carries the lines of the game page (Optimize, Shaders), a clip's one press is Exo Capture's, a party's ready check is Exo Shaders' and the Library's. What only Exo has is what makes the room Exo's.
-5. **What exists only for other Exo users goes over the friend link, never through Discord** (`discord-client.md`, Share my games and the friend link), each new kind of information a switch the person turns on, off until they do.
+5. **Nothing exists only for other Exo users** (owner, 4.2.0): the friend link is gone, so nothing is told to a friend's Exo app that Discord doesn't carry.
 6. **Catch me up.** A single block, on coming back after a while (or pressed), that says what changed while you were away from what Exo already holds: your mentions and the conversations that are waiting (Discord's own marks), who is in voice now, which friends started a game since you looked (this session's events, in memory), events starting soon. Deterministic, no model, no message text read for the summary and nothing written to disk about other people. Not built in this slice (see Phases).
 
 ## The status vocabulary
 
 | Word | Means | From | Who sees it | Default |
 | --- | --- | --- | --- | --- |
-| Playing | on a game now, how long, what they do in it | Discord's activity; for friends on Exo, the game they opened from Exo (friend link, `game`) | friends | off until Share my games is on |
+| Playing | on a game now, how long, what they do in it | Discord's activity | friends | Discord's |
 | Listening | a song, listen along with one press | Discord's Listening activity; for a call, Exo's call relay | friends / the call | on (existing) |
 | In voice | in a voice channel or call | Discord's voice state | people who can see the channel | Discord's |
 | Streaming | live | Discord's activity | friends | Discord's |
-| Installing 60% | getting the game (in tens) | the Launcher's own install events, over the friend link (`prep`) | friends on Exo | **off** until Share when I'm getting ready is on |
-| Compiling shaders | Prepare is building this game's shaders | `ShaderPrepare` state, `prep` | friends on Exo | off, same switch |
-| Ready | installed and prepared, said for 30 minutes | the same events, `prep` | friends on Exo | off, same switch |
 
 A friend without Exo, or with the switch off, shows only what Discord says: on the game, in voice, online.
 
@@ -65,16 +62,16 @@ Each room: what it is for, the data Exo already has, what it maps to on Discord,
 ### Jam (not built)
 
 - **For:** listening together across music services, with lyrics and a shared queue.
-- **Exo has:** listen along (`listenAlong.ts`, `listenSync.ts`: song, position, drift correction, the user's own service finds it), Discord's Listening activity and the call's song relay, the Music room's player and lyrics, the Jam box for Spotify's Jam.
+- **Exo has:** listen along (`listenAlong.ts`, `listenSync.ts`: song, position, drift correction, the user's own service finds it), Discord's Listening activity and the call's song relay, the Music room's player and lyrics.
 - **Discord maps to:** the Listening activity and, in a call, the encrypted call relay.
-- **Needs:** the shared queue. Spotify's Jam owns its queue and no other service has one, so across services it would be an Exo list (up to ten items: title, artist, each service's id), a leader, and a new `jam` section on the friend link or the call relay, every listener resolving each item on their own service (`MusicMatch.cs`). That protocol wants two PCs to try it on and a decision about who may add to it.
+- **Needs:** the shared queue. No service gives Exo one, so across services it would be an Exo list (up to ten items: title, artist, each service's id), a leader, and a new `jam` section on the friend link or the call relay, every listener resolving each item on their own service (`MusicMatch.cs`). That protocol wants two PCs to try it on and a decision about who may add to it.
 - **Privacy, when built:** per jam and by joining only, nothing standing; only titles and artists, as listen along sends today.
 - **Not building:** audio relayed between PCs (each plays its own copy on its own account), writing into anyone's Spotify queue, a queue that survives the jam. Why not first: Home's Listening block already does the one-press part, and the queue is the large piece.
 
 ### Setup (not built)
 
 - **For:** a friend sends their settings for a game; you apply them in one press.
-- **Exo has:** Best settings and Optimize (`GameSettings`: Exo's values for this PC written into the game's own file, with a put-back), the upscaler and HDR choices, Exo Mouse's profiles.
+- **Exo has:** Exo Mouse's profiles.
 - **Needs:** a decision on what a shared setup is. Optimize's values are derived from your PC, not authored, so sharing them tells a friend about your hardware and fits theirs badly. What transfers well is a game's **recipe**: the named choices (a game's `GameSettingsGroup`s, mouse sensitivity and DPI, a crosshair code) with values within each one's own bounds, sent once, sealed, to one friend, and applied only through the writers Exo already has, with Undo.
 - **Privacy, when built:** a one-time message the person sends to one friend (not a standing publish), showing what it holds before it goes; never any hardware ids or paths; applying shows what changes first.
 - **Not building:** importing a friend's config file (a path and arbitrary content in the one place Exo writes to a game), driver, Windows or BIOS tweaks (PC-specific and able to brick), automatic apply, anything for a game with anti-cheat: Riot titles are never modified, and no anti-cheat is touched.
@@ -90,7 +87,7 @@ Each room: what it is for, the data Exo already has, what it maps to on Discord,
 ## Phases
 
 1. **This slice:** Play with Games, Party and Clips, the `prep` section and its switch, `discord.shareClip`.
-2. **Home leads and catches you up:** the Lobby already is Exo's own view; add Catch me up above it (deterministic, from what the session holds), and the status words on the band's chips. Jam as a place inside Play once its queue has a protocol.
+2. **Home leads and catches you up:** the Lobby already is Exo's own view; add Catch me up above it (deterministic, from what the session holds), and the status words on the band's chips.
 3. **Server places:** a server's page keeps Discord's channels and members, and gains its gatherings (voice channels as parties, events as the calendar of the place), still calm: no counts.
 4. **Retire only what a room replaces,** one at a time and only with the owner's word. The conversation view (messages, threads, search) stays: nothing in Exo draws a better one yet.
 

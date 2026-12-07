@@ -1,23 +1,21 @@
-use crate::pc_state::SettingsSection;
-use crate::settings_account::account_section;
 use crate::settings_privacy::{backup_section, privacy_section};
 use crate::settings_shell::{
-    Choice, Group, Page, SetRow, Sheet, chips, group, nav_item, nav_list, sheet_with_escape,
-    slider_control, stack, toggle_row as shell_toggle_row,
+    Group, Page, SetRow, Sheet, group, nav_item, nav_list, sheet_with_escape, slider_control,
+    stack, toggle_row as shell_toggle_row,
 };
+use crate::settings_state::SettingsSection;
 use crate::settings_state::{
-    BackupOp, DOWNLOAD_HOURS, OBS_OVERLAY_URL, SUPPORT_URL, SettingsSearchHit,
-    account_session_label, download_hours_label, search_all_settings,
+    BackupOp, DOWNLOAD_HOURS, SUPPORT_URL, SettingsSearchHit, download_hours_label,
+    search_all_settings,
 };
-use crate::settings_stores::{shaders_section, stores_section};
+use crate::settings_stores::stores_section;
 use crate::state::{AppState, InputMode, OpenDropdown};
 use exo_kit::{
     Btn, ConfirmDialog, Ground, SETTINGS_SEARCH_H, SETTINGS_SLIDER_W, SelectMenuSpec, SelectOption,
     SelectTrigger, fg_secondary, fg_tertiary, icon_camera, icon_camera_filled, icon_chevron_right,
     icon_download, icon_download_filled, icon_info, icon_info_filled, icon_sliders,
-    icon_sliders_filled, icon_user, icon_user_filled, progress_bar_fill, scaled,
-    select_menu_layers, select_trigger, slider_drag_fraction, slider_range, slider_track,
-    type_detail,
+    icon_sliders_filled, progress_bar_fill, scaled, select_menu_layers, select_trigger,
+    slider_drag_fraction, slider_range, slider_track, type_detail,
 };
 use rune::{Align, Color, El, Key, KeyEvent, Phase, Tx, col, el, row, text};
 use std::rc::Rc;
@@ -31,7 +29,6 @@ pub(crate) fn nav_label(sec: SettingsSection) -> &'static str {
     match sec.tab() {
         SettingsSection::Library => "Library and downloads",
         SettingsSection::InGame => "In game and capture",
-        SettingsSection::Account => "Account",
         SettingsSection::About => "About and privacy",
         _ => "General",
     }
@@ -43,8 +40,6 @@ fn nav_icon(sec: SettingsSection, active: bool) -> fn(f32, Color) -> El {
         (SettingsSection::Library, true) => icon_download_filled,
         (SettingsSection::InGame, false) => icon_camera,
         (SettingsSection::InGame, true) => icon_camera_filled,
-        (SettingsSection::Account, false) => icon_user,
-        (SettingsSection::Account, true) => icon_user_filled,
         (SettingsSection::About, false) => icon_info,
         (SettingsSection::About, true) => icon_info_filled,
         (_, false) => icon_sliders,
@@ -124,7 +119,7 @@ fn general_groups(s: &AppState) -> Vec<Group> {
 
 fn library_groups(s: &AppState) -> Vec<Group> {
     let set = &s.settings;
-    let mut groups = vec![
+    let groups = vec![
         stores_section(s),
         group(
             "Library",
@@ -138,7 +133,6 @@ fn library_groups(s: &AppState) -> Vec<Group> {
             )],
         ),
     ];
-    groups.extend(shaders_section(s));
     groups
 }
 
@@ -203,25 +197,14 @@ fn downloads_groups(s: &AppState) -> Vec<Group> {
         ),
     ];
 
-    let upscaler_ac = set.upscaler_anti_cheat_everywhere;
-    let updates = vec![
-        toggle_row(
-            "set-auto-upd",
-            "Update games automatically",
-            None,
-            "autoUpdateGames",
-            set.auto_update_games,
-            is_highlighted(s, "downloads-auto-update"),
-        ),
-        shell_toggle_row(
-            "set-upscalers-anticheat",
-            "Update DLSS, FSR and XeSS in anti-cheat games",
-            Some("May carry a ban risk. Never touches Riot games or Vanguard."),
-            upscaler_ac,
-            is_highlighted(s, "downloads-upscalers"),
-            move |s: &mut AppState| s.wp4_set_upscaler_anticheat(!upscaler_ac),
-        ),
-    ];
+    let updates = vec![toggle_row(
+        "set-auto-upd",
+        "Update games automatically",
+        None,
+        "autoUpdateGames",
+        set.auto_update_games,
+        is_highlighted(s, "downloads-auto-update"),
+    )];
 
     vec![group("Installs", installs), group("Updates", updates)]
 }
@@ -268,17 +251,6 @@ fn in_game_groups(s: &AppState) -> Vec<Group> {
         |s: &mut AppState, v| s.wp4_set_achievement_volume(v.round() as i32, true),
     );
 
-    let copied = s
-        .wp4
-        .obs_copied_until
-        .is_some_and(|until| s.wp4_now_secs() < until);
-
-    let fps_on = fps_on(s);
-    let fps_signout =
-        s.pc.fps_counter_state
-            .as_ref()
-            .is_some_and(|f| f.state == "signout");
-
     let ach_rows = vec![
         toggle_row(
             "set-ach-banners",
@@ -304,98 +276,9 @@ fn in_game_groups(s: &AppState) -> Vec<Group> {
                 .aria_label("Show test pop-up")
                 .on_press(|s: &mut AppState| s.wp4_preview_achievement()),
         ),
-        set_row(
-            "OBS overlay URL",
-            Some(OBS_OVERLAY_URL),
-            None,
-            is_highlighted(s, "ingame-obs"),
-            Btn::quiet("set-obs-copy", if copied { "Copied" } else { "Copy" })
-                .aria_label(if copied {
-                    "Copied OBS overlay URL"
-                } else {
-                    "Copy OBS overlay URL"
-                })
-                .on_press_tx(|s: &mut AppState, tx| {
-                    tx.copy(OBS_OVERLAY_URL);
-                    s.wp4.obs_copied_until = Some(s.wp4_now_secs() + 2.0);
-                }),
-        ),
     ];
 
-    let mut fps_rows = vec![shell_toggle_row(
-        "set-fps-counter",
-        "Show FPS counter",
-        fps_signout.then_some("Sign out to finish"),
-        fps_on,
-        is_highlighted(s, "ingame-fps"),
-        move |s: &mut AppState| s.toggle_fps_counter(!fps_on),
-    )];
-
-    if fps_on {
-        let cur_pos = set.fps_counter_position.as_deref().unwrap_or("right");
-        let pos_label = match cur_pos {
-            "left" => "Top left",
-            "middle" => "Top middle",
-            _ => "Top right",
-        };
-        let gamepad_focus = s.input_mode == InputMode::Gamepad;
-        fps_rows.push(set_row(
-            "Position",
-            None,
-            None,
-            is_highlighted(s, "ingame-fps-position"),
-            select_trigger(
-                SelectTrigger::new(
-                    "set-fps-position",
-                    format!("{pos_label}, position"),
-                    pos_label,
-                )
-                .open(s.open_dropdown == Some(OpenDropdown::FpsPosition))
-                .gamepad_focus(gamepad_focus),
-                |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::FpsPosition),
-            ),
-        ));
-
-        const FPS_ITEMS: &[(&str, &str, &str)] = &[
-            ("set-fps-low", "low", "1% low"),
-            ("set-fps-frametime", "frametime", "Frame time"),
-            ("set-fps-gpu", "gpu", "GPU use"),
-            ("set-fps-gputemp", "gputemp", "GPU temperature"),
-            ("set-fps-cpu", "cpu", "CPU use"),
-            ("set-fps-vram", "vram", "VRAM"),
-            ("set-fps-ram", "ram", "RAM"),
-            ("set-fps-battery", "battery", "Lowest battery"),
-            ("set-fps-clock", "clock", "Time of day"),
-        ];
-        let items = FPS_ITEMS
-            .iter()
-            .map(|&(key, id, label)| {
-                let checked = set.fps_counter_items.iter().any(|x| x == id);
-                Choice::new(key, label, checked, move |s: &mut AppState| {
-                    s.toggle_fps_counter_item(id)
-                })
-                .role("button")
-                .checked()
-            })
-            .collect();
-        fps_rows.push(
-            SetRow::new("Also show")
-                .detail(Some("Shown beside frames per second"))
-                .highlight(is_highlighted(s, "ingame-fps-items"))
-                .build_stacked(chips(items)),
-        );
-    }
-
-    vec![
-        group("Achievements", ach_rows),
-        group("FPS counter", fps_rows),
-    ]
-}
-
-fn fps_on(s: &AppState) -> bool {
-    s.pc.fps_counter_state
-        .as_ref()
-        .map_or(s.settings.fps_counter, |f| f.on)
+    vec![group("Achievements", ach_rows)]
 }
 
 fn youtube_selected(s: &AppState) -> bool {
@@ -472,23 +355,6 @@ pub(crate) fn about_details_text(s: &AppState) -> String {
         )),
         None => lines.push("Exo Launcher".to_string()),
     }
-    if let Some(about) = s.pc.system_about.as_ref() {
-        if let Some(win) = about
-            .windows
-            .as_deref()
-            .or(about.os.as_deref())
-            .filter(|w| !w.is_empty())
-        {
-            if let Some(build) = about.build.as_deref().filter(|b| !b.is_empty()) {
-                lines.push(format!("Windows: {win} ({build})"));
-            } else {
-                lines.push(format!("Windows: {win}"));
-            }
-        }
-        if let Some(gpu) = about.gpu.as_deref().filter(|g| !g.is_empty()) {
-            lines.push(format!("Graphics: {gpu}"));
-        }
-    }
     lines.join("\n")
 }
 
@@ -496,11 +362,6 @@ fn app_version(s: &AppState) -> Option<&str> {
     s.settings
         .app_version
         .as_deref()
-        .or_else(|| {
-            s.pc.system_about
-                .as_ref()
-                .and_then(|a| a.version.as_deref())
-        })
         .or_else(|| {
             s.pc.update_check
                 .as_ref()
@@ -611,15 +472,6 @@ fn about_groups(s: &AppState) -> Vec<Group> {
 
     rows.push(about_row(
         s,
-        "about-changelog",
-        "Changelog",
-        Some("What changed in each version"),
-        Btn::quiet("set-about-changelog", "Open")
-            .aria_label("Open changelog")
-            .on_press(|s: &mut AppState| s.open_whats_new_all()),
-    ));
-    rows.push(about_row(
-        s,
         "about-tour",
         "Guided tour",
         Some("A short walk through every room"),
@@ -706,7 +558,6 @@ fn tab_groups(s: &AppState, at: SettingsSection) -> (Vec<Group>, Option<String>)
     let (mut groups, tail) = match at.tab() {
         SettingsSection::Library => (library_groups(s), downloads_groups(s)),
         SettingsSection::InGame => (in_game_groups(s), crate::captures::settings_body(s)),
-        SettingsSection::Account => (account_section(s), Vec::new()),
         SettingsSection::About => (about_groups(s), Vec::new()),
         _ => (general_groups(s), Vec::new()),
     };
@@ -730,51 +581,22 @@ fn reveal_marker(target: String) -> El {
         })
 }
 
-fn account_signed_in(s: &AppState) -> bool {
-    s.wp4.account_recovery_code.is_none()
-        && s.wp4
-            .account_overview
-            .as_ref()
-            .is_some_and(|overview| overview.signed_in)
-}
-
 pub(crate) fn row_shown(s: &AppState, id: &str) -> bool {
     match id {
         "library-steam-offline" => crate::settings_stores::offline_row_shown(s),
-        "library-riot-id" => crate::settings_stores::riot_rows_shown(s),
-        "library-riot-hours" => {
-            crate::settings_stores::riot_rows_shown(s) && crate::settings_stores::riot_id_saved(s)
-        }
         "library-get-store" => !crate::settings_stores::stores_to_get(s).is_empty(),
-        "library-shaders" => s.wp4.shaders_present,
+
         "music-yt-notifications" => youtube_selected(s),
         "capture-missing" => !crate::captures::capture_present(s),
         "capture-replay-length" => {
             crate::captures::capture_present(s) && crate::captures::replay_length_shown(s)
         }
-        "about-account-signin" => s.wp4.account_recovery_code.is_none() && !account_signed_in(s),
-        "about-account-passkeys" => {
-            account_signed_in(s)
-                && s.wp4
-                    .account_passkeys
-                    .as_ref()
-                    .is_some_and(|keys| keys.supported)
-        }
         _ if id.starts_with("capture-") => crate::captures::capture_present(s),
-        _ if id.starts_with("ingame-fps-") => fps_on(s),
-        _ if id.starts_with("about-account-") => account_signed_in(s),
         _ => true,
     }
 }
 
 fn row_control(s: &AppState, id: &str) -> Option<String> {
-    if let Some(item) = id.strip_prefix("ingame-fps-") {
-        return Some(match item {
-            "position" => "set-fps-position".to_string(),
-            "items" => "set-fps-low".to_string(),
-            other => format!("set-fps-{other}"),
-        });
-    }
     let key = match id {
         "general-text-size" => "set-text-size-select",
         "general-startup" => "set-start-win",
@@ -782,36 +604,18 @@ fn row_control(s: &AppState, id: &str) -> Option<String> {
         "general-backup-file" => "set-backup-export",
         "library-stores" => "set-stores-check",
         "library-steam-offline" => "set-steam-offline",
-        "library-riot-id" => {
-            if s.wp4.riot_editing || !crate::settings_stores::riot_id_saved(s) {
-                "set-riot-id-input"
-            } else {
-                "set-riot-replace"
-            }
-        }
-        "library-riot-hours" => {
-            if s.wp4.riot_hours_editing {
-                "set-riot-val"
-            } else {
-                "set-riot-sync-hours"
-            }
-        }
         "library-get-store" => {
             return crate::settings_stores::stores_to_get(s)
                 .first()
                 .map(|(store, _)| format!("set-get-store-{}", store.store));
         }
         "library-tools" => "set-lib-tools",
-        "library-shaders" => "set-shaders-auto",
         "downloads-folder" => "set-install-root-change",
         "downloads-hours" => "set-download-hours-select",
         "downloads-auto-update" => "set-auto-upd",
-        "downloads-upscalers" => "set-upscalers-anticheat",
         "ingame-achievements" => "set-ach-banners",
         "ingame-sound" => "set-ach-volume-slider",
         "ingame-test" => "set-ach-preview",
-        "ingame-obs" => "set-obs-copy",
-        "ingame-fps" => "set-fps-counter",
         "capture-replay-mode" => {
             let mode = s
                 .media
@@ -843,7 +647,6 @@ fn row_control(s: &AppState, id: &str) -> Option<String> {
                 "set-check-upd"
             }
         }
-        "about-changelog" => "set-about-changelog",
         "about-tour" => "set-about-tour",
         "about-details" => "set-about-copy-details",
         "about-support" => "set-about-support",
@@ -851,14 +654,9 @@ fn row_control(s: &AppState, id: &str) -> Option<String> {
         "about-licences" => "set-about-licences",
         "about-caches" => "set-clear-caches",
         "about-report" => "set-about-report",
-        "about-account-signin" => "set-acct-email",
-        "about-account-sync" => "set-acct-sync-now",
-        "about-account-password" => "set-acct-pass-toggle",
-        "about-account-passkeys" => "set-acct-passkey-add",
-        "about-account-recovery" => "set-acct-rec-toggle",
-        "about-account-sessions" => "set-acct-sessions-toggle",
-        "about-account-export" => "set-acct-export",
-        "about-account-delete" => "set-acct-delete-toggle",
+        "about-privacy-usage" => "set-privacy-usage",
+        "about-privacy-crash" => "set-privacy-crash",
+        "about-privacy-logs" => "set-privacy-logs",
         "about-privacy-sent" => "set-privacy-view",
         "about-privacy-delete" => "set-privacy-delete",
         _ => return None,
@@ -1127,68 +925,6 @@ fn confirm_dialog(s: &AppState) -> Option<El> {
                 .build(),
             )
         }
-        SettingsSection::Account if s.wp4.account_sign_out_confirm => Some(
-            confirm(
-                "set-signout",
-                "Sign out of this PC?",
-                "Sign out",
-                "Your games and settings stay on this PC. Syncing stops until you sign in again.",
-                false,
-                |s| s.wp4.account_sign_out_confirm = false,
-                |s| s.wp4_account_sign_out(),
-            )
-            .cancel_label("Keep this PC signed in")
-            .build(),
-        ),
-        SettingsSection::Account if s.wp4.passkey_confirm_remove.is_some() => {
-            let id = s.wp4.passkey_confirm_remove.clone()?;
-            let name = s
-                .wp4
-                .account_passkeys
-                .as_ref()?
-                .passkeys
-                .iter()
-                .find(|p| p.id == id)
-                .map(crate::settings_account::passkey_name)?
-                .to_string();
-            Some(
-                confirm(
-                    "set-passkey",
-                    format!("Remove {name}?"),
-                    "Remove passkey",
-                    "You can no longer sign in with this passkey. Your password and recovery code still work.",
-                    true,
-                    |s| s.wp4.passkey_confirm_remove = None,
-                    move |s| {
-                        s.wp4.passkey_confirm_remove = None;
-                        s.wp4_account_passkey_delete(id.clone());
-                    },
-                )
-                .build(),
-            )
-        }
-        SettingsSection::Account => {
-            let device = s.wp4.account_session_confirm_remove.clone()?;
-            let label = s
-                .wp4
-                .account_sessions
-                .as_ref()?
-                .iter()
-                .find(|p| p.device == device)
-                .map(account_session_label)?;
-            Some(
-                confirm(
-                    "set-acct-rev",
-                    format!("Sign out {label}?"),
-                    "Sign out PC",
-                    "That PC stops syncing until you sign in on it again.",
-                    true,
-                    |s| s.wp4.account_session_confirm_remove = None,
-                    move |s| s.wp4_revoke_account_session(device.clone()),
-                )
-                .build(),
-            )
-        }
         _ => None,
     }
 }
@@ -1228,10 +964,7 @@ impl AppState {
         let asking = [
             std::mem::take(&mut wp4.backup_confirm_import),
             std::mem::take(&mut wp4.privacy_confirming),
-            std::mem::take(&mut wp4.account_sign_out_confirm),
             wp4.epic_confirm_remove.take().is_some(),
-            wp4.account_session_confirm_remove.take().is_some(),
-            wp4.passkey_confirm_remove.take().is_some(),
         ];
         asking.contains(&true)
     }
@@ -1253,8 +986,8 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
 #[cfg(test)]
 mod tests {
-    use crate::pc_state::SettingsSection;
     use crate::settings_shell::tests::{app_settings, settled};
+    use crate::settings_state::SettingsSection;
     use crate::shell;
     use crate::state::{AppState, Room};
     use rune::motion_gate::Run;
@@ -1278,15 +1011,15 @@ mod tests {
     #[test]
     fn settings_opens_as_a_sheet_over_the_room_behind() {
         let mut s = AppState::default();
-        s.switch_room(Room::Store);
+        s.switch_room(Room::Music);
         let mut rt = settled(s, (1920.0, 1080.0));
 
         tap(&mut rt, "nav-settings", 0.1);
         assert!(rt.state.settings_open);
-        assert_eq!(rt.state.room, Room::Store);
+        assert_eq!(rt.state.room, Room::Music);
         assert_eq!(rt.state.pc.settings_section, SettingsSection::General);
         assert!(rt.presented("settings-modal").is_some());
-        assert!(rt.presented("room-store").is_some());
+        assert!(rt.presented("room-music").is_some());
         assert!(rt.presented("room-settings").is_none());
 
         tap(&mut rt, "settings-back", 0.2);
@@ -1384,7 +1117,7 @@ mod tests {
                 "set-sec-head-Recording",
             ),
         ] {
-            let rt = settled(app_settings(sec), (1280.0, 560.0));
+            let rt = settled(app_settings(sec), (1280.0, 460.0));
             assert_eq!(rt.state.pc.settings_section, tab, "{sec:?}");
             let pill = rect(&rt, "settings-nav-pill");
             let item = rect(&rt, tab.key());
@@ -1450,19 +1183,16 @@ mod tests {
     #[test]
     fn settings_search_jumps_to_target_tab_and_reveals_the_row() {
         let mut rt = settled(app_settings(SettingsSection::General), (1280.0, 720.0));
-        rt.update(|s, _| s.pc.settings_query = rune::TextEdit::new("upscalers"));
+        rt.update(|s, _| s.pc.settings_query = rune::TextEdit::new("automatic updates"));
         rt.frame(1.0);
-        let key = "set-hit-downloads-upscalers";
+        let key = "set-hit-downloads-auto-update";
         assert!(rt.presented(key).is_some());
         tap(&mut rt, key, 1.1);
         assert_eq!(rt.state.pc.settings_section, SettingsSection::Library);
         assert!(rt.state.pc.settings_query.text.is_empty());
         assert!(rt.state.wp4.reveal.is_none());
         let scroll = rect(&rt, "settings-scroll");
-        let label = rect(
-            &rt,
-            "set-label-Update DLSS, FSR and XeSS in anti-cheat games",
-        );
+        let label = rect(&rt, "set-label-Update games automatically");
         assert!(
             label[1] >= scroll[1] && label[1] + label[3] <= scroll[1] + scroll[3],
             "{label:?} inside {scroll:?}"
@@ -1543,41 +1273,14 @@ mod tests {
                     since: "2026-11-23".into(),
                 })
             ));
-            assert!(events.dispatch(
-                s,
-                exo_rpc::HostEvent::GiftsChanged(exo_rpc::StoreGiftsReply {
-                    ok: true,
-                    steam_signed_in: true,
-                    ..Default::default()
-                })
-            ));
-            assert!(events.dispatch(
-                s,
-                exo_rpc::HostEvent::ShadersEvent(exo_rpc::ShadersEventPayload {
-                    name: "state".into(),
-                    data: serde_json::json!({ "recorder": { "auto": true } }),
-                })
-            ));
         });
         assert_eq!(
             rt.state.wp4.backup_note.as_deref(),
             Some("Backups paused because disk is full.")
         );
-        assert_eq!(rt.state.wp4.gifts_steam_signed_in, Some(true));
-        assert!(rt.state.wp4.shaders_auto);
 
         rt.update(|s, _| {
             s.status = crate::state::HostStatus::Connected;
-            s.wp4.account_overview = Some(exo_rpc::ExoAccountOverview {
-                signed_in: false,
-                ..Default::default()
-            });
-        });
-        rt.frame(4.0 / 60.0);
-        assert!(rt.presented("exo-account-sheet").is_some());
-
-        rt.update(|s, _| {
-            s.wp4_continue_without_account();
             s.settings.onboarding_complete = Some(true);
             s.pc.clients = Some(exo_rpc::ClientsStatus {
                 ok: true,
@@ -1594,33 +1297,6 @@ mod tests {
         });
         rt.frame(5.0 / 60.0);
         assert!(rt.presented("clients-start-gate").is_some());
-    }
-
-    #[test]
-    fn setup_pc_defaults_count_is_nonzero_when_tuning_items_exist() {
-        let mut s = AppState::default();
-        s.setup.picks = None;
-        s.pc.tuning = Some(exo_rpc::SystemTuningState {
-            items: vec![
-                exo_rpc::TuningItem {
-                    key: "game_mode".into(),
-                    label: "Game Mode".into(),
-                    detail: "Windows Game Mode".into(),
-                    on: true,
-                    ..Default::default()
-                },
-                exo_rpc::TuningItem {
-                    key: "hags".into(),
-                    label: "HAGS".into(),
-                    detail: "GPU scheduling".into(),
-                    on: false,
-                    ..Default::default()
-                },
-            ],
-            ..Default::default()
-        });
-        let picks = s.effective_setup_picks();
-        assert_eq!(picks, vec!["game_mode".to_string()]);
     }
 
     #[test]
@@ -1645,13 +1321,6 @@ mod tests {
         s.close_settings();
         assert_eq!(s.pc.settings_section, SettingsSection::InGame);
 
-        s.room = Room::Store;
-        s.open_store_settings_from_empty();
-        assert!(s.settings_open);
-        assert_eq!(s.room, Room::Store);
-        assert_eq!(s.pc.settings_section, SettingsSection::Library);
-        s.close_settings();
-
         let mut tx = rune::Tx::default();
         s.execute_palette_target(
             crate::state::PaletteTarget::SettingsSection(SettingsSection::Downloads),
@@ -1659,12 +1328,10 @@ mod tests {
         );
         assert!(s.settings_open);
         assert_eq!(s.pc.settings_section, SettingsSection::Downloads);
-        assert_eq!(s.room, Room::Store);
         s.close_settings();
 
         s.setup_finish(Room::Settings);
         assert!(s.settings_open);
-        assert_eq!(s.room, Room::Store);
 
         let mut rt = settled(app_settings(SettingsSection::General), (1920.0, 1080.0));
         let (tx_, ty) = rt
@@ -1691,7 +1358,6 @@ mod tests {
         rt.update(|s, _| {
             s.close_dropdown();
             s.pc.settings_section = SettingsSection::InGame;
-            s.settings.fps_counter = true;
         });
         rt.frame(1.4);
         let (sx, sy) = rt
@@ -1700,7 +1366,7 @@ mod tests {
         rt.pointer_move(sx, sy);
         rt.frame(1.5);
         assert_eq!(rt.cursor(), rune::Cursor::Pointer);
-        assert!(rt.presented("set-fps-position").is_some());
+        assert!(rt.presented("set-ach-banners").is_some());
 
         let (bx, by) = rt.find("nav-library").expect("nav-library");
         rt.pointer_move(bx, by);
@@ -1712,10 +1378,7 @@ mod tests {
     fn every_settings_row_on_every_tab_is_indexed_and_searchable() {
         let make_state = |tab: SettingsSection| {
             let mut s = app_settings(tab);
-            s.settings.fps_counter = true;
-            s.settings.riot_id = Some("Player#NA1".into());
             s.media.music_service = crate::media_state::MusicService::YouTube;
-            s.wp4.shaders_present = true;
             s.wp4.stores = vec![
                 exo_rpc::StoreStatus {
                     store: "steam".into(),
@@ -1736,20 +1399,6 @@ mod tests {
                     offline: false,
                     ..Default::default()
                 }),
-                ..Default::default()
-            });
-            s.wp4.account_overview = Some(exo_rpc::ExoAccountOverview {
-                signed_in: true,
-                email: Some("player@example.com".into()),
-                sync: exo_rpc::ExoAccountSyncState {
-                    signed_out: true,
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
-            s.wp4.account_passkeys = Some(exo_rpc::ExoAccountPasskeyStatus {
-                supported: true,
-                passkeys: Vec::new(),
                 ..Default::default()
             });
             s.media.capture_status = Some(exo_rpc::CaptureStatusReply {
@@ -1780,15 +1429,11 @@ mod tests {
                 SettingsSection::Library,
                 &[
                     "Offline mode",
-                    "Riot ID",
-                    "Riot hours",
                     "Get another store",
                     "Show tools and soundtracks",
-                    "Improve shader pre-compiling",
                     "Install folder",
                     "Download hours",
                     "Update games automatically",
-                    "Update DLSS, FSR and XeSS in anti-cheat games",
                 ],
             ),
             (
@@ -1797,10 +1442,6 @@ mod tests {
                     "Show achievement pop-ups",
                     "Pop-up sound",
                     "Test pop-up",
-                    "OBS overlay URL",
-                    "Show FPS counter",
-                    "Position",
-                    "Also show",
                     "Instant replay",
                     "Replay length",
                     "Record voice chat",
@@ -1814,22 +1455,9 @@ mod tests {
                 ],
             ),
             (
-                SettingsSection::Account,
-                &[
-                    "Sync",
-                    "Change password",
-                    "Passkeys",
-                    "Replace recovery code",
-                    "Signed-in PCs",
-                    "Export data",
-                    "Delete account",
-                ],
-            ),
-            (
                 SettingsSection::About,
                 &[
                     "Exo Launcher",
-                    "Changelog",
                     "Guided tour",
                     "Report a problem",
                     "Version details",
@@ -1871,17 +1499,6 @@ mod tests {
     }
 
     #[test]
-    fn settings_changelog_link_opens_in_app_whats_new() {
-        let mut rt = settled(app_settings(SettingsSection::About), (1920.0, 1080.0));
-        tap(&mut rt, "set-about-changelog", 0.2);
-        assert_eq!(
-            rt.state.whats_new.mode,
-            Some(crate::whats_new::WhatsNewMode::All)
-        );
-        assert!(rt.presented("whats-new-sheet").is_some());
-    }
-
-    #[test]
     fn settings_opens_with_focus_on_active_nav_item_not_close() {
         let mut rt = settled(app_settings(SettingsSection::General), (1920.0, 1080.0));
         rt.key(rune::KeyEvent {
@@ -1901,13 +1518,8 @@ mod tests {
     #[test]
     fn closing_settings_clears_search_and_disabled_buttons_ignore_clicks() {
         let mut s = app_settings(SettingsSection::About);
+        s.settings.app_version = Some("v4.0.0+16da8f0b".into());
         s.wp4.caches_busy = true;
-        s.pc.system_about = Some(exo_rpc::SystemAbout {
-            version: Some("v4.0.0+16da8f0b".into()),
-            windows: Some("Windows 11 Pro".into()),
-            gpu: Some("NVIDIA GeForce RTX 4080".into()),
-            ..Default::default()
-        });
         s.wp4.privacy_viewing = true;
         s.wp4.privacy_payloads = Some(vec![
             "{\"event\":\"session_summary\",\"token\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}".into(),
@@ -1952,420 +1564,8 @@ mod tests {
     }
 
     #[test]
-    fn account_sheet_exposes_dialog_label_and_disabled_passkey_buttons_ignore_clicks() {
-        let mut s = AppState::default();
-        s.status = crate::state::HostStatus::Connected;
-        s.wp4.account_overview = Some(exo_rpc::ExoAccountOverview {
-            signed_in: false,
-            ..Default::default()
-        });
-        s.wp4_flow_open(crate::settings_state::AccountScreen::SignIn);
-        s.wp4.account_form_busy = true;
-        let rt = settled(s, (1280.0, 800.0));
-
-        let a11y = rt.a11y_json();
-        assert!(
-            a11y.contains("Exo account"),
-            "account sheet dialog must expose its label"
-        );
-        let forgot = rect(&rt, "flow-signin-forgot");
-        assert!(
-            forgot[3] >= 24.0,
-            "account sheet link button must be at least 24 px tall: {forgot:?}"
-        );
-
-        let mut s2 = app_settings(SettingsSection::Account);
-        s2.wp4.account_overview = Some(exo_rpc::ExoAccountOverview {
-            signed_in: true,
-            email: Some("player@example.com".into()),
-            ..Default::default()
-        });
-        s2.wp4.account_passkeys = Some(exo_rpc::ExoAccountPasskeyStatus {
-            supported: true,
-            passkeys: vec![exo_rpc::ExoAccountPasskeyRow {
-                id: "pk-1".into(),
-                label: "Windows Hello".into(),
-                ..Default::default()
-            }],
-            ..Default::default()
-        });
-        s2.wp4.account_passkey_busy = true;
-        let mut rt2 = settled(s2, (1280.0, 800.0));
-        tap(&mut rt2, "set-acct-passkey-remove-pk-1", 0.2);
-        assert!(
-            rt2.state.wp4.account_passkey_error.is_none(),
-            "busy passkey remove button must not fire"
-        );
-    }
-
-    #[test]
-    #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
-    fn render_phase_b_proof() {
-        std::thread::Builder::new()
-            .name("phase-b-proof".into())
-            .stack_size(256 * 1024 * 1024)
-            .spawn(render_phase_b_proof_inner)
-            .expect("spawn proof thread")
-            .join()
-            .expect("proof thread panicked");
-    }
-
-    fn render_phase_b_proof_inner() {
-        use rune::render::{Gpu, Offscreen};
-
-        let out_dir = std::path::PathBuf::from(
-            std::env::var("EXO_PROOF_DIR")
-                .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
-        );
-        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
-        let gpu = Gpu::headless();
-        let mut renderer = exo_kit::proof::window_renderer(&gpu);
-
-        let mut capture =
-            |name: &str, (w, h): (u32, u32), s: AppState, prep: &dyn Fn(&mut Runtime<AppState>)| {
-                let mut rt =
-                    Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
-                exo_kit::proof::as_window(&mut rt);
-                rt.frame(0.0);
-                rt.frame(1.0 / 60.0);
-                rt.settle_all();
-                prep(&mut rt);
-                rt.frame(2.0 / 60.0);
-                rt.settle_all();
-                rt.frame(3.0 / 60.0);
-                rt.settle_all();
-                rt.frame(4.0 / 60.0);
-                renderer.set_srgb_blend(rt.srgb_blend());
-                renderer.set_fade_stops(rt.fade_stops());
-                renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
-                renderer.set_liquid_glass(rt.liquid_glass_frame());
-                renderer.prepare(
-                    &gpu.device,
-                    &gpu.queue,
-                    &mut rt.text.atlas,
-                    &rt.instances,
-                    (w, h),
-                );
-                let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
-                let mut enc = gpu.device.create_command_encoder(&Default::default());
-                renderer.draw(&mut enc, &target.view, rt.clear_color());
-                target.copy(&mut enc);
-                gpu.queue.submit([enc.finish()]);
-                let pixels = target.read(&gpu.device);
-                image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
-                    .expect("save phase-b proof png");
-            };
-
-        let none = |_: &mut Runtime<AppState>| {};
-
-        let settings_demo = |tab: SettingsSection| {
-            let mut s = app_settings(tab);
-            s.pc.system_about = Some(exo_rpc::SystemAbout {
-                version: Some("4.0.0".into()),
-                windows: Some("Windows 11 Pro".into()),
-                windows_version: Some("25H2".into()),
-                gpu: Some("NVIDIA GeForce RTX 4080".into()),
-                cpu: Some("AMD Ryzen 7 7800X3D".into()),
-                ..Default::default()
-            });
-            s.wp4.stores = vec![
-                exo_rpc::StoreStatus {
-                    store: "steam".into(),
-                    display_name: "Steam".into(),
-                    client_present: Some(true),
-                    signed_in: true,
-                    ..Default::default()
-                },
-                exo_rpc::StoreStatus {
-                    store: "epic".into(),
-                    display_name: "Epic Games".into(),
-                    client_present: Some(true),
-                    signed_in: true,
-                    ..Default::default()
-                },
-                exo_rpc::StoreStatus {
-                    store: "gog".into(),
-                    display_name: "GOG Galaxy".into(),
-                    client_present: Some(false),
-                    ..Default::default()
-                },
-            ];
-            s.wp4.store_accounts = Some(exo_rpc::StoreAccounts {
-                ok: true,
-                steam: Some(exo_rpc::SteamAccountsInfo {
-                    current: Some("player_one".into()),
-                    can_offline: true,
-                    offline: false,
-                    accounts: vec![
-                        exo_rpc::SteamAccountEntry {
-                            key: "u1".into(),
-                            name: "player_one".into(),
-                            current: true,
-                            remembered: true,
-                        },
-                        exo_rpc::SteamAccountEntry {
-                            key: "u2".into(),
-                            name: "alt_demo".into(),
-                            current: false,
-                            remembered: true,
-                        },
-                    ],
-                }),
-                ..Default::default()
-            });
-            s.wp4.account_overview = Some(exo_rpc::ExoAccountOverview {
-                signed_in: true,
-                email: Some("player@example.com".into()),
-                ..Default::default()
-            });
-            s.wp4.account_passkeys = Some(exo_rpc::ExoAccountPasskeyStatus {
-                supported: true,
-                passkeys: vec![exo_rpc::ExoAccountPasskeyRow {
-                    id: "demo-pk".into(),
-                    label: "Windows Hello".into(),
-                    ..Default::default()
-                }],
-                ..Default::default()
-            });
-            s.wp4.shaders_present = true;
-            s.wp4.privacy_viewing = tab == SettingsSection::About;
-            s.wp4.privacy_payloads = Some(vec![
-                "{\"event\":\"launch_summary\",\"exo\":\"4.1.0\",\"store\":\"steam\",\"duration_ms\":420,\"payload\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}".into(),
-            ]);
-            s.media.capture_status = Some(exo_rpc::CaptureStatusReply {
-                ok: true,
-                present: true,
-                settings: Some(exo_rpc::CaptureSettingsDto {
-                    replay_mode: "games".into(),
-                    replay_seconds: 60,
-                    ..Default::default()
-                }),
-                ..Default::default()
-            });
-            s
-        };
-
-        let exo_ai_demo = || {
-            let mut s = AppState::with_demo_games();
-            s.switch_room(Room::ExoAi);
-            s.pc.system_about = Some(exo_rpc::SystemAbout {
-                cpu: Some("AMD Ryzen 7 7800X3D 8-Core Processor".into()),
-                gpu: Some("NVIDIA GeForce RTX 4080".into()),
-                ram_gb: Some(32.0),
-                windows: Some("Windows 11 Pro".into()),
-                windows_version: Some("25H2".into()),
-                network: Some("Ethernet".into()),
-                network_mbps: Some(2500.0),
-                motherboard: Some("ASUS ROG STRIX B650E-F".into()),
-                ..Default::default()
-            });
-            s.pc.display_state = Some(exo_rpc::DisplayState {
-                displays: vec![exo_rpc::DisplayScreen {
-                    name: "ASUS ROG Swift OLED".into(),
-                    refresh: 240,
-                    is_best: true,
-                    ..Default::default()
-                }],
-                ..Default::default()
-            });
-            s.pc.autopilot = Some(exo_rpc::AutopilotState {
-                on: true,
-                ..Default::default()
-            });
-            s.pc.auto_tune_stages =
-                crate::pc_state::compute_initial_auto_tune_stages(&s.pc, &s.settings);
-            s.pc.auto_tune = Some(exo_rpc::AutoTuneState {
-                ok: true,
-                parts: vec![
-                    exo_rpc::TunePart {
-                        id: "ryzen".into(),
-                        state: "needs-driver".into(),
-                        ..Default::default()
-                    },
-                    exo_rpc::TunePart {
-                        id: "gpu".into(),
-                        state: "ready".into(),
-                        minutes: 15.0,
-                        ..Default::default()
-                    },
-                ],
-                ..Default::default()
-            });
-            s
-        };
-
-        let setup_demo = |stage: usize| {
-            let mut s = AppState::with_demo_games();
-            s.setup.open = true;
-            s.setup.stage = stage;
-            s.pc.system_about = Some(exo_rpc::SystemAbout {
-                cpu: Some("AMD Ryzen 7 7800X3D".into()),
-                gpu: Some("NVIDIA GeForce RTX 4080".into()),
-                ram_gb: Some(32.0),
-                windows: Some("Windows 11 Pro".into()),
-                ..Default::default()
-            });
-            s.pc.devices = Some(exo_rpc::DevicesListReply {
-                ok: true,
-                devices: vec![
-                    exo_rpc::PeripheralCard {
-                        id: "d1".into(),
-                        name: "Logitech G Pro X Superlight 2".into(),
-                        kind: "mouse".into(),
-                        connection: Some("Wireless".into()),
-                        ..Default::default()
-                    },
-                    exo_rpc::PeripheralCard {
-                        id: "d2".into(),
-                        name: "Wooting 60HE+".into(),
-                        kind: "keyboard".into(),
-                        connection: Some("USB".into()),
-                        ..Default::default()
-                    },
-                ],
-            });
-            s.pc.tuning = Some(exo_rpc::SystemTuningState {
-                items: vec![
-                    exo_rpc::TuningItem {
-                        key: "game_mode".into(),
-                        label: "Game Mode".into(),
-                        detail: "Prioritizes games over background updates".into(),
-                        on: true,
-                        ..Default::default()
-                    },
-                    exo_rpc::TuningItem {
-                        key: "hags".into(),
-                        label: "Hardware-accelerated GPU scheduling".into(),
-                        detail: "Reduces frame scheduling overhead".into(),
-                        on: true,
-                        ..Default::default()
-                    },
-                ],
-                ..Default::default()
-            });
-            s
-        };
-
-        for (tag, size) in [("1920x1080", (1920, 1080)), ("1280x800", (1280, 800))] {
-            capture(
-                &format!("settings-general-{tag}.png"),
-                size,
-                settings_demo(SettingsSection::General),
-                &none,
-            );
-            let mut lib_menu = settings_demo(SettingsSection::Library);
-            lib_menu.wp4.account_menu_store = Some("steam".into());
-            capture(
-                &format!("settings-library-menu-{tag}.png"),
-                size,
-                lib_menu,
-                &none,
-            );
-            capture(
-                &format!("settings-ingame-{tag}.png"),
-                size,
-                settings_demo(SettingsSection::InGame),
-                &none,
-            );
-            capture(
-                &format!("settings-account-{tag}.png"),
-                size,
-                settings_demo(SettingsSection::Account),
-                &none,
-            );
-            capture(
-                &format!("settings-about-privacy-{tag}.png"),
-                size,
-                settings_demo(SettingsSection::About),
-                &none,
-            );
-
-            let mut acct_sheet = AppState::with_demo_games();
-            acct_sheet.status = crate::state::HostStatus::Connected;
-            acct_sheet.wp4.account_overview = Some(exo_rpc::ExoAccountOverview {
-                signed_in: false,
-                ..Default::default()
-            });
-            capture(&format!("account-sheet-{tag}.png"), size, acct_sheet, &none);
-
-            capture(
-                &format!("exo-ai-idle-{tag}.png"),
-                size,
-                exo_ai_demo(),
-                &none,
-            );
-            let mut ai_exp = exo_ai_demo();
-            ai_exp.pc.auto_tune_open = Some(crate::pc_state::AutoTuneStageId::System);
-            capture(&format!("exo-ai-expanded-{tag}.png"), size, ai_exp, &none);
-            let mut ai_pop = exo_ai_demo();
-            ai_pop.pc.part_menu = Some(crate::pc_state::PcPartMenu::Graphics);
-            capture(&format!("exo-ai-popover-{tag}.png"), size, ai_pop, &none);
-
-            let hover_start = |rt: &mut Runtime<AppState>| {
-                if let Some((r, _)) = rt.presented("setup-start") {
-                    rt.pointer_move(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
-                }
-            };
-            capture(
-                &format!("setup-welcome-hover-{tag}.png"),
-                size,
-                setup_demo(0),
-                &hover_start,
-            );
-            capture(
-                &format!("setup-accounts-{tag}.png"),
-                size,
-                setup_demo(1),
-                &none,
-            );
-            capture(
-                &format!("setup-devices-{tag}.png"),
-                size,
-                setup_demo(2),
-                &none,
-            );
-            capture(
-                &format!("setup-defaults-{tag}.png"),
-                size,
-                setup_demo(3),
-                &none,
-            );
-            capture(&format!("setup-done-{tag}.png"), size, setup_demo(5), &none);
-
-            let mut boot_s = AppState::with_demo_games();
-            boot_s.boot.intro = crate::boot::BootIntro::Playing { until: 10.0 };
-            capture(&format!("boot-intro-{tag}.png"), size, boot_s, &none);
-
-            let mut scrolled = AppState::with_demo_games();
-            let base = scrolled.games.clone();
-            for copy in 1..=4 {
-                for g in &base {
-                    let mut extra = g.clone();
-                    extra.id = format!("{}-{copy}", g.id);
-                    extra.title = format!("{} {copy}", g.title);
-                    scrolled.games.push(extra);
-                }
-            }
-            scrolled.library_all_games = true;
-            let do_scroll = |rt: &mut Runtime<AppState>| {
-                rt.wheel_xy(640.0, 480.0, 0.0, -520.0);
-                for i in 1..=20 {
-                    rt.frame(i as f64 / 60.0);
-                }
-            };
-            capture(
-                &format!("topbar-scrolled-{tag}.png"),
-                size,
-                scrolled,
-                &do_scroll,
-            );
-        }
-    }
-
-    #[test]
     fn music_service_updates_settings_immediately_and_yt_notifications_toggles_allow_block() {
         let mut s = AppState::with_demo_games();
-        assert_eq!(s.settings.fps_counter_position.as_deref(), Some("right"));
         s.wp4.web_prefs = Some(exo_rpc::WebClientOptions {
             music_service: Some("spotify".into()),
             notifications: "ask".into(),

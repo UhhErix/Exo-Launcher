@@ -17,7 +17,7 @@ public sealed class ExoUrlLaunchTests
 
     [Theory]
     [InlineData("https://store.steampowered.com/app/730")]
-    [InlineData("https://tracker.gg/valorant/profile/riot/Player%23EUW/overview")]
+    [InlineData("https://store.steampowered.com/app/730?player=Player%23EUW")]
     [InlineData("steam://store/730")]
     [InlineData("steam://nav/games/details/730")]
     [InlineData("steam://open/downloads")]

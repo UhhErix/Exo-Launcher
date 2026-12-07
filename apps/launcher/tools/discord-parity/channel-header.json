@@ -1,0 +1,196 @@
+{
+  "surface": "channel-header",
+  "scene": "discord-server",
+  "phoenix": "17-channel-general",
+  "phoenixOffsetY": 27,
+  "notes": [
+    "Phoenix draws a 32 px title row and a 1 px divider at y 32, so content that begins at Phoenix y 33 lands at Exo y 60: the offset is 27, not the 28 of the SPEC frame formula (which measures from y 32). Elements that start at Phoenix y 32 itself carry a dy allowance instead.",
+    "Message rows are not mapped: the reference conversation and Exo's fixture are different messages, so row boxes carry no comparable geometry; the pane, header tools, search field and composer buttons are.",
+    "Phoenix's Group 'general (channel)' is the whole channel pane: its Document stops at 1390 and the composer sits inside the same group, so the group runs to the window bottom. Exo keys that pane dc-channel-stage; dc-timeline-* is only the scroller the room's scroll tests drive, and it stops 67 px above the window bottom, where Exo's 65 px composer band begins.",
+    "The pane and the composer are bottom-anchored: Exo keeps its 60 px top bar, so anything pinned to the window's bottom edge sits at Phoenix's own y there (no 27 px content offset applies).",
+    "Phoenix moves the Inbox button into its title row (the header keeps four tools); Exo keeps Inbox in the header as a fifth tool, so it has no reference.",
+    "dc-channel-title is placed 20 px in with a 16 px hash and an 8 px gap like Phoenix's, so only its Katagami width carries exo-font; the composer and timeline boxes below it are still the chat layout's."
+  ],
+  "allowed": [
+    {
+      "id": "exo-font",
+      "axes": [
+        "dw",
+        "dh"
+      ],
+      "reason": "Exo keeps Katagami Sans/Mono, so a text box is not Phoenix's gg sans box; control boxes, positions and colours stay enforced"
+    },
+    {
+      "id": "extra-inbox-tool",
+      "axes": [
+        "dx"
+      ],
+      "reason": "Exo keeps Phoenix's title-row Inbox as a fourth header tool (this file's notes), so the three shared tools sit 18 px left of Phoenix's and the search field 17 px right; button sizes, the header row, the title and every colour stay enforced"
+    },
+    {
+      "id": "owner-no-dead-controls",
+      "axes": [
+        "dx"
+      ],
+      "reason": "Exo draws no Threads tool and no composer Apps button: both were removed as controls with no feature behind them (discord.rs keeps a test that they are absent), so those two elements are no longer mapped"
+    }
+  ],
+  "elements": [
+    {
+      "key": "dc-stage-head",
+      "phoenix": {
+        "index": 288,
+        "role": "Group",
+        "rect": [
+          376,
+          33,
+          2184,
+          49
+        ]
+      }
+    },
+    {
+      "key": "dc-channel-title",
+      "phoenix": {
+        "index": 290,
+        "role": "Text",
+        "rect": [
+          420,
+          45,
+          51,
+          24
+        ]
+      },
+      "allowed": [
+        "exo-font"
+      ]
+    },
+    {
+      "key": "dc-hdr-notify",
+      "phoenix": {
+        "index": 297,
+        "role": "Button",
+        "rect": [
+          2184,
+          41,
+          32,
+          32
+        ]
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
+    },
+    {
+      "key": "dc-hdr-pins",
+      "phoenix": {
+        "index": 298,
+        "role": "Button",
+        "rect": [
+          2224,
+          41,
+          32,
+          32
+        ]
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
+    },
+    {
+      "key": "dc-hdr-members",
+      "phoenix": {
+        "index": 299,
+        "role": "Button",
+        "rect": [
+          2264,
+          41,
+          32,
+          32
+        ]
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
+    },
+    {
+      "key": "dc-hdr-search",
+      "phoenix": {
+        "index": 300,
+        "role": "ComboBox",
+        "rect": [
+          2309,
+          46,
+          218,
+          22
+        ]
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
+    },
+    {
+      "key": "dc-channel-stage",
+      "phoenix": {
+        "index": 301,
+        "role": "Group",
+        "rect": [
+          376,
+          82,
+          1919,
+          1358
+        ]
+      },
+      "anchor": "bottom"
+    },
+    {
+      "key": "dc-composer-plus",
+      "phoenix": {
+        "index": 517,
+        "role": "Button",
+        "rect": [
+          396,
+          1387,
+          32,
+          32
+        ]
+      },
+      "anchor": "bottom"
+    }
+  ],
+  "colours": [
+    {
+      "name": "header ground",
+      "exo": [
+        1500,
+        80
+      ],
+      "phoenix": [
+        1500,
+        52
+      ]
+    },
+    {
+      "name": "messages ground",
+      "exo": [
+        1500,
+        690
+      ],
+      "phoenix": [
+        1500,
+        662
+      ]
+    },
+    {
+      "name": "composer fill",
+      "exo": [
+        1200,
+        1408
+      ],
+      "phoenix": [
+        1200,
+        1408
+      ]
+    }
+  ]
+}

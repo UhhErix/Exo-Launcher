@@ -17,15 +17,15 @@ By sending an issue, a suggestion, a translation or any other contribution you c
 1. you wrote it, or have the right to send it;
 2. you grant the copyright holder a perpetual, worldwide, royalty-free and irrevocable license to use, change and distribute it as part of Exo Launcher under any terms, which is the clause in [LICENSE](LICENSE). You keep your own copyright.
 
-**The open-source add-ons are different.** Exo Mouse (AGPL-3.0-or-later), Exo Shaders (GPL-3.0-or-later) and Exo Shield (GPL-3.0) have their source public at [getexo.app/source](https://getexo.app/source); code for one of them is offered under its license, as its README says, through [getexo.app/help](https://getexo.app/help).
+**The open-source add-on is different.** Exo Shield (GPL-3.0) has its source public at [getexo.app/source](https://getexo.app/source); code for it is offered under its license, as its README says, through [getexo.app/help](https://getexo.app/help).
 
 ## The lines that do not move
 
 An idea that crosses one of these won't ship.
 
-- Exo never edits a game's executable or touches anti-cheat, never kills a process that is anti-cheat, and never modifies Riot games. The one file change it makes, an upscaler swap, uses the vendor's signed files only, keeps the original, and asks first for a game with anti-cheat.
+- Exo never edits a game's executable or touches anti-cheat, never kills a process that is anti-cheat, and never modifies Riot games. The one file change it makes is Steam's beta branch file, and it puts the old one back on any exit that does not reach Beta.
 - Nothing downloads, installs or elevates without the user's say-so.
-- No ads, no third-party analytics and no tray agents. App telemetry (Share app data) and crash reports (Send crash reports) are off until the person chooses them; every host Exo contacts, including those two, is listed in [PRIVACY.md](PRIVACY.md).
+- No ads, no third-party analytics and no tray agents. Usage data, crash reports and diagnostic logs are off until the person chooses them; every host Exo contacts, including those, is listed in [PRIVACY.md](PRIVACY.md).
 - Exo itself never captures the screen or sends synthetic input; that lives in Exo Capture.
 
 ## Security problems

@@ -4,7 +4,7 @@ using ExoLauncher.Services;
 namespace ExoLauncher.Tests;
 
 /// <summary>
-/// Ways Exo's private file hosts (captures, profile media, note photos, device pictures, the cover cache and its
+/// Ways Exo's private file hosts (profile media, note photos, device pictures, the cover cache and its
 /// thumbnails) could fail:
 /// - a frame that isn't Exo's names a file without the run's token, a near-miss of it, or the token in another place;
 /// - a path climbs out of the root: dot-dot plain or percent-encoded, an encoded slash or backslash, a drive or UNC
@@ -76,7 +76,6 @@ public sealed class LocalFileHostTests
     [InlineData(null, "https://www.youtube.com/embed/x")]
     [InlineData("null", null)]
     [InlineData("https://mouse.exo-launcher.local", null)]
-    [InlineData("https://pay.exo-launcher.local", null)]
     [InlineData("https://shaders.exo-launcher.local", null)]
     [InlineData("http://app.exo-launcher.local", null)]
     [InlineData("https://app.exo-launcher.local.evil.test", null)]
@@ -172,7 +171,7 @@ public sealed class LocalFileHostTests
     [Fact]
     public void UrlsCarryTheRunsToken()
     {
-        var url = new Uri(LocalFileHost.Url("captures.exo-launcher.local", "Elden%20Ring/clip.mp4") + "?v=1");
+        var url = new Uri(LocalFileHost.Url("devices.exo-launcher.local", "Setups/a%20b.png") + "?v=1");
         Assert.NotNull(LocalFileHost.ResolveFile(Root, url.AbsolutePath, LocalFileHost.Token, Types));
         Assert.Matches("^[0-9a-f]{32}$", LocalFileHost.Token);
     }

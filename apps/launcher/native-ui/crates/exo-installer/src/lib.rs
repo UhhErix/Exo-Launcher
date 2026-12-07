@@ -1,5 +1,6 @@
 pub mod fetch;
 pub mod payload;
+pub mod sha256;
 pub mod shell_reg;
 pub mod swap;
 pub mod ui_d2d;

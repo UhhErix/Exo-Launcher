@@ -42,47 +42,19 @@ pub enum HostEventKind {
     DiscordTts,
     DiscordUserSettings,
     DiscordVideoKeyframe,
-    DevicesChanged,
-    ControllerState,
-    HidChanged,
-    HidInput,
-    AppsChanged,
     MusicVolume,
     MusicStatus,
     CaptureState,
     CaptureSaved,
-    CaptureReel,
-    CaptureShrunk,
     InstallQueue,
     GameRunState,
     LaunchStatus,
     AppUpdateState,
-    ExoAccountChanged,
-    AutopilotReport,
-    AutopilotLive,
-    ShadersChanged,
-    ShadersEvent,
     AccountsProgress,
     BackupStopped,
     ComponentsFailed,
-    GiftsChanged,
-    StoreChanged,
-    StoreSale,
+    AchievementUnlocked,
     GameAchievements,
-    GameOptimizedAgain,
-    GameOptimizeHeld,
-    CompressProgress,
-    GpuDriver,
-    GpuDriverInstall,
-    GpuTuningChanged,
-    GpuTuningTestProgress,
-    HdrCalibrationProgress,
-    HdrWarning,
-    DriversStep,
-    BiosProgress,
-    RuntimesProgress,
-    RuntimesDone,
-    ShadersRebuild,
     Raw,
     Disconnected,
 }
@@ -126,49 +98,22 @@ impl HostEventKind {
             HostEvent::DiscordTts(_) => Self::DiscordTts,
             HostEvent::DiscordUserSettings(_) => Self::DiscordUserSettings,
             HostEvent::DiscordVideoKeyframe { .. } => Self::DiscordVideoKeyframe,
-            HostEvent::DevicesChanged => Self::DevicesChanged,
-            HostEvent::ControllerState(_) => Self::ControllerState,
-            HostEvent::HidChanged => Self::HidChanged,
-            HostEvent::HidInput(_) => Self::HidInput,
-            HostEvent::AppsChanged => Self::AppsChanged,
             HostEvent::MusicVolume(_) => Self::MusicVolume,
             HostEvent::MusicStatus(_) => Self::MusicStatus,
             HostEvent::CaptureState(_) => Self::CaptureState,
             HostEvent::CaptureSaved(_) => Self::CaptureSaved,
-            HostEvent::CaptureReel(_) => Self::CaptureReel,
-            HostEvent::CaptureShrunk(_) => Self::CaptureShrunk,
             HostEvent::InstallQueue(_) => Self::InstallQueue,
             HostEvent::GameRunState(_) => Self::GameRunState,
             HostEvent::LaunchStatus(_) => Self::LaunchStatus,
             HostEvent::AppUpdateState(_) => Self::AppUpdateState,
-            HostEvent::ExoAccountChanged => Self::ExoAccountChanged,
-            HostEvent::AutopilotReport(_) => Self::AutopilotReport,
-            HostEvent::AutopilotLive(_) => Self::AutopilotLive,
-            HostEvent::ShadersChanged => Self::ShadersChanged,
-            HostEvent::ShadersEvent(_) => Self::ShadersEvent,
             HostEvent::AccountsProgress(_) => Self::AccountsProgress,
             HostEvent::BackupStopped(_) => Self::BackupStopped,
             HostEvent::ComponentsFailed(_) => Self::ComponentsFailed,
-            HostEvent::GiftsChanged(_) => Self::GiftsChanged,
-            HostEvent::StoreChanged(_) => Self::StoreChanged,
-            HostEvent::StoreSale(_) => Self::StoreSale,
+            HostEvent::AchievementUnlocked(_) => Self::AchievementUnlocked,
             HostEvent::GameAchievements(_) => Self::GameAchievements,
-            HostEvent::GameOptimizedAgain(_) => Self::GameOptimizedAgain,
-            HostEvent::GameOptimizeHeld(_) => Self::GameOptimizeHeld,
-            HostEvent::CompressProgress(_) => Self::CompressProgress,
-            HostEvent::GpuDriver(_) => Self::GpuDriver,
-            HostEvent::GpuDriverInstall(_) => Self::GpuDriverInstall,
-            HostEvent::GpuTuningChanged(_) => Self::GpuTuningChanged,
-            HostEvent::GpuTuningTestProgress(_) => Self::GpuTuningTestProgress,
-            HostEvent::HdrCalibrationProgress(_) => Self::HdrCalibrationProgress,
-            HostEvent::HdrWarning(_) => Self::HdrWarning,
-            HostEvent::DriversStep(_) => Self::DriversStep,
-            HostEvent::BiosProgress { .. } => Self::BiosProgress,
-            HostEvent::RuntimesProgress(_) => Self::RuntimesProgress,
-            HostEvent::RuntimesDone(_) => Self::RuntimesDone,
-            HostEvent::ShadersRebuild(_) => Self::ShadersRebuild,
             HostEvent::Raw { .. } => Self::Raw,
             HostEvent::Disconnected(_) => Self::Disconnected,
+            _ => Self::Raw,
         }
     }
 }
@@ -193,8 +138,6 @@ impl EventRegistry {
         register_library(&mut reg);
         register_media(&mut reg);
         register_discord(&mut reg);
-        register_pc(&mut reg);
-        register_store(&mut reg);
         register_game(&mut reg);
         crate::settings_state::register_wp4_events(&mut reg);
         crate::shell::register_events(&mut reg);
@@ -283,22 +226,12 @@ fn register_shell(reg: &mut EventRegistry) {
         state.apply_app_update_state(s);
         true
     });
-    reg.on(HostEventKind::ExoAccountChanged, |state, _| {
-        state.apply_exo_account_changed();
-        true
-    });
     reg.on(HostEventKind::Disconnected, |state, ev| {
         let HostEvent::Disconnected(why) = ev else {
             return false;
         };
         state.discord.voice_ui.decoders.clear();
         state.video_router.clear();
-        state.pc.mouse_panel_open = false;
-        state.pc.mouse_panel_loading = false;
-        state.pc.mouse_panel_error = None;
-        state.pc.mouse_panel_rect = None;
-        state.pc.mouse_panel_visible = false;
-        state.pc.selected_device_id = None;
         state.status = HostStatus::Error(why);
         state.notice = Some("Disconnected from Exo. Restart Exo and try again.".into());
         true
@@ -375,20 +308,6 @@ fn register_media(reg: &mut EventRegistry) {
             return false;
         };
         state.apply_capture_saved(*saved);
-        true
-    });
-    reg.on(HostEventKind::CaptureReel, |state, ev| {
-        let HostEvent::CaptureReel(reel) = ev else {
-            return false;
-        };
-        state.apply_capture_reel_update(*reel);
-        true
-    });
-    reg.on(HostEventKind::CaptureShrunk, |state, ev| {
-        let HostEvent::CaptureShrunk(shrunk) = ev else {
-            return false;
-        };
-        state.apply_capture_shrunk(*shrunk);
         true
     });
 }
@@ -602,159 +521,18 @@ fn register_discord(reg: &mut EventRegistry) {
     reg.on(HostEventKind::DiscordVideoKeyframe, |_state, _ev| false);
 }
 
-fn register_pc(reg: &mut EventRegistry) {
-    reg.on(HostEventKind::DevicesChanged, |state, _| {
-        if state.room == Room::Devices {
-            state.load_pc_devices();
-            true
-        } else {
-            false
-        }
-    });
-    reg.on(HostEventKind::ControllerState, |state, ev| {
-        let HostEvent::ControllerState(cs) = ev else {
-            return false;
-        };
-        state.apply_controller_state(cs)
-    });
-    reg.on(HostEventKind::HidChanged, |state, _| {
-        state.apply_hid_changed()
-    });
-    reg.on(HostEventKind::HidInput, |state, ev| {
-        let HostEvent::HidInput(hi) = ev else {
-            return false;
-        };
-        state.apply_hid_input(hi)
-    });
-    reg.on(HostEventKind::AppsChanged, |state, _| {
-        if state.room == Room::Apps {
-            state.load_pc_apps();
-            true
-        } else {
-            false
-        }
-    });
-    reg.on(HostEventKind::AutopilotReport, |state, ev| {
-        let HostEvent::AutopilotReport(r) = ev else {
-            return false;
-        };
-        state.apply_autopilot_report(r);
-        true
-    });
-    reg.on(HostEventKind::AutopilotLive, |state, ev| {
-        let HostEvent::AutopilotLive(live) = ev else {
-            return false;
-        };
-        state.apply_autopilot_live(live);
-        state.room == Room::ExoAi || state.room == Room::Devices
-    });
-    reg.on(HostEventKind::ShadersChanged, |state, _| {
-        state.apply_shaders_changed();
-        state.room == Room::Library || state.room == Room::ExoAi
-    });
-    reg.on(HostEventKind::GpuDriver, |state, ev| {
-        let HostEvent::GpuDriver(prog) = ev else {
-            return false;
-        };
-        state.handle_gpu_driver_progress(prog)
-    });
-    reg.on(HostEventKind::GpuDriverInstall, |state, ev| {
-        let HostEvent::GpuDriverInstall(step) = ev else {
-            return false;
-        };
-        state.handle_gpu_driver_install_event(step)
-    });
-    reg.on(HostEventKind::DriversStep, |state, ev| {
-        let HostEvent::DriversStep(step) = ev else {
-            return false;
-        };
-        state.handle_driver_step_event(step)
-    });
-    reg.on(HostEventKind::BiosProgress, |state, ev| {
-        let HostEvent::BiosProgress { share } = ev else {
-            return false;
-        };
-        state.handle_bios_progress_event(share)
-    });
-    reg.on(HostEventKind::CompressProgress, |state, ev| {
-        let HostEvent::CompressProgress(cp) = ev else {
-            return false;
-        };
-        state.handle_compress_progress_event(&cp.id, cp.compress)
-    });
-    reg.on(HostEventKind::RuntimesProgress, |state, ev| {
-        let HostEvent::RuntimesProgress(prog) = ev else {
-            return false;
-        };
-        state.handle_runtimes_progress_event(prog)
-    });
-    reg.on(HostEventKind::RuntimesDone, |state, ev| {
-        let HostEvent::RuntimesDone(reply) = ev else {
-            return false;
-        };
-        state.handle_runtimes_done_event(reply)
-    });
-    reg.on(HostEventKind::ShadersEvent, |state, ev| {
-        let HostEvent::ShadersEvent(se) = ev else {
-            return false;
-        };
-        state.handle_shaders_event(&se.name, &se.data)
-    });
-    reg.on(HostEventKind::ShadersRebuild, |state, ev| {
-        let HostEvent::ShadersRebuild(rb) = ev else {
-            return false;
-        };
-        state.handle_shaders_rebuild_event(rb)
-    });
-    reg.on(HostEventKind::GameRunState, |state, _| {
-        state.on_pc_blocker_changed()
-    });
-    reg.on(HostEventKind::DiscordVoice, |state, _| {
-        state.on_pc_blocker_changed()
-    });
-}
-
-fn register_store(reg: &mut EventRegistry) {
-    reg.on(HostEventKind::StoreChanged, |state, ev| {
-        let HostEvent::StoreChanged(sc) = ev else {
-            return false;
-        };
-        state.apply_store_changed(sc);
-        state.room == Room::Store
-    });
-    reg.on(HostEventKind::StoreSale, |state, ev| {
-        let HostEvent::StoreSale(sale) = ev else {
-            return false;
-        };
-        state.apply_store_sale(sale);
-        true
-    });
-}
-
 fn register_game(reg: &mut EventRegistry) {
+    reg.on(HostEventKind::AchievementUnlocked, |state, ev| {
+        let HostEvent::AchievementUnlocked(ev) = ev else {
+            return false;
+        };
+        state.handle_achievement_unlocked(ev)
+    });
     reg.on(HostEventKind::GameAchievements, |state, ev| {
         let HostEvent::GameAchievements(ga) = ev else {
             return false;
         };
         state.handle_game_achievements(ga)
-    });
-    reg.on(HostEventKind::GameOptimizedAgain, |state, ev| {
-        let HostEvent::GameOptimizedAgain(go) = ev else {
-            return false;
-        };
-        state.handle_game_optimized_again(go)
-    });
-    reg.on(HostEventKind::GameOptimizeHeld, |state, ev| {
-        let HostEvent::GameOptimizeHeld(go) = ev else {
-            return false;
-        };
-        state.handle_game_optimize_held(go)
-    });
-    reg.on(HostEventKind::CompressProgress, |state, ev| {
-        let HostEvent::CompressProgress(cp) = ev else {
-            return false;
-        };
-        state.handle_compress_progress(cp)
     });
 }
 
@@ -839,15 +617,9 @@ mod tests {
     }
 
     #[test]
-    fn disconnected_resets_mouse_panel_and_sets_error() {
+    fn disconnected_sets_error_and_notice() {
         let mut s = AppState::with_demo_games();
-        s.pc.mouse_panel_open = true;
-        s.pc.mouse_panel_visible = true;
-        s.pc.selected_device_id = Some("dev:mouse".into());
         assert!(s.apply_host_event(HostEvent::Disconnected("pipe closed".into())));
-        assert!(!s.pc.mouse_panel_open);
-        assert!(!s.pc.mouse_panel_visible);
-        assert!(s.pc.selected_device_id.is_none());
         assert!(matches!(s.status, HostStatus::Error(ref why) if why == "pipe closed"));
         assert_eq!(
             s.notice.as_deref(),

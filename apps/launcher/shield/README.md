@@ -1,8 +1,10 @@
 # Exo Shield
 
 Exo's blocker for the music players (YouTube Music, Spotify and Apple Music in the embedded browser). It is Exo's own
-code under the launcher's licence, written for these three pages and nothing else: a few dozen network rules, a little
-CSS, and one script on YouTube Music. It has no background page or service worker, downloads nothing and has no settings.
+code under the launcher's licence, the MIT licence in `LICENSE` one folder up: this folder carries no licence file of its
+own, and nothing here is copied from a copyleft list (the rules are written by hand for these three pages and nothing
+else: a few dozen network rules, a little CSS, and one script on YouTube Music). It has no background page or service
+worker, downloads nothing and has no settings.
 
 | What | Where it runs | Source |
 | --- | --- | --- |

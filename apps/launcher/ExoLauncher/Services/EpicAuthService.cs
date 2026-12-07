@@ -4,7 +4,7 @@ using ExoLauncher.Adapters.Cli;
 using ExoLauncher.Helpers;
 using ExoLauncher.Ui;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Xaml.Controls;
+using Microsoft.Web.WebView2.Core;
 
 namespace ExoLauncher.Services;
 
@@ -270,13 +270,13 @@ public sealed class EpicAuthService : IDisposable
     }
 
     private static async Task TryReadAuthorizationCodeAsync(
-        WebView2 web,
+        CoreWebView2 web,
         TaskCompletionSource<string> codeTcs)
     {
         if (codeTcs.Task.IsCompleted) return;
         try
         {
-            var uri = web.Source?.AbsoluteUri;
+            var uri = web.Source;
             if (!LegendaryCli.IsAuthorizationResultUri(uri)) return;
 
             var raw = await web.ExecuteScriptAsync("document.body ? document.body.innerText : ''");

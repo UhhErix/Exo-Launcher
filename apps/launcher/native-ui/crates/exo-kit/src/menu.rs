@@ -11,7 +11,8 @@ use crate::tokens::{
     type_label, type_menu,
 };
 use rune::{
-    Align, Cursor, El, Key, Pixels, ScrollSpec, Side, SurfaceFit, Tx, Vec2, col, el, row, text,
+    Align, Color, Cursor, El, Key, Pixels, ScrollSpec, Side, SurfaceFit, Tx, Vec2, col, el, row,
+    text,
 };
 use std::rc::Rc;
 
@@ -158,13 +159,69 @@ pub fn menu_room() -> Option<(f32, f32)> {
 
 pub const MENU_SEPARATOR_H: f32 = 9.0;
 
+#[derive(Clone, Copy)]
+pub struct MenuStyle {
+    pub row_h: f32,
+    pub fill: Option<Color>,
+    pub pad: f32,
+    pub separator_h: f32,
+}
+
+impl MenuStyle {
+    pub const fn standard() -> Self {
+        Self {
+            row_h: MENU_ROW_H,
+            fill: None,
+            pad: MENU_PAD,
+            separator_h: MENU_SEPARATOR_H,
+        }
+    }
+
+    pub fn discord() -> Self {
+        Self {
+            row_h: MENU_ROW_H + 2.0,
+            fill: Some(crate::tokens::hex(0x19191b, 1.0)),
+            pad: crate::tokens::DISCORD_MENU_PAD,
+            separator_h: crate::tokens::DISCORD_MENU_SEPARATOR_H,
+        }
+    }
+}
+
+thread_local! {
+    static MENU_STYLE: std::cell::RefCell<MenuStyle> = const { std::cell::RefCell::new(MenuStyle::standard()) };
+}
+
+pub fn menu_style() -> MenuStyle {
+    MENU_STYLE.with(|s| *s.borrow())
+}
+
+pub struct MenuStyleScope(MenuStyle);
+
+impl MenuStyleScope {
+    pub fn enter(style: MenuStyle) -> Self {
+        MENU_STYLE.with(|s| Self(s.replace(style)))
+    }
+
+    pub fn discord() -> Self {
+        Self::enter(MenuStyle::discord())
+    }
+}
+
+impl Drop for MenuStyleScope {
+    fn drop(&mut self) {
+        MENU_STYLE.with(|s| *s.borrow_mut() = self.0);
+    }
+}
+
 pub fn menu_height<S>(entries: &[MenuEntry<S>]) -> f32 {
-    2.0 * MENU_PAD
+    let style = menu_style();
+    let row_h = style.row_h;
+    2.0 * style.pad
         + entries
             .iter()
             .map(|e| match e {
-                MenuEntry::Separator => MENU_SEPARATOR_H,
-                MenuEntry::Section(_) | MenuEntry::Item(_) => MENU_ROW_H,
+                MenuEntry::Separator => style.separator_h,
+                MenuEntry::Section(_) | MenuEntry::Item(_) => row_h,
             })
             .sum::<f32>()
 }
@@ -227,30 +284,31 @@ fn fit_room(menu: El) -> El {
 }
 
 pub fn menu_surface(key: String, width: f32, origin: Vec2, rows: Vec<El>) -> El {
+    let style = menu_style();
     let scroll = col()
         .key(format!("{key}-scroll"))
         .w_full()
         .min_h(0.0)
         .shrink()
-        .padding(MENU_PAD)
+        .padding(style.pad)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
         .scroll_fade(compact_scroll_fade())
         .children(rows)
         .exo_scroll_bar();
-    material(
-        col()
-            .key(key)
-            .min_w(width)
-            .min_h(0.0)
-            .hit()
-            .cursor(Cursor::Default)
-            .child(scroll),
-        Material::Smoke,
-        Ground::Void,
-    )
-    .transition(popover_transition_from(origin))
+    let surface = col()
+        .key(key)
+        .min_w(width)
+        .min_h(0.0)
+        .hit()
+        .cursor(Cursor::Default)
+        .child(scroll);
+    let surface = match style.fill {
+        Some(fill) => surface.fill(fill).radius(RADIUS_FLOAT),
+        None => material(surface, Material::Smoke, Ground::Void),
+    };
+    surface.transition(popover_transition_from(origin))
 }
 
 pub fn menu_hint(hint: impl Into<String>) -> El {
@@ -259,7 +317,7 @@ pub fn menu_hint(hint: impl Into<String>) -> El {
 
 pub fn menu_separator() -> El {
     el().w_full()
-        .py((MENU_SEPARATOR_H - 1.0) * 0.5)
+        .py((menu_style().separator_h - 1.0) * 0.5)
         .px(MENU_ROW_PAD_X)
         .child(el().w_full().h(1.0).fill(hairline()))
         .a11y_hidden()
@@ -487,7 +545,7 @@ fn build_menu_rows<S: 'static>(
                     .role("menuitem")
                     .label(label.clone())
                     .w_full()
-                    .min_h(MENU_ROW_H)
+                    .min_h(menu_style().row_h)
                     .px(MENU_ROW_PAD_X)
                     .gap(MENU_ROW_GAP)
                     .center_y()

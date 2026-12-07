@@ -9,8 +9,8 @@ namespace ExoLauncher.Services;
 /// - one lookup at a time per key: everyone asking meanwhile shares it, and one caller leaving doesn't stop it;
 /// - an answer is kept for its period, on disk too when the check names a file, so a restart doesn't ask again;
 /// - an answer older than its period shows at once while it is asked again (<c>fresh</c>, an update, waits for it);
-/// - a lookup that fails keeps the last good answer and tries again soon: after 5 minutes, then twice as long each time,
-///   up to the period (before, some checks asked again on every showing and others waited a whole day);
+/// - a lookup that fails keeps the last good answer and tries again soon: never sooner than 5 minutes, then twice as
+///   long each time, up to the period or 5 minutes when the period is shorter;
 /// - a source that says to slow down (a 429 or 503: <see cref="Backoff"/>) is left alone for its Retry-After, an hour
 ///   when it gives none, a day at most.
 /// </summary>
@@ -117,7 +117,8 @@ internal sealed class LatestCache<T> where T : class
                 _fetching.Remove(key);
                 var before = _entries.GetValueOrDefault(key);
                 var failures = (before?.Failures ?? 0) + 1;
-                var wait = TimeSpan.FromTicks(Math.Min(_period.Ticks, FirstRetry.Ticks << Math.Min(failures - 1, 20)));
+                var cap = Math.Max(_period.Ticks, FirstRetry.Ticks);
+                var wait = TimeSpan.FromTicks(Math.Min(cap, FirstRetry.Ticks << Math.Min(failures - 1, 20)));
                 _entries[key] = new Entry(before?.At ?? DateTime.MinValue, before?.Value, DateTime.UtcNow + wait, failures);
                 AppLog.Info($"{_name} could not be read ({ex.Message}); trying again in {wait.TotalMinutes:0} min.");
                 return before?.Value;

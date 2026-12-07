@@ -26,6 +26,15 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
+const PICKER_INSET_R: f32 = 16.0;
+const PICKER_PAD: f32 = 17.0;
+const PICKER_GAP: f32 = 13.0;
+const PICKER_TAB_H: f32 = 30.0;
+const PICKER_SEARCH_W: f32 = 262.0;
+const PICKER_SEARCH_H: f32 = 38.0;
+const EMOJI_CELL: f32 = 48.0;
+const EMOJI_GLYPH: f32 = 40.0;
+
 fn picker_pop_transition() -> Transition {
     let enter = Transition::offset(0.0, 6.0).combined(Transition::opacity());
     let exit = Transition::offset(0.0, 4.0).combined(Transition::opacity());
@@ -1046,6 +1055,75 @@ fn close_expression_picker(s: &mut AppState) {
     s.clear_picker_gif_player();
 }
 
+fn picker_search_field(s: &AppState, tab: ExpressionTab, placeholder: &str) -> El {
+    let has_clear = !s.discord.chat.picker.query.text.trim().is_empty();
+    let mut bar = row()
+        .h(PICKER_SEARCH_H)
+        .pl(14.0)
+        .pr(if has_clear { 4.0 } else { 14.0 })
+        .gap(9.0)
+        .center_y()
+        .radius(RADIUS_PILL)
+        .fill(crate::discord_look::popout())
+        .hit()
+        .cursor(Cursor::Text)
+        .child(exo_kit::icon_search(16.0, fg_secondary()))
+        .child(
+            text_input(
+                &s.discord.chat.picker.query,
+                TextStyle {
+                    weight: 500.0,
+                    ..type_control()
+                },
+            )
+            .key("dc-exp-search")
+            .label(placeholder.to_string())
+            .grow(1.0)
+            .min_w(0.0)
+            .single_line()
+            .color(FG)
+            .placeholder(placeholder.to_string(), fg_secondary())
+            .autofocus()
+            .on_edit(move |s: &mut AppState| {
+                if tab == ExpressionTab::Gif {
+                    s.schedule_gif_search();
+                }
+                &mut s.discord.chat.picker.query
+            })
+            .on_submit(move |s: &mut AppState, _| {
+                if tab == ExpressionTab::Gif {
+                    let q = s.discord.chat.picker.query.text.trim().to_string();
+                    s.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
+                }
+            }),
+        );
+    if has_clear {
+        bar = bar.child(
+            IconBtn::new(
+                exo_kit::BtnKind::Plain,
+                "dc-exp-search-clear",
+                "Clear search",
+                icon_close(16.0, fg_secondary()),
+            )
+            .size_px(26.0)
+            .on_press(|s: &mut AppState| {
+                let edit = &mut s.discord.chat.picker.query;
+                edit.text.clear();
+                edit.sync_invariants();
+            }),
+        );
+    }
+    row()
+        .key("dc-exp-search-field")
+        .w(PICKER_SEARCH_W)
+        .h(PICKER_SEARCH_H)
+        .child(exo_kit::focus_within_rings(
+            row().w(PICKER_SEARCH_W).h(PICKER_SEARCH_H),
+            bar,
+            RADIUS_PILL,
+        ))
+}
+
 pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
     let for_composer = s.discord.chat.picker.open_for_composer;
     let for_reaction = s.discord.chat.picker.open_for_reaction.clone();
@@ -1066,9 +1144,9 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
     };
 
     let (avail_w, avail_h) = dc_window_bounds(s);
-    let picker_w = scaled(420.0).min(avail_w);
-    let picker_h = scaled(430.0).min((avail_h - 64.0).max(260.0));
-    let inner_w = (picker_w - 24.0).max(200.0);
+    let picker_w = scaled(498.0).min(avail_w);
+    let picker_h = scaled(486.0).min((avail_h - 64.0).max(260.0));
+    let inner_w = (picker_w - 32.0).max(200.0);
 
     let dialog_label = if for_reaction.is_some() {
         "Add reaction"
@@ -1076,31 +1154,29 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
         "Expression picker"
     };
 
-    let mut box_el = material(
-        col()
-            .key("dc-expr-picker")
-            .role("dialog")
-            .label(dialog_label)
-            .pin(
-                None,
-                None,
-                Some(crate::discord_chat::CHAT_PAD_R),
-                Some(crate::discord_chat::PICKER_BOTTOM),
-            )
-            .w(picker_w)
-            .h(picker_h)
-            .padding(12.0)
-            .gap(10.0)
-            .continuous_corners()
-            .hit()
-            .cursor(Cursor::Default)
-            .transition(picker_pop_transition()),
-        Material::Smoke.shaped(exo_kit::Shape::Radius(RADIUS_RAISED)),
-        Ground::Void,
-    )
-    .raise()
-    .modal(true, close_expression_picker)
-    .modal_live(["top-bar", "dc-composer-emoji"]);
+    let mut box_el = col()
+        .key("dc-expr-picker")
+        .role("dialog")
+        .label(dialog_label)
+        .pin(
+            None,
+            None,
+            Some(crate::discord_chat::CHAT_PAD_R + PICKER_INSET_R),
+            Some(crate::discord_chat::picker_bottom(s)),
+        )
+        .w(picker_w)
+        .h(picker_h)
+        .padding(PICKER_PAD)
+        .gap(PICKER_GAP)
+        .radius(RADIUS_RAISED)
+        .fill(crate::discord_look::popout())
+        .continuous_corners()
+        .hit()
+        .cursor(Cursor::Default)
+        .transition(picker_pop_transition())
+        .raise()
+        .modal(true, close_expression_picker)
+        .modal_live(["top-bar", "dc-composer-emoji"]);
 
     if for_composer {
         let selected = match tab {
@@ -1120,6 +1196,7 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
                 })
             },
         )
+        .height(PICKER_TAB_H)
         .hairline(false);
         if show_gif {
             tabs = tabs.tab("gif", "GIFs");
@@ -1169,27 +1246,7 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
         ExpressionTab::Sticker => "Search stickers",
     };
 
-    box_el = box_el.child(
-        exo_kit::search_field(
-            "dc-exp-search",
-            &s.discord.chat.picker.query,
-            search_placeholder,
-        )
-        .autofocus()
-        .ground(Ground::Raised)
-        .on_submit(move |s: &mut AppState| {
-            if tab == ExpressionTab::Gif {
-                let q = s.discord.chat.picker.query.text.trim().to_string();
-                s.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
-            }
-        })
-        .on_edit(move |s: &mut AppState| {
-            if tab == ExpressionTab::Gif {
-                s.schedule_gif_search();
-            }
-            &mut s.discord.chat.picker.query
-        }),
-    );
+    box_el = box_el.child(picker_search_field(s, tab, search_placeholder));
 
     match tab {
         ExpressionTab::Emoji => {
@@ -1300,7 +1357,7 @@ fn emoji_footer_bar(s: &AppState, scale: f32) -> El {
     if let Some(ch) = glyph {
         left = left.child(text(ch).font(type_body()).color(FG));
     } else if let Some((cid, animated)) = custom_preview {
-        let animate = animated && s.discord_emoji_should_animate(true);
+        let animate = animated && s.discord_emoji_should_animate(false);
         let img = if animate {
             s.remote_image_sized(&emoji_cdn_url(&cid, true, 48), 22.0, scale)
                 .or_else(|| s.remote_image_sized(&emoji_cdn_url(&cid, false, 48), 22.0, scale))
@@ -1461,16 +1518,16 @@ fn render_emoji_virtual_row(
         EmojiVirtualRow::Header { key, title } => row()
             .key(key.clone())
             .w_full()
-            .h(24.0)
-            .pt(6.0)
-            .center_y()
+            .h(EMOJI_CELL)
+            .items_end()
+            .pb(8.0)
             .child(text(title.clone()).font(type_label()).color(fg_secondary())),
         EmojiVirtualRow::Unicode {
             key,
             is_fav_section,
             items,
         } => {
-            let mut r = row().key(key.clone()).w_full().pb(4.0).gap(4.0);
+            let mut r = row().key(key.clone()).w_full().h(EMOJI_CELL);
             for &(name, ch) in items {
                 let is_fav = s
                     .discord
@@ -1495,7 +1552,7 @@ fn render_emoji_virtual_row(
             is_fav_section,
             items,
         } => {
-            let mut r = row().key(key.clone()).w_full().pb(4.0).gap(4.0);
+            let mut r = row().key(key.clone()).w_full().h(EMOJI_CELL);
             for em in items {
                 let is_fav = s
                     .discord
@@ -1545,7 +1602,7 @@ fn custom_emoji_tile(
 
     let mut btn = el()
         .key(format!("dc-cem-{prefix}-{}", em.id))
-        .size(34.0, 34.0)
+        .size(EMOJI_CELL, EMOJI_CELL)
         .radius(8.0)
         .role("button")
         .label(emoji_aria_label(&em_name))
@@ -1561,10 +1618,10 @@ fn custom_emoji_tile(
         .hit()
         .motion(MOTION_OUT);
 
-    match emoji_image_status(s, &em.id, em.animated, is_hovered, 26.0, 48, scale) {
+    match emoji_image_status(s, &em.id, em.animated, is_hovered, EMOJI_GLYPH, 96, scale) {
         RemoteImageStatus::Loaded(img) => {
             btn = btn.child(
-                el().size(26.0, 26.0)
+                el().size(EMOJI_GLYPH, EMOJI_GLYPH)
                     .pixels_fit(img.pixels(), SurfaceFit::Fit),
             );
         }
@@ -1644,7 +1701,7 @@ fn custom_emoji_tile(
 }
 
 fn emoji_tab_body(s: &AppState, reacting_msg_id: Option<&str>, inner_w: f32, scale: f32) -> El {
-    let cols = ((inner_w + 4.0) / 38.0).floor().clamp(4.0, 10.0) as usize;
+    let cols = (inner_w / EMOJI_CELL).floor().clamp(4.0, 10.0) as usize;
     let rows = Rc::new(build_emoji_virtual_rows(s, cols));
     if rows.is_empty() {
         return el()
@@ -1683,7 +1740,7 @@ fn emoji_tab_body(s: &AppState, reacting_msg_id: Option<&str>, inner_w: f32, sca
                 .growth(GrowthSpec::default())
                 .virtual_rows(
                     count,
-                    38.0,
+                    EMOJI_CELL,
                     move |_: &AppState, i| Cow::Owned(rows_for_keys[i].key().to_string()),
                     move |s: &AppState, i| {
                         render_emoji_virtual_row(
@@ -1720,7 +1777,7 @@ fn unicode_emoji_tile(
         .label(emoji_aria_label(name))
         .focusable(true)
         .dc_focus(8.0)
-        .size(34.0, 34.0)
+        .size(EMOJI_CELL, EMOJI_CELL)
         .radius(8.0)
         .hover(hover_fill())
         .press(pressed_fill())
@@ -1758,7 +1815,7 @@ fn unicode_emoji_tile(
         .on_secondary_press(move |s: &mut AppState, _, _| {
             s.toggle_emoji_favorite(&fav_key);
         })
-        .child(text(ch).font(type_body()).color(FG));
+        .child(text(ch).font(TextStyle::new(EMOJI_GLYPH, 400.0)).color(FG));
     if is_fav {
         tile = tile.child(
             el().pin(None, Some(2.0), Some(2.0), None)

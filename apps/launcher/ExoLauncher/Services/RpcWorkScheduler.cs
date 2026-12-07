@@ -5,12 +5,8 @@ namespace ExoLauncher.Services;
 public enum RpcLane
 {
     Fast,
-    Gpu,
-    System,
-    Devices,
-    Apps,
+    Backup,
     Library,
-    Shaders,
 }
 
 internal sealed class RpcWorkScheduler
@@ -32,12 +28,8 @@ internal sealed class RpcWorkScheduler
         _globalHeavy = new SemaphoreSlim(total, total);
         _lanes = new Dictionary<RpcLane, SemaphoreSlim>
         {
-            [RpcLane.Gpu] = new(perLane, perLane),
-            [RpcLane.System] = new(perLane, perLane),
-            [RpcLane.Devices] = new(perLane, perLane),
-            [RpcLane.Apps] = new(perLane, perLane),
+            [RpcLane.Backup] = new(perLane, perLane),
             [RpcLane.Library] = new(perLane, perLane),
-            [RpcLane.Shaders] = new(perLane, perLane),
         };
         _lifetime = lifetime;
     }
@@ -47,35 +39,11 @@ internal sealed class RpcWorkScheduler
 
     internal static RpcLane LaneFor(string method)
     {
-        if (method.StartsWith("gpu.", StringComparison.Ordinal)) return RpcLane.Gpu;
-        if (method.StartsWith("devices.", StringComparison.Ordinal)
-            || method.StartsWith("hid.", StringComparison.Ordinal)
-            || method.StartsWith("keyboard.", StringComparison.Ordinal)
-            || method.StartsWith("audio.", StringComparison.Ordinal)
-            || method.StartsWith("controller.", StringComparison.Ordinal)
-            || method.StartsWith("mouse.diag.", StringComparison.Ordinal)
-            || method is "eq" or "eq.headphones" or "steamInput.state")
-            return RpcLane.Devices;
-        if (method.StartsWith("system.", StringComparison.Ordinal)
-            || method.StartsWith("autopilot.", StringComparison.Ordinal)
-            || method.StartsWith("exoAi.", StringComparison.Ordinal))
-            return RpcLane.System;
-        if (method.StartsWith("apps.", StringComparison.Ordinal)
-            || method.StartsWith("startup.", StringComparison.Ordinal)
-            || method.StartsWith("runtimes.", StringComparison.Ordinal)
-            || method.StartsWith("deps.", StringComparison.Ordinal)
-            || method.StartsWith("compress.", StringComparison.Ordinal)
-            || method.StartsWith("junk.", StringComparison.Ordinal)
-            || method.StartsWith("replaced.", StringComparison.Ordinal)
-            || method.StartsWith("backup.", StringComparison.Ordinal))
-            return RpcLane.Apps;
+        if (method.StartsWith("backup.", StringComparison.Ordinal))
+            return RpcLane.Backup;
         if (method.StartsWith("library.", StringComparison.Ordinal)
             || method is "stores.matrix" or "accounts.list" or "clients.status")
             return RpcLane.Library;
-        if (method.StartsWith("shaders.", StringComparison.Ordinal)
-            || method.StartsWith("dlss.", StringComparison.Ordinal)
-            || method.StartsWith("hdr.", StringComparison.Ordinal))
-            return RpcLane.Shaders;
         return RpcLane.Fast;
     }
 

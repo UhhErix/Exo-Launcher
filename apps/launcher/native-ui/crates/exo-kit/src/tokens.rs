@@ -642,6 +642,8 @@ pub const MENU_ROW_H: f32 = 34.0;
 pub const MENU_ROW_PAD_X: f32 = 10.0;
 pub const MENU_ROW_GAP: f32 = 11.0;
 pub const MENU_PAD: f32 = 6.0;
+pub const DISCORD_MENU_PAD: f32 = 9.0;
+pub const DISCORD_MENU_SEPARATOR_H: f32 = 17.0;
 pub const POPOVER_PAD: f32 = 8.0;
 pub const TOOLS_W: f32 = 186.0;
 pub const TOOLS_RECORDING_W: f32 = 250.0;
@@ -909,65 +911,6 @@ pub fn type_mono() -> TextStyle {
 
 pub fn type_tabular(style: TextStyle) -> TextStyle {
     style.features(OT_UI)
-}
-
-pub const FOLDER_COLOR_IDS: [&str; 8] = [
-    "gray", "red", "orange", "yellow", "green", "teal", "blue", "pink",
-];
-
-pub fn normalize_folder_color(color: Option<&str>) -> &'static str {
-    match color {
-        Some("red") => "red",
-        Some("orange") => "orange",
-        Some("yellow") => "yellow",
-        Some("green") => "green",
-        Some("teal") => "teal",
-        Some("blue") => "blue",
-        Some("pink") => "pink",
-        _ => "gray",
-    }
-}
-
-pub fn folder_color_rgb(color: &str) -> (u8, u8, u8) {
-    match color {
-        "red" => (255, 69, 58),
-        "orange" => (255, 159, 10),
-        "yellow" => (255, 214, 10),
-        "green" => (48, 209, 88),
-        "teal" => (64, 200, 224),
-        "blue" => (10, 132, 255),
-        "pink" => (255, 55, 95),
-        _ => (142, 142, 147),
-    }
-}
-
-pub fn folder_color_swatch(color: &str, alpha: f32) -> Color {
-    let (r, g, b) = folder_color_rgb(color);
-    srgb(r, g, b, alpha)
-}
-
-pub fn folder_color_mix_black(color: &str, pct: f32) -> Color {
-    let (r, g, b) = folder_color_rgb(color);
-    let k = pct.clamp(0.0, 1.0);
-    srgb(
-        (r as f32 * k).round() as u8,
-        (g as f32 * k).round() as u8,
-        (b as f32 * k).round() as u8,
-        1.0,
-    )
-}
-
-pub fn folder_color_label(color: &str) -> &'static str {
-    match color {
-        "red" => "Red",
-        "orange" => "Orange",
-        "yellow" => "Yellow",
-        "green" => "Green",
-        "teal" => "Teal",
-        "blue" => "Blue",
-        "pink" => "Pink",
-        _ => "Gray",
-    }
 }
 
 pub fn avatar_fill(seed: &str) -> Color {

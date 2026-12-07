@@ -105,7 +105,6 @@ $hostedTrees = [Collections.Generic.HashSet[int]]::new()
 $nativeCohorts = @{
     'exo-ui.exe'             = 'exo-ui'
     'ExoCapture.exe'         = 'capture'
-    'ExoShaders.Service.exe' = 'shaders'
 }
 foreach ($candidateId in @(Get-TreeIds $main.Id)) {
     if ($hostedTrees.Contains($candidateId) -or $membership.ContainsKey($candidateId)) { continue }

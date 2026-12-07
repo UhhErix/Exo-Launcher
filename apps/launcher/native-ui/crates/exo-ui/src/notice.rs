@@ -37,18 +37,7 @@ pub enum NoticeActionKind {
         title: String,
         store: String,
     },
-    OpenPcPage {
-        notice_key: String,
-        page: String,
-    },
     InstallAppUpdate,
-    DownloadNewerUpscalers {
-        notice_id: u64,
-    },
-    CancelPowerGuardShutdown,
-    ReenableSystemEq {
-        notice_key: String,
-    },
     OpenSteamDownloads,
 }
 
@@ -812,31 +801,8 @@ impl AppState {
                 #[cfg(not(windows))]
                 let _ = store;
             }
-            NoticeActionKind::OpenPcPage { notice_key, page } => {
-                self.dismiss_notice_by_key(&notice_key);
-                if page == "apps" {
-                    self.switch_room(Room::Apps);
-                } else {
-                    self.switch_room(Room::ExoAi);
-                    if page == "storage" {
-                        self.pc.exo_ai_storage_open = true;
-                        self.load_pc_drives();
-                    }
-                }
-            }
             NoticeActionKind::InstallAppUpdate => {
                 self.start_app_update_install();
-            }
-            NoticeActionKind::DownloadNewerUpscalers { notice_id } => {
-                self.run_notice_action(crate::state::NoticeAction::DownloadNewerUpscalers);
-                self.dismiss_notice(notice_id);
-            }
-            NoticeActionKind::CancelPowerGuardShutdown => {
-                self.cancel_power_guard_shutdown();
-            }
-            NoticeActionKind::ReenableSystemEq { notice_key } => {
-                self.dismiss_notice_by_key(&notice_key);
-                self.eq_act("system-eq", "reenable-system-eq", serde_json::json!({}));
             }
             NoticeActionKind::OpenSteamDownloads => {
                 #[cfg(windows)]

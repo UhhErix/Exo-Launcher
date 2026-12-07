@@ -3,7 +3,6 @@ use crate::game_actions::{
     primary_cta_label, resolve_primary_action, transfer_for_game, transfer_meta_line,
     transfer_share, unavailable_reason,
 };
-use crate::game_perf::performance_rows;
 use crate::game_props::properties_panel;
 use crate::state::{AppState, ContextMenuTarget, InputMode};
 use exo_kit::{
@@ -666,12 +665,6 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .child(row().child(back_btn))
         .child(lockup);
 
-    let drive_slowed = s
-        .game_extras
-        .as_ref()
-        .and_then(|e| e.drive_heat.as_ref())
-        .is_some_and(|h| h.slowed_seconds > 0.0);
-
     let mut panels = row()
         .key("gp-panels")
         .w_full()
@@ -680,27 +673,6 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .gap(PANEL_GAP)
         .items_stretch()
         .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT)));
-
-    if installed_actions {
-        let mut rows = Vec::new();
-        if drive_slowed {
-            rows.push(
-                exo_kit::ListRow::new("Drive")
-                    .key("gp-drive-heat")
-                    .ground(row_ground)
-                    .error(Some("Your drive ran hot and slowed this game."))
-                    .divider(false)
-                    .build(),
-            );
-        }
-        rows.extend(performance_rows(s, &game));
-        let perf = panel("gp-perf-card", Some("Performance"), ground)
-            .w(0.0)
-            .grow(1.1)
-            .min_w(340.0)
-            .children(joined(rows));
-        panels = panels.child(perf);
-    }
 
     let mut lead_rows: Vec<El> = Vec::new();
     lead_rows.extend(sources_row(
@@ -766,24 +738,21 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .child(dismiss_slot)
         .child(stage)
         .child(panels)
-        .children(crate::game_perf::perf_sheet_overlay(s, &game))
 }
 
 #[cfg(test)]
 mod tests {
     use crate::game_actions::{
-        PrimaryActionKind, ban_question, buy_label, compress_shown, compress_words,
-        default_section_id, download_question, format_eta, format_size, format_speed,
-        frame_gen_word, hosted_buy_url, install_verb, is_noise_status, optimize_word,
-        primary_cta_label, resolve_primary_action, sections_for, shader_word, transfer_meta_line,
-        transfer_percent, unavailable_reason, upscaler_line_word, upscaler_view,
+        PrimaryActionKind, buy_label, default_section_id, download_question, format_eta,
+        format_size, format_speed, hosted_buy_url, install_verb, is_noise_status,
+        primary_cta_label, resolve_primary_action, sections_for, transfer_meta_line,
+        transfer_percent, unavailable_reason,
     };
     use crate::shell;
     use crate::state::{AppState, HostStatus};
     use exo_rpc::{
-        AntiCheatLaunch, CompressProgressEvent, CompressState, DlssStatus, DlssStatusItem,
-        FrameGenMod, Game, GameAchievementsEvent, GameContent, GameProperties, GameSettingsState,
-        GameVariant, HostEvent, InstallProgress, PropertyChoice, ShaderStatus,
+        AntiCheatLaunch, Game, GameAchievementsEvent, GameContent, GameProperties, GameVariant,
+        HostEvent, InstallProgress, PropertyChoice,
     };
     use rune::motion_gate::Run;
     use rune::render::KIND_BACKDROP_BLUR;
@@ -834,17 +803,9 @@ mod tests {
             "Game page should render real Liquid Glass across top bar and hero controls, got {glass_shapes}"
         );
 
-        let (perf_rect, _) = rt
-            .presented("gp-perf-card")
-            .expect("gp-perf-card presented");
-        let (props_rect, _) = rt
-            .presented("gp-props-card")
-            .expect("gp-props-card presented");
         assert!(
-            (perf_rect[1] - props_rect[1]).abs() <= 1.0,
-            "top cards not aligned: perf_y={} props_y={}",
-            perf_rect[1],
-            props_rect[1]
+            rt.presented("gp-perf-card").is_none(),
+            "the Drive card only shows when the drive slowed this game"
         );
         assert!(
             rt.presented("gp-graphics-features-card").is_none(),
@@ -854,17 +815,20 @@ mod tests {
             rt.presented("gp-fc-row").is_none(),
             "frame cap row should be removed"
         );
+        let (props_rect, _) = rt
+            .presented("gp-props-card")
+            .expect("gp-props-card presented");
 
         let (ach_rect, _) = rt
             .presented("gp-achievements")
             .expect("achievements panel presented");
         assert!(
-            (ach_rect[1] - perf_rect[1]).abs() <= 1.0 && (ach_rect[3] - perf_rect[3]).abs() <= 1.0,
-            "panels share one top and height: perf {perf_rect:?} achievements {ach_rect:?}"
+            (ach_rect[1] - props_rect[1]).abs() <= 1.0,
+            "panels share one top: props {props_rect:?} achievements {ach_rect:?}"
         );
         assert!(
-            (props_rect[3] - perf_rect[3]).abs() <= 1.0,
-            "panels share one height: perf {perf_rect:?} props {props_rect:?}"
+            (ach_rect[3] - props_rect[3]).abs() <= 1.0,
+            "panels share one height: props {props_rect:?} achievements {ach_rect:?}"
         );
         let tree = rt.accessibility_tree();
         assert!(
@@ -1015,106 +979,7 @@ mod tests {
     }
 
     #[test]
-    fn performance_words_match_react_for_all_states() {
-        let dlss = DlssStatus {
-            ok: Some(true),
-            items: vec![DlssStatusItem {
-                key: "1".into(),
-                file_name: "nvngx_dlss.dll".into(),
-                display_name: Some("DLSS".into()),
-                current_version: Some("310.1.0".into()),
-                latest_version: Some("310.2.1".into()),
-                state: Some("outdated".into()),
-                can_update: Some(true),
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        let v = upscaler_view(Some(&dlss));
-        assert_eq!(upscaler_line_word(&v, None).text, "1 update");
-
-        let ac_dlss = DlssStatus {
-            ok: Some(true),
-            anti_cheat: Some("Easy Anti-Cheat".into()),
-            consent: Some("available".into()),
-            items: dlss.items.clone(),
-            ..Default::default()
-        };
-        let ac_view = upscaler_view(Some(&ac_dlss));
-        assert_eq!(
-            upscaler_line_word(&ac_view, None).text,
-            "Uses Easy Anti-Cheat"
-        );
-        assert_eq!(
-            ban_question("Easy Anti-Cheat"),
-            "Allow upscaler updates and risk an Easy Anti-Cheat ban?"
-        );
-        assert_eq!(
-            ban_question("BattlEye"),
-            "Allow upscaler updates and risk a BattlEye ban?"
-        );
-
-        let fg = FrameGenMod {
-            ok: true,
-            state: "broken".into(),
-            reason: Some("replaced".into()),
-            mod_name: Some("OptiScaler".into()),
-            ..Default::default()
-        };
-        let w = frame_gen_word(&fg).unwrap();
-        assert!(w.bad);
-        assert_eq!(
-            w.text,
-            "OptiScaler replaced Exo’s loader. Open Properties to review the upscaler files."
-        );
-
-        let gs = GameSettingsState {
-            ok: true,
-            supported: Some(true),
-            found: Some(true),
-            standing: Some("applied".into()),
-            ..Default::default()
-        };
-        assert_eq!(
-            optimize_word(&gs, false, false, false, Some("yourChangesKept")).text,
-            "Applied with your changes kept"
-        );
-        assert_eq!(
-            optimize_word(&gs, false, false, false, Some("putBackAfterUpdate")).text,
-            "Applied again after an update"
-        );
-        assert_eq!(
-            optimize_word(&gs, true, false, false, None).text,
-            "Putting back"
-        );
-
-        let sh = ShaderStatus {
-            ok: true,
-            state: "noApp".into(),
-            ..Default::default()
-        };
-        assert_eq!(
-            shader_word(&sh).unwrap().text,
-            "Exo Shaders is missing from this install. Reinstall Exo to repair it."
-        );
-    }
-
-    #[test]
-    fn compress_and_properties_sections_match_react() {
-        let c = CompressState {
-            state: "compressed".into(),
-            saved: 19_649_475_379,
-            ..Default::default()
-        };
-        assert!(compress_shown(&c));
-        assert_eq!(compress_words(&c), "Saved 18 GB");
-
-        let refused = CompressState {
-            state: "refused".into(),
-            ..Default::default()
-        };
-        assert!(!compress_shown(&refused));
-
+    fn properties_sections_match_react() {
         let props = GameProperties {
             ok: true,
             anti_cheat_launch: Some(AntiCheatLaunch {
@@ -1181,12 +1046,6 @@ mod tests {
             ..Default::default()
         });
         s.open_game_page("steam:1091500");
-        assert!(s.game_page.settings.is_none());
-        assert!(s.game_page.dlss.is_none());
-        assert!(s.game_page.frame_gen.is_none());
-        assert!(s.game_page.shaders.is_none());
-        assert!(s.game_page.hdr_game.is_none());
-        assert!(s.game_page.compress.is_none());
 
         let redrew_ach = s.apply_host_event(HostEvent::GameAchievements(GameAchievementsEvent {
             id: "steam:1091500".into(),
@@ -1201,20 +1060,6 @@ mod tests {
         assert_eq!(
             s.game_extras.as_ref().and_then(|e| e.achievements_total),
             Some(50)
-        );
-
-        let redrew_comp = s.apply_host_event(HostEvent::CompressProgress(CompressProgressEvent {
-            id: "steam:1091500".into(),
-            compress: CompressState {
-                state: "compressing".into(),
-                percent: Some(0.55),
-                ..Default::default()
-            },
-        }));
-        assert!(redrew_comp);
-        assert_eq!(
-            s.game_page.compress.as_ref().map(|c| c.state.as_str()),
-            Some("compressing")
         );
     }
 
@@ -1248,9 +1093,6 @@ mod tests {
             p.through_steam = Some(false);
             p.shader_cache_bytes = Some(420_000_000);
         }
-        if let Some(ref mut gs) = state.game_page.settings {
-            gs.smooth_motion = Some(false);
-        }
         state.open_game_page("demo:cyberpunk");
 
         let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
@@ -1261,56 +1103,15 @@ mod tests {
 
         assert!(rt.presented("gp-shared-badge").is_some());
         assert!(rt.presented("gp-sources-pill").is_some());
-        assert!(rt.presented("gp-perf-upscalers").is_some());
-        assert!(rt.presented("gp-perf-shaders").is_some());
-        assert!(rt.presented("gp-hdr-select").is_some());
-        assert!(rt.presented("gp-optimize-row").is_some());
-        assert!(rt.presented("gp-smooth-motion-switch").is_some());
         assert!(rt.presented("gp-props-cloud-sync").is_some());
         assert!(rt.presented("props-through-steam-switch").is_some());
         assert!(rt.presented("gp-anticheat-select").is_some());
-
-        rt.update(|_, tx| tx.scroll_into_view("gp-smooth-motion-switch"));
-        rt.settle_all();
-        rt.frame(2.0 / 60.0);
-        let (sx, sy) = rt
-            .find("gp-smooth-motion-switch")
-            .expect("gp-smooth-motion-switch");
-        rt.pointer_down(sx, sy);
-        rt.pointer_up(sx, sy);
-        rt.frame(1.0 / 60.0);
-        assert_eq!(
-            rt.state
-                .game_page
-                .settings
-                .as_ref()
-                .and_then(|g| g.smooth_motion),
-            Some(true)
-        );
-
-        let (ox, oy) = rt.find("gp-optimize-row").expect("gp-optimize-row");
-        rt.pointer_down(ox, oy);
-        rt.pointer_up(ox, oy);
-        rt.frame(1.0 / 60.0);
-        assert!(rt.state.is_confirm_armed("gp-optimize-putback"));
-        rt.pointer_down(ox, oy);
-        rt.pointer_up(ox, oy);
-        rt.frame(1.0 / 60.0);
-        assert_eq!(
-            rt.state
-                .game_page
-                .settings
-                .as_ref()
-                .and_then(|g| g.standing.as_deref()),
-            Some("off")
-        );
 
         let (t1x, t1y) = rt.find("gp-prop-tab-1").expect("Installed files tab");
         rt.pointer_down(t1x, t1y);
         rt.pointer_up(t1x, t1y);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.presented("gp-compress-start").is_some());
         assert!(rt.presented("gp-rebuild-shaders").is_some());
         assert!(rt.presented("gp-folder-select").is_some());
 
@@ -1360,21 +1161,6 @@ mod tests {
         if let Some(ref mut p) = state.game_props {
             p.through_steam = Some(false);
         }
-        if let Some(ref mut gs) = state.game_page.settings {
-            gs.smooth_motion = Some(false);
-            gs.running = Some(true);
-        }
-        state.pc.hdr = Some(exo_rpc::HdrState {
-            supported: true,
-            ..Default::default()
-        });
-        state.game_page.hdr_game = Some(exo_rpc::HdrGame {
-            ok: true,
-            cursor_fix: false,
-            mode: Some("auto".into()),
-            ..Default::default()
-        });
-        state.game_page.hdr_busy = true;
         state.game_page.props_busy = Some("throughSteam".into());
         state.open_game_page("demo:cyberpunk");
 
@@ -1395,28 +1181,6 @@ mod tests {
                 .iter()
                 .any(|(_, n)| n.label() == Some("Steam Input") && n.is_disabled()),
             "props-through-steam-switch must be disabled while busy"
-        );
-        assert!(
-            tree.nodes
-                .iter()
-                .any(|(_, n)| n.label() == Some("Smooth Motion") && n.is_disabled()),
-            "gp-smooth-motion-switch must be disabled while game is running"
-        );
-
-        let (sm_x, sm_y) = rt
-            .find("gp-smooth-motion-switch")
-            .expect("gp-smooth-motion-switch");
-        rt.pointer_down(sm_x, sm_y);
-        rt.pointer_up(sm_x, sm_y);
-        rt.frame(2.0 / 60.0);
-        assert_eq!(
-            rt.state
-                .game_page
-                .settings
-                .as_ref()
-                .and_then(|g| g.smooth_motion),
-            Some(false),
-            "disabled smooth motion switch must not toggle"
         );
 
         rt.update(|s, tx| {

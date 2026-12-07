@@ -1,4 +1,4 @@
-use crate::pc_state::SettingsSection;
+use crate::settings_state::SettingsSection;
 use crate::shell::room_icon;
 use crate::state::{AppState, PaletteItem, PaletteTarget, Room};
 use exo_kit::{
@@ -35,7 +35,6 @@ fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
         SettingsSection::Library => &[
             "game stores",
             "sign in",
-            "account",
             "steam",
             "epic",
             "gog",
@@ -47,31 +46,14 @@ fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
             "xbox",
             "offline mode",
             "soundtracks",
-            "shaders",
         ],
         SettingsSection::Downloads => &[
             "downloads",
             "install folder",
             "download hours",
             "automatic updates",
-            "anti-cheat",
-            "dlss",
-            "fsr",
-            "xess",
         ],
-        SettingsSection::InGame => &[
-            "in game",
-            "achievements",
-            "pop-ups",
-            "obs overlay url",
-            "fps counter",
-            "frame rate",
-            "overlay",
-            "gpu use",
-            "vram",
-            "ram",
-            "battery",
-        ],
+        SettingsSection::InGame => &["in game", "achievements", "pop-ups"],
         SettingsSection::Capture => &[
             "capture",
             "exo capture",
@@ -86,18 +68,7 @@ fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
             "hotkeys",
             "voice chat",
         ],
-        SettingsSection::Account => &[
-            "account",
-            "exo account",
-            "sign in",
-            "sign out",
-            "password",
-            "passkeys",
-            "recovery code",
-            "signed-in pcs",
-            "export my data",
-            "delete account",
-        ],
+
         SettingsSection::About => &[
             "about",
             "version",
@@ -274,20 +245,12 @@ impl AppState {
             }
         }
 
-        let extra_actions: [(&str, &str, &[&str], PaletteTarget); 2] = [
-            (
-                "pal-action-downloads",
-                "Downloads",
-                &["queue", "install", "updates", "pause"],
-                PaletteTarget::OpenDownloads,
-            ),
-            (
-                "pal-action-whats-new",
-                "What’s new",
-                &["changelog", "release notes", "updates", "what's new"],
-                PaletteTarget::OpenWhatsNew,
-            ),
-        ];
+        let extra_actions: [(&str, &str, &[&str], PaletteTarget); 1] = [(
+            "pal-action-downloads",
+            "Downloads",
+            &["queue", "install", "updates", "pause"],
+            PaletteTarget::OpenDownloads,
+        )];
         for (id, title, keywords, target) in extra_actions {
             if query.is_empty()
                 || title.to_lowercase().contains(query)
@@ -399,7 +362,6 @@ impl AppState {
             PaletteTarget::PlaySelected(id) => self.launch_game(&id),
             PaletteTarget::InstallSelected(id) => self.install_game(&id),
             PaletteTarget::OpenDownloads => self.open_downloads(),
-            PaletteTarget::OpenWhatsNew => self.open_whats_new_all(),
             PaletteTarget::DiscordDm(dm_id) => {
                 self.switch_room(Room::Discord);
                 self.open_discord_dm(&dm_id);
@@ -429,13 +391,12 @@ fn palette_icon(target: &PaletteTarget) -> El {
     match target {
         PaletteTarget::Room(room) => room_icon(*room, false),
         PaletteTarget::SettingsSection(_) => icon_settings(16.0, fg_secondary()),
-        PaletteTarget::PcSection(_) => icon_sparkles(16.0, fg_secondary()),
         PaletteTarget::OpenGame(_) | PaletteTarget::AddGame => icon_gamepad(16.0, fg_secondary()),
         PaletteTarget::RefreshLibrary | PaletteTarget::CheckUpdates => {
             icon_refresh(16.0, fg_secondary())
         }
         PaletteTarget::ActivateKey => icon_key(16.0, fg_secondary()),
-        PaletteTarget::StartTour | PaletteTarget::ResumeSetup | PaletteTarget::OpenWhatsNew => {
+        PaletteTarget::StartTour | PaletteTarget::ResumeSetup => {
             icon_sparkles(16.0, fg_secondary())
         }
         PaletteTarget::MinimizeWindow => icon_minimize(16.0, fg_secondary()),
@@ -1040,8 +1001,8 @@ mod tests {
         let items = rt.state.palette_results();
         let target_idx = items
             .iter()
-            .position(|it| matches!(it.target, PaletteTarget::Room(Room::Store)))
-            .expect("Store room entry in palette");
+            .position(|it| matches!(it.target, PaletteTarget::Room(Room::Discord)))
+            .expect("Discord room entry in palette");
         assert_ne!(target_idx, 0);
         let target_key = format!("command-palette-{}", items[target_idx].id);
         rt.update(|_, tx| tx.focus(target_key, true));
@@ -1059,7 +1020,7 @@ mod tests {
             );
         });
         assert!(handled);
-        assert_eq!(rt.state.room, Room::Store);
+        assert_eq!(rt.state.room, Room::Discord);
         assert!(!rt.state.palette_open);
 
         rt.update(|s, _| {

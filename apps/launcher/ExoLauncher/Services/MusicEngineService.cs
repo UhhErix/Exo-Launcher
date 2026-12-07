@@ -423,6 +423,7 @@ internal sealed partial class MusicEngineService
             if (released && await MusicWebUpAsync(_musicWebService!))
                 await MusicWebPolicy.WaitUntilAsync(() => MediaSessions.Current is { HasTrack: true }, () => false, MusicWebSongLimit, _lifetimeCts.Token);
         }
+        InvalidateMusicViews();
         var reply = await MediaSessions.ControlAsync(action, positionMs);
         if (!reply.Refused || _musicWebService != "spotify") return new { ok = reply.Ok, message = reply.Message };
         var cause = MusicControlRefusal.Classify(await SpotifyDevicesAsync());
@@ -435,6 +436,7 @@ internal sealed partial class MusicEngineService
     private async Task<object> MusicVolumeCoreAsync(double? level, bool? muted)
     {
         var change = level is not null || muted is not null;
+        if (change) InvalidateMusicViews();
         if (level is { } yours && muted is null) _musicVolumeYours = (_musicWebService, yours);
         if (change && MusicWebPolicy.IsService(_musicWebService)) WakeMusicWeb();
         var target = muted == true ? 0 : level;
@@ -464,15 +466,18 @@ internal sealed partial class MusicEngineService
         return new { ok = true, level = chosen, muted = chosen is <= 0, pending = true, source = "app" };
     }
 
+    private static readonly int[] VolumeLandingDelays = [100, 250, 500, 1000, 1500, 1500];
+
     private async Task LandMusicVolumeAsync()
     {
         if (_musicVolumeLanding) return;
         _musicVolumeLanding = true;
         try
         {
-            for (var attempt = 0; attempt < 30 && _musicVolumeWanted is not null && !_musicWebClosed; attempt++)
+            foreach (var step in VolumeLandingDelays)
             {
-                await Task.Delay(1000, _lifetimeCts.Token);
+                if (_musicVolumeWanted is null || _musicWebClosed) return;
+                await Task.Delay(step, _lifetimeCts.Token);
                 if (_musicVolumeWanted is not { } latest || MusicAppLevel() is not { } app) return;
                 WakeMusicWeb();
                 if (await app.WriteAsync(latest) is not { } value || !ReferenceEquals(app, _musicAppVolume)) continue;
@@ -500,21 +505,15 @@ internal sealed partial class MusicEngineService
             paused: () => MusicWebSuspended(core),
             idle: () => (_musicWebIdle || HostHiddenOrMinimized() || _isHostWindowHidden is null) && !Volatile.Read(ref _musicWebAudio));
         _musicAppVolume = link;
-        link.Changed += changed => PostUiAsync(async () =>
+        link.Changed += changed => PostUiAsync(() =>
         {
-            if (!ReferenceEquals(_musicAppVolume, link)) return;
+            if (!ReferenceEquals(_musicAppVolume, link)) return Task.CompletedTask;
             var wanted = _musicVolumeWanted;
             _musicVolumeWanted = null;
-            if (wanted is { } level) { _ = MusicVolumeCoreAsync(level, null); return; }
-            if (link.Service == "spotify" && _musicVolumeYours is { Service: "spotify" } yours && Math.Abs(changed - yours.Level) > 0.01
-                && await SpotifyJamGuestAsync() && ReferenceEquals(_musicAppVolume, link))
-            {
-                AppLog.Info($"Music volume: Spotify's Jam set {changed:0.00}; your {yours.Level:0.00} kept.");
-                _ = MusicVolumeCoreAsync(yours.Level, null);
-                return;
-            }
+            if (wanted is { } level) { _ = MusicVolumeCoreAsync(level, null); return Task.CompletedTask; }
             _musicVolumeYours = (link.Service, changed);
             PublishMusicVolume(changed);
+            return Task.CompletedTask;
         }, "Music volume update");
         link.Watch();
         return link;
@@ -875,6 +874,9 @@ internal sealed partial class MusicEngineService
         catch { }
     }
 
+    private static (int Width, int Height)? PopupSize(CoreWebView2WindowFeatures? features) =>
+        features is null || !features.HasSize ? null : ((int)Math.Clamp(features.Width, 420, 1600), (int)Math.Clamp(features.Height, 520, 1000));
+
     private async Task InitializeMusicWebAsync(MusicWebHostWindow host, string service)
     {
         var initTimer = Stopwatch.StartNew();
@@ -1083,7 +1085,7 @@ internal sealed partial class MusicEngineService
             var popupDismissed = false;
             try
             {
-                child = MusicWebHostWindow.CreatePopup(MusicWebPolicy.Label(service) + " · Exo", ExoConnectedTheme.AskedSize(e.WindowFeatures));
+                child = MusicWebHostWindow.CreatePopup(MusicWebPolicy.Label(service) + " · Exo", PopupSize(e.WindowFeatures));
                 var window = child;
                 _musicPopouts[window] = null;
                 NotifyStateChanged();

@@ -1,24 +1,23 @@
 use crate::discord_admin::{MemberDialogKind, ReportTarget, ServerSection, TIMEOUT_DURATIONS};
+use crate::discord_look;
 use crate::discord_state::DiscordSettingsPage;
 use crate::discord_voice_state::VoicePanel;
-use crate::library_state::{
-    add_to_folder, delete_folder, folder_tile_id, leave_folder, move_folder,
-};
 use crate::shell::room_icon;
 use crate::state::{AppState, ContextMenuTarget, InputMode, LibrarySort, OpenDropdown, Room};
 use exo_kit::{
     ContextMenuSpec, FG, MenuAnchor, MenuEntry, MenuItem, SelectMenuSpec, SelectOption, bad,
     context_menu_layers_live, fg_secondary, fg_tertiary, icon_bell_off, icon_camera, icon_chat,
-    icon_chevron_left, icon_chevron_right, icon_copy, icon_download, icon_edit, icon_eye,
-    icon_eye_off, icon_flag, icon_folder, icon_folder_plus, icon_forward, icon_gamepad, icon_key,
-    icon_link, icon_pin, icon_play, icon_record_dot, icon_refresh, icon_replay, icon_reply,
-    icon_scissors, icon_search, icon_select_many, icon_settings, icon_sliders, icon_smile,
-    icon_sparkles, icon_trash, icon_user, icon_user_plus, icon_volume, select_menu_layers,
-    store_logo,
+    icon_copy, icon_download, icon_edit, icon_eye, icon_eye_off, icon_flag, icon_folder,
+    icon_forward, icon_gamepad, icon_key, icon_link, icon_pin, icon_play, icon_record_dot,
+    icon_refresh, icon_replay, icon_reply, icon_scissors, icon_search, icon_select_many,
+    icon_settings, icon_sliders, icon_smile, icon_sparkles, icon_trash, icon_user, icon_user_plus,
+    icon_volume, select_menu_layers, store_logo,
 };
 use rune::{Align, El, Side, TextEdit, Tx};
 use serde_json::json;
 use std::rc::Rc;
+
+const DISCORD_SERVER_HEAD: &str = "dc-server-head";
 
 fn room_submenu(current: Room) -> Vec<MenuEntry<AppState>> {
     Room::NAV_TABS
@@ -277,13 +276,6 @@ fn discord_status_entries(s: &AppState) -> Vec<MenuEntry<AppState>> {
                 },
             ),
         ),
-        MenuEntry::item(
-            MenuItem::new("dc-open-shop", "Shop").on_select(|s: &mut AppState, _| {
-                s.discord.shop_open = true;
-                s.discord.inbox_open = false;
-                s.load_discord_shop(false);
-            }),
-        ),
         MenuEntry::Separator,
         MenuEntry::item(
             MenuItem::new("dc-copy-my-id", "Copy user ID")
@@ -364,6 +356,19 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
     let Some(ref cm) = s.context_menu else {
         return Vec::new();
     };
+    let discord_menu = matches!(
+        cm.target,
+        ContextMenuTarget::DiscordStatusMenu
+            | ContextMenuTarget::DiscordAudioQuick { .. }
+            | ContextMenuTarget::DiscordGoLiveMenu
+            | ContextMenuTarget::DiscordDm { .. }
+            | ContextMenuTarget::DiscordChannel { .. }
+            | ContextMenuTarget::DiscordCategory { .. }
+            | ContextMenuTarget::DiscordServer { .. }
+            | ContextMenuTarget::DiscordMessage { .. }
+            | ContextMenuTarget::DiscordMember { .. }
+    );
+    let _menu_style = discord_menu.then(exo_kit::MenuStyleScope::discord);
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
     let return_focus = match &cm.target {
         ContextMenuTarget::SearchCapsule => Some("search-capsule".to_string()),
@@ -382,7 +387,6 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
         ),
         ContextMenuTarget::SettingsButton => Some("nav-settings".to_string()),
         ContextMenuTarget::GameCard(id) => Some(format!("tile-{id}")),
-        ContextMenuTarget::FolderCard(id) => Some(format!("tile-{}", folder_tile_id(id))),
         ContextMenuTarget::DiscordStatusMenu => Some("dc-me-trigger".to_string()),
         ContextMenuTarget::DiscordAudioQuick { input } => {
             Some(if *input { "dc-me-mute" } else { "dc-me-deafen" }.to_string())
@@ -454,23 +458,35 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
         _ => (
             "exo-ctx".to_string(),
             match cm.anchor_key.clone() {
-                Some(key) => {
-                    let align = if key == "dc-server-head" {
-                        Align::Start
-                    } else {
-                        Align::End
-                    };
+                Some(key) if key == DISCORD_SERVER_HEAD => cx.window_layout(&key).map_or(
                     MenuAnchor::Element {
-                        key,
+                        key: key.clone(),
                         side: Side::Bottom,
-                        align,
-                        gap: 6.0,
-                    }
-                }
+                        align: Align::Start,
+                        gap: discord_look::MENU_HEAD_GAP,
+                    },
+                    |[x, y, _, h]| {
+                        MenuAnchor::Point(
+                            x + discord_look::MENU_HEAD_DX,
+                            y + h + discord_look::MENU_HEAD_GAP,
+                        )
+                    },
+                ),
+                Some(key) => MenuAnchor::Element {
+                    key,
+                    side: Side::Bottom,
+                    align: Align::End,
+                    gap: 6.0,
+                },
                 None => MenuAnchor::Point(cm.x, cm.y),
             },
             240.0,
         ),
+    };
+    let width = if discord_menu {
+        discord_look::MENU_W
+    } else {
+        width
     };
 
     let entries = match cm.target.clone() {
@@ -506,7 +522,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                         format!("Open {}", room.label()),
                     )
                     .icon(room_icon(room, false))
-                    .checked(s.room == room && !s.media.captures_open)
+                    .checked(s.room == room)
                     .on_select(move |s: &mut AppState, _| {
                         s.input_mode = InputMode::Pointer;
                         s.switch_room(room);
@@ -540,13 +556,6 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                         MenuItem::new("ctx-nav-refresh-lib", "Refresh library")
                             .icon(icon_refresh(16.0, FG))
                             .on_select(|s: &mut AppState, _| s.refresh_library()),
-                    ));
-                }
-                Room::Store => {
-                    items.push(MenuEntry::item(
-                        MenuItem::new("ctx-nav-refresh-store", "Refresh Store")
-                            .icon(icon_refresh(16.0, FG))
-                            .on_select(|s: &mut AppState, _| s.load_store_home(true)),
                     ));
                 }
                 Room::Music => {
@@ -620,11 +629,6 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                         .on_select(|s: &mut AppState, _| s.capture_act("snip")),
                 ),
                 MenuEntry::Separator,
-                MenuEntry::item(
-                    MenuItem::new("ctx-cap-open", "Open captures")
-                        .icon(icon_camera(16.0, FG))
-                        .on_select(|s: &mut AppState, _| s.open_captures(None)),
-                ),
                 MenuEntry::item(
                     MenuItem::new("ctx-cap-settings", "Capture settings")
                         .icon(icon_settings(16.0, FG))
@@ -754,114 +758,6 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                     icon_eye_off(16.0, FG)
                 })
                 .on_select(move |s: &mut AppState, _| s.toggle_hide_game(&gid_hide)),
-            ));
-            if !is_hidden {
-                let gid_new_folder = game_id.clone();
-                items.push(MenuEntry::item(
-                    MenuItem::new("ctx-game-new-folder", "New folder")
-                        .icon(icon_folder_plus(16.0, FG))
-                        .on_select(move |s: &mut AppState, _| {
-                            s.open_new_folder_sheet(vec![gid_new_folder.clone()]);
-                        }),
-                ));
-                for folder in &s.settings.library_folders {
-                    let in_folder = folder.games.iter().any(|id| id == &game_id);
-                    let fid = folder.id.clone();
-                    let gid_toggle = game_id.clone();
-                    items.push(MenuEntry::item(
-                        MenuItem::new(format!("ctx-game-in-{}", folder.id), folder.name.clone())
-                            .icon(icon_folder(16.0, FG))
-                            .checked(in_folder)
-                            .on_select(move |s: &mut AppState, _| {
-                                let next = if in_folder {
-                                    leave_folder(&s.settings.library_folders, &gid_toggle, &fid)
-                                } else {
-                                    add_to_folder(&s.settings.library_folders, &gid_toggle, &fid)
-                                };
-                                s.save_library_folders(next);
-                            }),
-                    ));
-                }
-            }
-            items
-        }
-        ContextMenuTarget::FolderCard(folder_id) => {
-            let shown: Vec<String> = s
-                .settings
-                .library_folders
-                .iter()
-                .filter(|f| !f.games.is_empty())
-                .map(|f| f.id.clone())
-                .collect();
-            let place = shown.iter().position(|id| id == &folder_id);
-            let earlier = place.and_then(|p| p.checked_sub(1).and_then(|i| shown.get(i).cloned()));
-            let later = place.and_then(|p| shown.get(p + 1).cloned());
-
-            let fid_edit = folder_id.clone();
-            let mut items = vec![MenuEntry::item(
-                MenuItem::new("ctx-folder-edit", "Edit folder")
-                    .icon(icon_edit(16.0, FG))
-                    .on_select(move |s: &mut AppState, _| s.open_edit_folder_sheet(&fid_edit)),
-            )];
-            if let Some(target_id) = earlier {
-                let fid_move = folder_id.clone();
-                items.push(MenuEntry::item(
-                    MenuItem::new("ctx-folder-earlier", "Move earlier")
-                        .icon(icon_chevron_left(16.0, FG))
-                        .on_select(move |s: &mut AppState, _| {
-                            let next = move_folder(
-                                &s.settings.library_folders,
-                                &fid_move,
-                                &target_id,
-                                false,
-                            );
-                            s.save_library_folders(next);
-                        }),
-                ));
-            }
-            if let Some(target_id) = later {
-                let fid_move = folder_id.clone();
-                items.push(MenuEntry::item(
-                    MenuItem::new("ctx-folder-later", "Move later")
-                        .icon(icon_chevron_right(16.0, FG))
-                        .on_select(move |s: &mut AppState, _| {
-                            let next = move_folder(
-                                &s.settings.library_folders,
-                                &fid_move,
-                                &target_id,
-                                true,
-                            );
-                            s.save_library_folders(next);
-                        }),
-                ));
-            }
-            let fid_del = folder_id.clone();
-            let del_key = format!("ctx-folder-del-{folder_id}");
-            let del_armed = s.is_confirm_armed(&del_key);
-            let del_key_cb = del_key.clone();
-            items.push(MenuEntry::item(
-                MenuItem::new(
-                    "ctx-folder-delete",
-                    if del_armed {
-                        "Delete folder? Games stay"
-                    } else {
-                        "Delete folder"
-                    },
-                )
-                .icon(icon_trash(16.0, bad()))
-                .danger()
-                .on_select(move |s: &mut AppState, tx| {
-                    if s.is_confirm_armed(&del_key_cb) {
-                        s.disarm_confirm();
-                        let next = delete_folder(&s.settings.library_folders, &fid_del);
-                        s.save_library_folders(next);
-                    } else {
-                        s.arm_confirm_key(&del_key_cb, tx);
-                        if let Some(cm) = s.context_menu.clone() {
-                            s.context_menu = Some(cm);
-                        }
-                    }
-                }),
             ));
             items
         }
@@ -2124,10 +2020,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
         }
     };
 
-    let is_library_card_menu = matches!(
-        cm.target,
-        ContextMenuTarget::GameCard(_) | ContextMenuTarget::FolderCard(_)
-    );
+    let is_library_card_menu = matches!(cm.target, ContextMenuTarget::GameCard(_));
     let extra_live: Option<String> = match &cm.target {
         ContextMenuTarget::DiscordStatusMenu => Some("dc-me-trigger".into()),
         ContextMenuTarget::DiscordDm { dm_id, .. } => Some(format!("dc-dm-{dm_id}")),
@@ -2236,11 +2129,6 @@ fn library_add_entries() -> Vec<MenuEntry<AppState>> {
                 .on_select(|s: &mut AppState, _| s.add_portable_program()),
         ),
         MenuEntry::item(
-            MenuItem::new("lib-add-folder", "New folder")
-                .icon(icon_folder_plus(16.0, FG))
-                .on_select(|s: &mut AppState, _| s.open_new_folder_sheet(Vec::new())),
-        ),
-        MenuEntry::item(
             MenuItem::new("lib-add-key", "Activate key")
                 .icon(icon_key(16.0, FG))
                 .on_select(|s: &mut AppState, tx| s.open_key_modal(tx)),
@@ -2285,10 +2173,8 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
     let Some(which) = s.open_dropdown else {
         return Vec::new();
     };
-    if matches!(
-        which,
-        OpenDropdown::TextSize | OpenDropdown::FpsPosition | OpenDropdown::MusicService
-    ) && (!s.settings_open || !s.pc.settings_query.text.trim().is_empty())
+    if matches!(which, OpenDropdown::TextSize | OpenDropdown::MusicService)
+        && (!s.settings_open || !s.pc.settings_query.text.trim().is_empty())
     {
         return Vec::new();
     }
@@ -2316,31 +2202,6 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
                 align: Align::End,
                 gamepad_focus,
                 on_select: Rc::new(|s: &mut AppState, val: &str, _: &mut Tx| s.set_text_size(val)),
-                on_dismiss: dismiss,
-            })
-        }
-        OpenDropdown::FpsPosition => {
-            let current = s
-                .settings
-                .fps_counter_position
-                .as_deref()
-                .unwrap_or("right")
-                .to_string();
-            select_menu_layers(SelectMenuSpec {
-                id: "dd-fps-position".into(),
-                trigger_key: "set-fps-position".into(),
-                selected: current,
-                options: vec![
-                    SelectOption::new("left", "Top left"),
-                    SelectOption::new("middle", "Top middle"),
-                    SelectOption::new("right", "Top right"),
-                ],
-                width: 240.0,
-                align: Align::End,
-                gamepad_focus,
-                on_select: Rc::new(|s: &mut AppState, val: &str, _: &mut Tx| {
-                    s.set_fps_counter_position(val);
-                }),
                 on_dismiss: dismiss,
             })
         }
@@ -2420,14 +2281,10 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
                 &["top-bar", "sort-cycle"],
             )
         }
-        OpenDropdown::GameDisplayMode
-        | OpenDropdown::GameLanguage
-        | OpenDropdown::GameHdrMode
-        | OpenDropdown::GameIntelFrameGen
+        OpenDropdown::GameLanguage
         | OpenDropdown::GameBeta
         | OpenDropdown::GameFolder
-        | OpenDropdown::GameAntiCheat
-        | OpenDropdown::GameUpscalerStop => crate::game_props::dropdown_overlay(s, which),
+        | OpenDropdown::GameAntiCheat => crate::game_props::dropdown_overlay(s, which),
     }
 }
 
@@ -2476,15 +2333,7 @@ mod tests {
     #[test]
     fn every_rooms_context_menus_and_submenus_stay_inside_the_room_at_every_edge() {
         let top = TOP_BAR_CAPSULE_Y + TOP_BAR_CAPSULE_H;
-        let rooms = [
-            Room::Library,
-            Room::Store,
-            Room::Discord,
-            Room::Music,
-            Room::Devices,
-            Room::ExoAi,
-            Room::Apps,
-        ];
+        let rooms = [Room::Library, Room::Discord, Room::Music];
         let mut checked = 0;
         let mut submenus = 0;
         for (w, h) in [(1280.0, 800.0), (1920.0, 1080.0), (1040.0, 660.0)] {

@@ -101,7 +101,6 @@ internal sealed unsafe partial class VoiceAudio : IDisposable
     private void Hand()
     {
         using var mmcss = MmcssTask.Join();
-        AutopilotCpuSets.PinCurrentThreadToBackgroundCores();
         WaitHandle[] waits = [_cut, _stop.Token.WaitHandle];
         while (!_stop.IsCancellationRequested)
         {

@@ -938,15 +938,6 @@ pub(crate) fn songs_label(s: &AppState) -> &'static str {
 fn nav_tabs(s: &AppState) -> Vec<(&'static str, &'static str)> {
     let svc = s.media.music_service;
     let mut tabs = vec![("home", "Home")];
-    if svc.has_explore() {
-        tabs.push(("explore", "Explore"));
-    }
-    if svc.has_browse() {
-        tabs.push(("new", "New"));
-    }
-    if svc.has_radio() {
-        tabs.push(("radio", "Radio"));
-    }
     let core: Vec<_> = CORE_TABS
         .iter()
         .copied()
@@ -965,9 +956,6 @@ fn selected_tab(s: &AppState, tabs: &[(&'static str, &'static str)]) -> &'static
     let wanted = match &s.media.music_nav {
         MusicNav::Home => Some("home"),
         MusicNav::Songs => Some("songs"),
-        MusicNav::Explore => Some("explore"),
-        MusicNav::Browse { uri: None, .. } => Some("new"),
-        MusicNav::Radio => Some("radio"),
         MusicNav::Library => {
             let filter = s.media.music_library_filter.as_str();
             let core = CORE_TABS
@@ -998,12 +986,6 @@ fn pick_tab(s: &mut AppState, tab: &str) {
     match tab {
         "home" => s.music_reset_nav(MusicNav::Home),
         "songs" => s.music_reset_nav(MusicNav::Songs),
-        "explore" => s.music_reset_nav(MusicNav::Explore),
-        "new" => s.music_reset_nav(MusicNav::Browse {
-            uri: None,
-            title: None,
-        }),
-        "radio" => s.music_reset_nav(MusicNav::Radio),
         "library" => s.music_show_library(Some(String::new())),
         other => {
             let filter = core_filter(s, other);
@@ -1203,7 +1185,7 @@ fn room_page(s: &AppState, f: Frame) -> El {
                 crate::music_pages::rows_skeleton("music-search-wait", 6)
             }
         }
-        MusicNav::Explore | MusicNav::Browse { .. } | MusicNav::Radio => {
+        MusicNav::Browse { .. } => {
             if let Some(ref err) = s.media.music_page_error {
                 detail_message(err.clone(), bad())
             } else if let Some(ref data) = s.media.music_page_data {
@@ -1239,8 +1221,6 @@ pub(crate) fn back_label(s: &AppState) -> String {
         Some(MusicNav::Library) => "Library".to_string(),
         Some(MusicNav::Songs) => songs_label(s).to_string(),
         Some(MusicNav::Search) => "Search".to_string(),
-        Some(MusicNav::Radio) => "Radio".to_string(),
-        Some(MusicNav::Explore) => "Explore".to_string(),
         Some(MusicNav::Browse { title, .. }) => title.clone().unwrap_or_else(|| "New".into()),
         Some(MusicNav::Discography { .. }) => "Discography".to_string(),
         Some(MusicNav::Collection { title, .. }) => title.clone(),
@@ -2187,7 +2167,7 @@ fn transport_bar(s: &AppState, f: Frame) -> El {
     }
     let more_active = matches!(
         s.media.music_panel,
-        Some(MusicPanel::Jam | MusicPanel::Friends | MusicPanel::Sound | MusicPanel::Credits)
+        Some(MusicPanel::ListenAlong | MusicPanel::Sound)
     ) || (devices_on && !tools.device);
     let more_open = matches!(s.media.music_menu, Some(MusicMenu::MorePanels));
     let mut more = IconBtn::quiet("music-more", "More panels", icon_more_horiz(16.0, FG))
@@ -2945,10 +2925,8 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         || s.setup.beat.is_some()
         || s.key_modal_open
         || s.downloads.open
-        || s.whats_new.mode.is_some()
         || s.whats_new.sheet_open
         || s.props_open
-        || s.media.open_capture_id.is_some()
     {
         return None;
     }
@@ -3724,8 +3702,15 @@ mod tests {
                 artist: "Artist".into(),
                 ..Default::default()
             });
-            state.capture_menu_open = capture;
-            state.library_more_open = !capture;
+            if capture {
+                state.open_context_menu(
+                    crate::state::ContextMenuTarget::CaptureButton,
+                    1740.0,
+                    30.0,
+                );
+            } else {
+                state.library_more_open = true;
+            }
 
             assert!(mini_player(&state, 1.0, 416.0).is_some());
 
@@ -4019,7 +4004,7 @@ mod tests {
         assert_eq!(rt.state.room, Room::Music);
         assert_eq!(
             rt.state.pc.settings_section,
-            crate::pc_state::SettingsSection::General
+            crate::settings_state::SettingsSection::General
         );
     }
 
@@ -4573,9 +4558,7 @@ mod tests {
         s.media.music_recent.clear();
         s.media.music_home_sections.clear();
         s.media.music_library.clear();
-        s.media.music_panel = Some(MusicPanel::Jam);
-        s.media.music_jam_loaded = true;
-        s.media.music_jam_busy = true;
+        s.media.music_panel = Some(MusicPanel::ListenAlong);
 
         let mut rt = Runtime::new(s, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
         rt.frame(0.0);
@@ -4589,7 +4572,6 @@ mod tests {
             "music-next",
             "music-repeat",
             "music-songs-play",
-            "music-jam-start",
         ] {
             let (x, y) = rt
                 .find(key)
@@ -5129,40 +5111,6 @@ mod tests {
             rt3.wake_deadline().is_some(),
             "listen-along timer must schedule a wake_at"
         );
-
-        let mut s4 = AppState::default();
-        s4.room = Room::Music;
-        s4.media.music_room_state = MusicRoomState::Running;
-        s4.media.music_nav = MusicNav::Collection {
-            uri: "spotify:artist:solo".into(),
-            kind: "artist".into(),
-            title: "Solo".into(),
-            edit: false,
-        };
-        s4.media.music_page_data = Some(exo_rpc::PlayerViewData {
-            header: Some(exo_rpc::PlayerHeader {
-                uri: "spotify:artist:solo".into(),
-                title: "Solo".into(),
-                ..Default::default()
-            }),
-            about: Some(exo_rpc::ArtistAbout {
-                listeners: 1,
-                followers: 1,
-                cities: vec![exo_rpc::ArtistAboutCity {
-                    city: "London".into(),
-                    country: "GB".into(),
-                    listeners: 1,
-                }],
-                ..Default::default()
-            }),
-            ..Default::default()
-        });
-        let mut rt4 = Runtime::new(s4, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
-        rt4.frame(0.0);
-        let texts: Vec<String> = rt4.elements().into_iter().filter_map(|e| e.text).collect();
-        assert!(texts.iter().any(|t| t == "1 monthly listener"));
-        assert!(texts.iter().any(|t| t == "1 follower"));
-        assert!(texts.iter().any(|t| t == "1 listener"));
     }
 
     #[test]
@@ -5179,9 +5127,7 @@ mod tests {
 
     fn render_music_phase_b_proof_inner() {
         use exo_rpc::{
-            ArtistAbout, ArtistAboutCity, ArtistAboutLink, CreditGroup, CreditPerson, JamMember,
-            JamSession, LyricsLine, LyricsWord, MusicPlayback, PlayerAlbumRef, PlayerArtist,
-            PlayerDevice, PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser,
+            LyricsLine, LyricsWord, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerDevice,
             PlayerHeader, PlayerTrack, PlayerViewData, SpotifyAudio, SpotifyEq, SpotifyEqFilter,
         };
         use rune::render::{Gpu, Offscreen};
@@ -5394,21 +5340,6 @@ mod tests {
                 }),
                 tracks: sample_tracks(28),
                 total: Some(28),
-                about: Some(ArtistAbout {
-                    listeners: 1,
-                    followers: 1,
-                    bio: "Single-count plural verification.".into(),
-                    cities: vec![ArtistAboutCity {
-                        city: "London".into(),
-                        country: "GB".into(),
-                        listeners: 1,
-                    }],
-                    links: vec![ArtistAboutLink {
-                        name: "Website".into(),
-                        url: "https://example.com".into(),
-                    }],
-                    ..Default::default()
-                }),
                 ..Default::default()
             });
             pl
@@ -5518,60 +5449,6 @@ mod tests {
                 false,
             );
 
-            let mut p_fr = base_music();
-            p_fr.media.music_panel = Some(MusicPanel::Friends);
-            p_fr.media.music_friends_loaded = true;
-            p_fr.media.music_friends = vec![PlayerFriend {
-                user: PlayerFriendUser {
-                    uri: "spotify:user:alex".into(),
-                    name: "Alex".into(),
-                    image: String::new(),
-                },
-                track: PlayerFriendTrack {
-                    uri: "spotify:track:sbh".into(),
-                    title: "Supermassive Black Hole".into(),
-                    image: String::new(),
-                    artist: Some(PlayerArtist {
-                        uri: "spotify:artist:muse".into(),
-                        name: "Muse".into(),
-                    }),
-                    context: Some(PlayerFriendContext {
-                        uri: "spotify:playlist:focus".into(),
-                        name: "Night drive".into(),
-                    }),
-                },
-                at: crate::media_state::now_epoch_ms() - 120_000,
-            }];
-            capture(&format!("music-panel-friends-{tag}.png"), p_fr, w, h, false);
-
-            let mut p_jam = base_music();
-            p_jam.media.music_panel = Some(MusicPanel::Jam);
-            p_jam.media.music_jam_loaded = true;
-            p_jam.media.music_jam_session = Some(JamSession {
-                owner: true,
-                link: "https://spotify.link/demo-jam".into(),
-                can_remove: true,
-                guests_play: Some(true),
-                guest_volume: Some(true),
-                members: vec![
-                    JamMember {
-                        id: "m1".into(),
-                        name: "Erix".into(),
-                        image: String::new(),
-                        me: true,
-                        host: true,
-                    },
-                    JamMember {
-                        id: "m2".into(),
-                        name: "Sam".into(),
-                        image: String::new(),
-                        me: false,
-                        host: false,
-                    },
-                ],
-            });
-            capture(&format!("music-panel-jam-{tag}.png"), p_jam, w, h, false);
-
             let mut p_snd = base_music();
             p_snd.media.music_panel = Some(MusicPanel::Sound);
             p_snd.media.music_sound_spotify = Some(SpotifyAudio {
@@ -5623,39 +5500,6 @@ mod tests {
                 },
             });
             capture(&format!("music-panel-sound-{tag}.png"), p_snd, w, h, false);
-
-            let mut p_cred = base_music();
-            p_cred.media.music_panel = Some(MusicPanel::Credits);
-            p_cred.media.music_credits_uri = "spotify:track:0".into();
-            p_cred.media.music_credits_data = Some(PlayerViewData {
-                groups: vec![
-                    CreditGroup {
-                        role: "Performed by".into(),
-                        people: vec![CreditPerson {
-                            name: "Muse".into(),
-                            uri: "spotify:artist:muse".into(),
-                            roles: Some("Main artist".into()),
-                        }],
-                    },
-                    CreditGroup {
-                        role: "Written by".into(),
-                        people: vec![CreditPerson {
-                            name: "Matthew Bellamy".into(),
-                            uri: String::new(),
-                            roles: None,
-                        }],
-                    },
-                ],
-                sources: Some("Warner Records".into()),
-                ..Default::default()
-            });
-            capture(
-                &format!("music-panel-credits-{tag}.png"),
-                p_cred,
-                w,
-                h,
-                false,
-            );
 
             let mut imm = base_music();
             imm.media.music_immersion = true;
@@ -5775,7 +5619,7 @@ mod tests {
 
         let playing_state = || {
             let mut s = AppState::with_demo_games();
-            s.room = Room::Apps;
+            s.room = Room::Library;
             s.media.music_service = MusicService::Spotify;
             s.media.music_room_state = MusicRoomState::Running;
             s.media.music_volume = 0.78;
@@ -5803,7 +5647,7 @@ mod tests {
         }
 
         let mut idle = AppState::with_demo_games();
-        idle.room = Room::Apps;
+        idle.room = Room::Library;
         idle.media.music_service = MusicService::Spotify;
         idle.media.music_room_state = MusicRoomState::Running;
         idle.media.music_volume = 0.78;
@@ -5823,7 +5667,7 @@ mod tests {
 
     fn sample_playing_state() -> AppState {
         let mut s = AppState::with_demo_games();
-        s.room = Room::Apps;
+        s.room = Room::Library;
         s.media.music_service = MusicService::Spotify;
         s.media.music_room_state = MusicRoomState::Running;
         s.media.music_volume = 0.78;
@@ -5987,7 +5831,7 @@ mod tests {
             }
         }
 
-        for want in [MiniStep::Full, MiniStep::Medium, MiniStep::Small] {
+        for want in [MiniStep::Full, MiniStep::Medium] {
             assert!(seen.contains(&want), "no width reached {want:?}: {seen:?}");
         }
         assert!(
@@ -5995,14 +5839,13 @@ mod tests {
             "1920 pill width {pill_w_1920} must be wider than old fixed pill (~398px)"
         );
         assert!(
-            pill_w_2560 <= MINI_MAX_W + 0.5 && pill_w_2560 > pill_w_1920,
+            pill_w_2560 <= MINI_MAX_W + 0.5 && pill_w_2560 >= pill_w_1920,
             "2560 pill width {pill_w_2560} expected between {pill_w_1920} and {MINI_MAX_W}"
         );
     }
 
     #[test]
-    fn top_bar_mini_player_tiny_hidden_nothing_playing_and_art_click() {
-        let mut tiny_at = None;
+    fn top_bar_mini_player_hides_below_the_compact_bar_and_nothing_playing_and_art_click() {
         let mut hidden_below = None;
         for vw in (880..=1260).rev().step_by(20) {
             let vw = vw as f32;
@@ -6028,14 +5871,11 @@ mod tests {
             let (tools, _) = rt.presented("titlebar-tools").expect("tools");
             assert!(!rects_intersect(nav, mini), "nav/mini overlap at {vw}");
             assert!(!rects_intersect(mini, tools), "mini/tools overlap at {vw}");
-            if rt.presented("mini-toggle-compact").is_some()
-                && rt.presented("mini-open-music").is_none()
-            {
-                tiny_at.get_or_insert(vw);
-            }
         }
-        assert!(tiny_at.is_some(), "no width showed the tiny mini player");
-        assert!(hidden_below.is_some(), "no width hid the mini player");
+        assert!(
+            hidden_below.is_some_and(|w| w >= 1160.0),
+            "the mini player must hide once the bar drops below the compact width: {hidden_below:?}"
+        );
 
         let mut idle = sample_playing_state();
         idle.media.playback = None;
@@ -7936,7 +7776,7 @@ mod tests {
     #[test]
     fn every_music_control_has_a_name_and_icon_buttons_have_a_tooltip() {
         type Setup = fn(&mut AppState);
-        let cases: [(&str, Setup); 9] = [
+        let cases: [(&str, Setup); 8] = [
             ("home", |_| {}),
             ("library", |s| {
                 s.media.music_nav = MusicNav::Library;
@@ -7974,7 +7814,6 @@ mod tests {
                     ..Default::default()
                 });
             }),
-            ("jam", |s| s.media.music_panel = Some(MusicPanel::Jam)),
             ("immersive", |s| s.media.music_immersion = true),
             ("mini player", |s| s.room = Room::Library),
             ("nothing playing", |s| s.media.playback = None),

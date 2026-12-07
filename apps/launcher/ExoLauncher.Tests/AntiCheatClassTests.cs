@@ -169,10 +169,6 @@ public sealed class AntiCheatClassTests
             Assert.Equal(GameAntiCheatClass.CompetitivePvpOnline, acClass);
             Assert.Equal(DllModPolicy.Disallowed, AntiCheatClass.DllPolicyFor(acClass));
         }
-
-        Assert.Equal(GameAntiCheatClass.CompetitivePvpOnline, FrameGenAntiCheat.Classify(unlisted, "Unknown"));
-        Assert.True(FrameGenAntiCheat.IsDllDisallowed(unlisted, "Unknown"));
-        Assert.Equal(AntiCheatCheck.Kind.Unknown, FrameGenAntiCheat.AnswerFor(unlisted, "Unknown").Kind);
     }
 
     [Fact]
@@ -295,7 +291,7 @@ public sealed class AntiCheatClassTests
         var riotStore = Make("steam:3513350", "Wuthering Waves", StoreKind.Riot);
         var clean = AntiCheatCheck.Answer.Clean;
         var unknown = new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Unknown, [], AntiCheatCheck.Unreadable);
-        var vanguard = new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Found, [DlssSwapService.RiotVanguard], "files");
+        var vanguard = new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Found, [AntiCheatTree.RiotVanguard], "files");
 
         Assert.Equal(GameAntiCheatClass.CompetitivePvpOnline, AntiCheatClass.Classify(riotFolder, clean));
         Assert.Equal(GameAntiCheatClass.CompetitivePvpOnline, AntiCheatClass.Classify(riotStore, unknown));

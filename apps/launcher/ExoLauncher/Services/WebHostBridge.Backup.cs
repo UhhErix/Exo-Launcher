@@ -128,15 +128,13 @@ public sealed partial class WebHostBridge
         : new { ok = true, message = outcome.Message, files = outcome.Files, restarting = true };
 
     /// <summary>
-    /// The files a restore wrote stay as written: this run's own saves (settings, playtime and its open sessions, the Riot
-    /// ledger, notes, window placement) are never written over them while Exo closes.
+    /// The files a restore wrote stay as written: this run's own saves (settings, playtime and its open sessions,
+    /// notes, window placement) are never written over them while Exo closes.
     /// </summary>
     private static void KeepRestoredFiles()
     {
         App.Services.Settings.KeepRestoredFile();
         PlaytimeService.KeepRestoredFile();
-        RiotLedger.KeepRestoredFile();
-        NoteStore.Shared.KeepRestoredFile();
         WindowPlacementStore.KeepRestoredFile();
     }
 
@@ -148,9 +146,11 @@ public sealed partial class WebHostBridge
     {
         try
         {
-            var reason = Microsoft.Windows.AppLifecycle.AppInstance.Restart("");
-            AppLog.Warn("Backup: restart after restore was refused: " + reason);
-            return true;
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe)) return true;
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false });
+            Environment.Exit(0);
+            return false;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
         {

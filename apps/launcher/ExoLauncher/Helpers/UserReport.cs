@@ -8,9 +8,8 @@ namespace ExoLauncher.Helpers;
 
 /// <summary>
 /// Settings › About › Report a problem: what the player wrote, the scrubbed log when Attach logs is on, and a contact when
-/// they gave one, sent to cloud/reports (<c>/v1/user-report</c>), which files it in the private Exo-Reports repository and
-/// answers the issue's number (or a reference while GitHub is away). PRIVACY.md › Report a problem. Only on Send; never
-/// kept for later: the player is there to press Send again.
+/// they gave one, sent to cloud/reports (<c>/v1/user-report</c>), which stores it and answers its reference.
+/// PRIVACY.md › Report a problem. Only on Send; never kept for later: the player is there to press Send again.
 /// </summary>
 public static class UserReport
 {

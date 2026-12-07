@@ -1,4 +1,4 @@
-# Music: native engines, Jam, and the plan
+# Music: native engines and the plan
 
 Research for "the best music player that shares one native client". Written 2026-11-03; web pages were read that day.
 Every claim carries a grade: **solid** (read in the source named, or in this repo's code), **inferred** (follows from
@@ -13,9 +13,7 @@ real account. Web content was read as data. Search-engine summaries are marked w
 | One adapter per service answers the same shapes (`ui/src/lib/musicAdapters.ts`, `player.ts`); one `MusicPlayback` (now playing), one queue, library views, lyrics lines and the bar's mini player sit above all three. So the "one Exo-owned now-playing/queue/lyrics layer" already exists; what differs per service is a feature set (`MusicFeature`) | solid | `musicAdapters.ts`, `music.ts` |
 | Idle policy: a paused hidden engine gets a final idle wait, then `TrySuspendAsync`; memory target goes to Low when suspended or silent; closed after 15 minutes asleep; woken when the pointer nears a music control | solid | `MainWindow.Music.cs` (`SuspendIdleMusicAsync`, `SetWebViewMemoryTarget`) |
 | YouTube Music has no synced lyrics on the web: Exo asks LRCLIB (title, artists, album, length; no cookies) | solid | `Helpers/SyncedLyrics.cs` |
-| Spotify Jam: Exo starts, joins (link/QR/token), shows members, removes, leaves and ends a Jam through the web player's own `SocialConnectAPI` | solid (code) / unknown (works today; needs a real account) | `SpotifyNative.cs` (`jamStart`, `jamJoin`, `jamState`), CHANGELOG |
-| `music-engines.md` said Jam "exists only in Spotify's apps, not its web player". Spotify's support page lists desktop, mobile, TV and cars and does not mention the web player; the code reaches Jam in the page anyway. Reworded there to what is known | solid | Spotify support "Start or join a Jam" (support.spotify.com/us/article/jam/); `SpotifyNative.cs` |
-| Exo Jam (Discord call listen-along): a call member's Exo sends its song through Exo's relay, sealed with a key from the call's DAVE secret; others see it in the Jam box and Listen plays it on their own service and account, direct by track id on the same service, else by search and `MusicMatch`. Without Exo, a friend's Discord Listening activity is followed instead | solid | `ui/src/lib/listenAlong.ts`, `JamBox.tsx`, `Services/DiscordClient/CallSongs.cs` |
+| Listen along (Discord call): a call member's Exo sends its song through Exo's relay, sealed with a key from the call's DAVE secret; others see it in Music's Listen along panel and Listen plays it on their own service and account, direct by track id on the same service, else by search and `MusicMatch`. Without Exo, a friend's Discord Listening activity is followed instead | solid | `Services/DiscordClient/CallSongs.cs` |
 | **Cost per web player (RAM, CPU)** | **unknown** | No number is in the repo's docs, and none was measured here (no e2e runs, no audio). `tools/e2e/suites/music.mjs` is where a number belongs |
 
 Reference point for the native claim: a press test reported Spotifast peaking at 168 MB against 1,124 MB for the
@@ -37,7 +35,7 @@ already far below the official client, and a native client mainly helps while pl
   (MIT, egui/Rust, no browser engine, librespot player, Connect device and controller, 168 MB peak per press, Premium
   only, no video podcasts or Canvas; spotifast.rocks and its README) **solid**. Its Windows Media Player `.wmz` and
   Winamp `.wsz` skins and a MilkDrop visualizer with 10,000+ presets (downloaded on first use, not on Windows ARM) are
-  on its page; whether skins run scripts, and which visualizer engine it uses, are **unknown**. It does not mention Jam
+  on its page; whether skins run scripts, and which visualizer engine it uses, are **unknown**.
   **solid**. spotify-player and spotatui were not read; **unknown**.
 - **How Spotifast signs in** is the part worth copying: the user registers their own Spotify developer app (redirect
   `http://127.0.0.1:8989/login`, Web API ticked), pastes the Client ID, and approves in their browser; the registering
@@ -58,9 +56,9 @@ already far below the official client, and a native client mainly helps while pl
   DRM circumvention could not be confirmed (that is likely in the Platform Rules / Developer Terms) **unknown**. Reports
   of real bans for librespot-class clients were not found **unknown**; "no reports found" is not "safe". The owner has
   accepted account-ban risk for himself; a public default for everyone is a different decision.
-- **What a native path would lose**: Exo gets library, home, search, lyrics, friend activity and Jam from the web
-  player's internals today. A librespot-based engine plays audio and is a Connect device but has no lyrics, library or
-  Jam API; those would come from the Web API, now gated by Development/Extended quota rules. **Inferred.**
+- **What a native path would lose**: Exo gets library, home, search and lyrics from the web
+  player's internals today. A librespot-based engine plays audio and is a Connect device but has no lyrics or library
+  API; those would come from the Web API, now gated by Development/Extended quota rules. **Inferred.**
 
 ### Apple Music
 
@@ -94,52 +92,19 @@ and playing another source's audio is the pattern Exo should not copy.
 
 ## 3. Licensing: what is legally shippable
 
-- Exo's `LICENSE` is source-available (read and check only); Exo Mouse is a separate AGPL-3.0-or-later program
+- Exo's `LICENSE` is source-available (read and check only), and its add-ons keep their own terms
   (`AGENTS.md`) **solid**.
 - **MIT/BSD code** (librespot, ncspot, Spotifast, ytmusicapi, pear-desktop) may be bundled or ported with its notice in
   `THIRD_PARTY_NOTICES.md` **solid** (license texts). Legal to ship is not the same as safe to ship: see ToS above.
 - **AGPL code** (Spotube): do not copy into Exo. Anything derived would have to be offered under AGPL, which the
-  source-available Exo license does not allow. Exo Mouse shows the safe shape: a separate program, talking by postMessage
-  **inferred** (not legal advice).
+  source-available Exo license does not allow. A separate program reached only by a narrow message bridge is the safe
+  shape **inferred** (not legal advice).
 - **LGPL** (projectM, the MilkDrop engine; LGPL-2.1, ships no presets, needs OpenGL, Windows frontends exist; its
   README) **solid**. As a replaceable DLL it could ship with the notice. Presets are separate packs with their own
   licenses **unknown** per pack.
 - **Keys and ids**: never bundle librespot's built-in Spotify client ids, any Widevine or FairPlay material, or any
   token. A BYO client id (Spotifast's way) is the only honest form. **Solid** as a rule (`AGENTS.md`: secrets stay in
   native code, no keys we have no right to).
-
-## 4. Spotify Jam and Exo Jam
-
-What is public about Spotify Jam (support.spotify.com/us/article/jam/) **solid**:
-
-- Premium is needed to host; free users join in person only, Premium to join remotely.
-- Invites by link, QR, nearby phones (about 1 m, Bluetooth), same Wi-Fi, or Spotify Messages for friends.
-- Host controls: remove guests, let guests change what plays (off: add songs only), let guests change volume (Cast only).
-- If the host leaves, the Jam ends. No participant limit is stated; third-party figures (10, 32) disagree **unknown**.
-- Web player: not listed. A free-hosted Jam rumour (Android Authority, August 2026) is unconfirmed.
-- There is no public API for a Jam. Everything Exo does with Jam is through the web player's internal module
-  (`SocialConnectAPI`), which Spotify can change without notice **solid** (code) and **inferred** (fragility).
-
-How the two can interoperate honestly:
-
-| | Spotify Jam | Exo Jam |
-|---|---|---|
-| What it is | One shared queue and one playback, in Spotify's cloud, played on each member's own device | Each person follows someone's current song on their own service and account |
-| Who needs what | Premium to host and to join remotely, Spotify only | Any of the three services, Exo, a Discord call (or a friend's Discord activity) |
-| Shared state | Queue, controls | None: nobody changes anyone else's queue |
-
-Honest bridges, in order of value:
-
-1. **Same service, exact song**: Exo Jam on Spotify follows by track id (already built).
-2. **Do not collide**: following someone while you are in a Spotify Jam would play a song into the Jam (host) or fail
-   (guest without control). Listen along now refuses and says so (built; section 6).
-3. **Invite the call to your Spotify Jam**: after hosting, a button that puts the Jam link in the call's text chat. Needs a
-   real Spotify and Discord account to verify (not built; open decision).
-4. **Follow a Jam's playing song from another service**: possible by reading the Jam's current track and treating the
-   host like any friend. Not built: it is Exo Jam with a different source, and the web player does not expose a Jam's
-   host track as an activity. **Unknown.**
-5. **Cannot do**: join a Spotify Jam from Apple Music or YouTube Music, or mirror its queue there. Spotify's session is
-   Spotify-only; no public protocol.
 
 ## 5. Decisions
 
@@ -148,8 +113,7 @@ Honest bridges, in order of value:
 - Listen-along sync accuracy: the listener's actual player position is now checked against the friend's clock and moved
   when off (tolerance 1.5 s for a call song, 5 s for Discord activity, cooldowns 8 s and 20 s); a measured seek time
   is added to each seek. Pure logic in `ui/src/lib/listenSync.ts`, tested with Node's own runner.
-- Listen along on Spotify refuses while you are in a Spotify Jam.
-- Correct the docs about Jam in the web player.
+
 
 **Next, on a real account (the owner)**: the measurements and checks in section 7.
 
@@ -157,7 +121,7 @@ Honest bridges, in order of value:
 
 - A bundled librespot/Spotify native engine in this pass. Reasons: Spotify calls it probably forbidden; Premium only; a
   BYO client id plus Development Mode limits puts a developer-dashboard step in front of every user; it would lose the
-  lyrics, library and Jam Exo gets from the page today; it adds a Rust sidecar to build, sign and update; and the memory
+  lyrics and library Exo gets from the page today; it adds a Rust sidecar to build, sign and update; and the memory
   win over an already suspended engine is unmeasured. Revisit only as an explicit opt-in "experimental" engine, after the
   numbers in section 7 say the web engine is too heavy while playing.
 - Native Apple Music or YouTube Music engines: no legal, stable path (above), and YouTube's web page has no DRM to
@@ -171,14 +135,14 @@ Honest bridges, in order of value:
 ## 6. Built in this pass
 
 - `ui/src/lib/listenSync.ts` and `ui/test/listenSync.test.ts` (`npm test`, part of `npm run check`).
-- `ui/src/lib/listenAlong.ts`: drift check on each `music.playback` update, seek latency estimate, Spotify Jam guard.
+- `ui/src/lib/listenAlong.ts`: drift check on each `music.playback` update, seek latency estimate.
 - The "who is listening", join flow and cross-service behaviour already exist (`JamBox.tsx`); not changed.
 
 ## 7. Needs a real account to verify
 
 - Drift correction: listen along from a call member on each pair of services; watch that it does not stutter (seek
   storm) and that a stalled player catches up. If it stutters, widen `SYNC` in `listenSync.ts`.
-- The Spotify Jam guard: be in a Jam (host and guest), press Listen on a call member's song.
+
 - Memory and CPU of each hidden engine, playing and suspended (e2e `music` suite): the number that decides whether a
   native Spotify engine is worth a spike.
-- Whether Jam still works through the web player today (`music-engines.md` previously said it did not).
+

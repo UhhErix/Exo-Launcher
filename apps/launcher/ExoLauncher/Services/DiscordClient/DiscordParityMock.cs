@@ -91,7 +91,6 @@ internal static class DiscordParityMock
             "discord.threads" => new { ok = true, threads = Array.Empty<object>() },
             "discord.micMonitor" => new { ok = true, on = false, onHead = false },
             "discord.myVoice" => new { ok = true, learned = false, message = (string?)null },
-            "discord.shop" => new { ok = true, categories = Array.Empty<object>(), owned = Array.Empty<object>() },
             "discord.ack" or "discord.markRead" or "discord.view" or "discord.typing" or "discord.camera" or "discord.micTest" or "discord.sound" or "discord.channel" or "discord.server" or "discord.signIn" or "discord.signOut" or "discord.ring" => new { ok = true },
             _ => new { ok = true },
         };

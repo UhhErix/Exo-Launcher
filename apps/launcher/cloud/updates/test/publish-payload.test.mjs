@@ -69,7 +69,7 @@ async function service(t, fx, options) {
 function publish(fx, base, rel, extra = ['-Publish']) {
   return new Promise((resolve) => {
     const child = spawn('pwsh', ['-NoProfile', '-File', script, '-App', 'cinema', '-Tag', rel.tag, '-Dir', rel.dir, '-Payload', rel.payload,
-      '-NoAnnounce', '-Tries', '2', '-RetrySeconds', '0', '-TestRun', ...extra], {
+      '-Tries', '2', '-RetrySeconds', '0', '-TestRun', ...extra], {
       env: { ...process.env, EXO_TEST_WRANGLER: wrangler, EXO_TEST_UPDATES_BASE: base, FAKE_R2_DIR: fx.bucket, FAKE_R2_LOG: fx.log },
     })
     let out = ''

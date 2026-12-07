@@ -33,9 +33,9 @@ pub fn layers(s: &AppState) -> Vec<El> {
     let sent = matches!(s.wp4.report_phase, ReportPhase::Sent(_));
     let sending = matches!(s.wp4.report_phase, ReportPhase::Sending);
     let version = s.settings.app_version.as_deref().or_else(|| {
-        s.pc.system_about
+        s.pc.update_check
             .as_ref()
-            .and_then(|a| a.version.as_deref())
+            .and_then(|u| u.current.as_deref())
     });
 
     let payload_ready = build_report_payload(

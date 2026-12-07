@@ -59,7 +59,6 @@ Highest-severity live counterexamples on `origin/main`:
 
 | ID | Target (`file:line`) | Invariant Statement | Proof Method & Machine-Checked Coverage |
 | --- | --- | --- | --- |
-| **P-11** | `StartupGuard.cs:66-142` (`StartupGuard.Table`) | Over all 10 states and 60 transitions parsed directly from source: (1) deterministic (zero duplicate `(State, Event)` pairs); (2) live / trap-free (every state has a path to `Untracked`); (3) `AntiCheat`, `Marked`, and `Locked` never emit `PutOffAgain`, `PutOffAndSwitch`, or `ApplySwitch`; (4) `Locked` exits only on `PutBack`. | Direct source-parsed BFS + transition-table model check (`prove_state_machines.py::prove_p11`) + C# `P11`. |
 | **P-12** | `exo-thermal/src/curve.rs:132-160` (`enforce_thermal_floor`) | For all `(raw_pwm: u8, temp_c: f32, is_cpu: bool, floor: u8)`: output $\in [0, 100]$; invalid/NaN/Inf/out-of-range temp $\implies 100\%$; $T \ge 85^\circ\text{C} \implies 100\%$; $T \ge 80^\circ\text{C} \implies \ge 85\%$; $T > 55/60^\circ\text{C} \implies \ge \min(100, \max(25, \text{floor}))$. | Exhaustive check over 56,700 combinations (`prove_state_machines.py::prove_p12`) + Rust `p12_enforce_thermal_floor_exhaustive_hardware_safety` (all `u8` × critical/special `f32`s). |
 
 ### 4. UI / Layout / Geometry Math

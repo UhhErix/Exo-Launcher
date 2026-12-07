@@ -51,11 +51,9 @@ public static partial class CoverArtService
     /// <summary>Steam 404 placeholders are ~870B JPEGs — never treat those as covers.</summary>
     public const int MinCoverBytes = 12_000;
 
-    /// <summary>
     /// Vertical Steam library posters only (2:3). Prefer 2x so tiles and sheets
     /// stay sharp; 1x is the fallback when 2x 404s. Never header/capsule —
     /// those are landscape and look bad on portrait cards.
-    /// </summary>
     private static readonly string[] SteamPosterTemplates =
     [
         "https://cdn.cloudflare.steamstatic.com/steam/apps/{0}/library_600x900_2x.jpg",
@@ -69,11 +67,9 @@ public static partial class CoverArtService
         "https://steamcdn-a.akamaihd.net/steam/apps/{0}/library_600x900.jpg",
     ];
 
-    /// <summary>
     /// Newer Steam apps publish portrait art as hashed library_capsule under
     /// store_item_assets — classic …/library_600x900.jpg often 404s even when
     /// the official 600×900 poster exists.
-    /// </summary>
     private static readonly string[] SteamLibraryCapsuleCdnPrefixes =
     [
         "https://shared.akamai.steamstatic.com/store_item_assets/",
@@ -81,10 +77,8 @@ public static partial class CoverArtService
         "https://shared.cloudflare.steamstatic.com/store_item_assets/",
     ];
 
-    /// <summary>
     /// Hard titles search often misses (Epic exclusives still on Steam CDN, short names, etc.).
     /// Key = NormalizeTitleKey. Value = Steam app id used only for cover art.
-    /// </summary>
     private static readonly Dictionary<string, string> SeedTitleSteamIds = new(StringComparer.OrdinalIgnoreCase)
     {
         // Epic store / short-name titles where Steam search often returns empty,
@@ -214,6 +208,26 @@ public static partial class CoverArtService
     private static readonly ConcurrentDictionary<string, string> SteamCommunityIcon = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Titles already reported as having no portrait; keeps the log to one line each.</summary>
     private static readonly ConcurrentDictionary<string, byte> NoArtLogged = new(StringComparer.OrdinalIgnoreCase);
+
+    internal const int CacheEntryCap = 4096;
+
+    private static int _cacheBounds;
+
+    internal static int TrimBounded<TKey, TValue>(ConcurrentDictionary<TKey, TValue> cache, int cap = CacheEntryCap) where TKey : notnull
+    {
+        if (cache.Count <= cap) return 0;
+        var excess = cache.Count - (cap * 3 / 4);
+        var removed = 0;
+        foreach (var key in cache.Keys.Take(excess))
+            if (cache.TryRemove(key, out _)) removed++;
+        return removed;
+    }
+
+    private static void Bound<TKey, TValue>(ConcurrentDictionary<TKey, TValue> cache, int cap = CacheEntryCap) where TKey : notnull
+    {
+        if ((Interlocked.Increment(ref _cacheBounds) & 63) != 0) return;
+        TrimBounded(cache, cap);
+    }
     private static string TitleMapPath => Path.Combine(CacheRoot, "title-steam-map.json");
 
     private readonly record struct CacheFileMeta(long Length, long LastWriteTimeUtcTicks);
@@ -302,10 +316,8 @@ public static partial class CoverArtService
         return cacheFiles.Files.TryGetValue(fileName, out meta);
     }
 
-    /// <summary>
     /// Immediate official portrait URL for search / first paint. Disk cache +
     /// virtual host still win via <see cref="ResolvePreferredUrl"/> when present.
-    /// </summary>
     public static string? ProvisionalStorePosterUrl(GameEntry g)
     {
         var steam = ProvisionalSteamPosterUrl(g);
@@ -317,10 +329,8 @@ public static partial class CoverArtService
         return null;
     }
 
-    /// <summary>
     /// Immediate official Steam portrait URL (library_600x900) for search / first paint.
     /// Disk cache + virtual host still win via <see cref="ResolvePreferredUrl"/> when present.
-    /// </summary>
     public static string? ProvisionalSteamPosterUrl(GameEntry g)
     {
         var appId = CardArtAppId(g) ?? MappedSteamAppId(g);
@@ -336,10 +346,8 @@ public static partial class CoverArtService
     public static string SteamPortraitCdnUrl(string appId) =>
         $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/library_600x900_2x.jpg";
 
-    /// <summary>
     /// Epic Games Store tall art for Epic/Riot titles. EGL catcache first so a
     /// friend's Fortnite cover is the local catalog, not a network scrape.
-    /// </summary>
     public static string? ProvisionalEpicPosterUrl(GameEntry g)
     {
         if (g.Store is not StoreKind.Epic and not StoreKind.Riot) return null;
@@ -436,9 +444,7 @@ public static partial class CoverArtService
                HostMatches(uri, "battle.net");
     }
 
-    /// <summary>
     /// Best available art for a game: official native cache → validated local folder art.
-    /// </summary>
     public static string? ResolvePreferredUrl(GameEntry g) =>
         ResolvePreferredUrl(g, cacheFiles: null);
 
@@ -615,6 +621,7 @@ public static partial class CoverArtService
             }
             BindGameTitleMap(g, seed);
             TitleSteamMap[key] = seed;
+            Bound(TitleSteamMap);
             return seed;
         }
 
@@ -650,12 +657,10 @@ public static partial class CoverArtService
         return partial;
     }
 
-    /// <summary>
     /// Exact catalog identity already established by the native store id,
     /// the resolved cover URL, or Exo's persisted title-to-Steam art binding.
     /// This never performs a live title search and must not be used as proof
     /// that the user owns a Steam license.
-    /// </summary>
     internal static string GameTitleBindingKey(string gameId) =>
         GameTitleBindingPrefix + gameId;
 
@@ -671,16 +676,15 @@ public static partial class CoverArtService
     private static void BindGameTitleMap(GameEntry game, string appId)
     {
         TitleSteamMap[game.Id] = appId;
+        Bound(TitleSteamMap);
         var binding = NormalizedTitleBinding(game.Title);
         if (binding.Length > 0)
             TitleSteamMap[GameTitleBindingKey(game.Id)] = binding;
     }
 
-    /// <summary>
     /// Per-game ids are only reusable for the title they were resolved from.
     /// Legacy rows migrate when their normalized-title entry confirms the same
     /// app id; otherwise they are discarded so title lookup can self-heal.
-    /// </summary>
     private static bool TryGetTitleBoundGameMap(
         GameEntry game,
         IReadOnlyList<string> titleKeys,
@@ -717,6 +721,7 @@ public static partial class CoverArtService
                 string.Equals(byTitle, cached, StringComparison.Ordinal)))
         {
             TitleSteamMap[bindingKey] = expected;
+            Bound(TitleSteamMap);
             appId = cached;
             return true;
         }
@@ -741,10 +746,8 @@ public static partial class CoverArtService
         }
     }
 
-    /// <summary>
     /// Map keys for a title: raw normalize plus camel/digit-split so
     /// <c>ForzaHorizon5</c> hits the same seed as <c>Forza Horizon 5</c>.
-    /// </summary>
     private static IReadOnlyList<string> TitleLookupKeys(string title)
     {
         var key = NormalizeTitleKey(title);
@@ -856,10 +859,8 @@ public static partial class CoverArtService
         }
     }
 
-    /// <summary>
     /// True when the cover URL is a local cache file, a virtual-host cache name,
     /// or an official Steam/Epic/GOG/Riot portrait CDN.
-    /// </summary>
     public static bool IsUiLoadableCoverUrl(string? url)
     {
         if (string.IsNullOrWhiteSpace(url)) return false;
@@ -881,9 +882,7 @@ public static partial class CoverArtService
         return false;
     }
 
-    /// <summary>
     /// Unhashed Steam library_600x900 CDN. Safe to show, not safe to treat as done.
-    /// </summary>
     public static bool IsProvisionalSteamPosterCdn(string? url)
     {
         if (!IsOfficialSteamPortraitCdn(url) || url is null) return false;
@@ -909,9 +908,7 @@ public static partial class CoverArtService
         return null;
     }
 
-    /// <summary>
     /// Virtual-host filename for grid tiles (fast JSON). Never inlines posters into RPC.
-    /// </summary>
     public static string? PreferLocalArt(string path, string virtualFileName) =>
         PreferLocalArt(path, virtualFileName, cacheFiles: null);
 
@@ -936,10 +933,8 @@ public static partial class CoverArtService
         return IsUiLoadableCoverUrl(url) ? url : null;
     }
 
-    /// <summary>
     /// Maps a virtual-host cover URL back to the on-disk cache file so native
     /// surfaces can paint the same poster the library shows.
-    /// </summary>
     public static string? TryResolveLocalFile(string? url) =>
         TryResolveLocalFile(url, cacheFiles: null);
 
@@ -978,10 +973,8 @@ public static partial class CoverArtService
         $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/page_bg_raw.jpg",
     ];
 
-    /// <summary>
     /// Cache file for landscape store art. The UI builds the same virtual-host
     /// name from the game id, so banners need no extra bridge field.
-    /// </summary>
     // The React shell historically computes this legacy name synchronously.
     // Keep it readable for existing installs while every native-only cache key
     // below uses CollisionSafeCacheId. A future DTO migration can move heroes
@@ -1022,9 +1015,7 @@ public static partial class CoverArtService
         return PreferLocalArt(path, name);
     }
 
-    /// <summary>
     /// Banners only ever show what the user is actually on: installed titles. Everything else falls back to the washed portrait in the UI.
-    /// </summary>
     public static bool ShouldWarmWideArt(GameEntry game)
     {
         if (string.Equals(game.Id, "local:add", StringComparison.OrdinalIgnoreCase)) return false;
@@ -1032,10 +1023,8 @@ public static partial class CoverArtService
         return game.Installed;
     }
 
-    /// <summary>
     /// Tiles are 2:3. Anything wider than this is hero art, and either cropping
     /// or letterboxing it looks stretched, so it is not used as a cover at all.
-    /// </summary>
     public const double MaxCoverAspect = 0.90;
 
     /// <summary>Read pixel dimensions from the file header (no imaging dependency).</summary>
@@ -1083,6 +1072,7 @@ public static partial class CoverArtService
             {
                 if (!IsTemporaryCacheName(Path.GetFileName(path)))
                     ImageSizeCache[path] = (len, mtime, w, h);
+                    Bound(ImageSizeCache);
             }
 
             using var fs = File.OpenRead(path);
@@ -1217,10 +1207,8 @@ public static partial class CoverArtService
         return b.Length < 4 ? 0 : (b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3];
     }
 
-    /// <summary>
     /// Tiles render around 300px wide on a scaled display, so anything narrower
     /// than this is being upscaled and looks soft.
-    /// </summary>
     public const int MinCoverWidth = 500;
 
     public static bool IsSharpEnough(string path)
@@ -1229,10 +1217,8 @@ public static partial class CoverArtService
         return size is null || size.Value.Width >= MinCoverWidth;
     }
 
-    /// <summary>
     /// Best cover for a tile: the highest-ranked portrait poster. Landscape
     /// hero/header art is reserved for <see cref="ResolveWideArtUrl"/>.
-    /// </summary>
     public static string? PickBestArt(IEnumerable<string> paths) =>
         PickBestArt(paths, cacheFiles: null);
 
@@ -1295,7 +1281,6 @@ public static partial class CoverArtService
         return size.Value.Width / (double)size.Value.Height <= MaxCoverAspect;
     }
 
-    /// <summary>
     /// Steam fabricates a library_capsule for apps that never shipped portrait
     /// art by letterboxing the landscape banner into a 600x900 frame over a
     /// smooth gradient fill — a valid poster file that is mostly empty. The
@@ -1303,7 +1288,6 @@ public static partial class CoverArtService
     /// run of smooth rows ending at the bottom marks it. Store capsules are
     /// always JPEG; Exo's own plated-icon fallbacks (flat margins by design)
     /// are PNG and skip the check.
-    /// </summary>
     public static bool IsBannerFillPortrait(string path) =>
         IsBannerFillPortrait(path, hasMeta: false, meta: default);
 
@@ -1426,10 +1410,8 @@ public static partial class CoverArtService
         }
     }
 
-    /// <summary>
     /// Delete a confirmed landscape file from a portrait-cache slot.
     /// Unknown-size files are left untouched.
-    /// </summary>
     public static void DiscardIfLandscape(string path)
     {
         try
@@ -1499,6 +1481,7 @@ public static partial class CoverArtService
             }
             if (!IsTemporaryCacheName(Path.GetFileName(path)))
                 ImageHeaderCache[path] = (len, mtime, ok);
+                Bound(ImageHeaderCache);
             return ok;
         }
         catch
@@ -1512,12 +1495,10 @@ public static partial class CoverArtService
     internal const long MaximumDecodedPixelsTotal = 80_000_000;
     internal const uint MaximumDecodedFrames = 300;
 
-    /// <summary>
     /// Validates the complete encoded payload with Windows Imaging Component.
     /// Header dimensions are checked first so a tiny decompression-bomb header
     /// never reaches a codec. CopyPixels then forces every accepted frame to be
     /// decoded before a file can be promoted into Exo-owned storage.
-    /// </summary>
     internal static bool TryFullyDecodeImage(
         string path,
         int maximumSide,
@@ -1957,7 +1938,7 @@ public static partial class CoverArtService
                     if (intent == ArtworkWarmIntent.Library && !skipped)
                     {
                         if (changed || !NeedsWarm(g, intent)) LibraryWarmBackoff.TryRemove(g.Id, out _);
-                        else LibraryWarmBackoff[g.Id] = DateTimeOffset.UtcNow + LibraryWarmMissBackoff;
+                        else { LibraryWarmBackoff[g.Id] = DateTimeOffset.UtcNow + LibraryWarmMissBackoff; Bound(LibraryWarmBackoff); }
                     }
                     if (changed) Interlocked.Exchange(ref anyChanged, 1);
                     NotifyMaybe(changed);
@@ -2013,10 +1994,8 @@ public static partial class CoverArtService
             });
     }
 
-    /// <summary>
     /// Serializes every writer for one exact game id. User refetch and background
     /// warm share this gate so deletion can never race a download's final move.
-    /// </summary>
     internal static async Task RunSerializedArtworkOperationAsync(
         string gameId,
         Func<Task> operation,
@@ -2035,12 +2014,10 @@ public static partial class CoverArtService
     /// <summary>Refetches in progress: a stash is only recovered at startup when none is running.</summary>
     private static int _refetchesRunning;
 
-    /// <summary>
     /// Sets aside (renames, never deletes) only the cache names computed from the selected source identities, so a refetch
     /// can look for new art without losing the old. Names also used by another active game are protected, as are uploaded
     /// profile/custom pictures and the title map. Each stash remembers which game it came from. Pair every call with
     /// <see cref="SettleStashedCacheFiles"/>.
-    /// </summary>
     internal static IReadOnlyList<(string GameId, string Path, string Stash)> StashComputedCacheFiles(
         string cacheRoot,
         IEnumerable<GameEntry> targets,
@@ -2093,10 +2070,8 @@ public static partial class CoverArtService
         return GameIconArt.IsCacheFileName(name) ? StashedArt.Icon : StashedArt.Portrait;
     }
 
-    /// <summary>
     /// Is this file valid art of its own kind: a portrait for a cover, landscape art for a banner (hero_*), a readable image for
     /// an icon plate (icon_*). Banners and icons can never pass the portrait test, so they get their own.
-    /// </summary>
     internal static bool IsValidStashedArt(string path) => StashedArtKind(path) switch
     {
         StashedArt.Banner => IsValidImageFile(path) && IsWideArt(path),
@@ -2104,12 +2079,10 @@ public static partial class CoverArtService
         _ => IsValidImageFile(path) && IsPortraitCover(path),
     };
 
-    /// <summary>
     /// After a refetch, per game: when it has any valid new portrait (<paramref name="hasNewPortrait"/>, or a file under one
     /// of its own stashed names), all its stashes are deleted, so the old cover can never come back beside the new one and
     /// win. Otherwise every stash is put back, so a failed or offline refetch never leaves a game without the art it had.
     /// Returns how many were put back.
-    /// </summary>
     internal static int SettleStashedCacheFiles(
         IEnumerable<(string GameId, string Path, string Stash)> stashed,
         Func<string, bool>? hasNewPortrait = null)
@@ -2142,11 +2115,9 @@ public static partial class CoverArtService
         return restored;
     }
 
-    /// <summary>
     /// At startup, a stash a crashed refetch left behind: put back when its cover is missing or is not a valid portrait (the
     /// same test the normal settle step uses), deleted when a valid cover is there (the refetch had already replaced it).
     /// Does nothing while a refetch is running.
-    /// </summary>
     internal static int RecoverStashedCacheFiles(string cacheRoot)
     {
         if (string.IsNullOrWhiteSpace(cacheRoot) || !Directory.Exists(cacheRoot)) return 0;
@@ -2180,10 +2151,8 @@ public static partial class CoverArtService
         return restored;
     }
 
-    /// <summary>
     /// Exact, serialized refetch for one visual card. It never clears a custom
     /// override; callers expose Reset separately when the custom cover is active.
-    /// </summary>
     public static Task RefetchComputedAsync(
         IEnumerable<GameEntry> targets,
         IEnumerable<GameEntry> activeLibrary,
@@ -2543,11 +2512,9 @@ public static partial class CoverArtService
         return downloaded;
     }
 
-    /// <summary>
     /// Portrait from Exo's cover cache (CoverCacheClient): the cache's allowlisted URL, downloaded into the game's
     /// per-id slug and checked as a portrait. Hit when it is downloaded and is a portrait; otherwise the cache's outcome
     /// (art that is not a portrait or cannot be downloaded counts as Unknown, so the Launcher's own lookups still run).
-    /// </summary>
     private static async Task<CoverCacheClient.Outcome> TryCoverCacheAsync(HttpClient http, GameEntry g, CancellationToken cancellationToken)
     {
         var answer = await CoverCacheClient.LookupAsync(http, g, cancellationToken, DateTimeOffset.UtcNow).ConfigureAwait(false);
@@ -2565,10 +2532,8 @@ public static partial class CoverArtService
         return CoverCacheClient.Outcome.Unknown;
     }
 
-    /// <summary>
     /// Landscape art for banners, cached as <c>hero_&lt;id&gt;.jpg</c>. Store art
     /// only — a title with none keeps the UI's washed-poster fallback.
-    /// </summary>
     private static async Task<bool> WarmWideArtAsync(
         HttpClient http,
         GameEntry g,
@@ -2647,9 +2612,7 @@ public static partial class CoverArtService
         return false;
     }
 
-    /// <summary>
     /// Download landscape art and keep it only when it really is landscape.
-    /// </summary>
     private static async Task<bool> TryDownloadWideAsync(
         HttpClient http,
         IEnumerable<string> urls,
@@ -2691,10 +2654,8 @@ public static partial class CoverArtService
         }
     }
 
-    /// <summary>
     /// Steam already stores library_hero locally for anything opened in Steam; a game it only listed keeps just its
     /// header (<paramref name="names"/> asks for that, the last resort when the network has no hero).
-    /// </summary>
     private static bool TryImportSteamLibraryHero(string appId, string dest, string[]? names = null)
     {
         if (!IsUsableAppId(appId)) return false;
@@ -2893,13 +2854,12 @@ public static partial class CoverArtService
         return list;
     }
 
-    /// <summary>
     /// One honest line per title Exo could not find a poster for, so the log
     /// says which stores actually have nothing rather than hiding the gap.
-    /// </summary>
     private static void LogNoArt(GameEntry g)
     {
         if (!NoArtLogged.TryAdd(g.Id, 0)) return;
+        Bound(NoArtLogged);
         AppLog.Info($"Cover: no portrait for '{g.Title}' ({g.Store}) — {PortraitGapReason(g)}.");
     }
 
@@ -2928,10 +2888,8 @@ public static partial class CoverArtService
         catch { /* */ }
     }
 
-    /// <summary>
     /// Library tiles that should get a disk cover. Engine plugins and the
     /// Add-portable row never go online.
-    /// </summary>
     public static bool ShouldWarmLibraryCover(GameEntry game)
     {
         if (string.Equals(game.Id, "local:add", StringComparison.OrdinalIgnoreCase))
@@ -3085,10 +3043,8 @@ public static partial class CoverArtService
         return false;
     }
 
-    /// <summary>
     /// Engine plugins, sample projects, and editor tools are entitlements, not
     /// games; they never need cover art and must not be looked up online.
-    /// </summary>
     private static readonly string[] NonGameTitleMarkers =
     [
         "plugin", "sample", "starter game", "template", "toolkit", " tool",
@@ -3100,12 +3056,10 @@ public static partial class CoverArtService
         CatalogHygiene.IsMarketplaceOrEngineTitle(title)
         || NonGameTitleMarkers.Any(m => (title ?? "").Contains(m, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>
     /// The same filter for a library row. A row Steam itself calls a game (or application) is a real product, whatever its
     /// title says. The marker words (blueprint, editor, tool, template...) only prove something on an entitlement the account
     /// holds but has not installed (an Unreal Marketplace asset): a game the player has installed, from any store, is real
     /// whatever its name says. Engine and marketplace titles by their own names (Unreal Engine, Quixel...) stay out.
-    /// </summary>
     public static bool LooksLikeEngineAsset(GameEntry game)
     {
         if (CatalogHygiene.IsConfirmedSteamProduct(game)) return false;
@@ -3285,9 +3239,7 @@ public static partial class CoverArtService
         }
     }
 
-    /// <summary>
     /// Publisher box art from Epic's public catalog, matched on exact title.
-    /// </summary>
     private static async Task<bool> DownloadEpicPortraitAsync(
         HttpClient http,
         GameEntry g,
@@ -3346,11 +3298,9 @@ public static partial class CoverArtService
         }
     }
 
-    /// <summary>
     /// Official Riot art, resolved through the running client's own metadata:
     /// product-metadata gives a theme manifest URL, and the manifest names the
     /// product card image the client itself displays.
-    /// </summary>
     private static async Task<bool> DownloadRiotThemeArtAsync(
         HttpClient http,
         GameEntry g,
@@ -3671,9 +3621,7 @@ public static partial class CoverArtService
         catch { /* */ }
     }
 
-    /// <summary>
     /// Resolve hashed library_capsule URLs from Steam's public GetItems API and download.
-    /// </summary>
     private static async Task<bool> DownloadSteamLibraryCapsuleAsync(
         HttpClient http,
         string appId,
@@ -3729,9 +3677,7 @@ public static partial class CoverArtService
         }
     }
 
-    /// <summary>
     /// Public for tests — builds CDN URLs from GetItems asset fields.
-    /// </summary>
     public static IReadOnlyList<string> BuildSteamLibraryCapsuleUrls(
         string? assetUrlFormat, string? capsule2x, string? capsule1x)
     {
@@ -3755,10 +3701,10 @@ public static partial class CoverArtService
     {
         if (!IsUsableAppId(appId) || await SteamItemAssetsAsync(http, appId, cancellationToken).ConfigureAwait(false) is not { } assets)
             return Array.Empty<string>();
-        if (assets.TryGetValue("community_icon", out var hash)) SteamCommunityIcon[appId] = hash;
+        if (assets.TryGetValue("community_icon", out var hash)) { SteamCommunityIcon[appId] = hash; Bound(SteamCommunityIcon); }
         var built = BuildSteamLibraryCapsuleUrls(assets.GetValueOrDefault("asset_url_format"), assets.GetValueOrDefault("library_capsule_2x"),
             highResolutionOnly ? null : assets.GetValueOrDefault("library_capsule"));
-        if (built.Count > 0) SteamCapsuleCdn[appId] = built[0];
+        if (built.Count > 0) { SteamCapsuleCdn[appId] = built[0]; Bound(SteamCapsuleCdn); }
         return built;
     }
 
@@ -3827,11 +3773,9 @@ public static partial class CoverArtService
         finally { gate.Release(); }
     }
 
-    /// <summary>
     /// Copy Steam's already-downloaded portrait (library_600x900 or
     /// library_capsule) into Exo's cover cache. Works offline on any PC that
     /// has opened the title in Steam — no CDN, no Exo disk cache required.
-    /// </summary>
     public static bool TryImportSteamLibraryCachePoster(
         string appId, string dest2x, string dest, string? steamRoot = null)
     {
@@ -3918,10 +3862,8 @@ public static partial class CoverArtService
         return 0;
     }
 
-    /// <summary>
     /// Newer Steam librarycache folders only keep a hashed .jpg plus header.
     /// If that hashed file is already a portrait poster, use it offline.
-    /// </summary>
     private static bool TryImportHashedSteamPortrait(string root, string dest)
     {
         try
@@ -3961,10 +3903,8 @@ public static partial class CoverArtService
         }
     }
 
-    /// <summary>
     /// Steam client already caches official library_capsule art locally — use it
     /// when the network path is blocked and classic CDN 404s.
-    /// </summary>
     private static bool TryCopyLocalSteamLibraryCapsule(string appId, string dest2x, string dest) =>
         TryImportSteamLibraryCachePoster(appId, dest2x, dest);
 
@@ -4008,9 +3948,7 @@ public static partial class CoverArtService
         catch { return false; }
     }
 
-    /// <summary>
     /// Resolve Steam app id for cover art: seed map → community SearchApps → storesearch.
-    /// </summary>
     private static async Task<string?> ResolveSteamAppIdByTitleAsync(
         HttpClient http,
         GameEntry g,
@@ -4133,10 +4071,8 @@ public static partial class CoverArtService
         return string.Join(' ', searchTitle.Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 
-    /// <summary>
     /// Xbox / camel folder names: ForzaHorizon5 → Forza Horizon 5, HaloInfinite → Halo Infinite.
     /// Splits lower→Upper and letter↔digit.
-    /// </summary>
     internal static string SplitCamelTitle(string title)
     {
         if (string.IsNullOrEmpty(title)) return title;
@@ -4253,12 +4189,10 @@ public static partial class CoverArtService
         "soundtrack", "ost", "dlc", "server", "dedicated", "demo", "trailer", "playtest", "sdk", "tool",
     };
 
-    /// <summary>
     /// A store search result that is not the game itself: it has a junk word as a whole word (plural too) that the title being
     /// looked up does not have. The Worker's isJunkName (cloud/covers/src/match.js) splits words the same way and both test
     /// files hold the same table: "Observer: System Redux", "Democracy 4", "DLC Quest" and "Tools Up!" are games; "Hades
     /// Soundtrack" and "Hades Demos" are not Hades.
-    /// </summary>
     internal static bool IsJunkStoreName(string name, string wantedTitle)
     {
         var wanted = StoreNameWords(wantedTitle).Select(JunkBase).Where(b => b is not null).ToHashSet(StringComparer.Ordinal);

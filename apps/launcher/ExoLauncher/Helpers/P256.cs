@@ -5,7 +5,7 @@ using System.Security.Cryptography;
 namespace ExoLauncher.Helpers;
 
 /// <summary>
-/// P-256 signature checks for Exo's signed feeds (<see cref="Services.DriverAdvisories"/>). Public keys are SEC1 uncompressed
+/// P-256 signature checks (ECDSA over SHA-256 of the payload bytes). Public keys are SEC1 uncompressed
 /// points (65 bytes: 04, X, Y) and signatures IEEE P1363 r || s (64 bytes, s at most n / 2): the forms CNG and WebCrypto
 /// both use natively, so a Worker signs with crypto.subtle and Exo checks with no conversion.
 /// </summary>

@@ -1,6 +1,7 @@
 {
   "private": true,
   "devDependencies": {
-    "canvaskit-wasm": "0.42.0"
+    "canvaskit-wasm": "0.42.0",
+    "typescript": "6.0.3"
   }
 }

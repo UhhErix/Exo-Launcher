@@ -307,39 +307,6 @@ public sealed class InstallProgress
         or InstallPhase.Installing or InstallPhase.Finalizing;
 }
 
-/// <summary>A folder of games on the Library's grid, made by the player; a game may be in several.</summary>
-public sealed class LibraryFolder
-{
-    public string Id { get; set; } = "";
-    public string Name { get; set; } = "";
-    /// <summary>Its color on the grid: gray, red, orange, yellow, green, teal, blue or pink.</summary>
-    public string Color { get; set; } = "gray";
-    /// <summary>How its games are ordered: "folder" (the folder's own order) or one of the Library's sorts.</summary>
-    public string Sort { get; set; } = "folder";
-    /// <summary>Its picture (<see cref="ExoLauncher.Services.FolderArtStore"/>), shown in place of its games' covers; null for the covers.</summary>
-    public string? Art { get; set; }
-    /// <summary>Its games' ids, in the folder's order.</summary>
-    public List<string> Games { get; set; } = [];
-}
-
-public sealed class GameFrameCapPref
-{
-    public string Tier { get; set; } = "off";
-    public int? CapFps { get; set; }
-    public string? Backend { get; set; }
-    public string? PriorValue { get; set; }
-    public string? PriorBackend { get; set; }
-
-    public GameFrameCapPref Copy() => new()
-    {
-        Tier = Tier,
-        CapFps = CapFps,
-        Backend = Backend,
-        PriorValue = PriorValue,
-        PriorBackend = PriorBackend,
-    };
-}
-
 public sealed class AppSettings
 {
     /// <summary>Always on. Not in Settings.</summary>
@@ -367,19 +334,18 @@ public sealed class AppSettings
     /// <summary>
     /// The choices the page makes and Exo keeps for it (Discord's look and streamer mode, the driver branch, the headphones
     /// worn, the Shaders order, Go Live's quality, ...), by key. Only the keys in <see cref="ExoLauncher.Services.PlayerData.UiPrefKeys"/>
-    /// are kept; each syncs on its own (AccountSyncMap).
+    /// are kept.
     /// </summary>
     public Dictionary<string, System.Text.Json.JsonElement> UiPrefs { get; set; } = new(StringComparer.Ordinal);
-    /// <summary>
-    /// UiPrefs keys moved in from the page's old storage on the update that moved them (this PC only). They stay out of the
-    /// synced settings until the account has been read in full: the account's value wins over a moved one, and a moved one
-    /// goes up only where the account has none (SettingsService.SettleMovedUiPrefs).
-    /// </summary>
-    public List<string> UiPrefsMoved { get; set; } = [];
     public string AppVersion { get; set; } = "1.0.0";
-    /// <summary>The last version whose What's New sheet was shown (ui/src/lib/whatsNew.ts). A new settings file starts at the
-    /// running version, so a new install sees nothing; a file from before the sheet has none, so it shows once.</summary>
-    public string? WhatsNewSeen { get; set; }
+    /// <summary>Usage data is sent only after the player turns it on, in Settings › About › Privacy or the first run's privacy step.</summary>
+    public bool SendUsageData { get; set; }
+    /// <summary>Crash, freeze and error reports are sent only after the player turns them on; while off, one is only logged on this PC.</summary>
+    public bool SendCrashReports { get; set; }
+    /// <summary>A crash report may carry the scrubbed log lines around the error; Exo has no separate log upload.</summary>
+    public bool SendDiagnosticLogs { get; set; }
+    /// <summary>The player has answered the first run's privacy step, so it is not asked again.</summary>
+    public bool PrivacyChoiceMade { get; set; }
     /// <summary>Optional override; null = auto <c>%LOCALAPPDATA%\ExoLauncher\Games</c>.</summary>
     public string? DefaultInstallRoot { get; set; }
     /// <summary>Always true — in-app update checks on start.</summary>
@@ -394,8 +360,6 @@ public sealed class AppSettings
     public Dictionary<string, string> LastPlayed { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>True after the first-run launcher setup flow.</summary>
     public bool OnboardingComplete { get; set; }
-    /// <summary>The account step has been shown on this PC (an upgrader is asked once).</summary>
-    public bool AccountAsked { get; set; }
     /// <summary>Per-game launch extras (args / cwd / admin). Never applied to anti-cheat titles.</summary>
     public Dictionary<string, GameLaunchOverride> LaunchOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>
@@ -409,24 +373,6 @@ public sealed class AppSettings
     public bool AchievementBanners { get; set; } = true;
     /// <summary>How loud a banner's sound plays, 0 (silent) to 100.</summary>
     public int AchievementVolume { get; set; } = 60;
-    /// <summary>The FPS counter over a game (<see cref="ExoLauncher.Services.FpsCounter"/>). Off until turned on: it needs a group only Windows' prompt can add.</summary>
-    public bool FpsCounter { get; set; }
-    /// <summary>Where it shows: left, middle or right along the top of the game's screen.</summary>
-    public string FpsCounterPosition { get; set; } = "right";
-    /// <summary>What it shows after the FPS (<see cref="ExoLauncher.Services.FpsItems"/>); nothing until switched on.</summary>
-    public List<string> FpsCounterItems { get; set; } = [];
-    /// <summary>Opt-in suppression when a known game can show its own built-in FPS counter and no extra items are chosen. Off by default.</summary>
-    public bool FpsCounterHideOverBuiltIn { get; set; }
-    /// <summary>Autopilot (<see cref="ExoLauncher.Services.Autopilot"/>): one switch, off until the player turns it on, and its tucked-away choices.</summary>
-    public AutopilotSettings Autopilot { get; set; } = new();
-    /// <summary>Exo AI coordinator preferences (<see cref="ExoLauncher.Services.ExoAiCoordinator"/>): background safe optimization and GPU fan curves.</summary>
-    public ExoAiSettings ExoAi { get; set; } = new();
-    /// <summary>HDR on for the screen an HDR game is on while it runs, back off after (System > Graphics > HDR). On by default:
-    /// it only acts on games whose verdict says they output HDR (<see cref="ExoLauncher.Services.GameHdr"/>). A settings file
-    /// that never recorded it gets the default; one that did keeps its choice.</summary>
-    public bool HdrForGames { get; set; } = true;
-    /// <summary>SDR content drawn with gamma 2.2 while a screen is in HDR (System > Graphics > HDR; <see cref="ExoLauncher.Helpers.SdrInHdr"/>).</summary>
-    public bool HdrSdrGamma { get; set; } = true;
     /// <summary>DeepFilterNet 3 on the microphone in Exo's own Discord calls (<see cref="ExoLauncher.Services.DiscordClient.Voice.NoiseSuppressor"/>).</summary>
     public bool DiscordNoiseSuppression { get; set; } = true;
     /// <summary>Which noise suppression runs when it is on: "exo" (Exo Voice, the default: the tuned Exo AI chain), "standard" (Google's WebRTC alone: <see cref="ExoLauncher.Services.DiscordClient.Voice.WebRtcNoise"/>), or an earlier build's "ai" or "krisp" (all Exo Voice now).</summary>
@@ -489,35 +435,6 @@ public sealed class AppSettings
     public int DiscordGoLiveHeight { get; set; } = 1080;
     public int DiscordGoLiveFps { get; set; } = 30;
     public bool DiscordGoLiveHevc { get; set; } = true;
-    /// <summary>Per game: "on" or "off" overrides what PCGamingWiki says; no entry is Auto.</summary>
-    public Dictionary<string, string> HdrGameModes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    public List<string> HdrCursorFixGames { get; set; } = [];
-    /// <summary>System > Display > Use NVIDIA color settings, by screen device path (format in <see cref="ExoLauncher.Helpers.NvidiaColor"/>). No entry: other apps control color.</summary>
-    public Dictionary<string, string> NvidiaColor { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>
-    /// System > Display > RTX Video as last chosen in Exo: Super resolution 0 off, 1-4 quality, 5 Auto (null: Exo's built-in
-    /// Auto on an RTX card), and HDR (null: as the driver has it). Put back after a driver install resets it
-    /// (<see cref="ExoLauncher.Services.DriverRestore"/>), once per driver: <see cref="RtxVideoDriver"/> is the driver it last held for.
-    /// </summary>
-    public int? RtxVideoSuperResolution { get; set; }
-    public bool? RtxVideoHdr { get; set; }
-    public string? RtxVideoDriver { get; set; }
-    /// <summary>NVIDIA global profile G-SYNC choice (null = follow main screen's VRR capability).</summary>
-    public bool? NvidiaGsync { get; set; }
-    /// <summary>NVIDIA global profile low-latency mode ("off", "on", "ultra"; null = "on").</summary>
-    public string? NvidiaLowLatency { get; set; }
-    /// <summary>System > Graphics > HDR > SDR looks right in HDR: by screen device path, the advanced-color profile the
-    /// screen had before Exo's SDR gamma 2.2 one ("" for none), put back when HDR goes off.</summary>
-    public Dictionary<string, string> SdrGammaBefore { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>System > Graphics > HDR > HDR for HDR games: the device path of the screen Exo switched HDR on for ("" for
-    /// none), so HDR still goes back off when Exo closed without doing it (a crash, an update, the PC shut down).</summary>
-    public string HdrSwitchedOn { get; set; } = "";
-    /// <summary>The gamma ramp the screen had before Exo switched HDR on (base64, <see cref="ExoLauncher.Services.HdrPlan.RampText"/>;
-    /// "" for none), put back with HDR, so a crash can't leave the calibration lost.</summary>
-    public string HdrSwitchedRamp { get; set; } = "";
-    /// <summary>Per game: the device path of the screen its window was last on while HDR ran, so the next start switches that screen
-    /// before the window opens.</summary>
-    public Dictionary<string, string> HdrGameScreens { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Downloads Exo runs itself (Epic, GOG, Amazon) pause while a game runs and resume after it.</summary>
     public bool PauseDownloadsWhilePlaying { get; set; } = true;
     /// <summary>The PC stays awake while Exo downloads or installs a game or update, or warms shaders (<see cref="ExoLauncher.Helpers.KeepAwake"/>).</summary>
@@ -532,23 +449,6 @@ public sealed class AppSettings
     public bool StoreClientsQuiet { get; set; } = true;
     /// <summary>Games from Epic, GOG and Amazon update by themselves while the PC is idle.</summary>
     public bool AutoUpdateGames { get; set; } = true;
-    /// <summary>Compress games while idle: the games worth it on this PC are compressed by Windows (<see cref="ExoLauncher.Services.GameCompressor"/>) while nobody uses it. Off until the player turns it on.</summary>
-    public bool CompressWhileIdle { get; set; }
-    /// <summary>A compressed game's files an update wrote back are compressed again while the PC is idle. Off until the player turns it on.</summary>
-    public bool RecompressAfterUpdates { get; set; }
-    /// <summary>This PC's chipset driver (AMD's on a Ryzen, Intel's on an Intel processor) updates by itself while the PC is idle (<see cref="ExoLauncher.Services.ChipsetUpdate"/>).</summary>
-    public bool AutoUpdateChipset { get; set; } = true;
-    /// <summary>Newer DLSS, FSR and XeSS files download by themselves (from the vendor's own release, Exo's cache when that fails) while the PC is idle. On by default.</summary>
-    public bool AutoUpdateUpscalers { get; set; } = true;
-    /// <summary>
-    /// Settings' one-time allow: the vendors' signed DLSS, FSR and XeSS files update in games with anti-cheat too, at the player's
-    /// risk, without asking per game. Never Riot games, Vanguard or an install Exo can't read; never a frame generation mod.
-    /// </summary>
-    public bool UpscalerAntiCheatEverywhere { get; set; }
-    /// <summary>Set once Exo has turned <see cref="AutoUpdateUpscalers"/> on for a settings file written while it was off by default (3.26 and earlier).</summary>
-    public bool UpscalerAutoUpdateDefaulted { get; set; } = true;
-    /// <summary>On a PC with two graphics chips, Windows is asked to run Exo's games on the fast one (<see cref="ExoLauncher.Services.GpuPreference"/>); off until the user turns it on.</summary>
-    public bool FastGpuForGames { get; set; }
     /// <summary>
     /// An earlier Exo hosted Lucid with itself (3.25 and before); read once by the move to Exo EQ
     /// (<see cref="ExoLauncher.Services.LucidRetire"/>), which then turns it off for good.
@@ -568,27 +468,8 @@ public sealed class AppSettings
     public string? MouseBridgeAppAutostart { get; set; }
     /// <summary>Retired: the OpenMouse Bridge app Exo stopped.</summary>
     public string? MouseBridgeAppPath { get; set; }
-    /// <summary>
-    /// Game sheet > Upscalers: games with anti-cheat whose upscaler files the
-    /// user allowed Exo to change at their own risk, keyed by exact library id.
-    /// The value is the anti-cheat named in the confirmation; the consent lapses
-    /// when a different one is detected. Only <c>dlss.consent</c> writes it, and
-    /// it refuses Riot games and Riot Vanguard.
-    /// </summary>
-    public Dictionary<string, string> UpscalerAntiCheatConsent { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    public Dictionary<string, string> GraphicsModAntiCheatConsent { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    public bool GraphicsFeaturesBestSettings { get; set; }
-    /// <summary>The Library's folders, in their order on the grid (<see cref="LibraryFolder"/>).</summary>
-    public List<LibraryFolder> LibraryFolders { get; set; } = [];
-    /// <summary>Games hidden from the Library (card ids): out of its grid, Continue and folders; Library's Hidden view lists them.</summary>
+    /// <summary>Games hidden from the Library (card ids): out of its grid and Continue; Library's Hidden view lists them.</summary>
     public List<string> HiddenGames { get; set; } = [];
-    /// <summary>
-    /// Best settings › Frame generation in games without anti-cheat: Exo puts its frame generation mod in every such
-    /// game it works in, by itself (<see cref="ExoLauncher.Services.DlssSwapService.FrameGenEverywhereAsync"/>).
-    /// </summary>
-    public bool FrameGenEverywhere { get; set; }
-    /// <summary>Games the player turned Exo's frame generation off in (card ids), which <see cref="FrameGenEverywhere"/> leaves alone.</summary>
-    public List<string> FrameGenKeptOff { get; set; } = [];
     /// <summary>
     /// Steam games (card ids) set to "Launch without anti-cheat" in Properties: Play starts Steam's own entry without it
     /// (NBA 2K26's "without EAC (offline only)"), and the game then counts as one without anti-cheat
@@ -607,10 +488,6 @@ public sealed class AppSettings
     /// <c>"0"</c>, or <c>""</c> when the key was absent before Exo touched <c>localconfig.vdf</c>), so Exo can cleanly reverse its edits.
     /// </summary>
     public Dictionary<string, string> SteamOverlayPrior { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Per-game opt-in for NVIDIA driver Smooth Motion (<c>0xB0D384C0</c>) on RTX 40/50 when not using native DLSS-G.</summary>
-    public Dictionary<string, bool> SmoothMotion { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    public Dictionary<string, string> FrameGenRoute { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    public Dictionary<string, GameFrameCapPref> FrameCap { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>
     /// Devices > controller > Sound in Windows: controllers' own speakers and microphones as Windows audio devices.
     /// Off by default: Exo turns them off whenever a controller connects, so Windows never switches your sound to one.
@@ -632,8 +509,6 @@ public sealed class AppSettings
     public bool PlayStationPadSeen { get; set; }
     /// <summary>Exo has put Steam on its Beta Update (once; a player who leaves it in Steam stays off it).</summary>
     public bool SteamBetaJoined { get; set; }
-    /// <summary>The NVIDIA driver branch the driver row last showed ("studio"; null: Game Ready), for the version watch.</summary>
-    public string? NvidiaDriverBranch { get; set; }
     /// <summary>One-time startup cleanup/migration watermark already completed on this PC.</summary>
     public int StartupMigrationVersion { get; set; }
 }
@@ -658,59 +533,3 @@ public sealed class DiscordKeybind
     public List<int> Keys { get; set; } = [];
 }
 
-/// <summary>Autopilot's switch and choices (PC › Autopilot). Always active with Exo's best settings while a game runs.</summary>
-public sealed class AutopilotSettings
-{
-    /// <summary>Always on by default so Autopilot actively protects every game session.</summary>
-    public bool On { get; set; } = true;
-    /// <summary>The game's processes: above (the default), high, or normal (left alone). Never realtime.</summary>
-    public string GamePriority { get; set; } = "above";
-    /// <summary>Keep Windows Game Mode on although Autopilot covers it (the player's override).</summary>
-    public bool KeepGameMode { get; set; }
-    /// <summary>Keep every core awake while a game runs, where the active plan would park them.</summary>
-    public bool CoreParking { get; set; } = true;
-    /// <summary>Apps (executable names) always held back while a game runs, from PC › Task Manager.</summary>
-    public List<string> AlwaysDemote { get; set; } = [];
-    /// <summary>Apps (executable names) paused while a game runs and started again after, from PC › Task Manager.</summary>
-    public List<string> Suspend { get; set; } = [];
-
-    internal AutopilotSettings Copy() => new()
-    {
-        On = On, GamePriority = NormalizePriority(GamePriority), KeepGameMode = KeepGameMode, CoreParking = CoreParking,
-        AlwaysDemote = [.. (AlwaysDemote ?? []).Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).Take(200)],
-        Suspend = [.. (Suspend ?? []).Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).Take(50)],
-    };
-
-    internal static string NormalizePriority(string? value) => value?.Trim().ToLowerInvariant() switch
-    {
-        "high" => "high",
-        "normal" => "normal",
-        _ => "above",
-    };
-}
-
-/// <summary>Exo AI coordinator preferences: silent safe background tuning and GPU fan curve preset.</summary>
-public sealed class ExoAiSettings
-{
-    /// <summary>Automatically apply safe non-elevated Best Settings in the background when idle.</summary>
-    public bool AutoApplyBestSettings { get; set; } = true;
-    /// <summary>Periodically re-check safe settings for Windows/driver drift while idle.</summary>
-    public bool BackgroundDriftCheck { get; set; } = true;
-    /// <summary>GPU fan curve preset: auto (driver default), quiet, balanced, or performance.</summary>
-    public string FanPreset { get; set; } = "auto";
-
-    internal ExoAiSettings Copy() => new()
-    {
-        AutoApplyBestSettings = AutoApplyBestSettings,
-        BackgroundDriftCheck = BackgroundDriftCheck,
-        FanPreset = NormalizePreset(FanPreset),
-    };
-
-    internal static string NormalizePreset(string? value) => value?.Trim().ToLowerInvariant() switch
-    {
-        "quiet" => "quiet",
-        "balanced" => "balanced",
-        "performance" => "performance",
-        _ => "auto",
-    };
-}

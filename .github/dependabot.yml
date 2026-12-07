@@ -12,16 +12,12 @@ updates:
   - package-ecosystem: npm
     directories:
       - "/apps/launcher/cloud/*"
-      - "/apps/launcher/mouse"
       - "/apps/launcher/relay"
       - "/apps/launcher/tools"
     schedule:
       interval: daily
     open-pull-requests-limit: 10
     ignore:
-      # Vendored as source (file:vendor/openmouse-protocol) with Exo's patches applied; THIRD_PARTY_NOTICES names
-      # the version. A new release comes in by hand, as mouse/vendor/UPSTREAM.md describes, not as a Dependabot bump.
-      - dependency-name: "@openmouse/protocol"
       # Pinned repo-wide: every deploy and release script runs npx wrangler@<version>, and covers' @cloudflare/vitest-plugin
       # is held at the release that bundles that same Wrangler. Move them together, by hand, in every script.
       - dependency-name: "wrangler"
@@ -34,19 +30,10 @@ updates:
   - package-ecosystem: nuget
     directories:
       - "/apps/launcher/ExoLauncher"
-      - "/apps/launcher/ExoLauncher.Host"
-      - "/apps/launcher/ExoLauncher.Host.Tests"
       - "/apps/launcher/ExoLauncher.SteamIpc"
       - "/apps/launcher/ExoLauncher.Tests"
       - "/apps/launcher/capture/ExoCapture"
       - "/apps/launcher/capture/ExoCapture.Tests"
-      - "/apps/launcher/shaders/engine/src/ExoShaders.Service"
-      - "/apps/launcher/shaders/engine/src/SCSKiller.CliW"
-      - "/apps/launcher/shaders/engine/tests/ExoShaders.Service.Tests"
-      - "/apps/launcher/shaders/src/SCSKiller.Cli"
-      - "/apps/launcher/shaders/src/SCSKiller.Core"
-      - "/apps/launcher/shaders/tests/SCSKiller.Tests"
-      - "/apps/launcher/shaders/tools/keyscan"
       - "/apps/launcher/tools/AppFiles"
     schedule:
       interval: daily
@@ -57,7 +44,6 @@ updates:
   - package-ecosystem: dotnet-sdk
     directories:
       - "/apps/launcher"
-      - "/apps/launcher/shaders"
     schedule:
       interval: daily
   - package-ecosystem: cargo

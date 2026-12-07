@@ -12,10 +12,8 @@ const MAX_HOT_EVICT_ENTRIES: usize = 2048;
 pub enum CacheRoom {
     Global,
     Library,
-    Store,
     Discord,
     Music,
-    Pc,
 }
 
 pub fn scale_bucket(scale: f32) -> u8 {
@@ -168,14 +166,6 @@ impl ImageLruCache {
     #[cfg(test)]
     pub fn pending_len(&self) -> usize {
         self.pending.len()
-    }
-
-    #[cfg(test)]
-    pub fn wait_pending(&self) {
-        let images: Vec<Image> = self.pending.values().map(|w| w.image.clone()).collect();
-        for img in images {
-            let _ = img.wait();
-        }
     }
 
     #[cfg(test)]
@@ -616,7 +606,7 @@ mod tests {
         let _ = lib_b.wait();
         let _ = global_img.wait();
 
-        lru.insert("s".into(), Some(store_img), CacheRoom::Store, 64.0, 1.0);
+        lru.insert("s".into(), Some(store_img), CacheRoom::Music, 64.0, 1.0);
         assert_eq!(
             lru.settle_pending_for_room(CacheRoom::Library),
             (false, false)
@@ -633,7 +623,7 @@ mod tests {
         assert_eq!(lru.pending_len(), 0);
 
         lru.insert("g".into(), Some(global_img), CacheRoom::Global, 64.0, 1.0);
-        assert_eq!(lru.settle_pending_for_room(CacheRoom::Store), (true, false));
+        assert_eq!(lru.settle_pending_for_room(CacheRoom::Music), (true, false));
         assert_eq!(lru.pending_len(), 0);
     }
 
@@ -660,9 +650,9 @@ mod tests {
         let ic = ImageCache::new(Arc::new(|| {}));
         let mut lru = ImageLruCache::default();
         let img = ic.rgba(2, 2, vec![50; 16]);
-        lru.insert("st".into(), Some(img), CacheRoom::Store, 64.0, 1.0);
+        lru.insert("st".into(), Some(img), CacheRoom::Music, 64.0, 1.0);
         assert_eq!(lru.pending_len(), 1);
-        lru.evict_room(CacheRoom::Store);
+        lru.evict_room(CacheRoom::Music);
         assert_eq!(lru.pending_len(), 0);
     }
 
@@ -674,8 +664,8 @@ mod tests {
         let img_b = ic.rgba(2, 2, vec![20; 16]);
         let _ = img_a.wait();
         let _ = img_b.wait();
-        lru.insert("st-a".into(), Some(img_a), CacheRoom::Store, 64.0, 1.0);
-        lru.insert("st-b".into(), Some(img_b), CacheRoom::Store, 64.0, 1.0);
+        lru.insert("st-a".into(), Some(img_a), CacheRoom::Music, 64.0, 1.0);
+        lru.insert("st-b".into(), Some(img_b), CacheRoom::Music, 64.0, 1.0);
         assert_eq!(lru.len(), 2);
         assert_eq!(lru.pending_len(), 2);
         let bytes_before = lru.total_bytes();
@@ -702,7 +692,7 @@ mod tests {
         for i in 0..128 {
             assert!(lru.mark_failed(format!("fail-dc-{i}"), CacheRoom::Discord));
         }
-        assert!(lru.mark_failed("fail-store-0".into(), CacheRoom::Store));
+        assert!(lru.mark_failed("fail-store-0".into(), CacheRoom::Music));
         assert_eq!(lru.len(), 16);
         assert_eq!(lru.failed_len(), 129);
         assert!(!lru.mark_failed("fail-dc-0".into(), CacheRoom::Discord));

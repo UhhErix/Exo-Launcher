@@ -12,8 +12,9 @@ internal static class LegacyProfileDataCleanup
     private static readonly string[] LegacyFiles =
     [
         "exo-profile-state.json",
-        // Per-PC id sent with the retired library activity upload.
+        // Per-PC ids: the retired library upload's, and the account device id file. Deleted, never read.
         "device-id",
+        "device-id.txt",
         // Devices room (mouse/HID profiles), retired.
         "mouse-profiles.json",
         "device-profiles.json",
@@ -48,14 +49,15 @@ internal static class LegacyProfileDataCleanup
         "igdb-twitch-access.bin",
         "igdb-twitch-refresh.bin",
         "igdb-twitch-until.bin",
-        // Player names for tracker.gg Siege and Destiny 2 hours, retired (Steam reports those).
+        // Player names for Siege and Destiny 2 hours, retired (Steam reports those).
         "tracker-id-r6siege.txt",
         "tracker-id-destiny2.txt",
         // Exo account, retired: the DPAPI session (session token,
         // account id, handle, email). Local only; the account service is never contacted.
-        ExoAccountSession,
+        LegacyAccountSignIn,
+        "account-session.bin",
     ];
-    private const string ExoAccountSession = "auth.bin";
+    private const string LegacyAccountSignIn = "auth.bin";
     // Devices room archives written before generated profiles; exact prefix only.
     private const string LegacyMouseArchivePrefix = "mouse-profiles.json.before-generated-archive-";
     // achievement-icons held art only for the retired unlock pop-up.
@@ -91,7 +93,7 @@ internal static class LegacyProfileDataCleanup
                     var path = Path.Combine(fullRoot, candidate);
                     if (!File.Exists(path)) continue;
                     DeletionGate.DeleteFile(path);
-                    if (name == ExoAccountSession && candidate == name) AppLog.Info("Removed the retired Exo account sign-in from this PC.");
+                    if (name == LegacyAccountSignIn && candidate == name) AppLog.Info("Removed the retired Exo account sign-in from this PC.");
                 }
                 catch (Exception ex)
                 {

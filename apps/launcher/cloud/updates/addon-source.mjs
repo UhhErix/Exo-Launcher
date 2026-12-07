@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * The corresponding source of the copyleft add-ons Exo ships itself, for getexo.app/source (exo-site src/source.js): Exo Mouse
- * (AGPL-3.0-or-later, `mouse/`), Exo Shaders (GPL-3.0-or-later, `shaders/`: Exo's fork of SCSKiller with its native source)
- * and OBS Studio's game capture hook (GPL-2.0-or-later, unchanged OBS files that Exo Capture runs). Exo Shield is not here: since
+ * The corresponding source of the copyleft add-ons Exo ships itself, for getexo.app/source (exo-site src/source.js):
+ * OBS Studio's game capture hook (GPL-2.0-or-later, unchanged OBS files that Exo Capture runs). Exo Shield is not here: since
  * 3.26.0 it is Exo's own code (`shield/`, under the launcher's licence); the GPL builds of it that earlier releases shipped
  * keep their archives in the index. source-mirror.mjs does the same for the third-party GPL tools (Nile and the
  * others); this script is for Exo's own and the bundled OBS source. Exo Capture itself is not here: it is under its own
@@ -37,17 +36,9 @@ const NAME = /^[a-z0-9-]{1,40}$/
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z.]{1,20})?$/
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
-/**
- * The add-ons built from git trees, all folders of the launcher's own tree at one commit. `repo` is the repository's top
- * (git archive in a subfolder keeps only that subfolder's part of the tree) and `prefix` the launcher's folder in it
- * (`apps/launcher/` in the monorepo, '' for a repository of its own); `tree` is a git tree-ish; `licenceFile` is the
- * licence in it and `marker` a line of its text.
- */
-export function treeAddons({ repo, prefix = '', rev }) {
-  return [
-    { name: 'exo-mouse', title: 'Exo Mouse', license: 'AGPL-3.0-or-later', repo, tree: `${rev}:${prefix}mouse`, licenceFile: 'LICENSE', marker: 'GNU AFFERO GENERAL PUBLIC LICENSE' },
-    { name: 'exo-shaders', title: 'Exo Shaders', license: 'GPL-3.0-or-later', repo, tree: `${rev}:${prefix}shaders`, licenceFile: 'LICENSE', marker: 'GNU GENERAL PUBLIC LICENSE' },
-  ]
+
+export function treeAddons() {
+  return []
 }
 
 /** The repository's top and the launcher's folder in it (`launcher`: the launcher's own folder, apps/launcher in the monorepo). */
@@ -96,7 +87,7 @@ export function buildTreeArchive(def, version, commit) {
     `Tree: ${def.tree}`,
     '',
   ].join('\n')
-  // A tree-ish like <commit>:mouse has no time of its own, so git would stamp the build time: the commit's time is used.
+  // A tree-ish like <commit>:<dir> has no time of its own, so git would stamp the build time: the commit's time is used.
   const time = git(def.repo, ['show', '-s', '--format=%cI', commit], { encoding: 'utf8' }).trim()
   const tar = git(def.repo, ['archive', '--format=tar', `--mtime=${time}`, `--prefix=${prefix}`, `--add-virtual-file=${prefix}EXO-SOURCE.txt:${note}`, def.tree])
   const gz = gzipFixed(tar)

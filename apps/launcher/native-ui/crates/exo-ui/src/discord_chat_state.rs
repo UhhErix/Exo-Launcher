@@ -1,5 +1,5 @@
 use crate::discord_admin::{
-    SHOP_ANIM_FRAME_STEP_SECS, ShopAnimClip, ShopAnimSlot, decode_shop_anim_frames,
+    IMAGE_ANIM_FRAME_STEP_SECS, ImageAnimClip, ImageAnimSlot, decode_image_anim_frames,
 };
 use crate::discord_state::DiscordPlace;
 use crate::state::{AppState, HostStatus, Room};
@@ -47,6 +47,7 @@ const MAX_CHAT_ANIM_CACHE_BYTES: usize = 24 << 20;
 const MAX_LOTTIE_SHAPE_CACHE: usize = 64;
 const MAX_STILL_FRAME_CACHE: usize = 32;
 const GIF_SEARCH_DEBOUNCE_SECS: f64 = 0.28;
+const JUMP_HIGHLIGHT_SECS: f64 = 2.0;
 
 pub struct GifPlayerEntry {
     pub msg_id: String,
@@ -59,7 +60,7 @@ pub struct GifPlayerEntry {
 
 pub struct ChatAnimPlayback {
     pub msg_id: String,
-    pub clip: ShopAnimClip,
+    pub clip: ImageAnimClip,
     pub started_at: Option<f64>,
     pub shown_frame: usize,
     pub finished: bool,
@@ -80,16 +81,16 @@ struct ChatAnimJob {
 static CHAT_ANIM_QUEUE: LazyLock<Mutex<(VecDeque<ChatAnimJob>, usize)>> =
     LazyLock::new(|| Mutex::new((VecDeque::new(), 0)));
 
-fn insert_chat_anim_slot(chat: &DiscordChatState, key: String, slot: ShopAnimSlot) {
+fn insert_chat_anim_slot(chat: &DiscordChatState, key: String, slot: ImageAnimSlot) {
     let mut map = chat.chat_anim_clips.borrow_mut();
     let mut order = chat.chat_anim_clip_order.borrow_mut();
     map.insert(key.clone(), slot);
     order.retain(|k| k != &key);
     order.push_back(key);
-    let total_bytes = |m: &HashMap<String, ShopAnimSlot>| -> usize {
+    let total_bytes = |m: &HashMap<String, ImageAnimSlot>| -> usize {
         m.values()
             .map(|s| match s {
-                ShopAnimSlot::Ready(c) => c.decoded_bytes,
+                ImageAnimSlot::Ready(c) => c.decoded_bytes,
                 _ => 0,
             })
             .sum()
@@ -127,16 +128,16 @@ fn enqueue_chat_anim_decode(job: ChatAnimJob) {
                 };
                 let decoded = exo_rpc::remote_art::fetch_cached_image(&job.url, &job.dir)
                     .and_then(|path| std::fs::read(path).ok())
-                    .and_then(|bytes| decode_shop_anim_frames(&bytes, job.max_w, job.max_h));
+                    .and_then(|bytes| decode_image_anim_frames(&bytes, job.max_w, job.max_h));
                 let key = job.cache_key;
                 job.handle.update_if(move |s, _| {
                     let slot = match decoded {
-                        Some(d) => ShopAnimSlot::Ready(ShopAnimClip::from_decoded(d)),
-                        None => ShopAnimSlot::Failed,
+                        Some(d) => ImageAnimSlot::Ready(ImageAnimClip::from_decoded(d)),
+                        None => ImageAnimSlot::Failed,
                     };
                     insert_chat_anim_slot(&s.discord.chat, key, slot);
                     s.discord.chat.gif_state_rev = s.discord.chat.gif_state_rev.saturating_add(1);
-                    s.room == Room::Discord && !s.discord.shop_open
+                    s.room == Room::Discord
                 });
             }
         });
@@ -167,7 +168,7 @@ impl DiscordGifPool {
             .any(|a| a.clip.is_animated() && !a.finished)
     }
 
-    pub fn bind_anim(&mut self, key: &str, msg_id: &str, clip: &ShopAnimClip) -> bool {
+    pub fn bind_anim(&mut self, key: &str, msg_id: &str, clip: &ImageAnimClip) -> bool {
         if !clip.is_animated() {
             return false;
         }
@@ -234,7 +235,8 @@ impl DiscordGifPool {
                         if let Some(next_elapsed) =
                             entry.clip.next_change_after(elapsed, entry.shown_frame)
                         {
-                            let due = (started + next_elapsed).max(now + SHOP_ANIM_FRAME_STEP_SECS);
+                            let due =
+                                (started + next_elapsed).max(now + IMAGE_ANIM_FRAME_STEP_SECS);
                             min_next_due = Some(min_next_due.map_or(due, |cur| cur.min(due)));
                             any_running = true;
                         } else {
@@ -255,7 +257,7 @@ impl DiscordGifPool {
             return None;
         }
         if step_due {
-            let next = min_next_due.unwrap_or(now + SHOP_ANIM_FRAME_STEP_SECS);
+            let next = min_next_due.unwrap_or(now + IMAGE_ANIM_FRAME_STEP_SECS);
             self.anim_next_tick = Some(next);
             Some(next)
         } else {
@@ -275,26 +277,6 @@ impl DiscordGifPool {
             } else if let Some(ref w) = waker {
                 entry.player.set_waker(w.clone());
             }
-        }
-    }
-
-    pub fn retain_only_keys(&mut self, keep: &HashSet<String>) {
-        let drop_players: Vec<String> = self
-            .players
-            .keys()
-            .filter(|k| !keep.contains(*k))
-            .cloned()
-            .collect();
-        for k in drop_players {
-            if let Some(old) = self.players.remove(&k) {
-                old.player.pause();
-            }
-        }
-        self.anims.retain(|k, _| keep.contains(k));
-        self.animated_gif_lru.retain(|(k, _, _)| keep.contains(k));
-        if self.anims.is_empty() {
-            self.anim_epoch = None;
-            self.anim_next_tick = None;
         }
     }
 
@@ -460,18 +442,6 @@ impl DiscordGifPool {
             Some(PlayerState::Failed(_)) => 5,
             Some(_) => 6,
         }
-    }
-
-    pub fn pause_inline(&mut self, key: &str) {
-        if let Some(entry) = self.players.remove(key) {
-            entry.player.pause();
-        }
-        self.anims.remove(key);
-        if self.anims.is_empty() {
-            self.anim_epoch = None;
-            self.anim_next_tick = None;
-        }
-        self.animated_gif_lru.retain(|(k, _, _)| k != key);
     }
 
     pub fn remove_inline(&mut self, key: &str) {
@@ -1872,12 +1842,13 @@ pub struct DiscordChatState {
     pub char_limit: usize,
     pub too_long_prompt: bool,
     pub highlighted_message_id: Option<String>,
+    pub highlighted_until: Option<f64>,
+    pub jump_center: Option<(String, String)>,
     pub hovered_message_id: Option<String>,
     pub unread_marker: HashMap<String, String>,
-    pub gif_manual_play: HashSet<String>,
     pub gif_state_rev: u64,
     pub gif_pool: RefCell<DiscordGifPool>,
-    pub chat_anim_clips: RefCell<HashMap<String, ShopAnimSlot>>,
+    pub chat_anim_clips: RefCell<HashMap<String, ImageAnimSlot>>,
     pub chat_anim_clip_order: RefCell<VecDeque<String>>,
     pub visible_message_range: Option<(String, std::ops::Range<usize>)>,
     pub lottie_shapes: RefCell<HashMap<String, Option<Shape>>>,
@@ -1931,9 +1902,10 @@ impl DiscordChatState {
             char_limit: 2000,
             too_long_prompt: false,
             highlighted_message_id: None,
+            highlighted_until: None,
+            jump_center: None,
             hovered_message_id: None,
             unread_marker: HashMap::new(),
-            gif_manual_play: HashSet::new(),
             gif_state_rev: 0,
             gif_pool: RefCell::new(DiscordGifPool::default()),
             chat_anim_clips: RefCell::new(HashMap::new()),
@@ -3200,6 +3172,8 @@ impl AppState {
             self.open_discord_dm(channel_id);
         }
         self.discord.chat.highlighted_message_id = Some(message_id.to_string());
+        self.discord.chat.highlighted_until = Some(self.clock_secs() + JUMP_HIGHLIGHT_SECS);
+        self.discord.chat.jump_center = Some((channel_id.to_string(), message_id.to_string()));
         if self.status != HostStatus::Connected {
             return;
         }
@@ -3216,11 +3190,34 @@ impl AppState {
                         && let Some(mut page) = rep.messages
                     {
                         page.reverse();
-                        s.discord.chat.messages_by_channel.insert(cid.clone(), page);
-                        s.hydrate_message_cards(&cid);
+                        s.settle_discord_jump(&cid, &mid, page);
                     }
                 },
             );
+        }
+    }
+
+    fn settle_discord_jump(
+        &mut self,
+        channel_id: &str,
+        message_id: &str,
+        page: Vec<DiscordMessage>,
+    ) {
+        let target_present = page.iter().any(|m| m.id == message_id);
+        self.discord
+            .chat
+            .messages_by_channel
+            .insert(channel_id.to_string(), page);
+        self.hydrate_message_cards(channel_id);
+        if !target_present
+            && self
+                .discord
+                .chat
+                .jump_center
+                .as_ref()
+                .is_some_and(|(cid, mid)| cid == channel_id && mid == message_id)
+        {
+            self.discord.chat.jump_center = None;
         }
     }
 
@@ -3469,43 +3466,6 @@ impl AppState {
                         }
                     };
                     s.discord.chat.links.gifts.insert(c, entry);
-                },
-            );
-        }
-    }
-
-    pub fn redeem_gift_code(&mut self, code: &str, channel_id: Option<&str>) {
-        if self.status != HostStatus::Connected {
-            return;
-        }
-        #[cfg(windows)]
-        {
-            let c = code.to_string();
-            let mut params = json!({ "action": "redeemGift", "code": c });
-            if let Some(cid) = channel_id {
-                params["channelId"] = json!(cid);
-            }
-            self.call_host_async(
-                METHOD_DISCORD_SERVER,
-                params,
-                move |s, res: Result<DiscordServerCardReply, String>| match res {
-                    Ok(rep) if rep.ok => {
-                        if let Some(GiftCardEntry::Loaded(g)) =
-                            s.discord.chat.links.gifts.get_mut(&c)
-                        {
-                            g.redeemed = true;
-                        }
-                        s.notice = Some("Gift claimed".into());
-                    }
-                    Ok(rep) => {
-                        s.notice = Some(
-                            rep.message
-                                .unwrap_or_else(|| "Couldn’t claim this gift. Try again.".into()),
-                        );
-                    }
-                    Err(_) => {
-                        s.notice = Some("Couldn’t claim this gift. Try again.".into());
-                    }
                 },
             );
         }
@@ -4477,19 +4437,11 @@ impl AppState {
         self.settings.reduce_motion || self.discord.settings_ext.reduce_motion
     }
 
-    pub fn discord_gif_auto_play(&self) -> bool {
+    pub fn discord_gif_should_play(&self) -> bool {
         self.room == Room::Discord
-            && !self.discord.shop_open
             && self.chrome.window_focused
             && !self.discord_reduce_motion()
             && self.discord.settings_ext.user.gif_auto_play
-    }
-
-    pub fn discord_gif_should_play(&self, gif_key: &str) -> bool {
-        self.room == Room::Discord
-            && !self.discord.shop_open
-            && self.chrome.window_focused
-            && (self.discord_gif_auto_play() || self.discord.chat.gif_manual_play.contains(gif_key))
     }
 
     pub fn discord_msg_is_visible(&self, msg_id: &str) -> bool {
@@ -4510,8 +4462,10 @@ impl AppState {
         list[start..end].iter().any(|m| m.id == msg_id)
     }
 
-    pub fn discord_gif_should_play_msg(&self, gif_key: &str, msg_id: &str) -> bool {
-        self.discord_gif_should_play(gif_key) && self.discord_msg_is_visible(msg_id)
+    pub fn discord_gif_should_play_msg(&self, msg_id: &str) -> bool {
+        self.discord_gif_should_play()
+            && self.discord.chat.hovered_message_id.as_deref() == Some(msg_id)
+            && self.discord_msg_is_visible(msg_id)
     }
 
     pub fn discord_chat_anim_cache_key(url: &str, max_w: u32, max_h: u32) -> String {
@@ -4528,7 +4482,7 @@ impl AppState {
         url: &str,
         max_w: u32,
         max_h: u32,
-    ) -> Option<ShopAnimSlot> {
+    ) -> Option<ImageAnimSlot> {
         exo_rpc::remote_art::parse_allowed_https(url)?;
         let mw = max_w.clamp(32, 420);
         let mh = max_h.clamp(32, 320);
@@ -4546,7 +4500,7 @@ impl AppState {
 
         #[cfg(windows)]
         if let (Some(dir), Some(handle)) = (self.remote_cache_dir.clone(), self.handle.clone()) {
-            insert_chat_anim_slot(&self.discord.chat, anim_key.clone(), ShopAnimSlot::Loading);
+            insert_chat_anim_slot(&self.discord.chat, anim_key.clone(), ImageAnimSlot::Loading);
             enqueue_chat_anim_decode(ChatAnimJob {
                 cache_key: anim_key,
                 url: url.to_string(),
@@ -4555,7 +4509,7 @@ impl AppState {
                 max_h: mh,
                 handle,
             });
-            return Some(ShopAnimSlot::Loading);
+            return Some(ImageAnimSlot::Loading);
         }
 
         if let Some(ref dir) = self.remote_cache_dir {
@@ -4573,16 +4527,16 @@ impl AppState {
             let path = cached_path;
             if path.is_file()
                 && let Ok(bytes) = std::fs::read(&path)
-                && let Some(decoded) = decode_shop_anim_frames(&bytes, mw, mh)
+                && let Some(decoded) = decode_image_anim_frames(&bytes, mw, mh)
             {
-                let clip = ShopAnimClip::from_decoded(decoded);
-                let slot = ShopAnimSlot::Ready(clip);
+                let clip = ImageAnimClip::from_decoded(decoded);
+                let slot = ImageAnimSlot::Ready(clip);
                 insert_chat_anim_slot(&self.discord.chat, anim_key, slot.clone());
                 return Some(slot);
             }
             if path.is_file() {
-                insert_chat_anim_slot(&self.discord.chat, anim_key, ShopAnimSlot::Failed);
-                return Some(ShopAnimSlot::Failed);
+                insert_chat_anim_slot(&self.discord.chat, anim_key, ImageAnimSlot::Failed);
+                return Some(ImageAnimSlot::Failed);
             }
         }
         None
@@ -4598,13 +4552,13 @@ impl AppState {
             return (0, 0, 0, false);
         };
         match slot {
-            ShopAnimSlot::Loading => (1, 0, 0, false),
-            ShopAnimSlot::Ready(clip) => (2, clip.natural_w, clip.natural_h, clip.is_animated()),
-            ShopAnimSlot::Failed => (3, 0, 0, false),
+            ImageAnimSlot::Loading => (1, 0, 0, false),
+            ImageAnimSlot::Ready(clip) => (2, clip.natural_w, clip.natural_h, clip.is_animated()),
+            ImageAnimSlot::Failed => (3, 0, 0, false),
         }
     }
 
-    pub fn bind_discord_chat_anim(&self, key: &str, msg_id: &str, clip: &ShopAnimClip) -> bool {
+    pub fn bind_discord_chat_anim(&self, key: &str, msg_id: &str, clip: &ImageAnimClip) -> bool {
         self.discord
             .chat
             .gif_pool
@@ -4616,7 +4570,7 @@ impl AppState {
         self.discord.chat.gif_pool.borrow_mut().unbind_anim(key);
     }
 
-    pub fn static_clip_frame_pixels(&self, clip: &ShopAnimClip) -> Pixels {
+    pub fn static_clip_frame_pixels(&self, clip: &ImageAnimClip) -> Pixels {
         let sig = clip.pixels.signature();
         let cached = self.discord.chat.still_frames.borrow().get(&sig).cloned();
         if let Some(px) = cached {
@@ -4647,11 +4601,11 @@ impl AppState {
     }
 
     pub fn discord_sticker_should_animate(&self, hovered: bool) -> bool {
-        let mode = self.discord.settings_ext.user.animate_stickers;
         self.room == Room::Discord
             && self.chrome.window_focused
-            && mode != 2
-            && (hovered || (mode == 0 && !self.discord_reduce_motion()))
+            && hovered
+            && self.discord.settings_ext.user.animate_stickers != 2
+            && !self.discord_reduce_motion()
     }
 
     pub fn discord_avatar_should_animate(&self, hovered_or_focused: bool) -> bool {
@@ -4666,7 +4620,7 @@ impl AppState {
             .chat
             .gif_pool
             .borrow_mut()
-            .acquire_inline_player(key, msg_id, url, self.store_ext.waker.clone())
+            .acquire_inline_player(key, msg_id, url, None)
     }
 
     pub fn acquire_picker_gif_player(&self, key: &str, url: &str) -> Option<Player> {
@@ -4674,7 +4628,7 @@ impl AppState {
             .chat
             .gif_pool
             .borrow_mut()
-            .acquire_picker_player(key, url, self.store_ext.waker.clone())
+            .acquire_picker_player(key, url, None)
     }
 
     pub fn clear_picker_gif_player(&mut self) {
@@ -4741,15 +4695,6 @@ impl AppState {
         false
     }
 
-    pub fn toggle_discord_gif_play(&mut self, key: &str) {
-        if self.discord.chat.gif_manual_play.remove(key) {
-            self.discord.chat.gif_pool.borrow_mut().pause_inline(key);
-        } else {
-            self.discord.chat.gif_manual_play.insert(key.to_string());
-        }
-        self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
-    }
-
     pub fn retry_discord_gif(
         &mut self,
         key: &str,
@@ -4780,13 +4725,11 @@ impl AppState {
 
     pub fn pause_all_discord_gifs(&mut self) {
         self.discord.chat.gif_pool.borrow_mut().clear_all();
-        self.discord.chat.gif_manual_play.clear();
         self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
     }
 
     pub fn clear_discord_gif_players(&mut self) {
         self.discord.chat.gif_pool.borrow_mut().clear_all();
-        self.discord.chat.gif_manual_play.clear();
         self.discord.chat.visible_message_range = None;
         self.discord.chat.hovered_message_id = None;
         self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
@@ -4824,8 +4767,7 @@ impl AppState {
 
     pub fn tick_discord_media(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
-        let chat_active =
-            self.chrome.window_focused && self.room == Room::Discord && !self.discord.shop_open;
+        let chat_active = self.chrome.window_focused && self.room == Room::Discord;
         if !chat_active {
             let has_pool = !self.discord.chat.gif_pool.borrow().is_empty();
             if has_pool {
@@ -4844,16 +4786,24 @@ impl AppState {
                     .borrow_mut()
                     .clear_picker_player();
             }
-            if !self.discord_gif_auto_play() {
-                let manual = self.discord.chat.gif_manual_play.clone();
-                self.discord
-                    .chat
-                    .gif_pool
-                    .borrow_mut()
-                    .retain_only_keys(&manual);
+            let hovered: HashSet<&str> = self
+                .discord
+                .chat
+                .hovered_message_id
+                .as_deref()
+                .into_iter()
+                .collect();
+            if self
+                .discord
+                .chat
+                .gif_pool
+                .borrow_mut()
+                .prune_outside_messages(&hovered)
+            {
+                changed = true;
             }
             let next_anim_wake = self.discord.chat.gif_pool.borrow_mut().step_anims(now);
-            let waker = self.store_ext.waker.clone();
+            let waker: Option<rune::Waker> = None;
             self.discord
                 .chat
                 .gif_pool
@@ -7504,9 +7454,24 @@ impl AppState {
         is_active
     }
 
-    pub fn tick_discord_typing(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
-        if self.discord.chat.typing_by_channel.is_empty() {
+    fn tick_discord_jump_flash(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        let Some(until) = self.discord.chat.highlighted_until else {
             return false;
+        };
+        if now >= until {
+            self.discord.chat.highlighted_until = None;
+            self.discord.chat.highlighted_message_id = None;
+            true
+        } else {
+            tx.wake_at(until);
+            false
+        }
+    }
+
+    pub fn tick_discord_typing(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        let flash = self.tick_discord_jump_flash(now, tx);
+        if self.discord.chat.typing_by_channel.is_empty() {
+            return flash;
         }
         let active_cid = self.active_chat_channel_id();
         let had_active = active_cid
@@ -7527,7 +7492,7 @@ impl AppState {
                 tx.wake_at(now + rem.as_secs_f64());
             }
         }
-        self.room == Room::Discord && had_active && has_active.is_none()
+        (self.room == Room::Discord && had_active && has_active.is_none()) || flash
     }
 
     pub fn handle_discord_poll_vote(&mut self, ev: DiscordPollVoteEvent) -> bool {
@@ -7817,6 +7782,66 @@ pub fn dm_preview_from_message(msg: &DiscordMessage) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jumping_to_a_message_arms_a_centre_scroll_and_clears_the_flash() {
+        let mut s = AppState::default();
+        s.status = HostStatus::Standalone;
+        s.jump_to_discord_message(Some("g-exo"), "ch-general", "m-1");
+        assert_eq!(
+            s.discord.chat.jump_center,
+            Some(("ch-general".to_string(), "m-1".to_string()))
+        );
+        assert_eq!(
+            s.discord.chat.highlighted_message_id.as_deref(),
+            Some("m-1")
+        );
+        let mut tx = Tx::default();
+        assert!(!s.tick_discord_typing(1.9, &mut tx));
+        assert_eq!(
+            s.discord.chat.highlighted_message_id.as_deref(),
+            Some("m-1")
+        );
+        assert!(s.tick_discord_typing(2.1, &mut tx));
+        assert_eq!(s.discord.chat.highlighted_message_id, None);
+        assert_eq!(s.discord.chat.highlighted_until, None);
+    }
+
+    #[test]
+    fn a_jump_whose_target_is_gone_clears_the_centre_request() {
+        let mut s = AppState::default();
+        s.status = HostStatus::Standalone;
+        s.jump_to_discord_message(Some("g-exo"), "ch-general", "m-gone");
+        assert_eq!(
+            s.discord.chat.jump_center,
+            Some(("ch-general".to_string(), "m-gone".to_string()))
+        );
+        s.settle_discord_jump(
+            "ch-general",
+            "m-gone",
+            vec![DiscordMessage {
+                id: "m-other".into(),
+                channel_id: "ch-general".into(),
+                ..Default::default()
+            }],
+        );
+        assert_eq!(s.discord.chat.jump_center, None);
+
+        s.jump_to_discord_message(Some("g-exo"), "ch-general", "m-here");
+        s.settle_discord_jump(
+            "ch-general",
+            "m-here",
+            vec![DiscordMessage {
+                id: "m-here".into(),
+                channel_id: "ch-general".into(),
+                ..Default::default()
+            }],
+        );
+        assert_eq!(
+            s.discord.chat.jump_center,
+            Some(("ch-general".to_string(), "m-here".to_string()))
+        );
+    }
 
     #[test]
     fn parses_inline_search_filters_and_builds_rpc_payload() {

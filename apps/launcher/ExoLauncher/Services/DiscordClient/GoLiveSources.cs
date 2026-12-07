@@ -75,7 +75,7 @@ internal static class GoLiveSources
     {
         var monitor = source.Monitor != 0 ? source.Monitor : MonitorFromWindow(source.Window, 2 /* MONITOR_DEFAULTTONEAREST */);
         var info = new MonitorInfoEx { Size = Marshal.SizeOf<MonitorInfoEx>() };
-        return monitor != 0 && GetMonitorInfo(monitor, ref info) ? Helpers.DisplayOutput.CurrentRefresh(info.Device) : 0;
+        return monitor != 0 && GetMonitorInfo(monitor, ref info) ? Helpers.ScreenRefresh.Current(info.Device) : 0;
     }
 
     private static List<Source> Screens()
@@ -96,7 +96,7 @@ internal static class GoLiveSources
             .ThenBy(m => m.Info.Monitor.Left).ThenBy(m => m.Info.Monitor.Top)
             .Select((m, i) => new Source("screen:" + m.Info.Device, "screen", "Screen " + (i + 1), "Screen", 0, m.Handle,
                 m.Info.Monitor.Right - m.Info.Monitor.Left, m.Info.Monitor.Bottom - m.Info.Monitor.Top, 0, null, null,
-                Primary: (m.Info.Flags & 1) != 0, Hz: Helpers.DisplayOutput.CurrentRefresh(m.Info.Device)))
+                Primary: (m.Info.Flags & 1) != 0, Hz: Helpers.ScreenRefresh.Current(m.Info.Device)))
             .ToList();
     }
 

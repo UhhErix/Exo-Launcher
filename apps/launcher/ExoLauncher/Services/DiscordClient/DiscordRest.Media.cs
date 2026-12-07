@@ -35,6 +35,9 @@ internal sealed partial class DiscordRest
     internal Task<Reply> PollEndAsync(string channelId, string messageId, CancellationToken ct) =>
         SendAsync(HttpMethod.Post, $"channels/{Id(channelId)}/polls/{Id(messageId)}/expire", null, ct);
 
+    internal Task<Reply> PostStreamPreviewAsync(string streamKey, string dataUrl, CancellationToken ct) =>
+        SendAsync(HttpMethod.Post, $"streams/{Uri.EscapeDataString(streamKey)}/preview", new JsonObject { ["thumbnail"] = dataUrl }, ct);
+
     /// <summary>Discord's default soundboard sounds.</summary>
     internal Task<Reply> SoundboardDefaultsAsync(CancellationToken ct) =>
         SendAsync(HttpMethod.Get, "soundboard-default-sounds", null, ct);

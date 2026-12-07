@@ -14,7 +14,7 @@ Release positioning: Your games. Your music. Your space.
 
 ## Product Purpose
 
-Exo is a Windows 11 desktop suite for games, Discord, music, this PC, devices and other apps. Official store clients stay installed as invisible backends. Success is: signed-out and offline still work; Play / Install / Update is one action; store chrome stays hidden.
+Exo is a Windows 11 desktop app for games, Discord, music and captures. Official store clients stay installed as invisible backends. Success is: signed-out and offline still work; Play / Install / Update is one action; store chrome stays hidden.
 
 ## Positioning
 
@@ -22,15 +22,15 @@ One quiet app. Other clients become invisible dependencies, not apps you open. B
 
 ## Operating Context
 
-Windows 11 x64. Shipped copy at `%LOCALAPPDATA%\ExoLauncher\app\ExoLauncher.exe`. A WinUI 3 / .NET 11 host spawns the native Rust UI (`exo-ui.exe`) over named pipes. WebView2 remains for browser-hosted pages such as music web players, Exo Mouse and store sign-in. Rooms: Library, Store, Discord (Exo's own client), Music, Devices (mouse, audio, controller), PC (this PC), Apps. Settings is the gear. No Profile or Optimize room.
+Windows 11 x64. Shipped copy at `%LOCALAPPDATA%\ExoLauncher\app\ExoLauncher.exe`. A headless .NET 11 Win32 + WebView2 COM service host backs the native Rust UI (`exo-ui.exe`, Rust on Rune with wgpu DX12) over named pipes. WebView2 remains for browser-hosted pages: the music web players and store sign-in. Rooms: Library, Discord (Exo's own client) and Music, with Captures for snips and recordings. Settings is the gear.
 
 ## Capabilities and Constraints
 
 - Steam install/update/uninstall through `ExoLauncher.SteamIpc`. Not OCR, not DepotDownloader.
-- Anti-cheat processes are never killed. Upscaler file swaps require an explicit user action and backups.
+- Anti-cheat processes are never killed, and Exo changes nothing inside a game with anti-cheat.
 - No Exo account. No ads, tray agent or analytics.
-- Discord is Exo's own client. Music is Exo's own player over the selected service running hidden. Devices is Exo Mouse, a separate AGPL program built on OpenMouse's protocol library, showing only the settings the connected mouse supports.
-- Not a mod manager or streaming tool.
+- Discord is Exo's own client. Music is Exo's own player over the selected service running hidden. Captures are Exo Capture, a separate MIT program in `capture/`.
+- Not a mod manager, a storefront, a PC tuner or a streaming tool.
 
 ## Brand Commitments
 

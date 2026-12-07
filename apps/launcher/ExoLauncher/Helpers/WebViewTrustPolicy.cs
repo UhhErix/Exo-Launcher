@@ -3,7 +3,6 @@ namespace ExoLauncher.Helpers;
 internal static class WebViewTrustPolicy
 {
     internal const string TrustedAppHost = "app.exo-launcher.local";
-    internal const string MouseHost = "mouse.exo-launcher.local";
 
     internal static bool IsTrustedAppUri(string? value)
     {
@@ -23,8 +22,7 @@ internal static class WebViewTrustPolicy
     {
         if (!IsTrustedAppUri(value) || !Uri.TryCreate(value, UriKind.Absolute, out var uri)) return false;
         var path = NormalizePath(uri.AbsolutePath);
-        return !IsRestrictedPrefix(path, "/mouse")
-            && !IsRestrictedPrefix(path, "/pay");
+        return !IsRestrictedPrefix(path, "/mouse");
     }
 
     private static string NormalizePath(string rawPath)

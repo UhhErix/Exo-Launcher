@@ -1,9 +1,7 @@
-using ExoLauncher.Services.Account;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using ExoLauncher.Adapters;
-using ExoLauncher.Adapters.Riot;
 using ExoLauncher.Helpers;
 using ExoLauncher.Models;
 
@@ -11,8 +9,7 @@ namespace ExoLauncher.Services;
 
 /// <summary>
 /// Playtime for every library title: native lifetime readings (Steam, Epic,
-/// and GOG) or Exo's own measured sessions, whichever is larger. A Riot game's lifetime is its
-/// Riot ID's ledger (<see cref="RiotLedger"/>): tracker.gg's total once, then Exo's sessions.
+/// and GOG) or Exo's own measured sessions, whichever is larger.
 /// </summary>
 public static class PlaytimeService
 {
@@ -32,6 +29,8 @@ public static class PlaytimeService
     // Only ever runs while a game does: each checkpoint rewrites and flushes playtime.json. A crash loses at most this
     // much, and none of it while the game is still running when Exo is back (AdoptSession counts from the checkpoint).
     private static readonly TimeSpan CheckpointEvery = TimeSpan.FromMinutes(5);
+    // A figure in playtime.json's Xbox seed: far above any real play time, so a corrupt file can never claim more.
+    private const int MaxReportedMinutes = 10_000_000;
     private static Dictionary<string, int>? _exoMinutes;
     private static Dictionary<string, string>? _exoLastPlayed;
     // The Xbox hours seed (converted once from reported-hours.json), and per Xbox game the Exo minutes it already includes.
@@ -50,57 +49,6 @@ public static class PlaytimeService
     private static Dictionary<string, List<Span>>? _countedSteam;
     private static DateTimeOffset? _steamLogReadTo;
     private static int _steamBackfilling;
-    private static readonly ConcurrentDictionary<string, byte> AutoSeededRiotAccounts = new(StringComparer.Ordinal);
-
-    internal static async Task<bool> TryAutoSeedRiotHoursAsync(Func<Task>? onSeeded = null, CancellationToken ct = default)
-    {
-        if (HostMode.TestRun || HostMode.IsDisposable) return false;
-        var riotId = RiotIdStore.TryRead();
-        if (riotId is null) return false;
-        var account = RiotLedger.AccountKey(riotId);
-        if (account is null) return false;
-
-        var wrote = false;
-        try
-        {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(45));
-            var local = await RiotLocalMatchHistory.SyncAsync(account, ct: timeout.Token).ConfigureAwait(false);
-            if (local.SeedUpdated)
-            {
-                wrote = true;
-                AppLog.Info("Riot hours synced locally for " + local.Seeds.Count + " game(s).");
-            }
-
-            if (!RiotLedger.HasSeed(account) && AutoSeededRiotAccounts.TryAdd(account, 0))
-            {
-                var result = await RiotHoursClient.LoadAsync(riotId, timeout.Token).ConfigureAwait(false);
-                if (result.Ok)
-                {
-                    var now = DateTimeOffset.UtcNow;
-                    var importedAt = result.LatestMatchUtc() is { } latest && latest <= now ? latest : now;
-                    if (RiotLedger.SeedIfHigher(account, result.ToSeeds(), importedAt, RiotLedger.CloudSource))
-                    {
-                        wrote = true;
-                        AppLog.Info("Riot hours synced automatically for " + result.Readings.Count + " game(s).");
-                    }
-                }
-            }
-
-            if (wrote && onSeeded is not null)
-                await onSeeded().ConfigureAwait(false);
-            return wrote;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            AppLog.Debug("Automatic Riot hours sync skipped: " + ex.GetType().Name);
-            return wrote;
-        }
-    }
 
     // The play sessions this PC counted or was credited for (SessionKey), saved in playtime.json: a pulled entry for one is never added again.
     private static HashSet<string>? _syncedSessions;
@@ -146,13 +94,6 @@ public static class PlaytimeService
         // a just-launched card showing an older reading — its own store's
         // previous session, or a sibling store's, whichever was newer.
         _exoLastPlayed![gameId] = start.ToString("O", CultureInfo.InvariantCulture);
-        if (gameId.StartsWith("riot:", StringComparison.OrdinalIgnoreCase))
-        {
-            // Without a Riot ID the session goes to the unassigned ledger, which the ID's first set moves into its own.
-            var account = RiotLedger.AccountKey(RiotIdStore.TryRead());
-            RiotLedger.Begin(account ?? RiotLedger.Unassigned, gameId, start);
-            if (account is not null) RiotModes.Refresh(gameId);
-        }
         _checkpointTimer ??= new Timer(
             _ => CheckpointActiveSessions(),
             null,
@@ -173,29 +114,8 @@ public static class PlaytimeService
             EnsureExoLoaded_NoLock();
             var end = endedAt ?? DateTimeOffset.UtcNow;
             CreditElapsed_NoLock(gameId, start, end);
-            // Counted here: its entry, once the account has it, is never credited again on this PC (CreditSynced).
             _syncedSessions!.Add(SessionKey(gameId, start));
-            AccountSyncHooks.PlaySessionEnded(gameId, start, end, MinutesOf(end - start));
-            RiotLedger.End(gameId, end);
             SaveExo_NoLock();
-        }
-        if (gameId.StartsWith("riot:", StringComparison.OrdinalIgnoreCase) &&
-            !HostMode.TestRun &&
-            !HostMode.IsDisposable &&
-            RiotLedger.AccountKey(RiotIdStore.TryRead()) is { } riotAccount)
-        {
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await Task.Delay(TimeSpan.FromMinutes(3)).ConfigureAwait(false);
-                    await RiotLocalMatchHistory.SyncAsync(riotAccount).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    AppLog.Debug("Riot local post-session sync skipped: " + ex.GetType().Name);
-                }
-            });
         }
     }
 
@@ -215,7 +135,6 @@ public static class PlaytimeService
         {
             if (!ActiveSessions.TryRemove(gameId, out _)) return;
             SessionCheckpoints.TryRemove(gameId, out _);
-            RiotLedger.Cancel(gameId);
             StopCheckpointTimerWhenIdle_NoLock();
             EnsureExoLoaded_NoLock();
             SaveExo_NoLock();
@@ -234,7 +153,6 @@ public static class PlaytimeService
             _checkpointTimer = null;
             ActiveSessions.Clear();
             SessionCheckpoints.Clear();
-            AutoSeededRiotAccounts.Clear();
             _exoMinutes = null;
             _exoLastPlayed = null;
             _xboxSeeds = null;
@@ -279,9 +197,6 @@ public static class PlaytimeService
             var now = DateTimeOffset.UtcNow;
             foreach (var gameId in ActiveSessions.Keys)
                 SessionCheckpoints[gameId] = now;
-            foreach (var gameId in ActiveSessions.Keys)
-                if (gameId.StartsWith("riot:", StringComparison.OrdinalIgnoreCase)) RiotModes.Refresh(gameId);
-            RiotLedger.Checkpoint(now);
             EnsureExoLoaded_NoLock();
             SaveExo_NoLock();
         }
@@ -441,7 +356,6 @@ public static class PlaytimeService
         var gogLast = gogSnapshot.LastPlayed;
         var riotLast = RiotLastPlayed.LoadAll();
         var epicLast = EpicEglLastPlayed.LoadAll();
-        var riotAccount = RiotLedger.AccountKey(RiotIdStore.TryRead());
         Dictionary<string, int> exo;
         Dictionary<string, string> exoLast;
         List<ReportedHours.TitleHours> xboxSeeds;
@@ -525,12 +439,7 @@ public static class PlaytimeService
             // onto another store's entry. Combining the same game across stores
             // is the grouped card's job (LibraryService.GroupVariants), which
             // reads these store-local values and never feeds its total back in.
-            // A Riot game's lifetime is its Riot ID's ledger: tracker.gg's seed plus Exo's sessions since (every mode).
-            // Before a Riot ID is set, the minutes are in the unassigned ledger, so the row shows them rather than 0.
-            var importedMinutes = row.Game.Store == StoreKind.Riot
-                ? RiotLedger.Totals(riotAccount ?? RiotLedger.Unassigned, row.Game.Id)
-                : 0;
-            // The store's own figure, else GOG Galaxy's for that store, else Riot's tracker.gg (ReportedPlaytime).
+            // The store's own figure, else GOG Galaxy's for that store (ReportedPlaytime).
             var xboxTitle = ReportedPlaytime.XboxFor(row.Game, xboxSeeds,
                 row.Game.Store == StoreKind.Xbox && xboxSeeds.Count > 0 ? XboxGameConfig.Read(row.Game.Path)?.IdentityName : null);
             var xbox = xboxTitle is null ? null : XboxSeedReading(row.Game.Id, xboxTitle);
@@ -538,15 +447,14 @@ public static class PlaytimeService
             var pick = ReportedPlaytime.Pick(
                 row.StoreMinutes is > 0 ? new(row.StoreMinutes.Value, ReportedPlaytime.Source.Store)
                     : xbox is { } seeded ? new(seeded.Minutes, ReportedPlaytime.Source.Xbox) : null,
-                galaxy is null ? null : new(galaxy.Minutes, ReportedPlaytime.Source.Galaxy),
-                importedMinutes > 0 ? new(importedMinutes, ReportedPlaytime.Source.Tracker) : null);
+                galaxy is null ? null : new(galaxy.Minutes, ReportedPlaytime.Source.Galaxy));
             // Exo's own measured minutes for this entry when they are more: play the store never saw (Steam offline,
             // a game started while its store was closed) is not hidden. The larger, never the sum: the same session is
             // in both. A larger store figure (play on other PCs) still wins. The Xbox seed already holds Exo's earlier
             // minutes and adds only the later ones, so it is the figure as it is.
             var most = pick is { From: ReportedPlaytime.Source.Xbox } xboxPick
                 ? xboxPick.Minutes
-                : Math.Max(pick?.Minutes ?? 0, ExoMinutesForRow(row.Game.Store, row.ExoMinutes));
+                : Math.Max(pick?.Minutes ?? 0, row.ExoMinutes);
             int? best = most > 0 ? most : null;
             var effectiveLast = new[] { row.StoreLastPlayed, row.ExoLastPlayed, xbox?.LastPlayedUtc, galaxy?.LastPlayedUtc }
                 .Where(value => value is not null && value <= now.AddHours(36))
@@ -566,12 +474,6 @@ public static class PlaytimeService
     {
         return GogPlaytime.LoadWithPlatformTimes();
     }
-
-    /// <summary>
-    /// The per-game Exo counter a row may be maxed with. A Riot game's Exo minutes are its Riot ID's ledger, already in the
-    /// row's pick; the per-game counter holds every Riot ID's sessions and other PCs' play, so a Riot row never takes it.
-    /// </summary>
-    internal static int ExoMinutesForRow(StoreKind store, int exoMinutes) => store == StoreKind.Riot ? 0 : exoMinutes;
 
     private static string? ExtractGogId(GameEntry g)
     {
@@ -727,10 +629,8 @@ public static class PlaytimeService
             _steamLogReadTo = TryReadStamp(doc.RootElement, "steamLogReadTo", out var readTo) ? readTo : null;
             foreach (var session in recoveredSessions)
             {
-                // Counted and synced as a session that ended is: the account gets its entry, and its copy coming back is never credited again.
                 CreditElapsed_NoLock(session.Id, session.Start, session.End);
                 _syncedSessions.Add(SessionKey(session.Id, session.Start));
-                AccountSyncHooks.PlaySessionEnded(session.Id, session.Start, session.End, MinutesOf(session.End - session.Start));
             }
             foreach (var (gameId, spans) in pendingCounted)
             {
@@ -787,7 +687,6 @@ public static class PlaytimeService
         foreach (var title in document.Xbox)
         {
             if (!_xboxSeeds!.TryAdd(title.TitleId, title)) continue;
-            AccountSyncHooks.XboxSeedAdded(title);
         }
         if (SaveExo_NoLock()) ReportedHours.Remove();
     }
@@ -796,7 +695,7 @@ public static class PlaytimeService
         node[name] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue(out string? text) && !string.IsNullOrEmpty(text) ? text : throw new FormatException(name + " is missing.");
 
     private static int RequiredMinutes(System.Text.Json.Nodes.JsonObject node) =>
-        node["minutes"] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue(out int minutes) && minutes >= 0 && minutes <= RiotLedger.MaxSeedMinutes ? minutes : throw new FormatException("minutes is missing or too large.");
+        node["minutes"] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue(out int minutes) && minutes >= 0 && minutes <= MaxReportedMinutes ? minutes : throw new FormatException("minutes is missing or too large.");
 
     /// <summary>A Xbox hours seed another PC of this account converted: added once, and a title already seeded here keeps its figure.</summary>
     internal static void AddSyncedSeed(string value)

@@ -1,6 +1,5 @@
--- Issues in the private UhhErix/Exo-Reports repository (README.md › Issues, src/issues.js). They replace the alert mails and
--- the Discord posts once the secret GITHUB_REPORTS_TOKEN is set; until then those still go, so their daily tally
--- (alert_days, 0005) stays.
+-- Crash groups and the caps of a GitHub issue filing path that no longer exists (src/issues.js removed). The tables stay
+-- because this migration is applied to the deployed database.
 
 -- One row per error group (src/fingerprint.js): its GitHub issue and what the issue's "Seen N times" block says. No install
 -- ID and no time finer than the day.
@@ -34,7 +33,7 @@ CREATE TABLE issue_queue (
   tries INTEGER NOT NULL DEFAULT 0
 );
 
--- GitHub writes per UTC day and kind (src/issues.js claim): a sender inventing errors or versions cannot open issues or
+-- GitHub writes per UTC day and kind (the retired claim path): a sender inventing errors or versions cannot open issues or
 -- edit them without end. A count per day and nothing else; the daily job removes days older than 90.
 CREATE TABLE issue_days (
   day TEXT NOT NULL,

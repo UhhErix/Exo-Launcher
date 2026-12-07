@@ -1,22 +1,20 @@
-use crate::pc_state::SettingsSection;
+use crate::settings_state::SettingsSection;
 use crate::state::{AppState, HostStatus, Room};
 use exo_rpc::media_types::{MUSIC_SNAPSHOT_VERSION, MusicDiskSnapshot, MusicServiceSnapshot};
 use exo_rpc::{
-    ActionResult, CaptureItem, CaptureListReply, CaptureLiveState, CaptureSettingsDto,
-    CaptureStatusReply, DiscordCallSong, DiscordCallSongsReply, DiscordRich, JamSession,
-    LyricsLine, METHOD_APPLEMUSIC_ACT, METHOD_APPLEMUSIC_START, METHOD_APPLEMUSIC_VIEW,
-    METHOD_CAPTURE_ACT, METHOD_CAPTURE_LIST, METHOD_CAPTURE_STATUS, METHOD_DISCORD_CALL_SONGS,
+    ActionResult, CaptureLiveState, CaptureSettingsDto, CaptureStatusReply, DiscordCallSong,
+    DiscordCallSongsReply, DiscordRich, LyricsLine, METHOD_APPLEMUSIC_ACT, METHOD_APPLEMUSIC_START,
+    METHOD_APPLEMUSIC_VIEW, METHOD_CAPTURE_ACT, METHOD_CAPTURE_STATUS, METHOD_DISCORD_CALL_SONGS,
     METHOD_DISCORD_FRIENDS, METHOD_MUSIC_CONTROL, METHOD_MUSIC_MATCH, METHOD_MUSIC_PLAYBACK,
     METHOD_MUSIC_SIGN_IN, METHOD_MUSIC_VOLUME, METHOD_MUSIC_WARM, METHOD_SHELL_OPEN_URL,
     METHOD_SPOTIFY_ACT, METHOD_SPOTIFY_LINK, METHOD_SPOTIFY_START, METHOD_SPOTIFY_VIEW,
     METHOD_YTMUSIC_ACT, METHOD_YTMUSIC_START, METHOD_YTMUSIC_VIEW, MusicControlReply,
     MusicMatchReply, MusicMatchSong, MusicPlayback, MusicPlaybackReply, MusicStatusEvent,
     MusicVolumeReply, PlayerActReply, PlayerArtist, PlayerCard, PlayerDevice, PlayerFolderRef,
-    PlayerFriend, PlayerOption, PlayerSection, PlayerStartReply, PlayerStateData, PlayerStateReply,
-    PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply,
-    SpotifyLinkReply,
+    PlayerOption, PlayerSection, PlayerStartReply, PlayerStateData, PlayerStateReply, PlayerTrack,
+    PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply, SpotifyLinkReply,
 };
-use rune::{Color, Image, Live, LiveText, Player, TextEdit};
+use rune::{Color, Image, Live, LiveText, TextEdit};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -126,9 +124,6 @@ const MUSIC_SIGN_IN_MAX_ATTEMPTS: u32 = 300;
 const MUSIC_HOME_RETRY_MS: u64 = 1000;
 pub const MUSIC_HOME_LOAD_TIMEOUT_S: f64 = 15.0;
 const WARM_COOLDOWN_S: f64 = 5.0;
-const FRIENDS_POLL_S: f64 = 30.0;
-const JAM_ACTIVE_POLL_S: f64 = 5.0;
-const JAM_IDLE_POLL_S: f64 = 30.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MusicStartAction {
@@ -205,31 +200,11 @@ impl MusicService {
         }
     }
 
-    pub fn has_browse(self) -> bool {
-        self == Self::Apple
-    }
-
-    pub fn has_radio(self) -> bool {
-        self == Self::Apple
-    }
-
-    pub fn has_explore(self) -> bool {
-        self == Self::YouTube
-    }
-
     pub fn has_recent(self) -> bool {
         matches!(self, Self::Apple | Self::Spotify)
     }
 
     pub fn has_devices(self) -> bool {
-        self == Self::Spotify
-    }
-
-    pub fn has_jam(self) -> bool {
-        self == Self::Spotify
-    }
-
-    pub fn has_friends(self) -> bool {
         self == Self::Spotify
     }
 
@@ -307,10 +282,6 @@ impl MusicService {
 
     pub fn has_folders(self) -> bool {
         self == Self::Spotify
-    }
-
-    pub fn has_credits(self) -> bool {
-        matches!(self, Self::Spotify | Self::Apple)
     }
 
     pub fn has_discography(self) -> bool {
@@ -471,8 +442,6 @@ pub enum MusicNav {
         uri: Option<String>,
         title: Option<String>,
     },
-    Radio,
-    Explore,
     Search,
     Collection {
         uri: String,
@@ -491,10 +460,8 @@ pub enum MusicPanel {
     NowPlaying,
     Queue,
     Devices,
-    Friends,
-    Jam,
+    ListenAlong,
     Sound,
-    Credits,
 }
 
 impl MusicPanel {
@@ -503,10 +470,8 @@ impl MusicPanel {
             Self::NowPlaying => "Now playing",
             Self::Queue => "Queue",
             Self::Devices => "Play on",
-            Self::Friends => "Friend activity",
-            Self::Jam => "Jam",
+            Self::ListenAlong => "Listen along",
             Self::Sound => "Sound",
-            Self::Credits => "Credits",
         }
     }
 }
@@ -640,14 +605,6 @@ impl Default for ListenAlongState {
             end_deadline_ms: None,
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CaptureFilter {
-    All,
-    Videos,
-    Screenshots,
-    Favorites,
 }
 
 pub struct MediaState {
@@ -903,6 +860,9 @@ pub struct MediaStateInner {
     pub music_library_sorts: Vec<PlayerOption>,
     pub music_library_sort: String,
     pub music_library_loaded: bool,
+    pub music_library_inflight: Option<String>,
+    pub music_player_inflight: bool,
+    pub music_playback_inflight: bool,
     pub music_library_error: Option<String>,
     pub music_library_failed: Option<String>,
     pub music_library_said: Option<(String, f64)>,
@@ -924,7 +884,6 @@ pub struct MediaStateInner {
     pub music_page_saved: Option<bool>,
     pub music_page_status: Option<(String, f64)>,
     pub music_page_failed: Option<String>,
-    pub music_about_expanded: bool,
     pub music_track_feedback: Option<(String, String, bool, f64)>,
     pub music_track_likes: HashMap<String, bool>,
     pub music_track_less: HashMap<String, bool>,
@@ -975,27 +934,6 @@ pub struct MediaStateInner {
     pub music_devices_loaded: bool,
     pub music_devices_error: Option<String>,
 
-    pub music_friends: Vec<PlayerFriend>,
-    pub music_friends_loaded: bool,
-    pub music_friends_error: Option<String>,
-    pub music_friends_last_poll_s: f64,
-
-    pub music_jam_session: Option<JamSession>,
-    pub music_jam_experience: Option<String>,
-    pub music_jam_loaded: bool,
-    pub music_jam_busy: bool,
-    pub music_jam_error: Option<String>,
-    pub music_jam_join_edit: TextEdit,
-    pub music_jam_join_wrong: bool,
-    pub music_jam_last_poll_s: f64,
-    pub music_jam_copied_until_s: f64,
-    pub music_jam_end_armed: bool,
-
-    pub music_credits_uri: String,
-    pub music_credits_data: Option<PlayerViewData>,
-    pub music_credits_loading: bool,
-    pub music_credits_error: Option<String>,
-
     pub music_sound_spotify: Option<SpotifyAudio>,
     pub music_sound_qualities: Vec<PlayerOption>,
     pub music_sound_quality: String,
@@ -1035,25 +973,8 @@ pub struct MediaStateInner {
     #[cfg(test)]
     pub test_updates: Option<MusicTestUpdates>,
 
-    pub captures_open: bool,
-    pub capture_popover_open: bool,
-    pub capture_filter: CaptureFilter,
-    pub capture_game_filter: Option<String>,
     pub capture_status: Option<CaptureStatusReply>,
-    pub capture_items: Vec<CaptureItem>,
-    pub captures_loading: bool,
-    pub open_capture_id: Option<String>,
-    pub clip_player: Option<Player>,
-    pub clip_playing: bool,
-    pub clip_muted: bool,
-    pub trim_start_pct: f32,
-    pub trim_end_pct: f32,
-    pub clip_editor_open: bool,
-    pub viewer_note: Option<(String, bool)>,
     pub captures_ui: crate::captures::CapturesUiState,
-    pub snip_editor: Option<crate::snip_editor::SnipEditorState>,
-    pub lightbox: rune::LightboxState,
-    pub lightbox_urls: Vec<String>,
 }
 
 impl MediaState {
@@ -1136,6 +1057,9 @@ impl MediaState {
                 music_library_sorts: Vec::new(),
                 music_library_sort: String::new(),
                 music_library_loaded: false,
+                music_library_inflight: None,
+                music_player_inflight: false,
+                music_playback_inflight: false,
                 music_library_error: None,
                 music_library_failed: None,
                 music_library_said: None,
@@ -1156,7 +1080,6 @@ impl MediaState {
                 music_page_saved: None,
                 music_page_status: None,
                 music_page_failed: None,
-                music_about_expanded: false,
                 music_track_feedback: None,
                 music_track_likes: HashMap::new(),
                 music_track_less: HashMap::new(),
@@ -1203,24 +1126,6 @@ impl MediaState {
                 music_devices: Vec::new(),
                 music_devices_loaded: false,
                 music_devices_error: None,
-                music_friends: Vec::new(),
-                music_friends_loaded: false,
-                music_friends_error: None,
-                music_friends_last_poll_s: 0.0,
-                music_jam_session: None,
-                music_jam_experience: None,
-                music_jam_loaded: false,
-                music_jam_busy: false,
-                music_jam_error: None,
-                music_jam_join_edit: TextEdit::new(""),
-                music_jam_join_wrong: false,
-                music_jam_last_poll_s: 0.0,
-                music_jam_copied_until_s: 0.0,
-                music_jam_end_armed: false,
-                music_credits_uri: String::new(),
-                music_credits_data: None,
-                music_credits_loading: false,
-                music_credits_error: None,
                 music_sound_spotify: None,
                 music_sound_qualities: Vec::new(),
                 music_sound_quality: String::new(),
@@ -1255,25 +1160,8 @@ impl MediaState {
                 music_nav_req: None,
                 #[cfg(test)]
                 test_updates: None,
-                captures_open: false,
-                capture_popover_open: false,
-                capture_filter: CaptureFilter::All,
-                capture_game_filter: None,
                 capture_status: None,
-                capture_items: Vec::new(),
-                captures_loading: false,
-                open_capture_id: None,
-                clip_player: None,
-                clip_playing: false,
-                clip_muted: false,
-                trim_start_pct: 0.0,
-                trim_end_pct: 1.0,
-                clip_editor_open: false,
-                viewer_note: None,
                 captures_ui: crate::captures::CapturesUiState::default(),
-                snip_editor: None,
-                lightbox: rune::LightboxState::new(),
-                lightbox_urls: Vec::new(),
             }),
         }
     }
@@ -1475,64 +1363,6 @@ impl MediaState {
                 call_voices: false,
             }),
         });
-        s.capture_items = vec![
-            CaptureItem {
-                id: "cap0000000000001".into(),
-                kind: "video".into(),
-                game: "Counter-Strike 2".into(),
-                game_id: Some("demo:cs2".into()),
-                name: "Mirage 1v4 Clutch Replay".into(),
-                created: "2026-11-22T02:14:00Z".into(),
-                size: 64 * 1024 * 1024,
-                duration_ms: Some(42_000.0),
-                favourite: true,
-                url: String::new(),
-                thumb: None,
-                derived: false,
-            },
-            CaptureItem {
-                id: "cap0000000000002".into(),
-                kind: "video".into(),
-                game: "Cyberpunk 2077".into(),
-                game_id: Some("demo:cyberpunk".into()),
-                name: "Night City Ray-Traced Drift".into(),
-                created: "2026-11-21T23:40:00Z".into(),
-                size: 118 * 1024 * 1024,
-                duration_ms: Some(60_000.0),
-                favourite: false,
-                url: String::new(),
-                thumb: None,
-                derived: false,
-            },
-            CaptureItem {
-                id: "cap0000000000003".into(),
-                kind: "image".into(),
-                game: "Elden Ring".into(),
-                game_id: Some("demo:elden".into()),
-                name: "Leyndell Golden Vista".into(),
-                created: "2026-11-21T20:10:00Z".into(),
-                size: 4_800_000,
-                duration_ms: None,
-                favourite: true,
-                url: String::new(),
-                thumb: None,
-                derived: false,
-            },
-            CaptureItem {
-                id: "cap0000000000004".into(),
-                kind: "video".into(),
-                game: "Valorant".into(),
-                game_id: Some("demo:valorant".into()),
-                name: "Ascent Operator Ace".into(),
-                created: "2026-11-20T19:05:00Z".into(),
-                size: 51 * 1024 * 1024,
-                duration_ms: Some(28_000.0),
-                favourite: false,
-                url: String::new(),
-                thumb: None,
-                derived: false,
-            },
-        ];
         s
     }
 
@@ -1747,24 +1577,6 @@ pub fn should_correct_listen_drift(
     (actual - expected_ms).abs() > tolerance
 }
 
-pub fn parse_direct_jam_token(input: &str) -> Option<String> {
-    let v = input.trim();
-    if v.len() >= 4
-        && v.len() <= 80
-        && v.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
-        return Some(v.to_string());
-    }
-    if let Some(rest) = v.strip_prefix("spotify:socialsession:") {
-        let tok = rest.split(['?', '#', '/']).next().unwrap_or(rest).trim();
-        if !tok.is_empty() {
-            return Some(tok.to_string());
-        }
-    }
-    None
-}
-
 pub fn validate_cover_image(bytes: &[u8]) -> Result<String, &'static str> {
     if bytes.len() < 24 {
         return Err("Choose a JPEG or PNG picture.");
@@ -1896,19 +1708,6 @@ pub fn format_remaining_clock(pos_ms: Option<f64>, dur_ms: Option<i64>) -> Strin
         }
         (None, Some(d)) if d > 0 => format_time_clock(Some(d as f64)),
         _ => "–:––".into(),
-    }
-}
-
-pub fn format_ago_ms(at_ms: i64, now_ms: i64) -> String {
-    let minutes = ((now_ms - at_ms) as f64 / 60_000.0).round() as i64;
-    if minutes < 60 {
-        return format!("{} min", minutes.max(1));
-    }
-    let hours = (minutes as f64 / 60.0).round() as i64;
-    if hours < 24 {
-        format!("{hours} hr")
-    } else {
-        format!("{} d", (hours as f64 / 24.0).round() as i64)
     }
 }
 
@@ -2069,18 +1868,6 @@ impl AppState {
             self.media.music_devices.clear();
             self.media.music_devices_loaded = false;
             self.media.music_devices_error = None;
-            self.media.music_friends.clear();
-            self.media.music_friends_loaded = false;
-            self.media.music_friends_error = None;
-            self.media.music_jam_session = None;
-            self.media.music_jam_experience = None;
-            self.media.music_jam_loaded = false;
-            self.media.music_jam_busy = false;
-            self.media.music_jam_error = None;
-            self.media.music_credits_uri.clear();
-            self.media.music_credits_data = None;
-            self.media.music_credits_loading = false;
-            self.media.music_credits_error = None;
             self.media.music_sound_spotify = None;
             self.media.music_sound_qualities.clear();
             self.media.music_sound_quality.clear();
@@ -2181,16 +1968,12 @@ impl AppState {
 
     pub fn music_handle_resolved_spotify_uri(&mut self, uri: &str) {
         let parts: Vec<&str> = uri.split(':').collect();
-        let (kind, id) = match (parts.get(1), parts.get(2)) {
+        let (kind, _id) = match (parts.get(1), parts.get(2)) {
             (Some(&k), Some(&i)) if !i.is_empty() => (k, i),
             _ => return,
         };
         self.switch_room(Room::Music);
         match kind {
-            "socialsession" => {
-                self.media.music_panel = Some(MusicPanel::Jam);
-                self.music_jam_action("jamJoin", json!({ "name": id }));
-            }
             "track" | "episode" => {
                 self.music_play_uri(uri, None, None);
                 self.media.music_panel = Some(MusicPanel::NowPlaying);
@@ -2352,9 +2135,14 @@ impl AppState {
         }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
+            if self.media.music_playback_inflight {
+                return;
+            }
+            self.media.music_playback_inflight = true;
             rpc.call::<_, MusicPlaybackReply>(METHOD_MUSIC_PLAYBACK, &json!({}), move |res| {
                 if let Ok(reply) = res {
                     handle.update_if(move |s, _| {
+                        s.media.music_playback_inflight = false;
                         let changed = s.apply_music_playback(reply.playback);
                         s.on_music_playback_changed();
                         changed
@@ -2733,15 +2521,6 @@ impl AppState {
                 schedule(until);
             }
         }
-        if self.media.music_jam_copied_until_s > 0.0 {
-            if now_s >= self.media.music_jam_copied_until_s {
-                self.media.music_jam_copied_until_s = 0.0;
-                redraw = true;
-            } else {
-                schedule(self.media.music_jam_copied_until_s);
-            }
-        }
-
         if self.media.music_listen_along.status != ListenAlongStatus::Off {
             let wall = now_epoch_ms();
             if let Some(away) = self.media.music_listen_along.away_deadline_ms {
@@ -2924,26 +2703,6 @@ impl AppState {
                         schedule(now_s + ((next_ms - pos_ms) / 1000.0).max(0.05));
                     }
                 }
-            }
-            if self.media.music_panel == Some(MusicPanel::Friends) {
-                if now_s - self.media.music_friends_last_poll_s >= FRIENDS_POLL_S {
-                    self.media.music_friends_last_poll_s = now_s;
-                    self.load_music_friends();
-                }
-                schedule(self.media.music_friends_last_poll_s + FRIENDS_POLL_S);
-            }
-            if self.media.music_panel == Some(MusicPanel::Jam) && self.media.music_service.has_jam()
-            {
-                let interval = if self.media.music_jam_session.is_some() {
-                    JAM_ACTIVE_POLL_S
-                } else {
-                    JAM_IDLE_POLL_S
-                };
-                if now_s - self.media.music_jam_last_poll_s >= interval {
-                    self.media.music_jam_last_poll_s = now_s;
-                    self.load_music_jam();
-                }
-                schedule(self.media.music_jam_last_poll_s + interval);
             }
         }
         if let (Some(due), Some(t)) = (next_wake, tx) {
@@ -3239,8 +2998,16 @@ impl AppState {
         let unfiltered = filter.is_empty() && folder_uri.is_none();
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
+            let inflight_key = params.to_string();
+            if self.media.music_library_inflight.as_deref() == Some(inflight_key.as_str()) {
+                return;
+            }
+            self.media.music_library_inflight = Some(inflight_key.clone());
             rpc.call::<_, PlayerViewReply>(view_method, &params, move |res| {
                 handle.update(move |s, _| {
+                    if s.media.music_library_inflight.as_deref() == Some(inflight_key.as_str()) {
+                        s.media.music_library_inflight = None;
+                    }
                     if s.media.music_service != service {
                         return;
                     }
@@ -3309,6 +3076,10 @@ impl AppState {
         };
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
+            if self.media.music_player_inflight {
+                return;
+            }
+            self.media.music_player_inflight = true;
             rpc.call::<_, PlayerStateReply>(
                 view_method,
                 &json!({ "view": "player" }),
@@ -3318,6 +3089,7 @@ impl AppState {
                         && let Some(data) = reply.data
                     {
                         handle.update(move |s, _| {
+                            s.media.music_player_inflight = false;
                             if s.media.music_service != service {
                                 return;
                             }
@@ -3795,7 +3567,6 @@ impl AppState {
             self.media.music_page_saved = None;
             self.media.music_page_status = None;
             self.media.music_page_failed = None;
-            self.media.music_about_expanded = false;
             self.media.music_track_likes.clear();
             self.media.music_track_less.clear();
             self.media.music_track_in_lib.clear();
@@ -3815,7 +3586,6 @@ impl AppState {
         self.media.music_page_error = None;
         self.media.music_page_removed.clear();
         self.media.music_page_saved = None;
-        self.media.music_about_expanded = false;
         self.load_music_current_nav();
     }
 
@@ -3827,7 +3597,6 @@ impl AppState {
             self.media.music_page_error = None;
             self.media.music_page_removed.clear();
             self.media.music_page_saved = None;
-            self.media.music_about_expanded = false;
             self.load_music_current_nav();
         }
     }
@@ -3962,8 +3731,6 @@ impl AppState {
                 }
                 (p, uri.clone(), false)
             }
-            MusicNav::Radio => (json!({ "view": "radio" }), None, false),
-            MusicNav::Explore => (json!({ "view": "explore" }), None, false),
             MusicNav::Search => {
                 let q = self.media.music_search_edit.text.trim().to_string();
                 if q.is_empty() {
@@ -4571,33 +4338,13 @@ impl AppState {
             MusicPanel::Devices => {
                 self.load_music_devices();
             }
-            MusicPanel::Friends => {
-                self.media.music_friends_last_poll_s = self.media.music_clock_s;
-                self.load_music_friends();
-            }
-            MusicPanel::Jam => {
-                self.media.music_jam_last_poll_s = self.media.music_clock_s;
-                if self.media.music_service.has_jam() {
-                    self.load_music_jam();
-                }
+            MusicPanel::ListenAlong => {
                 self.load_listen_along_sources();
             }
             MusicPanel::Sound => {
                 self.load_music_sound();
             }
-            MusicPanel::Credits => {
-                let uri = self.media.music_credits_uri.clone();
-                if !uri.is_empty() {
-                    self.load_music_credits(&uri);
-                }
-            }
         }
-    }
-
-    pub fn music_show_credits(&mut self, uri: String) {
-        self.media.music_credits_uri = uri.clone();
-        self.media.music_panel = Some(MusicPanel::Credits);
-        self.load_music_credits(&uri);
     }
 
     pub fn load_music_queue(&mut self) {
@@ -4893,216 +4640,6 @@ impl AppState {
         }
         #[cfg(not(windows))]
         let _ = (act_method, device_id, prev_elsewhere);
-    }
-
-    pub fn load_music_friends(&mut self) {
-        if self.status == HostStatus::Standalone {
-            return;
-        }
-        let service = self.media.music_service;
-        let Some(view_method) = service.view_method() else {
-            return;
-        };
-        self.media.music_friends_error = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
-            rpc.call::<_, PlayerViewReply>(
-                view_method,
-                &json!({ "view": "friends" }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        if s.media.music_service != service {
-                            return;
-                        }
-                        s.media.music_friends_loaded = true;
-                        match res {
-                            Ok(reply) if reply.ok => {
-                                let mut list = reply.data.map(|d| d.friends).unwrap_or_default();
-                                list.sort_by_key(|a| std::cmp::Reverse(a.at));
-                                s.media.music_friends = list;
-                            }
-                            Ok(reply) => {
-                                s.media.music_friends_error = Some(non_empty_msg(
-                                    reply.message,
-                                    || "Couldn’t load friend activity. Close and reopen it to try again.".into(),
-                                ));
-                            }
-                            Err(e) => {
-                                eprintln!("music friends load failed: {e}");
-                                s.media.music_friends_error = Some(
-                                    "Couldn’t load friend activity. Close and reopen it to try again."
-                                        .into(),
-                                );
-                            }
-                        }
-                    });
-                },
-            );
-        }
-    }
-
-    pub fn load_music_jam(&mut self) {
-        if self.status == HostStatus::Standalone {
-            return;
-        }
-        let service = self.media.music_service;
-        let Some(view_method) = service.view_method() else {
-            return;
-        };
-        self.media.music_jam_error = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
-            rpc.call::<_, PlayerViewReply>(view_method, &json!({ "view": "jam" }), move |res| {
-                handle.update(move |s, _| {
-                    if s.media.music_service != service {
-                        return;
-                    }
-                    s.media.music_jam_loaded = true;
-                    match res {
-                        Ok(reply) if reply.ok => {
-                            if let Some(data) = reply.data {
-                                s.media.music_jam_session = data.session;
-                                s.media.music_jam_experience = data.experience;
-                            }
-                        }
-                        Ok(reply) => {
-                            s.media.music_jam_error = Some(non_empty_msg(reply.message, || {
-                                "Couldn’t load Jam. Close and reopen it to try again.".into()
-                            }));
-                        }
-                        Err(e) => {
-                            eprintln!("music jam load failed: {e}");
-                            s.media.music_jam_error =
-                                Some("Couldn’t load Jam. Close and reopen it to try again.".into());
-                        }
-                    }
-                });
-            });
-        }
-    }
-
-    pub fn music_jam_action(&mut self, action: &str, body: Value) {
-        if self.status == HostStatus::Standalone {
-            return;
-        }
-        let service = self.media.music_service;
-        let Some(act_method) = service.act_method() else {
-            return;
-        };
-        self.media.music_jam_busy = true;
-        self.media.music_jam_error = None;
-        self.media.music_jam_end_armed = false;
-        let params = encode_act_params(service, action, body);
-        let action_owned = action.to_string();
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
-            rpc.call::<_, PlayerActReply>(act_method, &params, move |res| {
-                handle.update(move |s, _| {
-                    if s.media.music_service != service {
-                        return;
-                    }
-                    s.media.music_jam_busy = false;
-                    match res {
-                        Ok(r) if r.ok => s.load_music_jam(),
-                        other => {
-                            let msg = other.ok().and_then(|r| r.message);
-                            s.media.music_jam_error = Some(non_empty_msg(msg, || {
-                                match action_owned.as_str() {
-                                    "jamStart" => "Spotify couldn’t start a Jam. Try again.".into(),
-                                    "jamJoin" => {
-                                        "Spotify couldn’t join that Jam. Check the link and try again."
-                                            .into()
-                                    }
-                                    _ => "Spotify couldn’t update the Jam. Try again.".into(),
-                                }
-                            }));
-                        }
-                    }
-                });
-            });
-        }
-        #[cfg(not(windows))]
-        let _ = (act_method, params, action_owned);
-    }
-
-    pub fn music_jam_submit_join(&mut self) {
-        let raw = self.media.music_jam_join_edit.text.trim().to_string();
-        if raw.is_empty() || self.media.music_jam_busy {
-            return;
-        }
-        self.media.music_jam_join_wrong = false;
-        if let Some(tok) = parse_direct_jam_token(&raw) {
-            self.music_jam_action("jamJoin", json!({ "name": tok }));
-            return;
-        }
-        self.media.music_jam_busy = true;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
-            rpc.call::<_, SpotifyLinkReply>(
-                METHOD_SPOTIFY_LINK,
-                &json!({ "url": raw }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.media.music_jam_busy = false;
-                        if let Ok(reply) = res
-                            && reply.ok
-                            && let Some(uri) = reply.uri
-                            && let Some(tok) = uri.strip_prefix("spotify:socialsession:")
-                        {
-                            s.music_jam_action("jamJoin", json!({ "name": tok }));
-                        } else {
-                            s.media.music_jam_join_wrong = true;
-                        }
-                    });
-                },
-            );
-        }
-    }
-
-    pub fn load_music_credits(&mut self, uri: &str) {
-        if self.status == HostStatus::Standalone || uri.is_empty() {
-            return;
-        }
-        let service = self.media.music_service;
-        let Some(view_method) = service.view_method() else {
-            return;
-        };
-        self.media.music_credits_loading = true;
-        self.media.music_credits_error = None;
-        self.media.music_credits_data = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
-            rpc.call::<_, PlayerViewReply>(
-                view_method,
-                &json!({ "view": "credits", "uri": uri }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        if s.media.music_service != service {
-                            return;
-                        }
-                        s.media.music_credits_loading = false;
-                        match res {
-                            Ok(reply) if reply.ok => {
-                                s.media.music_credits_data = reply.data;
-                            }
-                            Ok(reply) => {
-                                s.media.music_credits_error =
-                                    Some(non_empty_msg(reply.message, || {
-                                        "Couldn’t load credits. Try again.".into()
-                                    }));
-                            }
-                            Err(e) => {
-                                eprintln!("music credits load failed: {e}");
-                                s.media.music_credits_error =
-                                    Some("Couldn’t load credits. Try again.".into());
-                            }
-                        }
-                    });
-                },
-            );
-        }
-        #[cfg(not(windows))]
-        let _ = (view_method, uri);
     }
 
     pub fn load_music_sound(&mut self) {
@@ -5429,14 +4966,6 @@ impl AppState {
             friend.name,
             service.label()
         ));
-        if self.media.music_service == MusicService::Spotify
-            && self.media.music_jam_session.is_some()
-        {
-            self.stop_listen_along(Some(
-                "You are in a Spotify Jam. Leave it to listen along.".into(),
-            ));
-            return;
-        }
         self.listen_along_apply(Some(&rich), false);
     }
 
@@ -5773,9 +5302,14 @@ impl AppState {
         }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.music_handle()) {
+            if self.media.music_playback_inflight {
+                return;
+            }
+            self.media.music_playback_inflight = true;
             rpc.call::<_, MusicPlaybackReply>(METHOD_MUSIC_PLAYBACK, &json!({}), move |res| {
                 if let Ok(reply) = res {
                     handle.update_if(move |s, _| {
+                        s.media.music_playback_inflight = false;
                         let changed = s.apply_music_playback(reply.playback);
                         s.on_music_playback_changed();
                         changed
@@ -6261,183 +5795,11 @@ impl AppState {
     }
 
     pub fn open_capture_settings(&mut self) {
-        self.capture_menu_open = false;
-        self.close_captures();
         self.switch_room(crate::state::Room::Settings);
-        self.pc.settings_section = crate::pc_state::SettingsSection::Capture;
-    }
-
-    fn clear_capture_viewer_popups(&mut self) {
-        self.media.captures_ui.viewer_more_open = false;
-        self.media.captures_ui.viewer_share_open = false;
-        self.media.captures_ui.viewer_info_open = false;
-        self.media.viewer_note = None;
-    }
-
-    pub fn open_captures(&mut self, game_id: Option<String>) {
-        self.media.captures_open = true;
-        self.media.capture_popover_open = false;
-        self.media.capture_game_filter = game_id;
-        self.media.open_capture_id = None;
-        self.media.clip_player = None;
-        self.clear_capture_viewer_popups();
-        self.load_captures();
-        self.sync_mouse_panel_visibility();
-    }
-
-    pub fn close_captures(&mut self) {
-        self.media.captures_open = false;
-        self.media.open_capture_id = None;
-        self.media.clip_editor_open = false;
-        self.media.snip_editor = None;
-        self.media.captures_ui.send_dialog.open = false;
-        self.media.captures_ui.selection = None;
-        self.media.captures_ui.confirm_bulk_delete = false;
-        self.clear_capture_viewer_popups();
-        self.media.lightbox.close();
-        self.media.lightbox_urls.clear();
-        self.media.clip_player = None;
-        self.sync_mouse_panel_visibility();
-    }
-
-    pub fn load_captures(&mut self) {
-        if self.status == HostStatus::Standalone {
-            return;
-        }
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            self.media.captures_loading = true;
-            self.media.captures_ui.list_failed = false;
-            let h1 = handle.clone();
-            rpc.call::<_, CaptureStatusReply>(METHOD_CAPTURE_STATUS, &json!({}), move |res| {
-                if let Ok(st) = res {
-                    h1.update(move |s, _| s.media.capture_status = Some(st));
-                }
-            });
-            let params = match &self.media.capture_game_filter {
-                Some(gid) => json!({ "gameId": gid, "limit": 60 }),
-                None => json!({ "limit": 60 }),
-            };
-            rpc.call::<_, CaptureListReply>(METHOD_CAPTURE_LIST, &params, move |res| {
-                handle.update(move |s, _| {
-                    s.media.captures_loading = false;
-                    match res {
-                        Ok(list) => {
-                            s.media.captures_ui.list_failed = false;
-                            let scale = s.effective_scale();
-                            for item in list.items.iter().take(15) {
-                                let src =
-                                    item.thumb.as_deref().filter(|u| !u.is_empty()).or_else(|| {
-                                        (item.kind == "image" && !item.url.is_empty())
-                                            .then_some(item.url.as_str())
-                                    });
-                                if let Some(u) = src {
-                                    let _ = s.capture_thumb_image(u, scale);
-                                }
-                            }
-                            s.media.capture_items = list.items;
-                        }
-                        Err(_) => {
-                            s.media.captures_ui.list_failed = true;
-                        }
-                    }
-                });
-            });
-        }
-    }
-
-    pub fn open_capture_item(&mut self, id: &str) {
-        self.media.open_capture_id = Some(id.to_string());
-        self.media.trim_start_pct = 0.0;
-        self.media.trim_end_pct = 1.0;
-        self.media.clip_player = None;
-        self.media.clip_playing = false;
-        self.media.captures_ui.clip_speed = 1.0;
-        self.media.captures_ui.clip_loop = false;
-        self.clear_capture_viewer_popups();
-
-        let Some(url) = self
-            .media
-            .capture_items
-            .iter()
-            .find(|c| c.id == id && c.kind == "video")
-            .map(|c| c.url.clone())
-        else {
-            return;
-        };
-        let art = self.art_base.clone();
-        #[cfg(windows)]
-        if let Some(handle) = self.handle.clone() {
-            let id = id.to_string();
-            std::thread::Builder::new()
-                .name("exo-clip-resolve".into())
-                .spawn(move || {
-                    if let Some(path) = art.resolve_capture_file(&url) {
-                        handle.update_if(move |s, _| s.land_clip_player(&id, path));
-                    }
-                })
-                .ok();
-            return;
-        }
-        if let Some(path) = art.resolve_capture_file(&url) {
-            self.land_clip_player(id, path);
-        }
-    }
-
-    pub(crate) fn land_clip_player(&mut self, id: &str, path: PathBuf) -> bool {
-        if self.media.open_capture_id.as_deref() != Some(id) || self.media.clip_player.is_some() {
-            return false;
-        }
-        let player = Player::file(path);
-        player.set_muted(self.media.clip_muted);
-        player.set_looping(self.media.captures_ui.clip_loop);
-        let speed = if self.media.captures_ui.clip_speed > 0.1 {
-            self.media.captures_ui.clip_speed
-        } else {
-            1.0
-        };
-        player.set_rate(speed);
-        player.play();
-        self.media.clip_player = Some(player);
-        self.media.clip_playing = true;
-        true
-    }
-
-    pub fn close_capture_item(&mut self) {
-        if let Some(ref p) = self.media.clip_player {
-            p.pause();
-        }
-        self.media.clip_player = None;
-        self.media.clip_playing = false;
-        self.media.open_capture_id = None;
-        self.media.clip_editor_open = false;
-        self.media.snip_editor = None;
-        self.media.captures_ui.clip_speed = 1.0;
-        self.media.captures_ui.clip_loop = false;
-        self.clear_capture_viewer_popups();
-    }
-
-    pub fn toggle_clip_play(&mut self) {
-        if let Some(ref p) = self.media.clip_player {
-            if self.media.clip_playing {
-                p.pause();
-                self.media.clip_playing = false;
-            } else {
-                p.play();
-                self.media.clip_playing = true;
-            }
-        }
-    }
-
-    pub fn toggle_clip_mute(&mut self) {
-        self.media.clip_muted = !self.media.clip_muted;
-        if let Some(ref p) = self.media.clip_player {
-            p.set_muted(self.media.clip_muted);
-        }
+        self.pc.settings_section = crate::settings_state::SettingsSection::Capture;
     }
 
     pub fn capture_act(&mut self, action: &str) {
-        self.media.capture_popover_open = false;
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             rpc.call::<_, ActionResult>(
@@ -6450,7 +5812,7 @@ impl AppState {
                         {
                             s.notice = Some(msg);
                         }
-                        s.load_captures();
+                        s.load_capture_status();
                     });
                 },
             );
@@ -6850,7 +6212,7 @@ mod tests {
     }
 
     #[test]
-    fn lyrics_clock_and_jam_token_and_crash_leash() {
+    fn lyrics_clock_and_crash_leash() {
         let lines = vec![
             LyricsLine {
                 start: 5000.0,
@@ -6869,16 +6231,6 @@ mod tests {
         assert_eq!(lyrics_active_index(&lines, false, Some(15000.0)), None);
         let gaps = lyrics_gaps(&lines);
         assert_eq!(gaps[0], Some((0.0, 5000.0)));
-
-        assert_eq!(
-            parse_direct_jam_token("abcDEF_123"),
-            Some("abcDEF_123".into())
-        );
-        assert_eq!(
-            parse_direct_jam_token("spotify:socialsession:tok99"),
-            Some("tok99".into())
-        );
-        assert_eq!(parse_direct_jam_token("https://spotify.link/abc"), None);
 
         let mut s = AppState::default();
         s.switch_room(Room::Music);
@@ -7083,18 +6435,6 @@ mod tests {
         assert_eq!(s.media.music_library[0].title, "Fresh");
         assert!(s.media.music_library_loaded);
         assert!(!s.media.music_home_loading);
-    }
-
-    #[test]
-    fn a_clip_resolved_off_thread_for_a_capture_the_user_left_is_not_played() {
-        let mut s = AppState::for_host_pipe();
-        s.media.open_capture_id = Some("clip-b".into());
-        assert!(!s.land_clip_player("clip-a", PathBuf::from("clip-a.mp4")));
-        assert!(s.media.clip_player.is_none());
-        s.media.open_capture_id = None;
-        assert!(!s.land_clip_player("clip-b", PathBuf::from("clip-b.mp4")));
-        assert!(s.media.clip_player.is_none());
-        assert!(!s.media.clip_playing);
     }
 
     #[test]

@@ -1,0 +1,323 @@
+{
+  "surface": "rail-sidebar",
+  "scene": "discord-server",
+  "phoenix": "05-server-exo",
+  "phoenixOffsetY": 27,
+  "notes": [
+    "Phoenix draws a 32 px title row and a 1 px divider at y 32, so content that begins at Phoenix y 33 lands at Exo y 60: the offset is 27, not the 28 of the SPEC frame formula (which measures from y 32). Elements that start at Phoenix y 32 itself carry a dy allowance instead.",
+    "Phoenix's rail rows are 72x40 columns keyed as TreeItem; Exo keys the 40x40 face inside the column, so rail tiles are not mapped and only the rail container is compared.",
+    "Channel rows are matched by role and page order, not by their text: the reference server's channel list differs from Exo HQ's, so row y positions carry the channel-set allowance while x, width and height stay enforced.",
+    "Phoenix's Add a Server and Discover sit at the rail foot; Exo keeps Add a server after the servers and Inbox at the rail foot.",
+    "dc-server-head, the category row and the two channel rows carry allowances for the button-in-ListItem gap, the owner's missing Server Boosts row and Phoenix's affordance-sized link boxes (see allowed); the user panel is plain black like Phoenix's."
+  ],
+  "allowed": [
+    {
+      "id": "exo-top-bar",
+      "axes": [
+        "dy",
+        "dh"
+      ],
+      "reason": "Exo keeps its own 60 px top bar where Phoenix has a 32 px title row, so the rail column starts at Phoenix y 32 plus 28 (Exo 60) while content at Phoenix y 33 starts at 60: the rail is 22 px taller and 1 px lower against the surface's 27 offset"
+    },
+    {
+      "id": "channel-set",
+      "axes": [
+        "dy"
+      ],
+      "reason": "The reference server's channels are not Exo HQ's channels, so a row's absolute y is not comparable; x, width and height are"
+    },
+    {
+      "id": "name-sized",
+      "axes": [
+        "dw"
+      ],
+      "reason": "Phoenix's server-actions button is sized by its name text (icon, name, chevron); Exo's fixture guild is named Exo HQ in Katagami, so the same three parts make a wider box while its x, height and hover fill stay enforced"
+    },
+    {
+      "id": "hub-rows",
+      "axes": [
+        "dy"
+      ],
+      "reason": "Exo draws no Server Boosts row (the owner keeps purchases out of Exo), so every row below the server hub sits one 34 px row higher than Phoenix's; the rows' x, width and height stay enforced"
+    },
+    {
+      "id": "listitem-gutter",
+      "axes": [
+        "dx",
+        "dw"
+      ],
+      "reason": "Phoenix's category ListItem wrapper begins 8 px left of the painted row (over the sidebar's divider gutter) and ends 8 px before the sidebar edge; Exo keys the painted category row, which is inset 8 on both sides, so the wrapper and the row differ by 8 px at each horizontal edge"
+    },
+    {
+      "id": "row-button",
+      "axes": [
+        "dw"
+      ],
+      "reason": "Phoenix's channel Hyperlink box excludes the row's right-hand affordances (the always-on invite and edit buttons take 56 px, an unread mark 8 px), while Exo shows invite and edit on hover only and keys the full 286 px painted row; the row's painted extent is checked by the selected channel fill colour point"
+    },
+    {
+      "id": "owner-no-device-menus",
+      "axes": [
+        "dx"
+      ],
+      "reason": "Owner removed the mic and headset device menus: Phoenix's Input Options (241) and Output Options (298) buttons have no Exo counterpart, so those two elements are no longer mapped"
+    }
+  ],
+  "elements": [
+    {
+      "key": "dc-rail",
+      "phoenix": {
+        "index": 8,
+        "role": "Group",
+        "rect": [
+          0,
+          32,
+          72,
+          1358
+        ]
+      },
+      "allowed": [
+        "exo-top-bar"
+      ]
+    },
+    {
+      "key": "dc-server-head",
+      "phoenix": {
+        "index": 190,
+        "role": "Button",
+        "rect": [
+          81,
+          41,
+          87,
+          32
+        ]
+      },
+      "allowed": [
+        "name-sized"
+      ]
+    },
+    {
+      "key": "dc-server-invite",
+      "phoenix": {
+        "index": 195,
+        "role": "Button",
+        "rect": [
+          335,
+          41,
+          32,
+          32
+        ]
+      }
+    },
+    {
+      "key": "dc-guild-guide",
+      "phoenix": {
+        "index": 199,
+        "role": "Button",
+        "rect": [
+          80,
+          95,
+          286,
+          32
+        ]
+      }
+    },
+    {
+      "key": "dc-guild-events",
+      "phoenix": {
+        "index": 201,
+        "role": "Button",
+        "rect": [
+          80,
+          129,
+          286,
+          32
+        ]
+      }
+    },
+    {
+      "key": "dc-guild-browse",
+      "phoenix": {
+        "index": 203,
+        "role": "Button",
+        "rect": [
+          80,
+          163,
+          286,
+          32
+        ]
+      }
+    },
+    {
+      "key": "dc-guild-members",
+      "phoenix": {
+        "index": 205,
+        "role": "Button",
+        "rect": [
+          80,
+          197,
+          286,
+          32
+        ]
+      }
+    },
+    {
+      "key": "dc-cat-cat-core",
+      "phoenix": {
+        "index": 208,
+        "role": "ListItem",
+        "rect": [
+          72,
+          276,
+          294,
+          40
+        ]
+      },
+      "allowed": [
+        "listitem-gutter",
+        "hub-rows"
+      ]
+    },
+    {
+      "key": "dc-ch-ch-general",
+      "phoenix": {
+        "index": 238,
+        "role": "Hyperlink",
+        "rect": [
+          80,
+          459,
+          226,
+          32
+        ]
+      },
+      "allowed": [
+        "channel-set",
+        "row-button"
+      ]
+    },
+    {
+      "key": "dc-ch-ch-clips",
+      "phoenix": {
+        "index": 227,
+        "role": "Hyperlink",
+        "rect": [
+          80,
+          385,
+          278,
+          32
+        ]
+      },
+      "allowed": [
+        "channel-set",
+        "row-button"
+      ]
+    },
+    {
+      "key": "dc-ch-vc-lounge",
+      "phoenix": {
+        "index": 246,
+        "role": "Button",
+        "rect": [
+          80,
+          493,
+          286,
+          32
+        ]
+      },
+      "allowed": [
+        "channel-set"
+      ]
+    },
+    {
+      "key": "dc-me-trigger",
+      "phoenix": {
+        "index": 279,
+        "role": "Button",
+        "rect": [
+          16,
+          1382,
+          184,
+          42
+        ]
+      },
+      "anchor": "bottom"
+    },
+    {
+      "key": "dc-me-mute",
+      "phoenix": {
+        "index": 283,
+        "role": "Button",
+        "rect": [
+          208,
+          1387,
+          32,
+          32
+        ]
+      },
+      "anchor": "bottom"
+    },
+    {
+      "key": "dc-me-deafen",
+      "phoenix": {
+        "index": 285,
+        "role": "Button",
+        "rect": [
+          265,
+          1387,
+          32,
+          32
+        ]
+      },
+      "anchor": "bottom"
+    },
+    {
+      "key": "dc-me-settings",
+      "phoenix": {
+        "index": 287,
+        "role": "Button",
+        "rect": [
+          322,
+          1387,
+          32,
+          32
+        ]
+      },
+      "anchor": "bottom"
+    }
+  ],
+  "colours": [
+    {
+      "name": "sidebar ground",
+      "exo": [
+        371,
+        600
+      ],
+      "phoenix": [
+        371,
+        600
+      ]
+    },
+    {
+      "name": "user panel fill",
+      "exo": [
+        12,
+        1392
+      ],
+      "phoenix": [
+        12,
+        1392
+      ]
+    },
+    {
+      "name": "selected channel fill",
+      "exo": [
+        330,
+        314
+      ],
+      "phoenix": [
+        330,
+        475
+      ]
+    }
+  ]
+}

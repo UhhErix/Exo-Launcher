@@ -1,4 +1,4 @@
-use crate::pc_state::SettingsSection;
+use crate::settings_state::SettingsSection;
 use crate::state::{AppState, Room};
 use exo_kit::{
     FG, GAP, MOTION_IN, MOTION_OUT, Material, RADIUS_SMALL, fg_secondary, icon_gamepad,
@@ -101,8 +101,6 @@ impl DirRepeater {
 pub enum GamepadKind {
     #[default]
     Xbox,
-    PlayStation,
-    Nintendo,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,59 +117,8 @@ pub struct GamepadGlyphs {
     pub menu: &'static str,
 }
 
-pub fn detect_gamepad_kind(id: &str) -> GamepadKind {
-    let lower = id.to_lowercase();
-    if lower.contains("xbox") || lower.contains("xinput") || lower.contains("045e") {
-        return GamepadKind::Xbox;
-    }
-    if lower.contains("dualsense")
-        || lower.contains("dualshock")
-        || lower.contains("054c")
-        || lower.contains("sony")
-        || lower.contains("wireless controller")
-        || lower.contains("ps4")
-        || lower.contains("ps5")
-        || lower.contains("playstation")
-    {
-        return GamepadKind::PlayStation;
-    }
-    if lower.contains("nintendo")
-        || lower.contains("pro controller")
-        || lower.contains("joy-con")
-        || lower.contains("057e")
-        || lower.contains("switch")
-    {
-        return GamepadKind::Nintendo;
-    }
-    GamepadKind::Xbox
-}
-
 pub fn gamepad_labels(kind: GamepadKind) -> GamepadGlyphs {
     match kind {
-        GamepadKind::PlayStation => GamepadGlyphs {
-            confirm: "✕",
-            back: "○",
-            action: "◻",
-            search: "△",
-            view: "Create",
-            prev_room: "L1",
-            next_room: "R1",
-            prev_tab: "L2",
-            next_tab: "R2",
-            menu: "Options",
-        },
-        GamepadKind::Nintendo => GamepadGlyphs {
-            confirm: "A",
-            back: "B",
-            action: "X",
-            search: "Y",
-            view: "-",
-            prev_room: "L",
-            next_room: "R",
-            prev_tab: "ZL",
-            next_tab: "ZR",
-            menu: "+",
-        },
         GamepadKind::Xbox => GamepadGlyphs {
             confirm: "A",
             back: "B",
@@ -228,7 +175,7 @@ pub fn hints_for(kind: GamepadKind, room: Room, overlay_open: bool) -> Vec<(Stri
         (format!("{}/{}", g.prev_room, g.next_room), "Rooms"),
         (
             g.confirm.into(),
-            if matches!(room, Room::Devices | Room::Library) {
+            if room == Room::Library {
                 "Open"
             } else {
                 "Select"
@@ -245,8 +192,6 @@ pub fn bar_view(s: &AppState) -> El {
         || s.key_modal_open
         || s.downloads.open
         || s.open_game_id.is_some()
-        || s.store_game.is_some()
-        || s.whats_new.mode.is_some()
         || s.whats_new.sheet_open;
 
     let bar_transition = Transition::offset(0.0, 8.0)
@@ -277,16 +222,7 @@ pub fn bar_view(s: &AppState) -> El {
         );
     }
 
-    let detected =
-        s.pc.devices
-            .as_ref()
-            .and_then(|list| {
-                list.devices
-                    .iter()
-                    .find(|d| d.kind == "controller")
-                    .map(|d| detect_gamepad_kind(&d.name))
-            })
-            .unwrap_or(s.chrome.gamepad_kind);
+    let detected = s.chrome.gamepad_kind;
     let room = if s.settings_open {
         Room::Settings
     } else {
@@ -335,18 +271,8 @@ pub fn cycle_room_subtab(s: &mut AppState, delta: isize) {
         s.pc.settings_section = all[next];
         return;
     }
-    match s.room {
-        Room::Store => {
-            if s.store_tab == 1 {
-                s.store_show_home();
-            } else {
-                s.store_show_wishlist();
-            }
-        }
-        Room::Library => {
-            s.library_all_games = !s.library_all_games;
-        }
-        _ => {}
+    if s.room == Room::Library {
+        s.library_all_games = !s.library_all_games;
     }
 }
 
@@ -596,22 +522,9 @@ mod tests {
     }
 
     #[test]
-    fn gamepad_kind_and_hints_match_react() {
-        assert_eq!(
-            detect_gamepad_kind("DualSense Wireless Controller (054c)"),
-            GamepadKind::PlayStation
-        );
-        assert_eq!(
-            detect_gamepad_kind("Nintendo Switch Pro Controller"),
-            GamepadKind::Nintendo
-        );
-        assert_eq!(
-            detect_gamepad_kind("Xbox Wireless Controller"),
-            GamepadKind::Xbox
-        );
-
-        let settings_hints = hints_for(GamepadKind::PlayStation, Room::Settings, false);
-        assert_eq!(settings_hints[0], ("L2/R2".into(), "Sections"));
+    fn gamepad_hints_match_react() {
+        let settings_hints = hints_for(GamepadKind::Xbox, Room::Settings, false);
+        assert_eq!(settings_hints[0], ("LT/RT".into(), "Sections"));
         let overlay_hints = hints_for(GamepadKind::Xbox, Room::Library, true);
         assert_eq!(overlay_hints[1], ("X".into(), "Play"));
     }

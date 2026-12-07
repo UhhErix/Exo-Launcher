@@ -1,6 +1,6 @@
 # Third-party notices
 
-Exo Launcher's own code is proprietary (see [LICENSE](LICENSE)). The installer also carries the components below, each under its own terms, and Exo downloads a few tools at run time. Nothing here changes those licenses; where a license needs its full text, the text ships next to the component or is linked.
+Exo Launcher's own code is MIT licensed (see [LICENSE](LICENSE)). The installer also carries the components below, each under its own terms, and Exo downloads a few tools at run time. Nothing here changes those licenses; where a license needs its full text, the text ships next to the component or is linked.
 
 ## Separate programs shipped with Exo
 
@@ -8,25 +8,19 @@ These run as their own programs. Exo talks to them only through messages, and Ex
 
 | Program | License | Source |
 | --- | --- | --- |
-| **Exo Mouse** (the Devices room), built on OpenMouse's protocol library `@openmouse/protocol` 0.62.0; [OpenMouse](https://github.com/OpenMouse-Project/openmouse) is made by [snekxs](https://github.com/snekxs) and its contributors, and is in Exo with snekxs's permission | AGPL-3.0-or-later | [getexo.app/source](https://getexo.app/source) |
-| **Exo Shaders** (PC > Graphics > Shaders), Exo's fork of [SCSKiller](https://github.com/BlueHeisenberg/SCSKiller) 1.4.9, a separate program in `shaders/` that Exo runs as its own process | GPL-3.0-or-later, with an additional permission under section 7 (`LICENSE-EXCEPTION.txt`); copyright the SCSKiller authors and Exo Shaders' contributors | [getexo.app/source](https://getexo.app/source), from the commit each release ships. Its own third-party notices ship in `addons\shaders\THIRD-PARTY-NOTICES.md`. Its native helpers are built from its `proxy/` (`shaders/engine/prebuilt/SOURCE.md`). |
 | **Exo Capture** (instant replay, recording and snips; `addons\capture`), separate program in `capture/` | MIT (`capture/LICENSE`); versions up to Exo Launcher 3.17.1 were GPL-3.0-or-later | `capture/`; up to 3.17.1 at [github.com/UhhErix/exo-capture](https://github.com/UhhErix/exo-capture) |
 | **OBS Studio game capture files** 33.0.3 (`graphics-hook`, `inject-helper`, `get-graphics-offsets`; 32- and 64-bit), OBS Project and contributors, unmodified and signed by OBS Project, LLC, used by Exo Capture only for a game Windows capture gets no picture from | GPL-2.0-or-later | [github.com/obsproject/obs-studio/tree/33.0.3](https://github.com/obsproject/obs-studio/tree/33.0.3) (`plugins/win-capture`) |
 | **Exo Shield** 2026.1026.1812.7267, Exo's blocker, made from [uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-home) 2026.1026.1812 (Raymond Hill and contributors) and [HaGeZi](https://github.com/hagezi/dns-blocklists)'s Multi PRO DNS blocklist, loaded into the embedded music browser | GPL-3.0 (full text in the extension's `LICENSE.txt`, its changes in `NOTICE.txt`) | [getexo.app/source](https://getexo.app/source) |
 | **SponsorBlock** 6.1.7, Ajay Ramachandran and contributors, unmodified, loaded into the embedded music browser for YouTube Music | GPL-3.0 | [github.com/ajayyy/SponsorBlock/tree/6.1.7](https://github.com/ajayyy/SponsorBlock/tree/6.1.7) |
-| **RyzenSMU** PawnIO module 0.2.11 (`Assets\pawnio\RyzenSMU.bin`; Auto tune on a Ryzen), by namazso, signed and unmodified. The PawnIO driver it loads into is not part of Exo: you install it yourself from [pawnio.eu](https://pawnio.eu) | LGPL-2.1 | [github.com/namazso/PawnIO.Modules/releases/tag/0.2.11](https://github.com/namazso/PawnIO.Modules/releases/tag/0.2.11) |
 
 The source for every build of these programs that Exo ships is published at the links above, at the version in that release.
-
-Exo EQ (the headphone EQ on your audio's page) is Exo's own code. It plays through **Equalizer APO** by Jonas Thedering (GPL-2.0, [sourceforge.net/projects/equalizerapo](https://sourceforge.net/projects/equalizerapo/)), a separate program Exo does not ship or change: on your press, Exo downloads its official installer from SourceForge, checks it against the size and hashes published for it, and runs it. Its headphone corrections come from **AutoEq** by Jaakko Pasanen ([github.com/jaakkopasanen/AutoEq](https://github.com/jaakkopasanen/AutoEq), MIT), fetched from that repository when you pick a headphone and never shipped in Exo; each correction is worked out from measurements by oratory1990, crinacle, Rtings and others, whose own terms apply to their data, and Exo names who measured the pair you picked. Through 3.25, Exo shipped **Lucid** by tekkusai (`addons\lucid`, unmodified, with the author's permission); thank you, tekkusai, for its years in Exo.
 
 ## Libraries and assets inside Exo
 
 | Component | Version | License |
 | --- | --- | --- |
 | .NET runtime (self-contained) | 11 | MIT |
-| Windows App SDK (WinUI) | 2.x | Microsoft Software License Terms |
-| [Win2D](https://github.com/microsoft/Win2D) (`Microsoft.Graphics.Win2D`), backdrop blur and saturation effects in the FPS overlay | 1.4.0 | MIT |
+| Windows App SDK (WebView2, base and foundation components; no WinUI) | 2.x | Microsoft Software License Terms |
 | Microsoft Edge WebView2 SDK | 1.0.4370.26 | BSD-3-Clause |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) (`onnxruntime.dll`, from the Microsoft.ML.OnnxRuntime package), driven by Exo's native Rust `exo_voice_ml.dll` for voice noise suppression and Only My Voice | 1.32.0 | MIT |
 | Microsoft.Data.Sqlite | 11.0.0 | MIT |
@@ -39,33 +33,14 @@ Exo EQ (the headphone EQ on your audio's page) is Exo's own code. It plays throu
 | webrtc-audio-processing (freedesktop.org's copy of WebRTC's audio processing; its AEC3 echo canceller in calls, built into `exo_apm.dll`), with the code it carries: Ooura's and Mark Olesen's FFTs, pffft, rnnoise and spl_sqrt_floor, each under its own permissive license | 2.1 | BSD-3-Clause |
 | Abseil C++ (Google, linked into `exo_apm.dll`) | 20240722.0 | Apache-2.0 |
 | [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) 3 (Hendrik Schröter): `exo-deepfilter.dll`, Exo's build of its C interface, libDF, with the low-latency model and the Rust crates it links (tract, ndarray and the rest, each MIT or Apache-2.0); noise suppression in Discord calls. Its license texts ship beside it (`LICENSE-deepfilternet-mit.txt`, `LICENSE-deepfilternet-apache.txt`) | 0.5.6 | MIT or Apache-2.0 |
-| React, React DOM | 19.3.1 | MIT |
-| clsx | 2.1.1 | MIT |
-| qrcode-generator (Kazuhiko Arase), the Discord sign-in code | 2.0.4 | MIT |
-| lottie-web (Airbnb), Discord's animated stickers | 5.13.0 | MIT |
-| [Skullet](https://skullet.lochie.me) (Lochie Axon), the skeletons of what is on its way | 0.0.3 | MIT |
-| hls.js | 1.7.4 | Apache-2.0 |
-| dash.js | 5.3.0 | BSD-3-Clause |
-| Lucide icons (lucide.dev, Lucide Contributors; through Iconify's `@iconify-json/lucide`), drawn inline from `ui/src/brand/glyphs.ts` in the UI and Exo Mouse | 1.2.159 (Iconify set) | ISC |
+| Katagami (Kevin Liu), Exo's typeface wherever it draws words: the proportional and monospace variable typefaces (`KatagamiSans-Variable.ttf`, `KatagamiSans-Italic-Variable.ttf`, `KatagamiMono-Variable.ttf` and `KatagamiMono-Italic-Variable.ttf` in `native-ui/crates/exo-kit/assets/fonts`); license text in `LICENSE-Katagami.txt` beside each copy | 1.9.1 | SIL Open Font License 1.1 |
 | Exo's own icon set (20-unit masters and pixel-snapped 16 px drawings, motion data and the kit's generated Rust glyphs in `native-ui/crates/exo-kit/assets/icons`), drawn for Exo; no third-party glyphs | 1.0 | Exo's own work, MIT with the rest of Exo Launcher |
-| [Katagami](https://github.com/Kevin-Liu-01/Katagami) (Kevin Liu), Exo's typeface wherever it draws words in the native UI and its own windows: the proportional and monospace variable typefaces (`KatagamiSans-Variable.ttf`, `KatagamiSans-Italic-Variable.ttf`, `KatagamiMono-Variable.ttf` and `KatagamiMono-Italic-Variable.ttf` in `native-ui/crates/exo-kit/assets/fonts`); `KatagamiSans-Variable.ttf` copied beside the app (`Assets\Fonts`, for GDI in the FPS counter, the achievement banner, the capture add-on's windows and the native dialogs) and used by the installer; license text in `LICENSE-Katagami.txt` beside each copy | 1.9.1 | SIL Open Font License 1.1 |
-| Geist and Geist Mono, the classic UI's, Exo Mouse's, Setup's and the achievement banner's typeface: by Vercel in collaboration with basement.studio, unmodified, from the v1.8.1 release (github.com/vercel/geist-font). The release's variable WOFF2s as Geist-Variable.woff2, Geist-Italic-Variable.woff2 and GeistMono-Variable.woff2 in `ui/public/fonts`, Geist-Variable.woff2 in Exo Mouse and Exo Launcher's overlay assets; `LICENSE-Geist.txt` beside each carries the copyright notice | 1.8.1 | SIL Open Font License 1.1 |
-| Simple Icons, the marks of a Discord profile's connected accounts (`ui/src/components/discord/connectionMarks.ts`; Skype, Xbox and Amazon from 8.15.0) | 16.36.0 | CC0 1.0 |
-| Simple Icons, the YouTube Music, Apple Music, Steam, Epic Games and GOG.com marks and brand colors in the title bar and taskbar icon of Exo's sign-in and pop-out windows (`ExoLauncher/Helpers/ServiceMarks.cs`) | 16.36.0 | CC0 1.0 |
-| emojibase-data (Miles Johnson), the Discord room's emoji names, categories and keywords (`ui/src/components/discord/emoji.json`, trimmed from it) | 18.0.0 | MIT |
-| Glassy UI (Copyright (c) 2026 Glassy UI contributors), its Liquid Glass material: the rim, sheen, shadows and light and dark glass values in `ui/src/tokens.css` and `ui/src/styles/glass.css`, after its `styles/liquid.css` ([github.com/alexburlis/glassyui](https://github.com/alexburlis/glassyui)) | October 2026 | MIT |
 
 The WebView2 Runtime itself is Microsoft's, installed and updated by Windows.
 
-The Controller Lab's stick calibration follows the sequences of [dualshock-tools](https://github.com/dualshock-tools/dualshock-tools.github.io) (the_al, MIT), and its DualSense Edge profiles the open format and stick presets of [dualsense-tester](https://github.com/daidr/dualsense-tester) (daidr, MIT), checked against a real Edge's stored profile. Exo's code is its own; nothing comes from Sony's software.
-
-Devices' USB port line follows the idea of [CPU Direct USB](https://github.com/MariusHeier/cpu-direct-usb) by Marius Heier (MIT): tell a device's USB controller by its PCI id and count the chips between it and the processor. Exo's reader is its own code; the controller ids it knows are facts from [The PCI ID Repository](https://pci-ids.ucw.cz/) and Linux's xHCI driver.
-
-Per-process GPU engine and VRAM monitoring (`GpuProcessMonitor.cs`) follows the Windows PDH (`\GPU Engine(*)\Utilization Percentage`, `\GPU Process Memory(*)\Local Usage` and `Non-Local Usage`) and DXGI LUID attribution method of [gputaskman](https://github.com/shanselman/gputaskman) by Scott Hanselman (MIT). Exo's C# implementation is its own code.
-
 ## Downloaded by Exo
 
-Exo does not ship these in its installer file; it downloads a fixed release and checks its size and SHA-256 first (the frame generation mods: their newest release, checked against the SHA-256 its release publishes for it). Exo's setup fetches the store tools and the two NVIDIA models while it installs; the upscaler files come only for a game that ships them, and the frame generation mods only for a game you turn frame generation on in. The store tools run as their own programs.
+Exo does not ship these in its installer file; it downloads a fixed release and checks its size and SHA-256 first. The store tools run as their own programs.
 
 | Tool | Used for | License |
 | --- | --- | --- |
@@ -75,47 +50,7 @@ Exo does not ship these in its installer file; it downloads a fixed release and 
 | [TitaNet-small](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/nemo/models/titanet_small) (NVIDIA NeMo) as sherpa-onnx publishes it in ONNX: `voice\models\nemo_en_titanet_small.onnx`, shipped with Exo from [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)'s release, checked against its size and SHA-256; attribution in `voice\licenses\LICENSE-titanet-cc-by-4.0.txt` | Only My Voice in Discord calls | CC-BY-4.0 |
 | [DPDFNet](https://github.com/Ceva-IP/DPDFNet) (Ceva-IP): `voice\models\dpdfnet_baseline.onnx` and `voice\models\dpdfnet2_48khz_hr.onnx`, Ceva-IP's upstream pretrained ONNX models checked against size and SHA-256; license text ships beside Exo (`voice\licenses\LICENSE-dpdfnet-apache.txt`) | Default and 48 kHz Studio voice noise suppression in Discord calls | Apache-2.0 |
 | [Silero VAD](https://github.com/snakers4/silero-vad) v6.3 (Silero Team): `voice\models\silero_vad_16k_op15.onnx`, upstream pretrained 16 kHz ONNX voice activity model checked against size and SHA-256; license text ships beside Exo (`voice\licenses\LICENSE-silero-vad-mit.txt`) | Voice activity gating in Discord calls | MIT |
-| NVIDIA DLSS, AMD FidelityFX / FSR, Intel XeSS files, from each vendor's own GitHub release | Upscaler updates, only for files a game already ships | DLSS: [NVIDIA RTX SDKs License](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt); FidelityFX / FSR: [AMD's FidelityFX SDK license](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/main/docs/license.md); XeSS: [Intel Simplified Software License](https://github.com/intel/xess/blob/main/LICENSE.txt) (October 2022), in full below |
-| [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker) (dashdogy), its newest release: `MFGUnlocker.dll` | NVIDIA's own frame generation on GeForce RTX 20 and 30, and 3x and 4x on RTX 40, only in a game you turn it on for, placed in that game's folder | MIT; it embeds programs derived from Intel's XeSS SDK under Intel's terms, and Dear ImGui, MinHook and Ultimate ASI Loader under theirs |
-| [DLSSG for SM86](https://github.com/sdli1995/dlssg_for_sm86), its newest release: `version.dll`, `dlssg_sm86.ini`, and the `dlssg_sm86` folder | DLSS frame generation on GeForce RTX 20 and 30, only in a game you turn it on for that already has DLSS frame generation, placed beside that game's program | Source: MIT. The release also carries NVIDIA's unmodified `nvngx_dlssg.dll` under NVIDIA's terms, and kernel images the project ships only as binaries |
-| [OptiScaler](https://github.com/optiscaler/OptiScaler), its newest release: its loader, and from what that release carries, AMD's FidelityFX loader and frame generation, Nukem's [dlssg-to-fsr3](https://github.com/Nukem9/dlssg-to-fsr3) and, on a Radeon or Intel Arc, [fakenvapi](https://github.com/optiscaler/fakenvapi) and Intel XeSS, with the release's own license files | FSR or XeSS frame generation where DLSS frame generation is not what the card runs, only in a game you turn it on for, placed in that game's folder | OptiScaler: GPL-3.0; dlssg-to-fsr3: GPL-3.0 source, its build as Nukem publishes it; fakenvapi: MIT; FidelityFX: [AMD's FidelityFX SDK license](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/main/docs/license.md); XeSS: Intel Simplified Software License, in full below |
-
-Upscaler builds that NVIDIA, AMD and Intel don't publish on GitHub come from [DLSS Swapper](https://github.com/beeradmoore/dlss-swapper)'s public archive; Exo mirrors that archive's files in its own cache and uses none of its code.
-
-## Intel XeSS license
-
-The XeSS files Exo fetches for your games (`libxess.dll`, `libxess_fg.dll`, `libxell.dll`) are Intel's [XeSS SDK](https://github.com/intel/xess) binaries, unmodified, under these terms:
-
-```text
-Intel Simplified Software License (Version October 2022)
-
-Intel(R) Xe Super Sampling (XeSS) SDK: Copyright (C) 2025 Intel Corporation
-
-Use and Redistribution. You may use and redistribute the software, which is provided in binary form only, (the "Software"), without modification, provided the following conditions are met:
-
-* Redistributions must reproduce the above copyright notice and these terms of use in the Software and in the documentation and/or other materials provided with the distribution.
-* Neither the name of Intel nor the names of its suppliers may be used to endorse or promote products derived from this Software without specific prior written permission.
-* No reverse engineering, decompilation, or disassembly of the Software is permitted, nor any modification or alteration of the Software or its operation at any time, including during execution.
-
-No other licenses. Except as provided in the preceding section, Intel grants no licenses or other rights by implication, estoppel or otherwise to, patent, copyright, trademark, trade name, service mark or other intellectual property licenses or rights of Intel.
-
-Third party software.  "Third Party Software" means the files (if any) listed in the "third-party-software.txt" or other similarly-named text file that may be included with the Software. Third Party Software, even if included with the distribution of the Software, may be governed by separate license terms, including without limitation, third party license terms, open source software notices and terms, and/or other Intel software license terms. These separate license terms solely govern Your use of the Third Party Software.
-
-DISCLAIMER. THIS SOFTWARE IS PROVIDED "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT ARE DISCLAIMED. THIS SOFTWARE IS NOT INTENDED FOR USE IN SYSTEMS OR APPLICATIONS WHERE FAILURE OF THE SOFTWARE MAY CAUSE PERSONAL INJURY OR DEATH AND YOU AGREE THAT YOU ARE FULLY RESPONSIBLE FOR ANY CLAIMS, COSTS, DAMAGES, EXPENSES, AND ATTORNEYS' FEES ARISING OUT OF ANY SUCH USE, EVEN IF ANY CLAIM ALLEGES THAT INTEL WAS NEGLIGENT REGARDING THE DESIGN OR MANUFACTURE OF THE SOFTWARE.
-
-LIMITATION OF LIABILITY. IN NO EVENT WILL INTEL BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-No support.  Intel may make changes to the Software, at any time without notice, and is not obligated to support, update or provide training for the Software.
-
-Termination. Your right to use the Software is terminated in the event of your breach of this license.
-
-Feedback.  Should you provide Intel with comments, modifications, corrections, enhancements or other input (“Feedback”) related to the Software, Intel will be free to use, disclose, reproduce, license or otherwise distribute or exploit the Feedback in its sole discretion without any obligations or restrictions of any kind, including without limitation, intellectual property rights or licensing obligations.
-
-Compliance with laws.  You agree to comply with all relevant laws and regulations governing your use, transfer, import or export (or prohibition thereof) of the Software.
-
-Governing law.  All disputes will be governed by the laws of the United States of America and the State of Delaware without reference to conflict of law principles and subject to the exclusive jurisdiction of the state or federal courts sitting in the State of Delaware, and each party agrees that it submits to the personal jurisdiction and venue of those courts and waives any objections. THE UNITED NATIONS CONVENTION ON CONTRACTS FOR THE INTERNATIONAL SALE OF GOODS (1980) IS SPECIFICALLY EXCLUDED AND WILL NOT APPLY TO THE SOFTWARE.
-```
 
 ## Trademarks
 
-Steam, Valve, Epic Games, GOG, Riot Games, VALORANT, League of Legends, Xbox, Microsoft Store, EA, Ubisoft, Battle.net, Amazon Games, Discord, Spotify, Apple Music, YouTube Music, NVIDIA, DLSS, AMD, FSR, Intel, XeSS, Finalmouse and the other names, logos and game art shown in Exo or in these documents belong to their owners. Exo Launcher is an independent product and is not affiliated with, endorsed by or sponsored by any of them. Game covers, trailers and store data are shown as the stores and services provide them.
+Steam, Valve, Epic Games, GOG, Riot Games, VALORANT, League of Legends, Xbox, Microsoft Store, EA, Ubisoft, Battle.net, Amazon Games, Discord, Spotify, Apple Music, YouTube Music, NVIDIA and the other names, logos and game art shown in Exo or in these documents belong to their owners. Exo Launcher is an independent product and is not affiliated with, endorsed by or sponsored by any of them. Game covers, trailers and store data are shown as the stores and services provide them.

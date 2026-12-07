@@ -1,4 +1,3 @@
-using ExoLauncher.Services.Account;
 using System.Text.Json;
 using System.Collections.Frozen;
 using ExoLauncher.Helpers;
@@ -111,9 +110,6 @@ public sealed class SettingsService
                     loaded = DeserializeSalvaging(json, settingsRoot)
                         ?? throw new JsonException("settings.json deserialized to null");
                     NormalizeLoaded(loaded);
-                    // 3.26 and earlier kept upscaler updates off by default and wrote that false into every settings file: a file
-                    // from before the flag existed has them turned on once; from then on the user's switch decides.
-                    if (!settingsRoot.TryGetProperty("upscalerAutoUpdateDefaulted", out _)) { loaded.AutoUpdateUpscalers = true; loaded.UpscalerAutoUpdateDefaulted = true; }
                 }
                 else
                 {
@@ -170,17 +166,8 @@ public sealed class SettingsService
         loaded.CustomCoverImages = NormalizeCustomCoverImages(loaded.CustomCoverImages);
         loaded.PreferredGameSources = NormalizePreferredGameSources(loaded.PreferredGameSources);
         loaded.LastPlayed = CopyStrings(loaded.LastPlayed);
-        loaded.UpscalerAntiCheatConsent = CopyStrings(loaded.UpscalerAntiCheatConsent);
-        loaded.GraphicsModAntiCheatConsent = CopyStrings(loaded.GraphicsModAntiCheatConsent);
-        loaded.HdrGameModes = CopyStrings(loaded.HdrGameModes);
-        loaded.HdrCursorFixGames = NormalizeHiddenGames(loaded.HdrCursorFixGames);
-        loaded.NvidiaColor = CopyStrings(loaded.NvidiaColor);
-        loaded.SdrGammaBefore = CopyStrings(loaded.SdrGammaBefore);
-        loaded.HdrGameScreens = CopyStrings(loaded.HdrGameScreens);
         loaded.DiscordVoiceTunes = CopyStrings(loaded.DiscordVoiceTunes);
-        loaded.LibraryFolders = NormalizeLibraryFolders(loaded.LibraryFolders);
         loaded.HiddenGames = NormalizeHiddenGames(loaded.HiddenGames);
-        loaded.FrameGenKeptOff = NormalizeHiddenGames(loaded.FrameGenKeptOff);
         loaded.SteamWithoutAntiCheat = NormalizeHiddenGames(loaded.SteamWithoutAntiCheat);
         loaded.AutoUpdateOff = NormalizeHiddenGames(loaded.AutoUpdateOff);
         if (string.IsNullOrWhiteSpace(loaded.SortMode) || !IsLibrarySortMode(loaded.SortMode))
@@ -318,7 +305,7 @@ public sealed class SettingsService
     /// replacement succeeds. A failed write cannot change the meaning of a retry
     /// or roll back a different writer's successful change.
     /// </summary>
-    private bool TryCommitMutation(Action<AppSettings> mutate, out string? error, bool fromSync = false)
+    private bool TryCommitMutation(Action<AppSettings> mutate, out string? error)
     {
         error = null;
         lock (_persistenceGate)
@@ -328,7 +315,6 @@ public sealed class SettingsService
                 AppLog.Info("Settings: a change after the restore is not written; the restored settings.json stays.");
                 return true;
             }
-            AppSettings before;
             AppSettings candidate;
             lock (_stateGate)
             {
@@ -338,7 +324,6 @@ public sealed class SettingsService
                     AppLog.Warn(error);
                     return false;
                 }
-                before = Clone(_current);
                 candidate = Clone(_current);
             }
 
@@ -367,14 +352,6 @@ public sealed class SettingsService
                 _current = committed;
                 _revision++;
             }
-            if (!fromSync)
-            {
-                var changedKeys = AccountSyncRules.ChangedKeys(
-                    AccountSyncMap.SettingsValue(before).ToJsonString(),
-                    AccountSyncMap.SettingsValue(committed).ToJsonString());
-                if (changedKeys.Count > 0)
-                    AccountSyncHooks.SettingsSaved(committed, changedKeys);
-            }
             // The settings file is the commit point. A stale advisory marker
             // cannot override that explicit value on the next load.
             TryReconcileOnboardingMarker(committed.OnboardingComplete, out _);
@@ -382,9 +359,9 @@ public sealed class SettingsService
         return true;
     }
 
-    private void CommitMutation(Action<AppSettings> mutate, bool fromSync = false)
+    private void CommitMutation(Action<AppSettings> mutate)
     {
-        if (!TryCommitMutation(mutate, out var error, fromSync))
+        if (!TryCommitMutation(mutate, out var error))
             throw new InvalidOperationException(error ?? "Could not save settings.");
     }
 
@@ -434,12 +411,9 @@ public sealed class SettingsService
     public void SyncAppVersion(string version)
     {
         if (string.IsNullOrWhiteSpace(version)) return;
-        bool seen;
         lock (_stateGate)
         {
-            // A new install has nothing new to read about: its What's New starts as seen.
-            seen = _newFile && _current.WhatsNewSeen is null;
-            if (!seen && string.Equals(_current.AppVersion, version, StringComparison.Ordinal)) return;
+            if (string.Equals(_current.AppVersion, version, StringComparison.Ordinal)) return;
             // A version bump must never be the thing that overwrites unreadable
             // settings with defaults — that is how first-run setup came back.
             if (_loadFailed)
@@ -451,7 +425,6 @@ public sealed class SettingsService
         TryCommitMutation(settings =>
         {
             settings.AppVersion = version;
-            if (seen) settings.WhatsNewSeen = version;
         }, out _);
     }
 
@@ -476,7 +449,7 @@ public sealed class SettingsService
     /// their AppSettings properties stay so older settings.json files load.
     /// </remarks>
     /// <summary>Settings > Downloads. Hours: both 0-23, or <paramref name="anyTime"/> to clear them.</summary>
-    public void ApplyDownloadPatch(bool? pauseWhilePlaying, int? hoursStart, int? hoursEnd, bool anyTime, bool? autoUpdate, bool? autoUpdateChipset = null, bool? keepAwake = null, bool? autoUpdateUpscalers = null, bool? upscalerAntiCheatEverywhere = null)
+    public void ApplyDownloadPatch(bool? pauseWhilePlaying, int? hoursStart, int? hoursEnd, bool anyTime, bool? autoUpdate, bool? keepAwake = null)
     {
         CommitMutation(settings =>
         {
@@ -485,19 +458,9 @@ public sealed class SettingsService
             else if (hoursStart is >= 0 and <= 23 && hoursEnd is >= 0 and <= 23 && hoursStart != hoursEnd)
                 (settings.DownloadHoursStart, settings.DownloadHoursEnd) = (hoursStart, hoursEnd);
             if (autoUpdate is { } auto) settings.AutoUpdateGames = auto;
-            if (autoUpdateChipset is { } chipset) settings.AutoUpdateChipset = chipset;
             if (keepAwake is { } awake) settings.KeepAwakeDownloads = awake;
-            if (autoUpdateUpscalers is { } upscalers) settings.AutoUpdateUpscalers = upscalers;
-            if (upscalerAntiCheatEverywhere is { } everywhere) settings.UpscalerAntiCheatEverywhere = everywhere;
         });
     }
-
-    /// <summary>Compress games' automatic switches.</summary>
-    internal void ApplyCompressPatch(bool? whileIdle, bool? afterUpdates) => CommitMutation(settings =>
-    {
-        if (whileIdle is { } idle) settings.CompressWhileIdle = idle;
-        if (afterUpdates is { } again) settings.RecompressAfterUpdates = again;
-    });
 
 
     public void ApplyPatch(
@@ -516,20 +479,22 @@ public sealed class SettingsService
         bool? hdrSdrGamma = null,
         bool? discordNoiseSuppression = null,
         bool? discordQuietWhilePlaying = null,
-        string? whatsNewSeen = null,
-        bool? frameGenEverywhere = null,
-        bool? graphicsFeaturesBestSettings = null)
+        bool? sendUsageData = null,
+        bool? sendCrashReports = null,
+        bool? sendDiagnosticLogs = null,
+        bool? privacyChoiceMade = null)
     {
-        if (whatsNewSeen is not null && (whatsNewSeen.Length is 0 or > 32 || !whatsNewSeen.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-')))
-            throw new InvalidDataException("Invalid What's New version.");
         CommitMutation(settings =>
         {
-            if (whatsNewSeen is not null) settings.WhatsNewSeen = whatsNewSeen;
             if (!string.IsNullOrWhiteSpace(sortMode))
                 settings.SortMode = IsLibrarySortMode(sortMode) ? sortMode! : "name";
             if (defaultInstallRoot is not null)
                 settings.DefaultInstallRoot = string.IsNullOrWhiteSpace(defaultInstallRoot) ? null : defaultInstallRoot;
             if (onboardingComplete is not null) settings.OnboardingComplete = onboardingComplete.Value;
+            if (sendUsageData is not null) settings.SendUsageData = sendUsageData.Value;
+            if (sendCrashReports is not null) settings.SendCrashReports = sendCrashReports.Value;
+            if (sendDiagnosticLogs is not null) settings.SendDiagnosticLogs = sendDiagnosticLogs.Value;
+            if (privacyChoiceMade is not null) settings.PrivacyChoiceMade = privacyChoiceMade.Value;
 
             if (startMaximized is not null)
                 settings.StartMaximized = startMaximized.Value;
@@ -545,14 +510,6 @@ public sealed class SettingsService
                 settings.FramelessPinSide = framelessPinSide.Value;
             if (showLibraryTools is not null)
                 settings.ShowLibraryTools = showLibraryTools.Value;
-            if (hdrForGames is not null)
-                settings.HdrForGames = hdrForGames.Value;
-            if (frameGenEverywhere is not null)
-                settings.FrameGenEverywhere = frameGenEverywhere.Value;
-            if (graphicsFeaturesBestSettings is not null)
-                settings.GraphicsFeaturesBestSettings = graphicsFeaturesBestSettings.Value;
-            if (hdrSdrGamma is not null)
-                settings.HdrSdrGamma = hdrSdrGamma.Value;
             if (discordNoiseSuppression is not null)
                 settings.DiscordNoiseSuppression = discordNoiseSuppression.Value;
             if (discordQuietWhilePlaying is not null)
@@ -589,45 +546,7 @@ public sealed class SettingsService
             {
                 if (value.ValueKind is System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined) settings.UiPrefs.Remove(key);
                 else settings.UiPrefs[key] = value.Clone();
-                // A choice made now is the player's newest: it syncs like any other.
-                settings.UiPrefsMoved.Remove(key);
             }
-        });
-    }
-
-    /// <summary>
-    /// A page choice an older Exo kept in the page's own storage, moved in on the first start after the update. It lands only
-    /// where this PC has no value for the key, and it is marked moved: it stays out of the synced settings until
-    /// <see cref="SettleMovedUiPrefs"/>, so a months-old value never counts as a newer change than the account's. False when
-    /// it was not taken (this PC had a value); throws, saving nothing, when the key is unknown or the value too large.
-    /// </summary>
-    public bool MoveUiPref(string key, System.Text.Json.JsonElement value)
-    {
-        CheckUiPref(key, value);
-        var taken = false;
-        CommitMutation(settings =>
-        {
-            if (settings.UiPrefs.ContainsKey(key)) return;
-            settings.UiPrefs[key] = value.Clone();
-            if (PlayerData.UiPrefSyncs(key) && !settings.UiPrefsMoved.Contains(key)) settings.UiPrefsMoved.Add(key);
-            taken = true;
-        });
-        return taken;
-    }
-
-    /// <summary>
-    /// The account has been read in full: each moved choice the account holds takes the account's value, and the rest are no
-    /// longer held back, so they go up with the next settings save. Nothing to do when nothing was moved.
-    /// </summary>
-    public void SettleMovedUiPrefs(string? accountSettings)
-    {
-        if (Current.UiPrefsMoved.Count == 0) return;
-        var account = Account.AccountSyncMap.UiPrefsIn(accountSettings);
-        CommitMutation(settings =>
-        {
-            foreach (var key in settings.UiPrefsMoved)
-                if (account.TryGetValue(key, out var value)) settings.UiPrefs[key] = value;
-            settings.UiPrefsMoved.Clear();
         });
     }
 
@@ -650,77 +569,6 @@ public sealed class SettingsService
         });
     }
 
-    internal void ApplySynced(Action<AppSettings> apply)
-    {
-        ArgumentNullException.ThrowIfNull(apply);
-        CommitMutation(settings =>
-        {
-            apply(settings);
-        }, fromSync: true);
-    }
-
-    /// <summary>The anti-cheat the user accepted the risk of for this game's upscaler files, or null.</summary>
-    public string? UpscalerConsent(string gameId)
-    {
-        lock (_stateGate)
-            return _current.UpscalerAntiCheatEverywhere ? DlssSwapService.AnyAntiCheat
-                : _current.UpscalerAntiCheatConsent.TryGetValue(gameId, out var antiCheat) ? antiCheat : null;
-    }
-
-    /// <summary>Game sheet > Upscalers: Allow changes stores the anti-cheat shown, Stop allowing removes it.</summary>
-    public void SetUpscalerConsent(string gameId, string? antiCheat)
-    {
-        if (string.IsNullOrWhiteSpace(gameId) || gameId.Length > 512 || gameId.Any(char.IsControl))
-            throw new InvalidDataException("Invalid game id.");
-        CommitMutation(settings =>
-        {
-            if (antiCheat is null) settings.UpscalerAntiCheatConsent.Remove(gameId);
-            else settings.UpscalerAntiCheatConsent[gameId] = antiCheat;
-            if (settings.UpscalerAntiCheatConsent.Count > 1_000)
-                throw new InvalidDataException("Too many upscaler consents are saved.");
-        });
-    }
-
-    public string? GraphicsModConsent(string gameId)
-    {
-        lock (_stateGate)
-            return _current.GraphicsModAntiCheatConsent.TryGetValue(gameId, out var antiCheat) ? antiCheat : null;
-    }
-
-    public void SetGraphicsModConsent(string gameId, string? antiCheat)
-    {
-        if (string.IsNullOrWhiteSpace(gameId) || gameId.Length > 512 || gameId.Any(char.IsControl))
-            throw new InvalidDataException("Invalid game id.");
-        CommitMutation(settings =>
-        {
-            if (antiCheat is null) settings.GraphicsModAntiCheatConsent.Remove(gameId);
-            else settings.GraphicsModAntiCheatConsent[gameId] = antiCheat;
-            if (settings.GraphicsModAntiCheatConsent.Count > 1_000)
-                throw new InvalidDataException("Too many graphics mod consents are saved.");
-        });
-    }
-
-    /// <summary>"auto", "on" or "off" for HDR while this game runs.</summary>
-    public string HdrGameMode(string gameId)
-    {
-        lock (_stateGate)
-            return _current.HdrGameModes.TryGetValue(gameId, out var mode) ? mode : "auto";
-    }
-
-    public bool HdrCursorFix(string gameId)
-    {
-        lock (_stateGate)
-            return _current.HdrCursorFixGames.Contains(gameId, StringComparer.OrdinalIgnoreCase);
-    }
-
-    /// <summary>Library > folders: the whole list, as the Library has it now. Returns what was kept.</summary>
-    public IReadOnlyList<LibraryFolder> SetLibraryFolders(IEnumerable<LibraryFolder> folders)
-    {
-        var clean = NormalizeLibraryFolders(folders);
-        CommitMutation(settings => settings.LibraryFolders = clean);
-        return clean;
-    }
-
     /// <summary>Library > Hide and Unhide: every hidden game, as the Library has them now.</summary>
     public void SetHiddenGames(IEnumerable<string?> gameIds)
     {
@@ -728,113 +576,7 @@ public sealed class SettingsService
         CommitMutation(settings => settings.HiddenGames = clean);
     }
 
-    internal static readonly string[] FolderColors = ["gray", "red", "orange", "yellow", "green", "teal", "blue", "pink"];
-
     private static bool ValidId(string? text, int max) => !string.IsNullOrWhiteSpace(text) && text.Length <= max && !text.Any(char.IsControl);
-
-    /// <summary>
-    /// A copy that holds: up to 200 folders with an id each (64 characters at most, once), a name (40 characters,
-    /// "Folder" when blank), one of <see cref="FolderColors"/> (gray otherwise), its order ("folder" or one of the
-    /// Library's sorts; "folder" otherwise), its own picture or none, and up to 2,000 game ids, each once in it. A game
-    /// may be in any number of folders.
-    /// </summary>
-    internal static List<LibraryFolder> NormalizeLibraryFolders(IEnumerable<LibraryFolder?>? folders)
-    {
-        var clean = new List<LibraryFolder>();
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var folder in folders ?? [])
-        {
-            if (folder is null || !ValidId(folder.Id, 64) || !ids.Add(folder.Id)) continue;
-            var name = new string((folder.Name ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
-            if (name.Length > 40) name = name[..40].TrimEnd();
-            var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            clean.Add(new LibraryFolder
-            {
-                Id = folder.Id,
-                Name = name.Length > 0 ? name : "Folder",
-                Color = FolderColors.Contains(folder.Color) ? folder.Color : "gray",
-                Sort = folder.Sort == "folder" || IsLibrarySortMode(folder.Sort) ? folder.Sort : "folder",
-                Art = FolderArtStore.FileNameFor(folder.Id, folder.Art),
-                Games = (folder.Games ?? []).Where(game => ValidId(game, 512) && placed.Add(game)).Take(2_000).ToList(),
-            });
-            if (clean.Count == 200) break;
-        }
-        return clean;
-    }
-
-    /// <summary>Whether the player turned Exo's frame generation off in this game, so Best settings leaves it out.</summary>
-    public bool FrameGenKeptOff(string gameId)
-    {
-        lock (_stateGate)
-            return _current.FrameGenKeptOff.Contains(gameId, StringComparer.OrdinalIgnoreCase);
-    }
-
-    /// <summary>Game sheet › Frame generation: Off keeps the game out of Best settings' frame generation, On lets it back in.</summary>
-    public void SetFrameGenKeptOff(string gameId, bool keptOff)
-    {
-        if (!ValidId(gameId, 512)) throw new InvalidDataException("Invalid game id.");
-        CommitMutation(settings =>
-        {
-            var rest = settings.FrameGenKeptOff.Where(id => !string.Equals(id, gameId, StringComparison.OrdinalIgnoreCase));
-            settings.FrameGenKeptOff = NormalizeHiddenGames(keptOff ? rest.Append(gameId) : rest);
-        });
-    }
-
-    /// <summary>Game sheet › Smooth Motion: opt-in driver Smooth Motion per game on RTX 40/50.</summary>
-    public bool SmoothMotionEnabled(string gameId)
-    {
-        lock (_stateGate)
-            return _current.SmoothMotion.TryGetValue(gameId, out var on) && on;
-    }
-
-    /// <summary>Sets or clears per-game opt-in driver Smooth Motion.</summary>
-    public void SetSmoothMotion(string gameId, bool on)
-    {
-        if (!ValidId(gameId, 512)) throw new InvalidDataException("Invalid game id.");
-        CommitMutation(settings =>
-        {
-            var next = CopyBools(settings.SmoothMotion);
-            if (on) next[gameId] = true;
-            else next.Remove(gameId);
-            settings.SmoothMotion = next;
-        });
-    }
-
-    public string? FrameGenRouteFor(string gameId)
-    {
-        lock (_stateGate)
-            return _current.FrameGenRoute.TryGetValue(gameId, out var route) ? route : null;
-    }
-
-    public void SetFrameGenRoute(string gameId, string? route)
-    {
-        if (!ValidId(gameId, 512)) throw new InvalidDataException("Invalid game id.");
-        CommitMutation(settings =>
-        {
-            var next = CopyStrings(settings.FrameGenRoute);
-            if (string.IsNullOrWhiteSpace(route)) next.Remove(gameId);
-            else next[gameId] = route.Trim();
-            settings.FrameGenRoute = next;
-        });
-    }
-
-    public GameFrameCapPref? FrameCapFor(string gameId)
-    {
-        lock (_stateGate)
-            return _current.FrameCap.TryGetValue(gameId, out var pref) ? pref.Copy() : null;
-    }
-
-    public void SetFrameCap(string gameId, GameFrameCapPref? pref)
-    {
-        if (!ValidId(gameId, 512)) throw new InvalidDataException("Invalid game id.");
-        CommitMutation(settings =>
-        {
-            var next = CopyFrameCaps(settings.FrameCap);
-            if (pref is null) next.Remove(gameId);
-            else next[gameId] = pref.Copy();
-            settings.FrameCap = next;
-        });
-    }
 
     /// <summary>Settings › General › Open Exo when Windows starts.</summary>
     public void SetStartWithWindows(bool on) => CommitMutation(settings => settings.StartWithWindows = on);
@@ -877,31 +619,6 @@ public sealed class SettingsService
     /// <summary>A copy that holds up to 5,000 game ids (512 characters at most), each once.</summary>
     internal static List<string> NormalizeHiddenGames(IEnumerable<string?>? gameIds) =>
         [.. (gameIds ?? []).Where(id => ValidId(id, 512)).Select(id => id!).Distinct(StringComparer.OrdinalIgnoreCase).Take(5_000)];
-
-    /// <summary>Game sheet > HDR: Auto removes the override.</summary>
-    public void SetHdrGameMode(string gameId, string mode)
-    {
-        if (string.IsNullOrWhiteSpace(gameId) || gameId.Length > 512 || gameId.Any(char.IsControl))
-            throw new InvalidDataException("Invalid game id.");
-        if (mode is not ("auto" or "on" or "off")) throw new InvalidDataException("Unknown HDR choice.");
-        CommitMutation(settings =>
-        {
-            if (mode == "auto") settings.HdrGameModes.Remove(gameId);
-            else settings.HdrGameModes[gameId] = mode;
-            if (settings.HdrGameModes.Count > 5_000)
-                throw new InvalidDataException("Too many HDR choices are saved.");
-        });
-    }
-
-    public void SetHdrCursorFix(string gameId, bool enabled)
-    {
-        if (!ValidId(gameId, 512)) throw new InvalidDataException("Invalid game id.");
-        CommitMutation(settings =>
-        {
-            var rest = settings.HdrCursorFixGames.Where(id => !string.Equals(id, gameId, StringComparison.OrdinalIgnoreCase));
-            settings.HdrCursorFixGames = NormalizeHiddenGames(enabled ? rest.Append(gameId) : rest);
-        });
-    }
 
     /// <summary>Properties > Launch options: what Exo adds to this game's command line.</summary>
     public string LaunchArgs(string gameId)
@@ -1079,45 +796,24 @@ public sealed class SettingsService
         TextSize = source.TextSize,
         Background = source.Background,
         UiPrefs = new Dictionary<string, System.Text.Json.JsonElement>(source.UiPrefs, StringComparer.Ordinal),
-        UiPrefsMoved = source.UiPrefsMoved.Distinct(StringComparer.Ordinal).ToList(),
+        SendUsageData = source.SendUsageData,
+        SendCrashReports = source.SendCrashReports,
+        SendDiagnosticLogs = source.SendDiagnosticLogs,
+        PrivacyChoiceMade = source.PrivacyChoiceMade,
         AppVersion = source.AppVersion,
-        WhatsNewSeen = source.WhatsNewSeen,
         DefaultInstallRoot = source.DefaultInstallRoot,
         CheckForUpdates = source.CheckForUpdates,
         SortMode = source.SortMode,
         PreferredGameSources = NormalizePreferredGameSources(source.PreferredGameSources),
         Recent = source.Recent.ToList(),
         LastPlayed = CopyStrings(source.LastPlayed),
-        UpscalerAntiCheatConsent = CopyStrings(source.UpscalerAntiCheatConsent),
-        GraphicsModAntiCheatConsent = CopyStrings(source.GraphicsModAntiCheatConsent),
-        GraphicsFeaturesBestSettings = source.GraphicsFeaturesBestSettings,
-        HdrGameModes = CopyStrings(source.HdrGameModes),
-        NvidiaColor = CopyStrings(source.NvidiaColor),
-        NvidiaGsync = source.NvidiaGsync,
-        NvidiaLowLatency = GpuProfile.IsNvidiaLowLatencyChoice(source.NvidiaLowLatency) ? source.NvidiaLowLatency : null,
-        RtxVideoSuperResolution = source.RtxVideoSuperResolution is >= 0 and <= 5 ? source.RtxVideoSuperResolution : null,
-        RtxVideoHdr = source.RtxVideoHdr,
-        RtxVideoDriver = source.RtxVideoDriver is { Length: > 0 and <= 32 } driver ? driver : null,
-        SdrGammaBefore = CopyStrings(source.SdrGammaBefore),
-        HdrSwitchedOn = source.HdrSwitchedOn,
-        HdrSwitchedRamp = source.HdrSwitchedRamp,
-        HdrGameScreens = CopyStrings(source.HdrGameScreens),
 
         OnboardingComplete = source.OnboardingComplete,
-        AccountAsked = source.AccountAsked,
         LaunchOverrides = CopyLaunchOverrides(source.LaunchOverrides),
         CustomCoverImages = NormalizeCustomCoverImages(source.CustomCoverImages),
         ShowLibraryTools = source.ShowLibraryTools,
         AchievementBanners = source.AchievementBanners,
         AchievementVolume = source.AchievementVolume,
-        FpsCounter = source.FpsCounter,
-        FpsCounterPosition = source.FpsCounterPosition,
-        FpsCounterItems = FpsItems.Clean(source.FpsCounterItems),
-        FpsCounterHideOverBuiltIn = source.FpsCounterHideOverBuiltIn,
-        Autopilot = (source.Autopilot ?? new()).Copy(),
-        ExoAi = (source.ExoAi ?? new()).Copy(),
-        HdrForGames = source.HdrForGames,
-        HdrSdrGamma = source.HdrSdrGamma,
         DiscordNoiseSuppression = source.DiscordNoiseSuppression,
         DiscordNoiseSuppressionKind = source.DiscordNoiseSuppressionKind,
         DiscordVoiceTier = source.DiscordVoiceTier,
@@ -1162,37 +858,23 @@ public sealed class SettingsService
         DownloadHoursStart = source.DownloadHoursStart is >= 0 and <= 23 ? source.DownloadHoursStart : null,
         DownloadHoursEnd = source.DownloadHoursEnd is >= 0 and <= 23 ? source.DownloadHoursEnd : null,
         AutoUpdateGames = source.AutoUpdateGames,
-        AutoUpdateChipset = source.AutoUpdateChipset,
-        CompressWhileIdle = source.CompressWhileIdle,
-        RecompressAfterUpdates = source.RecompressAfterUpdates,
-        AutoUpdateUpscalers = source.AutoUpdateUpscalers,
-        UpscalerAntiCheatEverywhere = source.UpscalerAntiCheatEverywhere,
-        UpscalerAutoUpdateDefaulted = source.UpscalerAutoUpdateDefaulted,
         KeepAwakeDownloads = source.KeepAwakeDownloads,
         StoreClientsQuiet = source.StoreClientsQuiet,
-        FastGpuForGames = source.FastGpuForGames,
         MouseBridge = source.MouseBridge is "exo" or "app" ? source.MouseBridge : null,
         MouseBridgeAppAutostart = source.MouseBridgeAppAutostart,
         MouseBridgeAppPath = source.MouseBridgeAppPath,
         StartLucidWithExo = source.StartLucidWithExo,
-        LibraryFolders = NormalizeLibraryFolders(source.LibraryFolders),
         HiddenGames = NormalizeHiddenGames(source.HiddenGames),
-        FrameGenEverywhere = source.FrameGenEverywhere,
-        FrameGenKeptOff = NormalizeHiddenGames(source.FrameGenKeptOff),
         SteamWithoutAntiCheat = NormalizeHiddenGames(source.SteamWithoutAntiCheat),
         AutoUpdateOff = NormalizeHiddenGames(source.AutoUpdateOff),
         SteamOverlay = CopyStrings(source.SteamOverlay),
         SteamOverlayPrior = CopyStrings(source.SteamOverlayPrior),
-        SmoothMotion = CopyBools(source.SmoothMotion),
-        FrameGenRoute = CopyStrings(source.FrameGenRoute),
-        FrameCap = CopyFrameCaps(source.FrameCap),
         ControllerSound = source.ControllerSound,
         SteamInput = CopyStrings(source.SteamInput),
         ThroughSteam = [.. (source.ThroughSteam ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase)],
         SteamShortcuts = CopyStrings(source.SteamShortcuts),
         PlayStationPadSeen = source.PlayStationPadSeen,
         SteamBetaJoined = source.SteamBetaJoined,
-        NvidiaDriverBranch = source.NvidiaDriverBranch == "studio" ? "studio" : null,
         StartupMigrationVersion = Math.Max(0, source.StartupMigrationVersion),
         StartWithWindows = source.StartWithWindows,
         StartupHandedToExo = [.. (source.StartupHandedToExo ?? []).Where(id => StartupApps.Known.Any(app => app.Id == id)).Distinct()],
@@ -1206,15 +888,6 @@ public sealed class SettingsService
         if (source is null) return copy;
         foreach (var pair in source)
             if (pair.Key is not null && pair.Value is not null) copy[pair.Key] = pair.Value;
-        return copy;
-    }
-
-    private static Dictionary<string, GameFrameCapPref> CopyFrameCaps(IDictionary<string, GameFrameCapPref>? source)
-    {
-        var copy = new Dictionary<string, GameFrameCapPref>(StringComparer.OrdinalIgnoreCase);
-        if (source is null) return copy;
-        foreach (var pair in source)
-            if (pair.Key is not null && pair.Value is not null) copy[pair.Key] = pair.Value.Copy();
         return copy;
     }
 

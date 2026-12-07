@@ -1,6 +1,6 @@
 # Exo's crash reports (`cloud/reports`)
 
-A Worker that takes crash and freeze reports from Exo Launcher, Cinema and Browser, stores them in R2 and files them as issues in the private GitHub repository UhhErix/Exo-Reports, takes Report a problem messages from the Launcher the same way, and runs the help page's contact form. Exo Launcher sends crash reports from every install from 3.26.0 (the owner's decision, 2026-11-09: essential, no switch; 3.24.4 and 3.25.0 asked first, and Cinema and Browser still do until they follow). Each app sends only the five fields below, stripped of anything personal, at most a few a day and the same error once. It runs on this PC with `npx wrangler@4.169.0 dev`; deployed at `reports.getexo.app` since November 5, 2026 (the owner's OK), redeployed 7 November 2026 with the contact endpoint (version `5dc2d4e3-4a6d-43c1-8f1a-dc2c27aceee0`).
+A Worker that takes crash and freeze reports from Exo Launcher, Cinema and Browser, stores them in R2, takes Report a problem messages from the Launcher, and runs the help page's contact form. Exo Launcher sends crash reports only from an install that turned them on in Settings › About › Privacy, or in the first run's privacy step (the owner's decision, 2026-12-06: opt-in, off by default; it was 3.26.0 to 3.30.0 that sent them from every install). Each app sends only the five fields below, stripped of anything personal, at most a few a day and the same error once. It runs on this PC with `npx wrangler@4.169.0 dev`; deployed at `reports.getexo.app` since November 5, 2026 (the owner's OK), redeployed 7 November 2026 with the contact endpoint (version `5dc2d4e3-4a6d-43c1-8f1a-dc2c27aceee0`).
 
 ## What it takes
 
@@ -41,7 +41,7 @@ after its index row is written; the dev copy has no index, so it answers 503 for
   its /64), 300 a minute, the backstop against one sender making up install IDs. A report from an old client without an
   install ID meets the network's alone. Last comes `REPORTS_CEILING`, one count per route for every sender at a Cloudflare
   location (Cloudflare's limiter counts per location, not worldwide), 10,000 a minute: the
-  cost ceiling, so senders spread over many addresses cannot run up R2 and D1 writes, deletes and GitHub calls without bound
+  cost ceiling, so senders spread over many addresses cannot run up R2 and D1 writes and deletes without bound
   (a request refused by its own install or network never spends it). Cloudflare's limiter holds the keys for the minute;
   the Worker stores none of them. A 429 loses nothing: the Launcher keeps a refused telemetry batch and resends it, and
   keeps a crash report refused with 429 or 5xx (or with no answer) as a pending file sent at the next start, at most five.
@@ -57,57 +57,23 @@ npx wrangler@4.169.0 r2 bucket lifecycle add exo-crash-reports reports-30-days r
 
 `wrangler r2 bucket lifecycle add --help` lists the flags. Check the rule with `wrangler r2 bucket lifecycle list`.
 
-## Issues: the team is told on GitHub
+## Alerts: the team is told in Discord
 
-So an error is worked on the day it happens (owner, 2026-11-09: "auto sent to us so we can work on it immediately"), every
-error group is an issue in the **private** repository [UhhErix/Exo-Reports](https://github.com/UhhErix/Exo-Reports)
-(`src/issues.js`). Private, because UhhErix/Exo-Launcher is public and automatic reports must not land in public issues.
-GitHub's own notifications (watch the repository) tell the team. That starts when the secret `GITHUB_REPORTS_TOKEN` is
-set; until then the Worker tells the team as it did before (below, **Before the token**), so nothing goes quiet between
-the deploy and the token.
+Every report is counted in `crash_days` (`migrations/0004_crash_days.sql`) by app, version, error type and UTC day
+(`src/triage.js`), for `triage.mjs`. The team is told in Discord (never by email): the first report of an error type in a
+version, and its 10th, 100th and 1000th, post to the private Discord channel when the secret `DISCORD_WEBHOOK_REPORTS` is
+set; at most 50 a UTC day (`alert_days`, `migrations/0005_alert_days.sql`), and the daily job posts yesterday's groups to
+Discord. A Report a problem message is posted to Discord the same way (the player's words cut to 1,500 characters, the
+contact, the reference and its R2 key). `CONTACT_MAIL` is reserved strictly for `/v1/contact`.
 
-- **Grouped.** A report's group is its app, error type and top three stack frames (`src/fingerprint.js`), normalised so a
-  rebuild or another PC does not split it: line numbers, offsets, addresses, lambda and generic numbering and arguments are
-  taken out. A report with no stack is grouped by its error line with numbers and quoted values taken out. One group is one
-  issue across versions; D1 `crash_groups` (`migrations/0006_github_issues.sql`) holds its issue number, count, versions and
-  days, with no install ID and no excerpt.
-- **The first report opens the issue**, titled `[launcher] NullReferenceException: Namespace.Type.Method`, with the scrubbed
-  excerpt, the version and the Windows build, the top frames, and, from Workers AI (the `AI` binding), three lines on the
-  likely cause. Labels: `app:launcher|cinema|browser`, `kind:crash` (or `kind:freeze` for a `Hang`), `v<version>` (made on
-  the fly) and `new`.
-- **Later reports edit its count**, the `<!-- exo:stats -->` block in the body ("Seen N times · versions … · first seen …
-  · last seen … · newest version …"); the rest of the body is left as people wrote it. A report tells GitHub at once while
-  the group has 10 reports or fewer, at a new version, at a threshold, or when it has a quarter more reports than the issue
-  shows; the rest waits for the daily job, so a flood is a few edits. Only 10, 100 and 1000 reports comment, each once, and
-  add `count-10`, `count-100` or `count-1000`.
-- **Regressions reopen.** When an issue is found closed, the newest version it showed is taken as the version it was
-  closed in. A report from a newer version reopens it, labels it `regression` and the new version, and says so in a
-  comment; reports from that version or older (players who haven't updated) only move the count.
-- **Caps** against a sender inventing errors, versions or messages (`issue_days`): 50 new crash issues, 100 Report a problem
-  issues and 2000 edits or comments a UTC day. Past a cap nothing is lost: the group stays pending for the next day.
-- **GitHub down never fails a report.** The report is in R2 and answered 202 before GitHub is called (8 seconds at most a
-  call). What GitHub did not take stays pending in D1 (`crash_groups.pending`, `issue_queue`) and the daily job sends it,
-  at most 100 groups and 100 messages a run, stopping at the first failure.
-- **Before the token** (`GITHUB_REPORTS_TOKEN` not set) nothing reaches GitHub and the team is told in Discord
-  (`src/triage.js`, never by email): the first report of an error type in a version, and its 10th, 100th and 1000th, post
-  to the private Discord channel when the secret `DISCORD_WEBHOOK_REPORTS` is set; at most 50 a UTC day (`alert_days`,
-  `migrations/0005_alert_days.sql`), and the daily job posts yesterday's groups to Discord. A Report a problem message is
-  posted to Discord the same way (the player's words cut to 1,500 characters, the contact, the reference and its R2 key).
-  `CONTACT_MAIL` is reserved strictly for `/v1/contact`. Groups and messages are still recorded, and the daily job files
-  the backlog as issues once the token is set (a group already past 10 reports is labelled, not commented); from then on no
-  alert, digest or message is posted to Discord.
-- **Filtered noise (counted, never filed):**
-  - **Version skew** (`HostCallFailed` whose message starts with `Unknown method:` or `RPC <method>: Unknown method:`): stored in `crash_groups` and `crash_days` under `error_type = 'version-skew'` with `pending = 0`; never triggers Discord crash alarms or opens a GitHub issue.
-  - **Test runs** (app version `9.9.9`, Windows build `10.0.26100.*` carrying a CI/runner marker such as `windows-2025`, `GITHUB_ACTIONS`, `RUNNER_*`, or `runner-*`, or logs naming `GpuPreferenceTests` or `WootingTests`): accepted with `202` and counted in `crash_days` under `error_type = 'test-run'`, then dropped before `crash_groups` so they never create or bump crash groups, alarms, or GitHub issues.
-- **Counted** as before in `crash_days` (`migrations/0004_crash_days.sql`) by app, version, error type and UTC day, for
-  `triage.mjs`. The daily job removes counts and cap tallies older than 90 days.
-- **From this PC.** `node triage.mjs [--days 7] [--app launcher] [--version 3.26.0] [--show 3]` lists the groups, what is
-  waiting for GitHub, and prints the newest sample of the top ones, through wrangler's own login. Read only.
-
-The token: a fine-grained personal access token limited to UhhErix/Exo-Reports with Issues read and write (nothing else),
-set with `npx wrangler@4.169.0 secret put GITHUB_REPORTS_TOKEN` from this folder (it asks for the value; nothing is
-written to disk). Apply 0006 before deploying this code (`npx wrangler@4.169.0 d1 migrations apply exo-telemetry
---remote`); it keeps 0005's `alert_days`, which the alerts before the token still use.
+- **Grouped noise never alarms.** **Version skew** (`HostCallFailed` whose message starts with `Unknown method:` or
+  `RPC <method>: Unknown method:`) is counted in `crash_days` under `error_type = 'version-skew'`; **test runs** (app
+  version `9.9.9`, Windows build `10.0.26100.*` carrying a CI/runner marker such as `windows-2025`, `GITHUB_ACTIONS`,
+  `RUNNER_*`, or `runner-*`, or logs naming `GpuPreferenceTests` or `WootingTests`) are accepted with `202` and counted
+  under `error_type = 'test-run'`. Neither ever posts an alert.
+- **The daily job** removes counts and tallies older than 90 days and runs the self-test.
+- **From this PC.** `node triage.mjs [--days 7] [--app launcher] [--version 3.26.0] [--show 3]` lists the counts by app,
+  version and error type and prints the newest sample of the top ones, through wrangler's own login. Read only.
 
 What the Launcher sends on its own, with no Copy logs (`ExoLauncher/Helpers/CrashReport.cs`, `FailureReportRules.cs`): a
 crash (at the next start), a freeze, a WebView2 exit, Discord failing five times, Exo Capture exiting with an error, a store
@@ -124,13 +90,9 @@ what the player wrote), `excerpt` (optional: the scrubbed log when Attach logs i
 and `installId` (optional, as a crash report).
 
 - Stored in R2 at `reports/<UTC date>/user-<id>.json` (the same 30-day rule) and indexed by install, so Delete my data
-  removes it; then filed at once as one issue in Exo-Reports, labelled `app:…`, `kind:user-report`, `v<version>` and `new`.
-  The message sits in a code block and the contact in a code span, so neither mentions anyone; the title drops `@` and `#`.
-- Answers `202 {"issue": 123}` when filed, or `202 {"ref": "1a2b3c4d"}` when it waits (no token, GitHub down or the day's
-  cap; the daily job files it, at most 500 waiting; with no token it is also posted to Discord as under **Before the
-  token**, never emailed), and `400`, `403` (any `Origin`: only the apps send), `405`, `413`,
+  removes it; the team is told in Discord at once (under **Alerts**).
+- Answers `202 {"ref": "1a2b3c4d"}`, and `400`, `403` (any `Origin`: only the apps send), `405`, `413`,
   `415`, `422`, `429` (the same per-install, per-network and ceiling limits as crash reports), `503`.
-- The issue itself is not removed by Delete my data; the team deletes one on request.
 
 The public alternative, with no logs, is Open on GitHub beside it: UhhErix/Exo-Launcher's bug form, prefilled with the
 version and the message only.
@@ -166,7 +128,7 @@ Raw events are in D1 `exo-telemetry` (`events`), daily aggregates in `aggregates
   away), `400` for any refusal (empty body, no field named), `403` for any `Origin` header, `413` over 64 KB, `429` over the
   per-install or per-network limit (above) or over 500 events per install per hour, `503` when D1 is down or the
   binding is absent (the dev copy).
-- Apps: `launcher`, `cinema`, `cinema1`, `browser`, `mouse`, `shaders`. `cinema1` is in the spec's envelope (5.4), so it is accepted.
+- Apps: `launcher`, `cinema`, `cinema1`, `browser`. `cinema1` is in the spec's envelope (5.4), so it is accepted.
 - Props: a string that looks personal (a path, URL, email, IP, GUID, token, long number, media file name) drops that prop, not the
   event; an event over 1 KB is dropped whole. Nothing stores an IP address, a user agent or a header, and no body is logged.
 - `POST /v1/telemetry/delete` with `{"install_id"}` (`schema` and `app` optional): `204` after its raw events are deleted and
@@ -187,9 +149,6 @@ per install per day across 10,000 installs (about 3 GB at 10 per day). Above tha
 against fake R2 and rate limiter bindings. They cover the shape of each field, the personal-data refusals on realistic
 samples, the size caps, the rate limits' keys (10,000 installs in one minute all pass; one sender making up install IDs
 is stopped), and that no IP address, cookie or client id reaches R2, and the address no limiter but the network's.
-`test/issues.test.mjs` runs the Worker against a fake GitHub API in memory: grouping by fingerprint, one issue per group
-and edits instead of comments, the 10/100/1000 comments, regression reopening, GitHub down and no token (queued, filed by
-the daily job), the daily caps, and Report a problem's issue, refusals and Delete my data.
 
 ## Redeploy
 
@@ -201,8 +160,8 @@ There is no remote `exo-reports-dev` Worker, `exo-crash-reports-dev` R2 bucket, 
    - Apply migrations locally and exercise `POST /v1/report` against `npx wrangler@4.169.0 dev --local --config <untracked-config> --persist-to <temp-dir>`.
 2. **Diff against live before deploying:** compare the untracked config against the live `exo-reports` bindings, custom domain (`reports.getexo.app`), and cron (`20 4 * * *`), and record the current live version ID (`npx wrangler@4.169.0 deployments list --name exo-reports`) so you can run `npx wrangler@4.169.0 rollback --name exo-reports` immediately if anything regresses.
 3. **Apply any new D1 migrations** to `exo-telemetry` (`npx wrangler@4.169.0 d1 migrations apply exo-telemetry --remote --config <untracked-config>`) after checking `SELECT name FROM d1_migrations ORDER BY id`.
-4. **Deploy prod** (with the owner's OK): `npx wrangler@4.169.0 deploy --config <untracked-config>`. Existing secrets (`CONTACT_TO`, `DISCORD_WEBHOOK_REPORTS`, `GITHUB_REPORTS_TOKEN`) stay intact. Delete `<untracked-config>` when done.
-5. **Verify live:** run `npx wrangler@4.169.0 tail exo-reports --format pretty` (~10 min) and read-only `SELECT`s on `crash_groups` and `crash_index` to confirm zero errors and normal ingest.
+4. **Deploy prod** (with the owner's OK): `npx wrangler@4.169.0 deploy --config <untracked-config>`. Existing secrets (`CONTACT_TO`, `DISCORD_WEBHOOK_REPORTS`) stay intact. Delete `<untracked-config>` when done.
+5. **Verify live:** run `npx wrangler@4.169.0 tail exo-reports --format pretty` (~10 min) and read-only `SELECT`s on `crash_index` to confirm zero errors and normal ingest.
 
 ## Before deploy (first-time setup)
 
@@ -211,5 +170,4 @@ There is no remote `exo-reports-dev` Worker, `exo-crash-reports-dev` R2 bucket, 
 3. `reports.getexo.app` is a custom domain on the `getexo.app` zone: its DNS record is created on deploy.
 4. `PRIVACY.md` and `NetworkDestinations.cs` already name `reports.getexo.app`; a host change must update both.
 
-Cost on the paid Workers plan: one Worker request and one R2 write per report that passes, a few D1 rows, and GitHub calls
-within the caps above.
+Cost on the paid Workers plan: one Worker request and one R2 write per report that passes, and a few D1 rows.

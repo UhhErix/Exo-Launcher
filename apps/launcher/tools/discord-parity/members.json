@@ -1,0 +1,81 @@
+{
+  "surface": "members",
+  "scene": "discord-server",
+  "phoenix": "17-channel-general",
+  "phoenixOffsetY": 27,
+  "notes": [
+    "Phoenix draws a 32 px title row and a 1 px divider at y 32, so content that begins at Phoenix y 33 lands at Exo y 60: the offset is 27, not the 28 of the SPEC frame formula (which measures from y 32). Elements that start at Phoenix y 32 itself carry a dy allowance instead.",
+    "The member list is captured from 17-channel-general, whose right column is Phoenix's member list; 25-server-hub-members is the Members hub page (a sortable table with Mod View buttons), which Exo does not draw, so it has nothing to map.",
+    "Only the panel, the list, the first role header and the first member row are mapped: the roster and its role grouping differ from the fixture, so later rows and headers carry no comparable y."
+  ],
+  "allowed": [],
+  "elements": [
+    {
+      "key": "dc-members-panel",
+      "phoenix": {
+        "index": 526,
+        "role": "Group",
+        "rect": [
+          2296,
+          82,
+          264,
+          1358
+        ]
+      },
+      "anchor": "bottom"
+    },
+    {
+      "key": "dc-members-scroll",
+      "phoenix": {
+        "index": 528,
+        "role": "List",
+        "rect": [
+          2296,
+          82,
+          264,
+          1358
+        ]
+      },
+      "anchor": "bottom"
+    },
+    {
+      "key": "dc-mem-grp-0-Founders",
+      "phoenix": {
+        "index": 529,
+        "role": "Text",
+        "rect": [
+          2296,
+          82,
+          256,
+          42
+        ]
+      }
+    },
+    {
+      "key": "dc-mem-100001",
+      "phoenix": {
+        "index": 532,
+        "role": "ListItem",
+        "rect": [
+          2304,
+          125,
+          248,
+          40
+        ]
+      }
+    }
+  ],
+  "colours": [
+    {
+      "name": "member panel ground",
+      "exo": [
+        2520,
+        700
+      ],
+      "phoenix": [
+        2520,
+        700
+      ]
+    }
+  ]
+}

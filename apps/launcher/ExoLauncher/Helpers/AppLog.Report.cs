@@ -19,7 +19,7 @@ public static partial class AppLog
         ["library"] = ["Launch", "Install", "Uninstall", "Library", "Steam", "Epic", "Legendary", "Gog", "EA ", "Ubisoft", "Battle.net", "Riot", "Xbox", "Shaders", "Cover", "Achievement", "game."],
         ["store"] = ["Store"],
         ["discord"] = ["Discord", "Voice", "Equicord"],
-        ["music"] = ["Spotify", "Music", "Apple", "YouTube", "Jam", "Lyrics"],
+        ["music"] = ["Spotify", "Music", "Apple", "YouTube", "Lyrics"],
         ["settings"] = ["Settings", "Stores", "stores.", "accounts.", "Capture:"],
     };
 
@@ -54,7 +54,7 @@ public static partial class AppLog
     private static readonly Regex EntryHeadPattern = new(@"^\[(?<at>[0-9T:.\-]+Z)\] (?<level>[A-Z]+) ", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, RegexTimeout);
 
     /// <summary>The report for the error <paramref name="error"/> shown in <paramref name="area"/>, from the log's <paramref name="lines"/>.</summary>
-    internal static string ReportFor(string error, string area, IEnumerable<string> lines, DateTime nowUtc, string version, string windows, string userName, string profile)
+    internal static string ReportFor(string error, string area, IEnumerable<string> lines, DateTime nowUtc, string version, string windows, string userName, string profile, bool withLog = true)
     {
         var label = string.IsNullOrWhiteSpace(area) ? "app" : area;
         try
@@ -76,13 +76,16 @@ public static partial class AppLog
             var boundedError = error.Length > 2000 ? error[..2000] : error;
             var report = new StringBuilder()
                 .AppendLine($"Exo Launcher {version} · Windows {windows} · {nowUtc:yyyy-MM-dd HH:mm} UTC")
-                .AppendLine($"Error ({label}): {boundedError.Trim()}")
-                .AppendLine()
-                .AppendLine(picked.Count == 0 ? "Nothing in Exo's log about it from the last two hours." : $"Exo's log ({picked.Count} entries):");
-            foreach (var entry in picked)
+                .AppendLine($"Error ({label}): {boundedError.Trim()}");
+            if (withLog)
             {
-                if (report.Length + entry.Length + 2 > MaxReportChars) break;
-                report.AppendLine(entry);
+                report.AppendLine()
+                    .AppendLine(picked.Count == 0 ? "Nothing in Exo's log about it from the last two hours." : $"Exo's log ({picked.Count} entries):");
+                foreach (var entry in picked)
+                {
+                    if (report.Length + entry.Length + 2 > MaxReportChars) break;
+                    report.AppendLine(entry);
+                }
             }
             return Personal(Redact(report.ToString()), userName, profile);
         }

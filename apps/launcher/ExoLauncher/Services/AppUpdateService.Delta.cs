@@ -509,10 +509,51 @@ public sealed partial class AppUpdateService
         if (!CreateHardLink(target, source, IntPtr.Zero)) File.Copy(source, target);
     }
 
+    internal const string NativeInstallerName = "exo-installer.exe";
+
     private static readonly string[] DeltaScripts = ["Apply-ExoDelta.ps1", "Complete-ExoUpdate.ps1", "Verify-Payload.ps1", "Close-ExoLauncher.ps1", "Clean-ExoInstall.ps1"];
+
+    internal static string? ResolveNativeInstallerPath(string? directory = null)
+    {
+        try
+        {
+            var path = Path.Combine(directory ?? AppContext.BaseDirectory, NativeInstallerName);
+            return File.Exists(path) ? Path.GetFullPath(path) : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+    }
+
+    internal static ProcessStartInfo BuildNativeDeltaSwapArgs(DeltaApply apply, string installerPath, string manifestPath)
+    {
+        var start = new ProcessStartInfo
+        {
+            FileName = installerPath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = apply.InstallRoot,
+            ErrorDialog = false,
+        };
+        foreach (var arg in new[] { "--swap-staged", apply.InstallRoot, "--incoming", apply.Incoming, "--manifest", manifestPath,
+                     "--setup", apply.Setup, "--version", apply.Version, "--updates", apply.UpdatesDirectory,
+                     "--wait-pid", apply.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) })
+            start.ArgumentList.Add(arg);
+        start.Environment.Remove("EXO_SILENT_INSTALL");
+        return start;
+    }
+
+    internal static string DeltaManifestPath(DeltaApply apply)
+    {
+        var staged = Path.Combine(apply.Incoming, AppFiles.PayloadManifestName);
+        return File.Exists(staged) ? staged : Path.Combine(apply.UpdatesDirectory, AppFiles.ManifestName);
+    }
 
     private static bool RunDeltaApply(DeltaApply apply)
     {
+        if (ResolveNativeInstallerPath() is { } installer)
+        {
+            using var native = Process.Start(BuildNativeDeltaSwapArgs(apply, installer, DeltaManifestPath(apply)));
+            return native is not null;
+        }
         var folder = Path.Combine(apply.UpdatesDirectory, "apply-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         foreach (var name in DeltaScripts)

@@ -4,8 +4,8 @@ using static ExoLauncher.Helpers.CoreAudioInterop;
 namespace ExoLauncher.Helpers;
 
 /// <summary>
-/// Whether the PC is really idle, for the work Exo does while you're away (games and the chipset driver updating, junk
-/// cleaned: JunkAutoClean):
+/// Whether the PC is really idle, for the work Exo does while you're away (the stores Exo downloads itself updating their
+/// games):
 /// nobody is using it, not only "no input for a while" (a browser, a build or a video with no key pressed is someone
 /// using it). Idle only when every one of these holds:
 /// - no keyboard or mouse input for <see cref="Away"/>, or for <see cref="AwayLocked"/> while the session is locked or

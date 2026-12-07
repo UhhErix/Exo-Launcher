@@ -140,9 +140,7 @@ public sealed partial class WebHostBridge
         if (_services.Settings.Current.PlayStationPadSeen) return true;
         var saved = Path.Combine(PathHelper.AppDataDir, "controllers");
         // Each DualSense's or Edge's own file there (games.json is every controller's per-game profiles).
-        var here = (Directory.Exists(saved) && Directory.EnumerateFiles(saved, "*.json").Any(f => !Path.GetFileName(f).Equals("games.json", StringComparison.OrdinalIgnoreCase)))
-            || Peripherals.List(() => _services.Launcher.AnyGameRunning || MainWindow.RunningLibraryGames().Count > 0)
-                .Any(card => card.Kind == "controller" && card.VendorId == SonyVendor);
+        var here = Directory.Exists(saved) && Directory.EnumerateFiles(saved, "*.json").Any(f => !Path.GetFileName(f).Equals("games.json", StringComparison.OrdinalIgnoreCase));
         if (here) _services.Settings.UpdateProfile(s => s.PlayStationPadSeen = true);
         return here;
     }
@@ -156,7 +154,7 @@ public sealed partial class WebHostBridge
         var on = _services.Settings.Current.ThroughSteam.Contains(game.Id, StringComparer.OrdinalIgnoreCase);
         if (on) return true;
         if (SteamInstallation.ResolveRoot() is not { } root || SteamPlaytime.TryGetLocalConfigPath(root) is null) return null;
-        if (ShortcutFor(game) is null || _dlss.GetStatus(game, refresh: false, consented: null, _bridgeLifetime.Token).AntiCheat is not null) return null;
+        if (ShortcutFor(game) is null || AntiCheatCheck.Cached(game).Kind != AntiCheatCheck.Kind.None) return null;
         // Its Steam store page lists PlayStation controller support: the game reads the controller itself.
         if (CoverArtService.ExtractSteamAppIdFromUrl(game.CoverUrl) is { } steamId && InstalledAppInfo(root, [steamId]).Values.Any(SteamInputConfig.ReadsPlayStation))
             return null;
@@ -171,7 +169,7 @@ public sealed partial class WebHostBridge
         if (on)
         {
             if (ShortcutFor(game) is null) throw new UserFacingException("Exo can't start this game through Steam.");
-            var answer = await Task.Run(() => _dlss.AntiCheatAnswer(game, ct), ct).ConfigureAwait(true);
+            var answer = await Task.Run(() => AntiCheatCheck.Cached(game), ct).ConfigureAwait(true);
             if (!AntiCheatCheck.Allows(game, answer, AntiCheatCheck.Change.StartThroughSteam))
                 throw new UserFacingException(answer.Kind == AntiCheatCheck.Kind.Unknown
                     ? "Exo could not check this game's folder for anti-cheat, so it doesn't start it through Steam."

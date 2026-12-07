@@ -1,0 +1,188 @@
+{
+  "surface": "emoji-picker",
+  "scene": "discord-server",
+  "phoenix": "20-emoji-picker",
+  "phoenixOffsetY": 28,
+  "notes": [
+    "Phoenix lays the category tabs as a horizontal row across the picker top; Exo keys one tab in a vertical strip, so the tab mapping compares the Emoji tab to Phoenix's Emoji tab even though the strip direction differs.",
+    "The unicode emoji grid is not mapped cell for cell: Phoenix's reference grid is scrolled to the guild emoji page, and the two grids differ in cell size (48 vs 34), which the container rows already show.",
+    "The scene is scripted: a tap on the composer's emoji button (2215,1356) opens the picker over a server text channel with the member list, the state Phoenix captured.",
+    "The search is matched to the keyed field box (dc-exp-search-field), not the inner text input: Phoenix's ComboBox is the 262x38 field."
+  ],
+  "allowed": [
+    {
+      "id": "picker-above-composer",
+      "axes": [
+        "dy"
+      ],
+      "reason": "Exo pins the picker above the composer and its composer sits 39 px higher than Phoenix's because Exo draws the typing row below the composer, so every picker y is 75 short; the composer lives in discord_chat.rs, outside this surface."
+    },
+    {
+      "id": "exo-font-tab-labels",
+      "axes": [
+        "dx",
+        "dw"
+      ],
+      "reason": "Exo keeps Katagami Sans and shows only the tabs it ships, so the Emoji tab's left edge and label width differ from Phoenix's gg sans tab row."
+    },
+    {
+      "id": "no-emoji-category-strip",
+      "axes": [
+        "dx",
+        "dw"
+      ],
+      "reason": "Phoenix puts a 48 px emoji category strip (guild, recent, unicode groups) left of the grid and insets the search past it; Exo ships no category strip, so the search row and grid start at the picker's content edge and span its width."
+    },
+    {
+      "id": "exo-picker-footer",
+      "axes": [
+        "dh"
+      ],
+      "reason": "Exo draws its 30 px favourites footer under the grid, which Phoenix does not have, so the grid is 10 px shorter."
+    },
+    {
+      "id": "phoenix-grid-scrolled",
+      "axes": [
+        "dx",
+        "dy",
+        "dw",
+        "dh"
+      ],
+      "reason": "Phoenix's capture is scrolled to the guild emoji section, where the section label is a 133x16 button and the cells are 48 px guild emoji; Exo's scene has no guild emoji loaded and starts at the unicode groups, so those two rows describe different sections of the grid."
+    }
+  ],
+  "elements": [
+    {
+      "key": "dc-expr-picker",
+      "phoenix": {
+        "index": 588,
+        "role": "Window",
+        "rect": [
+          1765,
+          880,
+          498,
+          486
+        ]
+      },
+      "allowed": [
+        "picker-above-composer"
+      ]
+    },
+    {
+      "key": "dc-exp-emoji",
+      "phoenix": {
+        "index": 593,
+        "role": "TabItem",
+        "rect": [
+          1918,
+          897,
+          56,
+          30
+        ]
+      },
+      "allowed": [
+        "picker-above-composer",
+        "exo-font-tab-labels"
+      ]
+    },
+    {
+      "key": "dc-exp-search-field",
+      "phoenix": {
+        "index": 595,
+        "role": "ComboBox",
+        "rect": [
+          1821,
+          940,
+          262,
+          38
+        ]
+      },
+      "allowed": [
+        "picker-above-composer",
+        "no-emoji-category-strip"
+      ]
+    },
+    {
+      "key": "dc-exp-scroll",
+      "phoenix": {
+        "index": 714,
+        "role": "DataGrid",
+        "rect": [
+          1814,
+          992,
+          448,
+          325
+        ]
+      },
+      "allowed": [
+        "picker-above-composer",
+        "no-emoji-category-strip",
+        "exo-picker-footer"
+      ]
+    },
+    {
+      "key": "dc-erow-hdr-u-0",
+      "phoenix": {
+        "index": 715,
+        "role": "Button",
+        "rect": [
+          1822,
+          1000,
+          133,
+          16
+        ]
+      },
+      "allowed": [
+        "phoenix-grid-scrolled"
+      ]
+    },
+    {
+      "key": "dc-uem-uni-grinning",
+      "phoenix": {
+        "index": 718,
+        "role": "Button",
+        "rect": [
+          1822,
+          1024,
+          48,
+          48
+        ]
+      },
+      "allowed": [
+        "phoenix-grid-scrolled"
+      ]
+    }
+  ],
+  "colours": [
+    {
+      "name": "search field fill",
+      "exo": [
+        1850,
+        965
+      ],
+      "phoenix": [
+        1850,
+        960
+      ]
+    },
+    {
+      "name": "picker ground",
+      "exo": [
+        1810,
+        948
+      ],
+      "phoenix": [
+        1770,
+        933
+      ]
+    }
+  ],
+  "script": [
+    {
+      "t": 0.1,
+      "type": "tap",
+      "x": 2219,
+      "y": 1403
+    }
+  ]
+}

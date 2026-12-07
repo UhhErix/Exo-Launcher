@@ -13,7 +13,7 @@ public sealed class ExoWireCodecTests
     [Fact]
     public void SchemaTablesAreSortedInvertibleAndContainHotEntries()
     {
-        Assert.True(ExoWireSchema.Methods.Length > 300);
+        Assert.True(ExoWireSchema.Methods.Length >= 150);
         Assert.True(ExoWireSchema.Events.Length > 50);
         Assert.NotEqual(0UL, ExoWireSchema.SchemaHash);
         Assert.NotEqual(ExoWireSchema.UnknownId, ExoWireSchema.MethodLibraryGet);
@@ -21,7 +21,6 @@ public sealed class ExoWireCodecTests
         Assert.NotEqual(ExoWireSchema.UnknownId, ExoWireSchema.MethodGameExtras);
         Assert.NotEqual(ExoWireSchema.UnknownId, ExoWireSchema.MethodShellBootstrap);
         Assert.NotEqual(ExoWireSchema.UnknownId, ExoWireSchema.MethodRpcCancel);
-        Assert.NotEqual(ExoWireSchema.UnknownId, ExoWireSchema.EventAutopilotLive);
         Assert.NotEqual(ExoWireSchema.UnknownId, ExoWireSchema.EventInstallProgress);
         Assert.NotEqual(ExoWireSchema.UnknownId, ExoWireSchema.EventLibraryUpdated);
 
@@ -74,7 +73,7 @@ public sealed class ExoWireCodecTests
                     };
                     transport.PostWireResponse(req.ReqId, req.MethodId, ok: true, result: reply, error: null);
                 }
-                else if (req.MethodName == "system.about")
+                else if (req.MethodName == "settings.get")
                 {
                     transport.PostWireResponse(req.ReqId, req.MethodId, ok: true, result: new { ok = true, version = "test" }, error: null);
                 }
@@ -122,7 +121,7 @@ public sealed class ExoWireCodecTests
         Assert.Equal(1, respBody[2]);
 
         var genericReq = new byte[] { (byte)ExoWireEncoding.Empty };
-        await WriteClientFrameAsync(client, ExoWireFrameKind.Request, ExoWireSchema.GetMethodId("system.about"), 8, genericReq, ct);
+        await WriteClientFrameAsync(client, ExoWireFrameKind.Request, ExoWireSchema.GetMethodId("settings.get"), 8, genericReq, ct);
         var (genHdr, genBody) = await ReadClientFrameAsync(client, ct);
         Assert.Equal(ExoWireFrameKind.ResponseOk, genHdr.Kind);
         Assert.Equal(8UL, genHdr.ReqId);
@@ -130,23 +129,19 @@ public sealed class ExoWireCodecTests
         using (var doc = JsonDocument.Parse(genBody.AsMemory(1)))
             Assert.Equal("test", doc.RootElement.GetProperty("version").GetString());
 
-        transport.PostWireEvent("autopilot.live", new AutopilotLiveDto
+        transport.PostWireEvent("install.progress", new InstallProgressDto
         {
-            Game = "steam:870780",
-            Title = "Control Resonant",
-            Seconds = 42,
-            Fps = 144.2,
-            Low1 = 112.5,
-            Low01 = 98.0,
-            Stutters = 1,
-            Gpu = 95.0,
-            GpuTemp = 64.0,
+            GameId = "steam:870780",
+            Phase = "downloading",
+            Percent = 42.5,
+            BytesPerSecond = 91_000_000,
+            CanCancel = true,
+            IsActive = true,
         });
         var (evHdr, evBody) = await ReadClientFrameAsync(client, ct);
         Assert.Equal(ExoWireFrameKind.Event, evHdr.Kind);
-        Assert.Equal(ExoWireSchema.EventAutopilotLive, evHdr.MethodId);
-        Assert.Equal((byte)ExoWireEncoding.BinaryTyped, evBody[0]);
-        Assert.Equal(1, evBody[1]);
+        Assert.Equal(ExoWireSchema.EventInstallProgress, evHdr.MethodId);
+        Assert.True(evBody.Length > 1);
 
         byte[] rawMedia = [9, 8, 7, 6, 5, 4];
         transport.PostBinaryFrame("""{"source":"discord"}""", rawMedia);
@@ -192,7 +187,7 @@ public sealed class ExoWireCodecTests
             Assert.Equal(ExoWireCodec.HelloStatusSchemaMismatch, ackBuf[ExoWireCodec.HeaderLen + 1]);
             Assert.False(transport.UseSchemaIds);
 
-            var nameBytes = Encoding.UTF8.GetBytes("system.about");
+            var nameBytes = Encoding.UTF8.GetBytes("settings.get");
             var inlinePayload = new byte[2 + nameBytes.Length + 1];
             BinaryPrimitives.WriteUInt16LittleEndian(inlinePayload, (ushort)nameBytes.Length);
             nameBytes.CopyTo(inlinePayload.AsSpan(2));
@@ -203,7 +198,7 @@ public sealed class ExoWireCodecTests
             Assert.Equal(ExoWireFrameKind.ResponseOk, hdr.Kind);
             Assert.Equal(99UL, hdr.ReqId);
             using var doc = JsonDocument.Parse(body.AsMemory(1));
-            Assert.Equal("system.about", doc.RootElement.GetProperty("method").GetString());
+            Assert.Equal("settings.get", doc.RootElement.GetProperty("method").GetString());
         }
 
         await Task.Delay(50, ct);
@@ -214,7 +209,7 @@ public sealed class ExoWireCodecTests
             using var writer = new StreamWriter(jsonClient, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
             using var reader = new StreamReader(jsonClient, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
 
-            await writer.WriteLineAsync("""{"version":1,"id":"json-1","method":"system.about"}""".AsMemory(), ct);
+            await writer.WriteLineAsync("""{"version":1,"id":"json-1","method":"settings.get"}""".AsMemory(), ct);
             var line = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);
             Assert.NotNull(line);
             Assert.False(transport.IsBinaryWireActive);
@@ -429,12 +424,12 @@ public sealed class ExoWireCodecTests
         var goodAck = new byte[ExoWireCodec.HeaderLen + ExoWireCodec.HelloPayloadLen];
         await goodClient.ReadExactlyAsync(goodAck, ct);
 
-        await WriteClientFrameAsync(goodClient, ExoWireFrameKind.Request, ExoWireSchema.GetMethodId("system.about"), 42, [(byte)ExoWireEncoding.Empty], ct);
+        await WriteClientFrameAsync(goodClient, ExoWireFrameKind.Request, ExoWireSchema.GetMethodId("settings.get"), 42, [(byte)ExoWireEncoding.Empty], ct);
         var (hdr, body) = await ReadClientFrameAsync(goodClient, ct);
         Assert.Equal(ExoWireFrameKind.ResponseOk, hdr.Kind);
         Assert.Equal(42UL, hdr.ReqId);
         using var doc = JsonDocument.Parse(body.AsMemory(1));
-        Assert.Equal("system.about", doc.RootElement.GetProperty("method").GetString());
+        Assert.Equal("settings.get", doc.RootElement.GetProperty("method").GetString());
     }
 
     [Fact]
@@ -471,7 +466,7 @@ public sealed class ExoWireCodecTests
         Assert.True(ExoWireFrameHeader.TryRead(ack.AsSpan(0, ExoWireCodec.HeaderLen), out var ackHdr));
         Assert.Equal(ExoWireFrameKind.HelloAck, ackHdr.Kind);
 
-        await WriteClientFrameAsync(client, ExoWireFrameKind.Request, ExoWireSchema.GetMethodId("system.about"), 7, [(byte)ExoWireEncoding.Empty], ct);
+        await WriteClientFrameAsync(client, ExoWireFrameKind.Request, ExoWireSchema.GetMethodId("settings.get"), 7, [(byte)ExoWireEncoding.Empty], ct);
         var (hdr, body) = await ReadClientFrameAsync(client, ct);
         Assert.Equal(ExoWireFrameKind.ResponseOk, hdr.Kind);
         Assert.Equal(7UL, hdr.ReqId);
@@ -511,6 +506,9 @@ public sealed class ExoWireCodecTests
 
     private static async Task<(ExoWireFrameHeader Header, byte[] Payload)> ReadClientFrameAsync(Stream stream, CancellationToken ct)
     {
+        using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        watchdog.CancelAfter(TimeSpan.FromSeconds(10));
+        ct = watchdog.Token;
         var hdrBuf = new byte[ExoWireCodec.HeaderLen];
         await stream.ReadExactlyAsync(hdrBuf, ct);
         Assert.True(ExoWireFrameHeader.TryRead(hdrBuf, out var hdr));

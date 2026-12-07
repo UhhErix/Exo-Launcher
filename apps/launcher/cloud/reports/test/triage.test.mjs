@@ -245,7 +245,7 @@ test('with migrations 0005 and 0006 not applied, a new error still alerts Discor
   await worker.scheduled({}, env)
   assert.equal(posts.length, 2, 'the daily digest went to Discord')
   assert.equal(mails.length, 0)
-  assert.match(contentOf(posts[1]), /These steps of the daily job failed: alert tally pruning, issue tally pruning\./)
+  assert.match(contentOf(posts[1]), /These steps of the daily job failed: alert tally pruning\./)
 })
 
 test('a daily step that throws stops nothing else: the digest still goes to Discord, with the step named', async () => {

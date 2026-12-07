@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace ExoLauncher.Helpers;
 
 /// <summary>
-/// Keeps the PC from sleeping while Exo downloads or installs a game or update, or warms a game's shaders (ShaderPrepare).
+/// Keeps the PC from sleeping while Exo downloads or installs a game or update.
 /// One Windows execution state, ES_SYSTEM_REQUIRED only: the screen may still turn off, and no input is sent and no power
 /// setting changes. Overlapping jobs share one hold: the first hold sets it, the last release clears it. A hold is a lease,
 /// so a job's <c>using</c> releases it on success, failure and cancel alike; <see cref="ReleaseAll"/> clears it at exit.

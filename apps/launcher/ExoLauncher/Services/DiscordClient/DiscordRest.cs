@@ -101,11 +101,9 @@ internal sealed partial class DiscordRest : IDisposable
     internal static string ContextProperties(string location) =>
         Convert.ToBase64String(Encoding.UTF8.GetBytes(new JsonObject { ["location"] = location }.ToJsonString()));
 
-    /// <summary>
     /// Reads the build number of Discord's web client from discord.com's own scripts, at most once a day: it is kept in
     /// Exo's data folder (reading it fetched discord.com/login and up to eight of its scripts, several MB, every start),
     /// and read again when the gateway refuses the connection (<see cref="ForgetBuild"/>).
-    /// </summary>
     internal static async Task LoadBuildAsync(CancellationToken ct)
     {
         if (_build is not null) return;
@@ -239,10 +237,99 @@ internal sealed partial class DiscordRest : IDisposable
     /// <summary>Discord's answer, or why not; Mfa when Discord wants the person to verify first (<see cref="FinishMfaAsync"/>).</summary>
     internal sealed record Reply(JsonElement? Body, string? Error, MfaAsk? Mfa = null, HttpStatusCode Status = 0);
 
+    private static readonly SharedPages PageCache = new(TimeSpan.FromSeconds(8));
+
     /// <summary>50 messages: the newest, or those before, after or around one (a jump to a message).</summary>
-    internal Task<Reply> MessagesAsync(string channelId, string? before, CancellationToken ct, string? after = null, string? around = null) =>
-        SendAsync(HttpMethod.Get, $"channels/{Id(channelId)}/messages?limit=50" + (before is null ? "" : "&before=" + Id(before))
-            + (after is null ? "" : "&after=" + Id(after)) + (around is null ? "" : "&around=" + Id(around)), null, ct);
+    internal Task<Reply> MessagesAsync(string channelId, string? before, CancellationToken ct, string? after = null, string? around = null)
+    {
+        var id = Id(channelId);
+        var query = (before is null ? "" : "&before=" + Id(before))
+            + (after is null ? "" : "&after=" + Id(after)) + (around is null ? "" : "&around=" + Id(around));
+        return PageCache.Get(id + "|" + query, () =>
+            SendAsync(HttpMethod.Get, $"channels/{id}/messages?limit=50" + query, null, ct));
+    }
+
+    internal static void ForgetMessages(string channelId) => PageCache.Forget(Id(channelId));
+
+    internal sealed class SharedPages(TimeSpan ttl, Func<DateTime>? now = null)
+    {
+        private const int MaxPages = 256;
+        private readonly Lock _gate = new();
+        private readonly Dictionary<string, Entry> _pages = new(StringComparer.Ordinal);
+        private readonly Func<DateTime> _now = now ?? (() => DateTime.UtcNow);
+
+        private sealed class Entry
+        {
+            internal DateTime At;
+            internal Reply? Kept;
+            internal Task<Reply>? Flight;
+        }
+
+        internal Task<Reply> Get(string key, Func<Task<Reply>> fetch)
+        {
+            lock (_gate)
+            {
+                if (_pages.TryGetValue(key, out var page))
+                {
+                    if (page.Flight is { IsCompleted: false }) return page.Flight;
+                    if (page.Kept is { } kept && _now() - page.At < ttl) return Task.FromResult(kept);
+                    _pages.Remove(key);
+                }
+                while (_pages.Count >= MaxPages)
+                {
+                    var oldest = _pages.MinBy(pair => pair.Value.At).Key;
+                    if (oldest is not null) _pages.Remove(oldest);
+                }
+                var flight = Run(key, fetch);
+                _pages[key] = new Entry { Flight = flight };
+                return flight;
+            }
+        }
+
+        internal void Forget(string prefix)
+        {
+            lock (_gate)
+            {
+                foreach (var key in _pages.Keys.Where(key => key.StartsWith(prefix + "|", StringComparison.Ordinal)).ToArray())
+                    _pages.Remove(key);
+            }
+        }
+
+        internal int Count
+        {
+            get { lock (_gate) return _pages.Count; }
+        }
+
+        private async Task<Reply> Run(string key, Func<Task<Reply>> fetch)
+        {
+            try
+            {
+                var reply = await fetch().ConfigureAwait(false);
+                lock (_gate)
+                {
+                    if (_pages.TryGetValue(key, out var page))
+                    {
+                        page.Flight = null;
+                        if (reply.Error is null)
+                        {
+                            page.Kept = reply;
+                            page.At = _now();
+                        }
+                        else
+                        {
+                            _pages.Remove(key);
+                        }
+                    }
+                }
+                return reply;
+            }
+            catch
+            {
+                lock (_gate) _pages.Remove(key);
+                throw;
+            }
+        }
+    }
 
     /// <summary>A file going with a message; Description is its alt text (Modify Attachment), up to 1024 characters.</summary>
     internal sealed record Upload(string Name, string Type, byte[] Data, string? Description = null);
@@ -278,23 +365,29 @@ internal sealed partial class DiscordRest : IDisposable
             var (staged, error) = await StageAsync(channelId, files, ct).ConfigureAwait(false);
             if (staged is null) return new Reply(null, error ?? "The file didn't upload. Try again.");
             body["attachments"] = new JsonArray([.. staged.Select(a => (JsonNode)a)]);
-            return await SendAsync(HttpMethod.Post, $"channels/{Id(channelId)}/messages", body, ct).ConfigureAwait(false);
+            return ForgetAfterSend(channelId, await SendAsync(HttpMethod.Post, $"channels/{Id(channelId)}/messages", body, ct).ConfigureAwait(false));
         }
-        return await SendAsync(HttpMethod.Post, $"channels/{Id(channelId)}/messages", body, ct).ConfigureAwait(false);
+        return ForgetAfterSend(channelId, await SendAsync(HttpMethod.Post, $"channels/{Id(channelId)}/messages", body, ct).ConfigureAwait(false));
     }
 
     /// <summary>A message starting with @silent (then a space, or nothing): Discord sends it silently, without the word.</summary>
     internal static (bool Silent, string Content) Silent(string content) =>
         content.StartsWith("@silent", StringComparison.Ordinal) && (content.Length == 7 || char.IsWhiteSpace(content[7])) ? (true, content[7..].Trim()) : (false, content);
 
-    internal Task<Reply> EditMessageAsync(string channelId, string messageId, string content, CancellationToken ct) =>
-        SendAsync(HttpMethod.Patch, $"channels/{Id(channelId)}/messages/{Id(messageId)}", new JsonObject { ["content"] = content }, ct);
+    internal async Task<Reply> EditMessageAsync(string channelId, string messageId, string content, CancellationToken ct) =>
+        ForgetAfterSend(channelId, await SendAsync(HttpMethod.Patch, $"channels/{Id(channelId)}/messages/{Id(messageId)}", new JsonObject { ["content"] = content }, ct).ConfigureAwait(false));
 
-    internal Task<Reply> DeleteMessageAsync(string channelId, string messageId, CancellationToken ct) =>
-        SendAsync(HttpMethod.Delete, $"channels/{Id(channelId)}/messages/{Id(messageId)}", null, ct);
+    internal async Task<Reply> DeleteMessageAsync(string channelId, string messageId, CancellationToken ct) =>
+        ForgetAfterSend(channelId, await SendAsync(HttpMethod.Delete, $"channels/{Id(channelId)}/messages/{Id(messageId)}", null, ct).ConfigureAwait(false));
 
-    internal Task<Reply> AckAsync(string channelId, string messageId, CancellationToken ct) =>
-        SendAsync(HttpMethod.Post, $"channels/{Id(channelId)}/messages/{Id(messageId)}/ack", new JsonObject { ["token"] = null, ["last_viewed"] = LastViewed() }, ct);
+    internal async Task<Reply> AckAsync(string channelId, string messageId, CancellationToken ct) =>
+        ForgetAfterSend(channelId, await SendAsync(HttpMethod.Post, $"channels/{Id(channelId)}/messages/{Id(messageId)}/ack", new JsonObject { ["token"] = null, ["last_viewed"] = LastViewed() }, ct).ConfigureAwait(false));
+
+    private static Reply ForgetAfterSend(string channelId, Reply reply)
+    {
+        if (reply.Error is null) ForgetMessages(channelId);
+        return reply;
+    }
 
     /// <summary>Mark Unread: read up to the message before the one chosen, as Discord's own sends it (manual).</summary>
     internal Task<Reply> MarkUnreadAsync(string channelId, string beforeId, CancellationToken ct) =>
@@ -477,14 +570,6 @@ internal sealed partial class DiscordRest : IDisposable
     internal Task<Reply> GiftInfoAsync(string code, CancellationToken ct) =>
         SendAsync(HttpMethod.Get, $"entitlements/gift-codes/{Uri.EscapeDataString(code)}?with_application=true&with_subscription_plan=true", null, ct);
 
-    /// <summary>Redeems a Discord gift code (optionally attributing the channel it was posted in).</summary>
-    internal Task<Reply> RedeemGiftAsync(string code, string? channelId, CancellationToken ct)
-    {
-        var body = new JsonObject();
-        if (channelId is { Length: > 0 }) body["channel_id"] = Id(channelId);
-        return SendAsync(HttpMethod.Post, $"entitlements/gift-codes/{Uri.EscapeDataString(code)}/redeem", body, ct);
-    }
-
     internal Task<Reply> LeaveGuildAsync(string guildId, CancellationToken ct) =>
         SendAsync(HttpMethod.Delete, $"users/@me/guilds/{Id(guildId)}", new JsonObject { ["lurking"] = false }, ct);
 
@@ -544,11 +629,9 @@ internal sealed partial class DiscordRest : IDisposable
     internal Task<Reply> ServerGuideAsync(string guildId, CancellationToken ct) =>
         SendAsync(HttpMethod.Get, $"guilds/{Id(guildId)}/new-member-welcome", null, ct);
 
-    /// <summary>
     /// Discord's Members page: a chunk of 250 members in a sort (1 joined newest, 2 joined oldest, 3 account newest,
     /// 4 account oldest: Discord's order_by), matching a name or id, after the last member of the chunk before
     /// (their join time and id, Discord's cursor), with the total that match.
-    /// </summary>
     internal Task<Reply> MembersSearchAsync(string guildId, int sort, string? query, (long JoinedAt, string UserId)? after, CancellationToken ct)
     {
         var body = new JsonObject { ["limit"] = 250, ["sort"] = sort, ["or_query"] = new JsonObject(), ["and_query"] = MemberQuery(query, null) };

@@ -4,7 +4,6 @@ using ExoLauncher.Helpers;
 using ExoLauncher.Models;
 using ExoLauncher.Services;
 using ExoLauncher.Services.DiscordClient.Voice;
-using ExoLauncher.Services.Hid;
 
 namespace ExoLauncher.Tests;
 
@@ -179,59 +178,18 @@ public sealed class FormalInvariantsTests
 
     [Theory]
     [InlineData("https://app.exo-launcher.local//mouse/index.html")]
-    [InlineData("https://app.exo-launcher.local//pay/checkout.html")]
     [InlineData("https://app.exo-launcher.local/%2fmouse/index.html")]
-    [InlineData("https://app.exo-launcher.local/%2fpay/index.html")]
     [InlineData("https://app.exo-launcher.local/%252fmouse/index.html")]
     [InlineData("https://app.exo-launcher.local/a/%2e%2e/mouse/index.html")]
     [InlineData("https://app.exo-launcher.local/mouse")]
-    [InlineData("https://app.exo-launcher.local/pay")]
     public void FixedCX10_WebViewTrustPolicy_IsTrustedBridgeSourceRejectsNormalizedMouseAndPayPrefixes(string bypassUri)
     {
         Assert.False(WebViewTrustPolicy.IsTrustedBridgeSource("https://app.exo-launcher.local/mouse/index.html"));
-        Assert.False(WebViewTrustPolicy.IsTrustedBridgeSource("https://app.exo-launcher.local/pay/index.html"));
         Assert.False(WebViewTrustPolicy.IsTrustedBridgeSource(bypassUri));
         Assert.True(WebViewTrustPolicy.IsTrustedBridgeSource("https://app.exo-launcher.local/index.html"));
         Assert.True(WebViewTrustPolicy.IsTrustedBridgeSource("https://app.exo-launcher.local/mousepad/index.html"));
     }
-
-    [Fact]
-    public void FixedCX11_HidWriteGuard_RejectsInvertedWindowsAndHandlesBackwardClockJumpSafely()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new HidWriteGuard(
-            shortWindow: TimeSpan.FromSeconds(60),
-            maxShort: 2,
-            longWindow: TimeSpan.FromSeconds(5),
-            maxLong: 10));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new HidWriteGuard(
-            shortWindow: TimeSpan.FromSeconds(5),
-            maxShort: 10,
-            longWindow: TimeSpan.FromSeconds(60),
-            maxLong: 5));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new HidWriteGuard(
-            shortWindow: TimeSpan.Zero,
-            maxShort: 2,
-            longWindow: TimeSpan.FromSeconds(60),
-            maxLong: 10));
-
-        long clock = TimeSpan.FromSeconds(1000).Ticks;
-        var guard = new HidWriteGuard(
-            shortWindow: TimeSpan.FromSeconds(5),
-            maxShort: 2,
-            longWindow: TimeSpan.FromSeconds(60),
-            maxLong: 10,
-            utcNowTicks: () => clock);
-        Assert.True(guard.TryAcquire("dev").Allowed);
-        Assert.True(guard.TryAcquire("dev").Allowed);
-
-        clock -= TimeSpan.FromSeconds(120).Ticks;
-        Assert.False(guard.TryAcquire("dev").Allowed);
-
-        clock += TimeSpan.FromSeconds(6).Ticks;
-        Assert.True(guard.TryAcquire("dev").Allowed);
-    }
-
-    [Fact]
+    [Fact]
     public void FixedCX15_UpdateFlow_AllStatesReachableHaveWayOutAndExplicitApplyMatchesPolicy()
     {
         var seen = new HashSet<UpdateFlow.State> { UpdateFlow.State.Idle };
@@ -355,7 +313,7 @@ public sealed class FormalInvariantsTests
         {
             AntiCheatCheck.Answer.Clean,
             new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Found, "Easy Anti-Cheat", "files"),
-            new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Found, DlssSwapService.RiotVanguard, "files"),
+            new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Found, AntiCheatTree.RiotVanguard, "files"),
             new AntiCheatCheck.Answer(AntiCheatCheck.Kind.PossiblyVac, AntiCheatCheck.PossiblyVacName, "steam"),
             new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Unknown, [], AntiCheatCheck.Unreadable),
             new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Unknown, [], AntiCheatCheck.OutOfTime),
@@ -365,88 +323,12 @@ public sealed class FormalInvariantsTests
         {
             foreach (var change in allChanges)
             {
-                Assert.False(AntiCheatCheck.Allows(riotGame, ans, change, ans.Label));
-                if (ans.Kind == AntiCheatCheck.Kind.Unknown || ans.Names.Contains(DlssSwapService.RiotVanguard))
-                    Assert.False(AntiCheatCheck.Allows(cleanGame, ans, change, ans.Label));
+                Assert.False(AntiCheatCheck.Allows(riotGame, ans, change));
+                if (ans.Kind == AntiCheatCheck.Kind.Unknown || ans.Names.Contains(AntiCheatTree.RiotVanguard))
+                    Assert.False(AntiCheatCheck.Allows(cleanGame, ans, change));
                 if (AntiCheatCheck.CategoryOf(change) == AntiCheatCheck.Category.Placed)
-                    Assert.Equal(ans.Kind == AntiCheatCheck.Kind.None, AntiCheatCheck.Allows(cleanGame, ans, change, ans.Label));
+                    Assert.Equal(ans.Kind == AntiCheatCheck.Kind.None, AntiCheatCheck.Allows(cleanGame, ans, change));
             }
-        }
-    }
-
-    [Fact]
-    public void P08_HidServiceAndWriteGuard_EnforceAllowlistAndMonotonicRateBound()
-    {
-        foreach (var vid in HidService.DriverVendors)
-            Assert.False(HidService.Allowed(vid, HidService.FidoUsagePage));
-        Assert.False(HidService.Allowed(0x1234, 0xFF00));
-
-        foreach (var usage in new[] { 0x04, 0x05, 0x08 })
-        {
-            var caps = new HidService.Collection(0x01, usage, [], [], [], 0, 0, 0);
-            Assert.True(HidService.IsGameController(caps));
-        }
-
-        long now = TimeSpan.FromSeconds(1000).Ticks;
-        var guard = new HidWriteGuard(
-            shortWindow: TimeSpan.FromSeconds(5),
-            maxShort: 4,
-            longWindow: TimeSpan.FromSeconds(60),
-            maxLong: 10,
-            utcNowTicks: () => now);
-        var accepted = new List<long>();
-        for (var step = 0; step < 80; step++)
-        {
-            if (step % 6 == 0) now += TimeSpan.FromSeconds(5).Ticks;
-            else now += TimeSpan.FromMilliseconds(200).Ticks;
-            if (guard.TryAcquire("mouse-1").Allowed)
-                accepted.Add(now);
-            var inShort = accepted.Count(t => t > now - TimeSpan.FromSeconds(5).Ticks);
-            var inLong = accepted.Count(t => t > now - TimeSpan.FromSeconds(60).Ticks);
-            Assert.True(inShort <= 4 && inLong <= 10);
-        }
-    }
-
-    [Fact]
-    public void P11_StartupGuardTable_IsDeterministicLiveAndRespectsAntiCheatQuiescence()
-    {
-        var table = StartupGuard.Table;
-        var seen = new HashSet<(GuardState, GuardEvent)>();
-        var adj = new Dictionary<GuardState, HashSet<GuardState>>();
-
-        foreach (var row in table)
-        {
-            Assert.True(seen.Add((row.State, row.Event)));
-            if (!adj.TryGetValue(row.State, out var nexts))
-                adj[row.State] = nexts = [];
-            nexts.Add(row.Next);
-
-            if (row.State is GuardState.AntiCheat or GuardState.Marked or GuardState.Locked)
-            {
-                Assert.NotEqual(GuardAction.PutOffAgain, row.Action);
-                Assert.NotEqual(GuardAction.PutOffAndSwitch, row.Action);
-                Assert.NotEqual(GuardAction.ApplySwitch, row.Action);
-            }
-            if (row.State == GuardState.Locked)
-                Assert.Equal(GuardEvent.PutBack, row.Event);
-        }
-
-        foreach (var state in Enum.GetValues<GuardState>())
-        {
-            var visited = new HashSet<GuardState> { state };
-            var queue = new Queue<GuardState>();
-            queue.Enqueue(state);
-            while (queue.Count > 0)
-            {
-                var cur = queue.Dequeue();
-                if (cur == GuardState.Untracked) break;
-                if (adj.TryGetValue(cur, out var neighbors))
-                {
-                    foreach (var n in neighbors)
-                        if (visited.Add(n)) queue.Enqueue(n);
-                }
-            }
-            Assert.Contains(GuardState.Untracked, visited);
         }
     }
 }

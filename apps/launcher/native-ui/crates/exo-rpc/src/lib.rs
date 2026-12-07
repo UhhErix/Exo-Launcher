@@ -1,4 +1,5 @@
 pub mod anticheat;
+pub mod app_types;
 pub mod base64;
 pub mod device_types;
 pub mod discord_chat_types;
@@ -8,7 +9,6 @@ pub mod game_types;
 pub mod keyboard_layouts;
 pub mod local_time;
 pub mod media_types;
-pub mod pc_types;
 pub mod pipe;
 pub mod remote_art;
 pub mod settings_types;
@@ -17,6 +17,10 @@ pub mod wire_codec;
 pub use exo_wire;
 
 pub use anticheat::{AntiCheatClass, is_anti_cheat_process, normalize_process_name};
+pub use app_types::{
+    BackupDay, BackupNote, BackupOffer, BackupStatus, ClientsEpic, ClientsStatus, ClientsSteam,
+    UpdateCheckReply, UpdateProgress,
+};
 pub use device_types::{
     AudioEndpoint, AudioFormatInfo, AudioFormatOption, AudioFormatsReply, AudioReadReply,
     AudioVoiceInfo, ButtonBounce, ButtonCheck, ControllerCalibrateReply, ControllerCalibration,
@@ -66,79 +70,41 @@ pub use discord_types::{
     DiscordMemberItem, DiscordMemberList, DiscordMemberRow, DiscordMemberRowInner,
     DiscordMemberSearch, DiscordMessage, DiscordMessageEvent, DiscordMessageMember,
     DiscordMessageRef, DiscordMessagesReply, DiscordMicHeard, DiscordMicLevel,
-    DiscordMicMonitorReply, DiscordModeration, DiscordMyVoiceReply, DiscordPaymentChoice,
-    DiscordPinsReply, DiscordPrep, DiscordPresenceEvent, DiscordRailItem, DiscordReaction,
-    DiscordReactionEmoji, DiscordReactionEvent, DiscordReportButton, DiscordReportElement,
-    DiscordReportMenu, DiscordReportNode, DiscordReportReply, DiscordResource, DiscordRich,
-    DiscordRole, DiscordRoleBrief, DiscordRoleIcon, DiscordSearchReply, DiscordSearchResult,
-    DiscordSendReply, DiscordServerReply, DiscordServerTagOption, DiscordSession,
-    DiscordShopCatalog, DiscordShopCategory, DiscordShopCountryPrices, DiscordShopEffectLayer,
-    DiscordShopEffectPos, DiscordShopEffectSrc, DiscordShopItem, DiscordShopPrice,
-    DiscordShopPriceEntry, DiscordShopProduct, DiscordShopReply, DiscordShopStyles,
-    DiscordShopTierPrices, DiscordSignInStep, DiscordSoundItem, DiscordSoundboardReply,
-    DiscordStateEvent, DiscordStatus, DiscordThread, DiscordThreadMetadata, DiscordThreadOwner,
-    DiscordThreadSummary, DiscordThreadsReply, DiscordTtsEvent, DiscordTypingEvent,
-    DiscordUnreadChannel, DiscordUnreadEvent, DiscordUnreadsReply, DiscordUploadReply, DiscordUser,
-    DiscordUserSettingsReply, DiscordVideoEvent, DiscordVideoFrame, DiscordVideoFrameMeta,
-    DiscordVoice, DiscordVoiceChannelSummary, DiscordVoiceMember, DiscordVoiceReply,
-    DiscordVoiceStages, GoLiveSource,
+    DiscordMicMonitorReply, DiscordModeration, DiscordMyVoiceReply, DiscordPinsReply,
+    DiscordPresenceEvent, DiscordRailItem, DiscordReaction, DiscordReactionEmoji,
+    DiscordReactionEvent, DiscordReportButton, DiscordReportElement, DiscordReportMenu,
+    DiscordReportNode, DiscordReportReply, DiscordResource, DiscordRich, DiscordRole,
+    DiscordRoleBrief, DiscordRoleIcon, DiscordSearchReply, DiscordSearchResult, DiscordSendReply,
+    DiscordServerReply, DiscordServerTagOption, DiscordSession, DiscordSignInStep,
+    DiscordSoundItem, DiscordSoundboardReply, DiscordStateEvent, DiscordStatus, DiscordThread,
+    DiscordThreadMetadata, DiscordThreadOwner, DiscordThreadSummary, DiscordThreadsReply,
+    DiscordTtsEvent, DiscordTypingEvent, DiscordUnreadChannel, DiscordUnreadEvent,
+    DiscordUnreadsReply, DiscordUploadReply, DiscordUser, DiscordUserSettingsReply,
+    DiscordVideoEvent, DiscordVideoFrame, DiscordVideoFrameMeta, DiscordVoice,
+    DiscordVoiceChannelSummary, DiscordVoiceMember, DiscordVoiceReply, DiscordVoiceStages,
+    GoLiveSource,
 };
 pub use events::{
-    AppUpdateStateEvent, AutopilotReportEvent, CaptureReelEvent, CaptureSavedEvent,
-    CaptureShrunkEvent, GameRunStateEvent, GpuDriverInstallEvent, InstallQueueEvent,
-    LaunchStatusEvent, MusicVolumeEvent, PausedDownloadItem, RequestId, ShellBootstrap,
-    StoreChangedEvent, StoreSaleEvent,
+    AchievementUnlockedEvent, AppUpdateStateEvent, CaptureSavedEvent, GameRunStateEvent,
+    InstallQueueEvent, LaunchStatusEvent, MusicVolumeEvent, PausedDownloadItem, RequestId,
+    ShellBootstrap, StoreChangedEvent, StoreSaleEvent,
 };
 pub use game_types::{
     AntiCheatLaunch, ArtworkMutationResponse, CompressProgressEvent, CompressState,
     CompressStateReply, DequeueReply, DlssFileOutcome, DlssNewerItem, DlssNewerReply,
-    DlssRunResult, DlssStatus, DlssStatusItem, DriveHeat, FrameGenMod, GameAchievementsEvent,
-    GameContent, GameGraphicsFeaturesState, GameOptimizeEvent, GameSettingsGroup,
-    GameSettingsState, GpuGame, GraphicsFeatureRow, HdrAutoHdr, HdrGame, InstallResponse,
-    KeepStatus, MovingProgress, OpenUrlReply, PropertyChoice, ShaderStatus, ShaderWarmed,
-    UninstallResponse,
+    DlssRunResult, DlssStatus, DlssStatusItem, FrameGenMod, GameAchievementsEvent, GameContent,
+    GameGraphicsFeaturesState, GameOptimizeEvent, GameSettingsGroup, GameSettingsState, GpuGame,
+    GraphicsFeatureRow, HdrAutoHdr, HdrGame, InstallResponse, KeepStatus, MovingProgress,
+    OpenUrlReply, PropertyChoice, ShaderStatus, ShaderWarmed, UninstallResponse,
 };
 pub use media_types::{
-    ArtistAbout, ArtistAboutCity, ArtistAboutLink, CaptureEditReply, CaptureHotkeys, CaptureItem,
-    CaptureItemReply, CaptureListReply, CaptureLiveState, CaptureReelReply, CaptureSaveImageReply,
-    CaptureSendReply, CaptureSettingsDto, CaptureStatusReply, CaptureTextReply, Concert,
-    CreditGroup, CreditPerson, JamMember, JamSession, LyricsLine, LyricsWord, MusicControlReply,
-    MusicMatchReply, MusicMatchSong, MusicPlayback, MusicPlaybackReply, MusicStatusEvent,
-    MusicVolumeReply, PlayerActReply, PlayerAlbumRef, PlayerArtist, PlayerCard, PlayerDevice,
-    PlayerFolderRef, PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser,
-    PlayerHeader, PlayerLink, PlayerOption, PlayerRating, PlayerSection, PlayerStartReply,
-    PlayerStateData, PlayerStateReply, PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio,
-    SpotifyAudioReply, SpotifyEq, SpotifyEqFilter, format_duration_ms,
-};
-pub use pc_types::{
-    Afmf3State, AppAutoCleared, AppCleanReply, AppConfirmReply, AppFind, AppLeftover, AppSkip,
-    AppUndoReply, AppsIconsReply, AppsListReply, AppsPackagesPlanReply, AppsPackagesRemoveReply,
-    AppsPackagesReply, AutoTuneState, AutopilotDownloadsPaused, AutopilotFinding,
-    AutopilotGameMode, AutopilotLive, AutopilotMemoryIntegrity, AutopilotMouseAccel, AutopilotNow,
-    AutopilotReport, AutopilotSetReply, AutopilotStandbyPurge, AutopilotState,
-    AutopilotTimerGlobal, BackupDay, BackupNote, BackupOffer, BackupStatus, BiosStaged,
-    BiosUpdateReply, ClientsEpic, ClientsStatus, ClientsSteam, ColorControl, CompressActReply,
-    CompressAllReply, CompressList, CompressListGame, CompressSettings, CompressSettingsReply,
-    DevicesImageReply, DevicesListReply, DisplayAdjust, DisplayBest, DisplayDdc, DisplayScreen,
-    DisplayState, DriveFix, DriveGameEntry, DriveHealth, DriveInfo, DriveLink, DriveSpaceBreakdown,
-    DriveTemp, DriveVendor, DriveVerdict, DriveVolume, DriverAdvised, DriverEntry,
-    DriverEntryAdvised, DriverLatest, DriverProgress, DriverSkipped, DriverState, DriverStep,
-    DriversState, DrivesReply, ExoAiFans, ExoAiGaming, ExoAiState, FpsCounterReply,
-    GpuFanChannelCurve, GpuFanPoint, GpuFeature, GpuManualProfile, GpuManualTuningState,
-    GpuProfile, GpuProfileItem, GpuProfileScreen, GpuStabilityProgress, GpuTuningCapabilities,
-    GpuTuningChangedEvent, GpuTuningLive, GpuTuningRange, GpuVfPoint, HdrCalibrateResult,
-    HdrCalibration, HdrCalibrationProgress, HdrDisplayInfo, HdrLaptopCheckItem, HdrLaptopChecks,
-    HdrPeakHealth, HdrState, HdrWarningEvent, InstalledAppItem, InstallerCacheCleanReply,
-    InstallerCacheReply, InterruptDevice, InterruptsState, KeyboardBackupResult,
-    KeyboardBackupSummary, KeyboardBackupsReply, KeyboardProfileSlot, KeyboardReadReply,
-    LatencyReport, LatencySample, NetCheck, NetSample, OutputColor, OverlayAdvisorItem,
-    OverlayAdvisorState, PcHealth, PcHealthItem, PeripheralCard, PeripheralPort, QosGame, QosState,
-    RestorePointReply, RuntimeItem, RuntimeResult, RuntimesInstallReply, RuntimesListReply,
-    RuntimesProgress, ShaderEstimate, ShaderPrepareGame, ShaderRebuild, ShaderSnapGame,
-    ShadersAddonStatus, ShadersEstimatesReply, ShadersPrepareGamesReply, ShadersSnapshot,
-    StartupItem, StartupListReply, StartupRemovedItem, SystemAbout, SystemTuningState, TuneMeasure,
-    TunePart, TuningItem, TuningMigration, UpdateCheckReply, UpdateProgress, WindowsApp,
-    WindowsAppLine, WindowsReleaseInfo,
+    CaptureHotkeys, CaptureLiveState, CaptureSettingsDto, CaptureStatusReply, LyricsLine,
+    LyricsWord, MusicControlReply, MusicMatchReply, MusicMatchSong, MusicPlayback,
+    MusicPlaybackReply, MusicStatusEvent, MusicVolumeReply, PlayerActReply, PlayerAlbumRef,
+    PlayerArtist, PlayerCard, PlayerDevice, PlayerFolderRef, PlayerHeader, PlayerLink,
+    PlayerOption, PlayerRating, PlayerSection, PlayerStartReply, PlayerStateData, PlayerStateReply,
+    PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply, SpotifyEq,
+    SpotifyEqFilter, format_duration_ms,
 };
 pub use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -146,16 +112,12 @@ use serde_json::value::RawValue;
 use serde_json::{Value, json};
 pub use settings_types::{
     AccountsProgressEvent, AmazonAccountInfo, BackupActionReply, BackupStoppedEvent,
-    ComponentsFailedEvent, EpicAccountsInfo, EpicAddedAccount, ExoAccountFileReply,
-    ExoAccountHeldItem, ExoAccountOutcome, ExoAccountOverview, ExoAccountPasskeyRow,
-    ExoAccountPasskeyStatus, ExoAccountProbe, ExoAccountSession, ExoAccountSessionsReply,
-    ExoAccountSyncState, GogAccountInfo, JunkCleanReply, JunkItem, JunkScanReply, LeftoverSummary,
-    NativeAuthProviderStatus, NativeAuthProvidersReply, PickFolderReply, ReplacedApp,
-    ReplacedRemoveReply, ReplacedScanReply, ReportPreviewReply, ReportSendReply, RiotAccountEntry,
-    RiotAccountsInfo, RiotBaseline, RiotBaselineReply, RiotExportImport, RiotHoursRefresh,
-    ShadersEventPayload, SteamAccountEntry, SteamAccountReply, SteamAccountsInfo, SteamSignInStep,
-    StoreAccounts, StoreGiftsReply, StoreLocalCheck, StoreStatus, StoresAuthReply,
-    TelemetrySentReply, WebClientOptions,
+    ComponentsFailedEvent, EpicAccountsInfo, EpicAddedAccount, GogAccountInfo, JunkCleanReply,
+    JunkItem, JunkScanReply, LeftoverSummary, NativeAuthProviderStatus, NativeAuthProvidersReply,
+    PickFolderReply, ReplacedApp, ReplacedRemoveReply, ReplacedScanReply, ReportPreviewReply,
+    ReportSendReply, RiotAccountEntry, RiotAccountsInfo, SteamAccountEntry, SteamAccountReply,
+    SteamAccountsInfo, SteamSignInStep, StoreAccounts, StoreLocalCheck, StoreStatus,
+    StoresAuthReply, TelemetrySentReply, WebClientOptions,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -166,14 +128,13 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 pub use types::{
     ACTION_REASON_TEST_INSTANCE, ActionResult, ArtBase, CapLabActionReply, CapLabArmMetrics,
-    CapLabStatus, ExoAccountState, FolderArtReply, FrameCapBackend, FrameCapStutter,
-    FrameCapStutterBreakdown, FrameCapSuggestion, FrameCapTier, FrameGenRoute, Game, GameExtras,
-    GameFrameCap, GameFrameGen, GameGetReply, GameProperties, GamePropertySetReply, GameVariant,
-    HostContract, HostEvent, InstallProgress, KeyPreview, LauncherSettings, LibraryFolder,
-    LibraryPayload, LibraryRefreshAllReply, PickPathReply, RiotAccounts, RiotSavedAccount,
-    StoreAccountsReply, StoreArt, StoreGame, StoreGift, StoreGifts, StoreHome, StoreLowest,
-    StoreMedia, StoreOffer, StoreOtherOffers, StoreRecentReviews, StoreSearchReply, StoreShelf,
-    StoreSpec, StoreTile, StoreWishlistReply, UninstallReply,
+    CapLabStatus, FrameCapBackend, FrameCapStutter, FrameCapStutterBreakdown, FrameCapSuggestion,
+    FrameCapTier, FrameGenRoute, Game, GameExtras, GameFrameCap, GameFrameGen, GameGetReply,
+    GameProperties, GamePropertySetReply, GameVariant, HostContract, HostEvent, InstallProgress,
+    KeyPreview, LauncherSettings, LibraryPayload, LibraryRefreshAllReply, PickPathReply,
+    RiotAccounts, RiotSavedAccount, StoreAccountsReply, StoreArt, StoreGame, StoreHome,
+    StoreLowest, StoreMedia, StoreOffer, StoreOtherOffers, StoreRecentReviews, StoreSearchReply,
+    StoreShelf, StoreSpec, StoreTile, StoreWishlistReply, UninstallReply,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -188,75 +149,14 @@ pub const METHOD_APP_REPAIR_CACHE: &str = "app.repairCache";
 pub const METHOD_APPLEMUSIC_ACT: &str = "applemusic.act";
 pub const METHOD_APPLEMUSIC_START: &str = "applemusic.start";
 pub const METHOD_APPLEMUSIC_VIEW: &str = "applemusic.view";
-pub const METHOD_APPS_ALLOW_EDGE: &str = "apps.allowEdge";
-pub const METHOD_APPS_CLEAN: &str = "apps.clean";
-pub const METHOD_APPS_CONFIRM: &str = "apps.confirm";
-pub const METHOD_APPS_ICONS: &str = "apps.icons";
-pub const METHOD_APPS_INSTALLER_CACHE: &str = "apps.installerCache";
-pub const METHOD_APPS_INSTALLER_CACHE_CLEAN: &str = "apps.installerCacheClean";
-pub const METHOD_APPS_LEAVE: &str = "apps.leave";
-pub const METHOD_APPS_LIST: &str = "apps.list";
-pub const METHOD_APPS_OPEN_DEFAULTS: &str = "apps.openDefaults";
-pub const METHOD_APPS_PACKAGE_ADD_BACK: &str = "apps.packageAddBack";
-pub const METHOD_APPS_PACKAGES: &str = "apps.packages";
-pub const METHOD_APPS_PACKAGES_PLAN: &str = "apps.packagesPlan";
-pub const METHOD_APPS_PACKAGES_REMOVE: &str = "apps.packagesRemove";
-pub const METHOD_APPS_RESTORE_POINT: &str = "apps.restorePoint";
-pub const METHOD_APPS_SCAN: &str = "apps.scan";
-pub const METHOD_APPS_TIDY: &str = "apps.tidy";
-pub const METHOD_APPS_UNDO: &str = "apps.undo";
-pub const METHOD_APPS_UNINSTALL: &str = "apps.uninstall";
 pub const METHOD_ART_BASE: &str = "art.base";
 pub const METHOD_ART_REFETCH: &str = "art.refetch";
 pub const METHOD_ART_REPLACE: &str = "art.replace";
 pub const METHOD_ART_RESET: &str = "art.reset";
-pub const METHOD_AUDIO_FORMATS: &str = "audio.formats";
-pub const METHOD_COMPRESS_ACT: &str = "compress.act";
-pub const METHOD_COMPRESS_STATE: &str = "compress.state";
-pub const METHOD_DLSS_CONSENT: &str = "dlss.consent";
-pub const METHOD_DLSS_DOWNLOAD_NEWER: &str = "dlss.downloadNewer";
-pub const METHOD_DLSS_FRAME_GEN: &str = "dlss.frameGen";
-pub const METHOD_DLSS_NEWER: &str = "dlss.newer";
-pub const METHOD_DLSS_RESTORE: &str = "dlss.restore";
-pub const METHOD_DLSS_UPDATE_ALL: &str = "dlss.updateAll";
-pub const METHOD_DLSS_STATUS: &str = "dlss.status";
-pub const METHOD_GPU_GAME: &str = "gpu.game";
-pub const METHOD_HDR_GAME: &str = "hdr.game";
-pub const METHOD_KEEP_STATUS: &str = "keep.status";
-pub const METHOD_AUDIO_READ: &str = "audio.read";
-pub const METHOD_AUDIO_SET_FORMAT: &str = "audio.setFormat";
-pub const METHOD_AUDIO_SET_MUTE: &str = "audio.setMute";
-pub const METHOD_AUDIO_SET_VOLUME: &str = "audio.setVolume";
 pub const METHOD_AUTH_NATIVE_PROVIDERS: &str = "auth.nativeProviders";
-pub const METHOD_AUTOPILOT_SET: &str = "autopilot.set";
-pub const METHOD_AUTOPILOT_STATE: &str = "autopilot.state";
-pub const METHOD_BIOS_UPDATE: &str = "bios.update";
 pub const METHOD_CAPTURE_ACT: &str = "capture.act";
-pub const METHOD_CAPTURE_EDIT: &str = "capture.edit";
-pub const METHOD_CAPTURE_ITEM: &str = "capture.item";
-pub const METHOD_CAPTURE_LIST: &str = "capture.list";
-pub const METHOD_CAPTURE_REEL: &str = "capture.reel";
-pub const METHOD_CAPTURE_REEL_CANCEL: &str = "capture.reel.cancel";
-pub const METHOD_CAPTURE_SAVE_IMAGE: &str = "capture.saveImage";
-pub const METHOD_CAPTURE_SEND: &str = "capture.send";
 pub const METHOD_CAPTURE_SETTINGS: &str = "capture.settings";
 pub const METHOD_CAPTURE_STATUS: &str = "capture.status";
-pub const METHOD_CAPTURE_TEXT: &str = "capture.text";
-pub const METHOD_COMPRESS_ALL: &str = "compress.all";
-pub const METHOD_COMPRESS_LIST: &str = "compress.list";
-pub const METHOD_COMPRESS_SETTINGS: &str = "compress.settings";
-pub const METHOD_CONTROLLER_CALIBRATE: &str = "controller.calibrate";
-pub const METHOD_CONTROLLER_GAME_PROFILES: &str = "controller.gameProfiles";
-pub const METHOD_CONTROLLER_GAME_PROFILES_SAVE: &str = "controller.gameProfilesSave";
-pub const METHOD_CONTROLLER_MEASURE: &str = "controller.measure";
-pub const METHOD_CONTROLLER_QUALITY: &str = "controller.quality";
-pub const METHOD_CONTROLLER_READ: &str = "controller.read";
-pub const METHOD_CONTROLLER_SETTINGS: &str = "controller.settings";
-pub const METHOD_CONTROLLER_SOUND: &str = "controller.sound";
-pub const METHOD_CONTROLLER_TEST: &str = "controller.test";
-pub const METHOD_CONTROLLER_WATCH: &str = "controller.watch";
-pub const METHOD_DEVICES_IMAGE: &str = "devices.image";
-pub const METHOD_DEVICES_LIST: &str = "devices.list";
 pub const METHOD_DISCORD_ACCOUNT: &str = "discord.account";
 pub const METHOD_DISCORD_ACCOUNTS: &str = "discord.accounts";
 pub const METHOD_DISCORD_ACK: &str = "discord.ack";
@@ -304,7 +204,6 @@ pub const METHOD_DISCORD_SEARCH: &str = "discord.search";
 pub const METHOD_DISCORD_SEND: &str = "discord.send";
 pub const METHOD_DISCORD_SERVER: &str = "discord.server";
 pub const METHOD_DISCORD_SET_STATUS: &str = "discord.setStatus";
-pub const METHOD_DISCORD_SHOP: &str = "discord.shop";
 pub const METHOD_DISCORD_SIGN_IN: &str = "discord.signIn";
 pub const METHOD_DISCORD_SIGN_OUT: &str = "discord.signOut";
 pub const METHOD_DISCORD_SOUND: &str = "discord.sound";
@@ -323,42 +222,10 @@ pub const METHOD_DISCORD_USER_SETTINGS: &str = "discord.userSettings";
 pub const METHOD_DISCORD_VIEW: &str = "discord.view";
 pub const METHOD_DISCORD_VOICE: &str = "discord.voice";
 pub const METHOD_FRIENDS_BADGE: &str = "friends.badge";
-pub const METHOD_EQ: &str = "eq";
-pub const METHOD_EQ_HEADPHONES: &str = "eq.headphones";
-pub const METHOD_HID_SEND_REPORT: &str = "hid.sendReport";
-pub const METHOD_MOUSE_PROFILES_GET: &str = "mouse.profiles.get";
-pub const METHOD_MOUSE_PROFILES_SET: &str = "mouse.profiles.set";
-pub const METHOD_STEAM_INPUT_STATE: &str = "steamInput.state";
-pub const METHOD_EXO_ACCOUNT_SIGN_OUT: &str = "exoAccount.signOut";
+
 pub const METHOD_BACKUP_STATUS: &str = "backup.status";
 pub const METHOD_CLIENTS_STATUS: &str = "clients.status";
-pub const METHOD_EXO_ACCOUNT_STATE: &str = "exoAccount.state";
-pub const METHOD_EXO_ACCOUNT_SYNC: &str = "exoAccount.sync";
-pub const METHOD_EXO_AI_SET: &str = "exoAi.set";
-pub const METHOD_EXO_AI_STATE: &str = "exoAi.state";
-pub const METHOD_FPS_COUNTER: &str = "fps.counter";
-pub const METHOD_GPU_AFMF3: &str = "gpu.afmf3";
-pub const METHOD_GPU_CONTROL_PANEL: &str = "gpu.controlPanel";
-pub const METHOD_GPU_DISPLAY: &str = "gpu.display";
-pub const METHOD_GPU_DRIVER: &str = "gpu.driver";
-pub const METHOD_GPU_PROFILE: &str = "gpu.profile";
-pub const METHOD_GPU_TUNING_APPLY: &str = "gpu.tuning.apply";
-pub const METHOD_GPU_TUNING_RESET: &str = "gpu.tuning.reset";
-pub const METHOD_GPU_TUNING_STATE: &str = "gpu.tuning.state";
-pub const METHOD_GPU_TUNING_TEST: &str = "gpu.tuning.test";
-pub const METHOD_GPU_TUNING_UNDERVOLT: &str = "gpu.tuning.undervolt";
-pub const METHOD_GPU_TUNING_WAIVER: &str = "gpu.tuning.waiver";
-pub const METHOD_HDR_CALIBRATE: &str = "hdr.calibrate";
-pub const METHOD_HDR_STATE: &str = "hdr.state";
-pub const METHOD_JUNK_CLEAN: &str = "junk.clean";
-pub const METHOD_JUNK_SCAN: &str = "junk.scan";
-pub const METHOD_KEYBOARD_BACKUP: &str = "keyboard.backup";
-pub const METHOD_KEYBOARD_BACKUPS: &str = "keyboard.backups";
-pub const METHOD_KEYBOARD_OPEN_APP: &str = "keyboard.openApp";
-pub const METHOD_KEYBOARD_PROFILE: &str = "keyboard.profile";
-pub const METHOD_KEYBOARD_READ: &str = "keyboard.read";
-pub const METHOD_KEYBOARD_RESTORE: &str = "keyboard.restore";
-pub const METHOD_KEYBOARD_SETTINGS: &str = "keyboard.settings";
+
 pub const METHOD_LIBRARY_GET: &str = "library.get";
 pub const METHOD_LIBRARY_REFRESH: &str = "library.refresh";
 pub const METHOD_GAME_GET: &str = "game.get";
@@ -368,9 +235,6 @@ pub const METHOD_GAME_STOP: &str = "game.stop";
 pub const METHOD_GAME_INSTALL: &str = "game.install";
 pub const METHOD_ACCOUNTS_LIST: &str = "accounts.list";
 pub const METHOD_ACCOUNTS_SWITCH: &str = "accounts.switch";
-pub const METHOD_GIFTS_ANSWER: &str = "gifts.answer";
-pub const METHOD_GIFTS_LIST: &str = "gifts.list";
-pub const METHOD_LIBRARY_FOLDER_ART: &str = "library.folderArt";
 pub const METHOD_LIBRARY_REFRESH_ALL: &str = "library.refreshAll";
 pub const METHOD_SHELL_PICK_FOLDER: &str = "shell.pickFolder";
 pub const METHOD_SHELL_PICK_PROGRAM: &str = "shell.pickProgram";
@@ -385,34 +249,16 @@ pub const METHOD_GAME_PROGRESS: &str = "game.progress";
 pub const METHOD_GAME_PROPERTIES: &str = "game.properties";
 pub const METHOD_GAME_PROPERTIES_SET: &str = "game.properties.set";
 pub const METHOD_GAME_RESUME_DOWNLOAD: &str = "game.resumeDownload";
-pub const METHOD_GAME_SETTINGS: &str = "game.settings";
-pub const METHOD_GAME_FRAME_GEN: &str = "game.frameGen";
 pub const METHOD_KEYS_PREVIEW: &str = "keys.preview";
 pub const METHOD_KEYS_ACTIVATE: &str = "keys.activate";
-pub const METHOD_MOUSE_PANEL_BOUNDS: &str = "mouse.panel.bounds";
-pub const METHOD_MOUSE_PANEL_CLOSE: &str = "mouse.panel.close";
-pub const METHOD_MOUSE_PANEL_OPEN: &str = "mouse.panel.open";
 pub const METHOD_MUSIC_CONTROL: &str = "music.control";
 pub const METHOD_MUSIC_MATCH: &str = "music.match";
 pub const METHOD_MUSIC_PLAYBACK: &str = "music.playback";
 pub const METHOD_MUSIC_SIGN_IN: &str = "music.signIn";
 pub const METHOD_MUSIC_VOLUME: &str = "music.volume";
 pub const METHOD_MUSIC_WARM: &str = "music.warm";
-pub const METHOD_PLAYTIME_RIOT_REFRESH: &str = "playtime.riotRefresh";
-pub const METHOD_REPLACED_REMOVE: &str = "replaced.remove";
-pub const METHOD_RUNTIMES_CANCEL: &str = "runtimes.cancel";
-pub const METHOD_RUNTIMES_INSTALL: &str = "runtimes.install";
-pub const METHOD_RUNTIMES_LIST: &str = "runtimes.list";
 pub const METHOD_SETTINGS_GET: &str = "settings.get";
 pub const METHOD_SETTINGS_SET: &str = "settings.set";
-pub const METHOD_SHADERS_ADDON: &str = "shaders.addon";
-pub const METHOD_SHADERS_CALL: &str = "shaders.call";
-pub const METHOD_SHADERS_ESTIMATES: &str = "shaders.estimates";
-pub const METHOD_SHADERS_PREPARE_CANCEL: &str = "shaders.prepare.cancel";
-pub const METHOD_SHADERS_PREPARE_GAMES: &str = "shaders.prepare.games";
-pub const METHOD_SHADERS_PREPARE_START: &str = "shaders.prepare.start";
-pub const METHOD_SHADERS_REBUILD: &str = "shaders.rebuild";
-pub const METHOD_SHADERS_STATUS: &str = "shaders.status";
 pub const METHOD_RPC_CANCEL: &str = "rpc.cancel";
 pub const METHOD_SHELL_BOOTSTRAP: &str = "shell.bootstrap";
 pub const METHOD_SHELL_OPEN_URL: &str = "shell.openUrl";
@@ -422,26 +268,6 @@ pub const METHOD_SPOTIFY_ACT: &str = "spotify.act";
 pub const METHOD_SPOTIFY_LINK: &str = "spotify.link";
 pub const METHOD_SPOTIFY_START: &str = "spotify.start";
 pub const METHOD_SPOTIFY_VIEW: &str = "spotify.view";
-pub const METHOD_STARTUP_CLEAN: &str = "startup.clean";
-pub const METHOD_STARTUP_LIST: &str = "startup.list";
-pub const METHOD_STARTUP_REMOVE: &str = "startup.remove";
-pub const METHOD_STARTUP_RESTORE: &str = "startup.restore";
-pub const METHOD_STORE_HOME: &str = "store.home";
-pub const METHOD_STORE_SEARCH: &str = "store.search";
-pub const METHOD_STORE_GAME: &str = "store.game";
-pub const METHOD_STORE_GAME_OFFERS: &str = "store.gameOffers";
-pub const METHOD_STORE_GAME_REVIEWS: &str = "store.gameReviews";
-pub const METHOD_STORE_OPEN: &str = "store.open";
-pub const METHOD_STORE_WISHLIST: &str = "store.wishlist";
-pub const METHOD_SYSTEM_ABOUT: &str = "system.about";
-pub const METHOD_SYSTEM_DRIVERS: &str = "system.drivers";
-pub const METHOD_SYSTEM_DRIVES: &str = "system.drives";
-pub const METHOD_SYSTEM_HEALTH: &str = "system.health";
-pub const METHOD_SYSTEM_INTERRUPTS: &str = "system.interrupts";
-pub const METHOD_SYSTEM_OVERLAYS: &str = "system.overlays";
-pub const METHOD_SYSTEM_QOS: &str = "system.qos";
-pub const METHOD_SYSTEM_TUNE: &str = "system.tune";
-pub const METHOD_SYSTEM_TUNING: &str = "system.tuning";
 pub const METHOD_WEB_PREFERENCES_GET: &str = "web.preferences.get";
 pub const METHOD_WEB_PREFERENCES_SET: &str = "web.preferences.set";
 pub const METHOD_YTMUSIC_ACT: &str = "ytmusic.act";
@@ -461,28 +287,7 @@ pub const METHOD_BACKUP_IMPORT: &str = "backup.import";
 pub const METHOD_BACKUP_RESTORE: &str = "backup.restore";
 pub const METHOD_BACKUP_DECLINE: &str = "backup.decline";
 pub const METHOD_CLIENTS_FIX: &str = "clients.fix";
-pub const METHOD_EXO_ACCOUNT_OVERVIEW: &str = "exoAccount.overview";
-pub const METHOD_EXO_ACCOUNT_CREATE: &str = "exoAccount.create";
-pub const METHOD_EXO_ACCOUNT_SIGN_IN: &str = "exoAccount.signIn";
-pub const METHOD_EXO_ACCOUNT_RESET: &str = "exoAccount.reset";
-pub const METHOD_EXO_ACCOUNT_CHANGE_PASSWORD: &str = "exoAccount.changePassword";
-pub const METHOD_EXO_ACCOUNT_NEW_RECOVERY_CODE: &str = "exoAccount.newRecoveryCode";
-pub const METHOD_EXO_ACCOUNT_SAVE_CODE: &str = "exoAccount.saveCode";
-pub const METHOD_EXO_ACCOUNT_CODE_CONFIRMED: &str = "exoAccount.codeConfirmed";
-pub const METHOD_EXO_ACCOUNT_SESSIONS: &str = "exoAccount.sessions";
-pub const METHOD_EXO_ACCOUNT_REVOKE: &str = "exoAccount.revoke";
-pub const METHOD_EXO_ACCOUNT_EXPORT: &str = "exoAccount.export";
-pub const METHOD_EXO_ACCOUNT_DELETE: &str = "exoAccount.delete";
-pub const METHOD_EXO_ACCOUNT_PROBE: &str = "exoAccount.probe";
-pub const METHOD_EXO_ACCOUNT_PASSKEY_STATUS: &str = "exoAccount.passkeyStatus";
-pub const METHOD_EXO_ACCOUNT_PASSKEY_REGISTER: &str = "exoAccount.passkeyRegister";
-pub const METHOD_EXO_ACCOUNT_PASSKEY_SIGN_IN: &str = "exoAccount.passkeySignIn";
-pub const METHOD_EXO_ACCOUNT_PASSKEY_DELETE: &str = "exoAccount.passkeyDelete";
-pub const METHOD_GIFTS_STEAM_SIGN_IN: &str = "gifts.steamSignIn";
-pub const METHOD_GIFTS_STEAM_SIGN_OUT: &str = "gifts.steamSignOut";
-pub const METHOD_PLAYTIME_IMPORT_RIOT_EXPORT: &str = "playtime.importRiotExport";
-pub const METHOD_PLAYTIME_SET_RIOT_BASELINE: &str = "playtime.setRiotBaseline";
-pub const METHOD_REPLACED_SCAN: &str = "replaced.scan";
+
 pub const METHOD_REPORT_PREVIEW: &str = "report.preview";
 pub const METHOD_REPORT_SEND: &str = "report.send";
 pub const METHOD_SHELL_SHOW_STORE: &str = "shell.showStore";
@@ -509,76 +314,14 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_APPLEMUSIC_ACT,
     METHOD_APPLEMUSIC_START,
     METHOD_APPLEMUSIC_VIEW,
-    METHOD_APPS_ALLOW_EDGE,
-    METHOD_APPS_CLEAN,
-    METHOD_APPS_CONFIRM,
-    METHOD_APPS_ICONS,
-    METHOD_APPS_INSTALLER_CACHE,
-    METHOD_APPS_INSTALLER_CACHE_CLEAN,
-    METHOD_APPS_LEAVE,
-    METHOD_APPS_LIST,
-    METHOD_APPS_OPEN_DEFAULTS,
-    METHOD_APPS_PACKAGE_ADD_BACK,
-    METHOD_APPS_PACKAGES,
-    METHOD_APPS_PACKAGES_PLAN,
-    METHOD_APPS_PACKAGES_REMOVE,
-    METHOD_APPS_RESTORE_POINT,
-    METHOD_APPS_SCAN,
-    METHOD_APPS_TIDY,
-    METHOD_APPS_UNDO,
-    METHOD_APPS_UNINSTALL,
     METHOD_ART_BASE,
     METHOD_ART_REFETCH,
     METHOD_ART_REPLACE,
     METHOD_ART_RESET,
-    METHOD_AUDIO_FORMATS,
-    METHOD_COMPRESS_ACT,
-    METHOD_COMPRESS_STATE,
-    METHOD_DLSS_CONSENT,
-    METHOD_DLSS_DOWNLOAD_NEWER,
-    METHOD_DLSS_FRAME_GEN,
-    METHOD_DLSS_NEWER,
-    METHOD_DLSS_RESTORE,
-    METHOD_DLSS_STATUS,
-    METHOD_DLSS_UPDATE_ALL,
-    METHOD_GPU_GAME,
-    METHOD_HDR_GAME,
-    METHOD_KEEP_STATUS,
-    METHOD_AUDIO_READ,
-    METHOD_AUDIO_SET_FORMAT,
-    METHOD_AUDIO_SET_MUTE,
-    METHOD_AUDIO_SET_VOLUME,
     METHOD_AUTH_NATIVE_PROVIDERS,
-    METHOD_AUTOPILOT_SET,
-    METHOD_AUTOPILOT_STATE,
-    METHOD_BIOS_UPDATE,
     METHOD_CAPTURE_ACT,
-    METHOD_CAPTURE_EDIT,
-    METHOD_CAPTURE_ITEM,
-    METHOD_CAPTURE_LIST,
-    METHOD_CAPTURE_REEL,
-    METHOD_CAPTURE_REEL_CANCEL,
-    METHOD_CAPTURE_SAVE_IMAGE,
-    METHOD_CAPTURE_SEND,
     METHOD_CAPTURE_SETTINGS,
     METHOD_CAPTURE_STATUS,
-    METHOD_CAPTURE_TEXT,
-    METHOD_COMPRESS_ACT,
-    METHOD_COMPRESS_ALL,
-    METHOD_COMPRESS_LIST,
-    METHOD_COMPRESS_SETTINGS,
-    METHOD_CONTROLLER_CALIBRATE,
-    METHOD_CONTROLLER_GAME_PROFILES,
-    METHOD_CONTROLLER_GAME_PROFILES_SAVE,
-    METHOD_CONTROLLER_MEASURE,
-    METHOD_CONTROLLER_QUALITY,
-    METHOD_CONTROLLER_READ,
-    METHOD_CONTROLLER_SETTINGS,
-    METHOD_CONTROLLER_SOUND,
-    METHOD_CONTROLLER_TEST,
-    METHOD_CONTROLLER_WATCH,
-    METHOD_DEVICES_IMAGE,
-    METHOD_DEVICES_LIST,
     METHOD_DISCORD_ACCOUNT,
     METHOD_DISCORD_ACCOUNTS,
     METHOD_DISCORD_ACK,
@@ -626,7 +369,6 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_DISCORD_SEND,
     METHOD_DISCORD_SERVER,
     METHOD_DISCORD_SET_STATUS,
-    METHOD_DISCORD_SHOP,
     METHOD_DISCORD_SIGN_IN,
     METHOD_DISCORD_SIGN_OUT,
     METHOD_DISCORD_SOUND,
@@ -645,46 +387,8 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_DISCORD_VIEW,
     METHOD_DISCORD_VOICE,
     METHOD_FRIENDS_BADGE,
-    METHOD_EQ,
-    METHOD_EQ_HEADPHONES,
-    METHOD_HID_SEND_REPORT,
-    METHOD_MOUSE_PROFILES_GET,
-    METHOD_MOUSE_PROFILES_SET,
-    METHOD_STEAM_INPUT_STATE,
-    METHOD_EXO_ACCOUNT_SIGN_OUT,
-    METHOD_EXO_ACCOUNT_STATE,
-    METHOD_EXO_ACCOUNT_SYNC,
-    METHOD_EXO_AI_SET,
-    METHOD_EXO_AI_STATE,
-    METHOD_FPS_COUNTER,
-    METHOD_GPU_AFMF3,
-    METHOD_GPU_CONTROL_PANEL,
-    METHOD_GPU_DISPLAY,
-    METHOD_GPU_DRIVER,
-    METHOD_GPU_PROFILE,
-    METHOD_GPU_TUNING_APPLY,
-    METHOD_GPU_TUNING_RESET,
-    METHOD_GPU_TUNING_STATE,
-    METHOD_GPU_TUNING_TEST,
-    METHOD_GPU_TUNING_UNDERVOLT,
-    METHOD_GPU_TUNING_WAIVER,
-    METHOD_HDR_CALIBRATE,
-    METHOD_HDR_STATE,
-    METHOD_JUNK_CLEAN,
-    METHOD_JUNK_SCAN,
-    METHOD_KEEP_STATUS,
-    METHOD_KEYBOARD_BACKUP,
-    METHOD_KEYBOARD_BACKUPS,
-    METHOD_KEYBOARD_OPEN_APP,
-    METHOD_KEYBOARD_PROFILE,
-    METHOD_KEYBOARD_READ,
-    METHOD_KEYBOARD_RESTORE,
-    METHOD_KEYBOARD_SETTINGS,
     METHOD_ACCOUNTS_LIST,
     METHOD_ACCOUNTS_SWITCH,
-    METHOD_GIFTS_ANSWER,
-    METHOD_GIFTS_LIST,
-    METHOD_LIBRARY_FOLDER_ART,
     METHOD_LIBRARY_GET,
     METHOD_LIBRARY_REFRESH,
     METHOD_LIBRARY_REFRESH_ALL,
@@ -706,36 +410,18 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_GAME_PROPERTIES,
     METHOD_GAME_PROPERTIES_SET,
     METHOD_GAME_RESUME_DOWNLOAD,
-    METHOD_GAME_SETTINGS,
-    METHOD_GAME_FRAME_GEN,
     METHOD_KEYS_PREVIEW,
     METHOD_KEYS_ACTIVATE,
-    METHOD_MOUSE_PANEL_BOUNDS,
-    METHOD_MOUSE_PANEL_CLOSE,
-    METHOD_MOUSE_PANEL_OPEN,
     METHOD_MUSIC_CONTROL,
     METHOD_MUSIC_MATCH,
     METHOD_MUSIC_PLAYBACK,
     METHOD_MUSIC_SIGN_IN,
     METHOD_MUSIC_VOLUME,
     METHOD_MUSIC_WARM,
-    METHOD_PLAYTIME_RIOT_REFRESH,
-    METHOD_REPLACED_REMOVE,
-    METHOD_RUNTIMES_CANCEL,
-    METHOD_RUNTIMES_INSTALL,
-    METHOD_RUNTIMES_LIST,
     METHOD_SETTINGS_GET,
     METHOD_SETTINGS_SET,
-    METHOD_SHADERS_ADDON,
     METHOD_BACKUP_STATUS,
     METHOD_CLIENTS_STATUS,
-    METHOD_SHADERS_CALL,
-    METHOD_SHADERS_ESTIMATES,
-    METHOD_SHADERS_PREPARE_CANCEL,
-    METHOD_SHADERS_PREPARE_GAMES,
-    METHOD_SHADERS_PREPARE_START,
-    METHOD_SHADERS_REBUILD,
-    METHOD_SHADERS_STATUS,
     METHOD_SHELL_BOOTSTRAP,
     METHOD_SHELL_OPEN_URL,
     METHOD_SHELL_READY,
@@ -743,18 +429,6 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_SPOTIFY_LINK,
     METHOD_SPOTIFY_START,
     METHOD_SPOTIFY_VIEW,
-    METHOD_STARTUP_CLEAN,
-    METHOD_STARTUP_LIST,
-    METHOD_STARTUP_REMOVE,
-    METHOD_STARTUP_RESTORE,
-    METHOD_STORE_HOME,
-    METHOD_STORE_SEARCH,
-    METHOD_STORE_GAME,
-    METHOD_STORE_GAME_OFFERS,
-    METHOD_STORE_GAME_REVIEWS,
-    METHOD_STORE_OPEN,
-    METHOD_STORE_WISHLIST,
-    METHOD_SYSTEM_ABOUT,
     METHOD_ACCOUNTS_LIST,
     METHOD_ACCOUNTS_ADD,
     METHOD_ACCOUNTS_SWITCH,
@@ -771,30 +445,6 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_BACKUP_RESTORE,
     METHOD_BACKUP_DECLINE,
     METHOD_CLIENTS_FIX,
-    METHOD_EXO_ACCOUNT_OVERVIEW,
-    METHOD_EXO_ACCOUNT_CREATE,
-    METHOD_EXO_ACCOUNT_SIGN_IN,
-    METHOD_EXO_ACCOUNT_RESET,
-    METHOD_EXO_ACCOUNT_CHANGE_PASSWORD,
-    METHOD_EXO_ACCOUNT_NEW_RECOVERY_CODE,
-    METHOD_EXO_ACCOUNT_SAVE_CODE,
-    METHOD_EXO_ACCOUNT_CODE_CONFIRMED,
-    METHOD_EXO_ACCOUNT_SESSIONS,
-    METHOD_EXO_ACCOUNT_REVOKE,
-    METHOD_EXO_ACCOUNT_EXPORT,
-    METHOD_EXO_ACCOUNT_DELETE,
-    METHOD_EXO_ACCOUNT_PROBE,
-    METHOD_EXO_ACCOUNT_PASSKEY_STATUS,
-    METHOD_EXO_ACCOUNT_PASSKEY_REGISTER,
-    METHOD_EXO_ACCOUNT_PASSKEY_SIGN_IN,
-    METHOD_EXO_ACCOUNT_PASSKEY_DELETE,
-    METHOD_GIFTS_LIST,
-    METHOD_GIFTS_STEAM_SIGN_IN,
-    METHOD_GIFTS_STEAM_SIGN_OUT,
-    METHOD_PLAYTIME_IMPORT_RIOT_EXPORT,
-    METHOD_PLAYTIME_SET_RIOT_BASELINE,
-    METHOD_REPLACED_SCAN,
-    METHOD_REPLACED_REMOVE,
     METHOD_REPORT_PREVIEW,
     METHOD_REPORT_SEND,
     METHOD_SHELL_PICK_FOLDER,
@@ -813,14 +463,6 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_STORES_PLAY_OFFLINE,
     METHOD_TELEMETRY_SENT,
     METHOD_TELEMETRY_DELETE,
-    METHOD_SYSTEM_DRIVERS,
-    METHOD_SYSTEM_DRIVES,
-    METHOD_SYSTEM_HEALTH,
-    METHOD_SYSTEM_INTERRUPTS,
-    METHOD_SYSTEM_OVERLAYS,
-    METHOD_SYSTEM_QOS,
-    METHOD_SYSTEM_TUNE,
-    METHOD_SYSTEM_TUNING,
     METHOD_WEB_PREFERENCES_GET,
     METHOD_WEB_PREFERENCES_SET,
     METHOD_YTMUSIC_ACT,
@@ -835,6 +477,7 @@ pub enum RpcError {
     Wire(exo_wire::WireError),
     Host(String),
     Disconnected,
+    Overflow,
     Timeout,
 }
 
@@ -846,6 +489,7 @@ impl fmt::Display for RpcError {
             Self::Wire(e) => write!(f, "wire: {e}"),
             Self::Host(msg) => f.write_str(msg),
             Self::Disconnected => f.write_str("host disconnected"),
+            Self::Overflow => f.write_str("rpc outbound queue overflowed"),
             Self::Timeout => f.write_str("rpc timed out"),
         }
     }
@@ -922,6 +566,12 @@ enum DispatchWork {
     VideoFrame(DiscordVideoFrame),
 }
 
+#[derive(Debug)]
+struct OutboundFrame {
+    request_id: Option<String>,
+    bytes: Vec<u8>,
+}
+
 struct BoundedQueueState<T> {
     items: VecDeque<T>,
     closed: bool,
@@ -946,17 +596,19 @@ impl<T> BoundedQueue<T> {
         }
     }
 
-    fn push_drop_oldest(&self, item: T) -> bool {
+    fn push_drop_oldest(&self, item: T) -> Result<Option<T>, T> {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if guard.closed {
-            return false;
+            return Err(item);
         }
-        if guard.items.len() >= self.cap {
-            guard.items.pop_front();
-        }
+        let evicted = if guard.items.len() >= self.cap {
+            guard.items.pop_front()
+        } else {
+            None
+        };
         guard.items.push_back(item);
         self.cond.notify_one();
-        true
+        Ok(evicted)
     }
 
     fn pop_blocking(&self) -> Option<T> {
@@ -1105,7 +757,7 @@ type MediaPipeSlot = Arc<Mutex<Option<(String, Arc<pipe::PipeHandle>)>>>;
 #[cfg(windows)]
 pub struct RpcClient {
     pipe: Arc<pipe::PipeHandle>,
-    outbound: Arc<BoundedQueue<Vec<u8>>>,
+    outbound: Arc<BoundedQueue<OutboundFrame>>,
     pending: Arc<Mutex<HashMap<String, PendingCallback>>>,
     next_id: AtomicU64,
     closed: Arc<AtomicBool>,
@@ -1276,7 +928,7 @@ impl RpcClient {
     ) -> Result<Arc<Self>, RpcError> {
         let pipe = pipe::PipeHandle::connect(pipe_name, timeout)?;
         let (wire_mode, initial_bytes) = negotiate_wire(&pipe, preference)?;
-        let outbound = Arc::new(BoundedQueue::<Vec<u8>>::new(OUTBOUND_QUEUE_CAP));
+        let outbound = Arc::new(BoundedQueue::<OutboundFrame>::new(OUTBOUND_QUEUE_CAP));
         let dispatch_tx = Arc::new(DispatchQueue::new(EVENT_QUEUE_CAP, VIDEO_FRAME_QUEUE_CAP));
         let pending: Arc<Mutex<HashMap<String, PendingCallback>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -1321,12 +973,12 @@ impl RpcClient {
                 let Ok(event) = pipe::EventHandle::new() else {
                     return;
                 };
-                while let Some(bytes) = write_rx.pop_blocking() {
+                while let Some(frame) = write_rx.pop_blocking() {
                     if write_closed.load(Ordering::Acquire) {
                         break;
                     }
                     if write_pipe
-                        .write_all_overlapped(event.raw(), &bytes)
+                        .write_all_overlapped(event.raw(), &frame.bytes)
                         .is_err()
                     {
                         break;
@@ -1472,13 +1124,44 @@ impl RpcClient {
             let mut map = self.pending.lock().unwrap_or_else(|e| e.into_inner());
             map.insert(id.clone(), callback);
         }
-        if !self.outbound.push_drop_oldest(payload) {
-            let mut map = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(cb) = map.remove(&id) {
-                cb(Err(RpcError::Disconnected));
+        let frame = OutboundFrame {
+            request_id: Some(id.clone()),
+            bytes: payload,
+        };
+        match self.outbound.push_drop_oldest(frame) {
+            Ok(evicted) => self.resolve_evicted(evicted),
+            Err(_) => {
+                let mut map = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(cb) = map.remove(&id) {
+                    cb(Err(RpcError::Disconnected));
+                }
             }
         }
         req_id
+    }
+
+    fn enqueue_quiet(&self, bytes: Vec<u8>) {
+        let frame = OutboundFrame {
+            request_id: None,
+            bytes,
+        };
+        if let Ok(evicted) = self.outbound.push_drop_oldest(frame) {
+            self.resolve_evicted(evicted);
+        }
+    }
+
+    fn resolve_evicted(&self, evicted: Option<OutboundFrame>) {
+        let Some(request_id) = evicted.and_then(|frame| frame.request_id) else {
+            return;
+        };
+        let callback = self
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&request_id);
+        if let Some(cb) = callback {
+            cb(Err(RpcError::Overflow));
+        }
     }
 
     pub fn call_quiet<P: Serialize>(&self, method: &str, params: &P) -> RequestId {
@@ -1507,7 +1190,7 @@ impl RpcClient {
                 Err(_) => return req_id,
             },
         };
-        let _ = self.outbound.push_drop_oldest(payload);
+        self.enqueue_quiet(payload);
         req_id
     }
 
@@ -1566,7 +1249,7 @@ impl RpcClient {
                             exo_wire::PayloadEncoding::BinaryTyped,
                             &body,
                         );
-                        let _ = self.outbound.push_drop_oldest(frame);
+                        self.enqueue_quiet(frame);
                     } else if let Ok(json_body) =
                         serde_json::to_vec(&json!({ "requestId": id.as_str() }))
                     {
@@ -1577,7 +1260,7 @@ impl RpcClient {
                             exo_wire::PayloadEncoding::JsonUtf8,
                             &json_body,
                         );
-                        let _ = self.outbound.push_drop_oldest(frame);
+                        self.enqueue_quiet(frame);
                     }
                 }
                 ActiveWireMode::Json => {
@@ -1590,7 +1273,7 @@ impl RpcClient {
                     });
                     if let Ok(mut payload) = serde_json::to_vec(&envelope) {
                         payload.push(b'\n');
-                        let _ = self.outbound.push_drop_oldest(payload);
+                        self.enqueue_quiet(payload);
                     }
                 }
             }
@@ -1960,11 +1643,6 @@ fn dispatch_wire_frame(
             match enc {
                 exo_wire::PayloadEncoding::BinaryTyped => {
                     let ev = match event_id {
-                        exo_wire::EVENT_ID_AUTOPILOT_LIVE => {
-                            wire_codec::decode_autopilot_live(body)
-                                .ok()
-                                .map(HostEvent::AutopilotLive)
-                        }
                         exo_wire::EVENT_ID_INSTALL_PROGRESS => {
                             wire_codec::decode_install_progress_frame(body)
                                 .ok()
@@ -2124,23 +1802,6 @@ fn parse_event(
         "app.updateState" => Ok(serde_json::from_str::<AppUpdateStateEvent>(data_raw)
             .map(HostEvent::AppUpdateState)
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "exoAccount.changed" => Ok(HostEvent::ExoAccountChanged),
-        "autopilot.report" => Ok(serde_json::from_str::<AutopilotReportEvent>(data_raw)
-            .map(HostEvent::AutopilotReport)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "autopilot.live" => {
-            if data_raw == "null" {
-                Ok(HostEvent::AutopilotLive(None))
-            } else {
-                Ok(serde_json::from_str::<AutopilotLive>(data_raw)
-                    .map(|live| HostEvent::AutopilotLive(Some(live)))
-                    .unwrap_or_else(|_| raw_fallback(name, data_raw)))
-            }
-        }
-        "shaders.changed" => Ok(HostEvent::ShadersChanged),
-        "shaders.event" => Ok(serde_json::from_str::<ShadersEventPayload>(data_raw)
-            .map(HostEvent::ShadersEvent)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
         "accounts.progress" => Ok(serde_json::from_str::<AccountsProgressEvent>(data_raw)
             .map(HostEvent::AccountsProgress)
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
@@ -2150,11 +1811,11 @@ fn parse_event(
         "components.failed" => Ok(serde_json::from_str::<ComponentsFailedEvent>(data_raw)
             .map(HostEvent::ComponentsFailed)
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "gifts.changed" => Ok(serde_json::from_str::<StoreGiftsReply>(data_raw)
-            .map(HostEvent::GiftsChanged)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
         "store.changed" => Ok(serde_json::from_str::<StoreChangedEvent>(data_raw)
             .map(HostEvent::StoreChanged)
+            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
+        "achievement.unlocked" => Ok(serde_json::from_str::<AchievementUnlockedEvent>(data_raw)
+            .map(HostEvent::AchievementUnlocked)
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
         "game.achievements" => Ok(serde_json::from_str::<GameAchievementsEvent>(data_raw)
             .map(HostEvent::GameAchievements)
@@ -2207,12 +1868,6 @@ fn parse_event(
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
         "capture.saved" => Ok(serde_json::from_str::<CaptureSavedEvent>(data_raw)
             .map(|ev| HostEvent::CaptureSaved(Box::new(ev)))
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "capture.reel" => Ok(serde_json::from_str::<CaptureReelEvent>(data_raw)
-            .map(|ev| HostEvent::CaptureReel(Box::new(ev)))
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "capture.shrunk" => Ok(serde_json::from_str::<CaptureShrunkEvent>(data_raw)
-            .map(|ev| HostEvent::CaptureShrunk(Box::new(ev)))
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
         "controller.state" => Ok(serde_json::from_str::<ControllerStateEvent>(data_raw)
             .map(HostEvent::ControllerState)
@@ -2400,48 +2055,6 @@ fn parse_event(
                 Ok(raw_fallback(name, data_raw))
             }
         }
-        "devices.changed" => Ok(HostEvent::DevicesChanged),
-        "apps.changed" => Ok(HostEvent::AppsChanged),
-        "gpu.driver" => Ok(serde_json::from_str::<DriverProgress>(data_raw)
-            .map(HostEvent::GpuDriver)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "gpu.driverInstall" => Ok(serde_json::from_str::<GpuDriverInstallEvent>(data_raw)
-            .map(HostEvent::GpuDriverInstall)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "gpu.tuningChanged" => Ok(serde_json::from_str::<GpuTuningChangedEvent>(data_raw)
-            .map(HostEvent::GpuTuningChanged)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "gpu.tuningTestProgress" => Ok(serde_json::from_str::<GpuStabilityProgress>(data_raw)
-            .map(|p| HostEvent::GpuTuningTestProgress(Box::new(p)))
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "hdr.calibrationProgress" => Ok(serde_json::from_str::<HdrCalibrationProgress>(data_raw)
-            .map(HostEvent::HdrCalibrationProgress)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "hdr.warning" => Ok(serde_json::from_str::<HdrWarningEvent>(data_raw)
-            .map(HostEvent::HdrWarning)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "drivers.step" => Ok(serde_json::from_str::<DriverStep>(data_raw)
-            .map(HostEvent::DriversStep)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "bios.progress" => {
-            #[derive(Deserialize)]
-            struct BiosProgressWire {
-                #[serde(default)]
-                share: f64,
-            }
-            Ok(serde_json::from_str::<BiosProgressWire>(data_raw)
-                .map(|b| HostEvent::BiosProgress { share: b.share })
-                .unwrap_or_else(|_| raw_fallback(name, data_raw)))
-        }
-        "runtimes.progress" => Ok(serde_json::from_str::<RuntimesProgress>(data_raw)
-            .map(HostEvent::RuntimesProgress)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "runtimes.done" => Ok(serde_json::from_str::<RuntimesInstallReply>(data_raw)
-            .map(HostEvent::RuntimesDone)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "shaders.rebuild" => Ok(serde_json::from_str::<ShaderRebuild>(data_raw)
-            .map(HostEvent::ShadersRebuild)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
         "shell.window" => Ok(raw_fallback(name, data_raw)),
         "app.open" => Ok(raw_fallback(name, data_raw)),
         "anticheat.missing" => Ok(raw_fallback(name, data_raw)),
@@ -2449,7 +2062,6 @@ fn parse_event(
         "app.notify" => Ok(raw_fallback(name, data_raw)),
         "app.notifyClear" => Ok(raw_fallback(name, data_raw)),
         "keys.found" => Ok(raw_fallback(name, data_raw)),
-        "versions.new" => Ok(raw_fallback(name, data_raw)),
         _ => Ok(raw_fallback(name, data_raw)),
     }
 }
@@ -2531,7 +2143,6 @@ mod tests {
         let base = ArtBase {
             covers: "https://covers.exo-launcher.local/tok/".into(),
             covers_dir: Some(std::env::temp_dir().to_string_lossy().into_owned()),
-            captures_dir: Some(std::env::temp_dir().to_string_lossy().into_owned()),
             ..Default::default()
         };
         assert!(
@@ -2541,14 +2152,6 @@ mod tests {
         assert!(
             base.local_cover_path("https://evil.example/tok/a.png")
                 .is_none()
-        );
-        assert!(
-            base.capture_file_paths("https://captures.exo-launcher.local/..%2F..%2Fwin.ini")
-                .is_empty()
-        );
-        assert!(
-            base.folder_art_paths("..\\secret.png").is_empty(),
-            "a folder art leaf with a separator never becomes a path"
         );
     }
 
@@ -2644,16 +2247,8 @@ mod tests {
                 |ev| matches!(ev, HostEvent::CaptureState(s) if s.present && s.buffering && !s.recording),
             ),
             (
-                br#"{"event":"capture.saved","data":{"item":{"id":"c1","name":"Clip 1","kind":"clip"},"edit":true}}"#,
-                |ev| matches!(ev, HostEvent::CaptureSaved(s) if s.item.id == "c1" && s.edit),
-            ),
-            (
-                br#"{"event":"capture.reel","data":{"state":"working","percent":55.0,"wait":false}}"#,
-                |ev| matches!(ev, HostEvent::CaptureReel(r) if r.state == "working" && (r.percent - 55.0).abs() < 1e-6),
-            ),
-            (
-                br#"{"event":"capture.shrunk","data":{"id":"c1","before":50000000,"after":12000000,"item":{"id":"c1","kind":"video","size":12000000}}}"#,
-                |ev| matches!(ev, HostEvent::CaptureShrunk(s) if s.id == "c1" && s.before == 50_000_000 && s.after == 12_000_000 && s.item.is_some()),
+                br#"{"event":"capture.saved","data":{"name":"Clip 1"}}"#,
+                |ev| matches!(ev, HostEvent::CaptureSaved(s) if s.name == "Clip 1"),
             ),
             (
                 br#"{"event":"controller.state","data":{"id":"pad-1","lx":128,"ly":127,"rx":200,"ry":50,"l2":10,"r2":255,"profile":2,"stopL":1,"stopR":2,"battery":80,"charging":true,"extras":64}}"#,
@@ -2682,22 +2277,6 @@ mod tests {
             (
                 br#"{"event":"app.updateState","data":{"state":"downloading"}}"#,
                 |ev| matches!(ev, HostEvent::AppUpdateState(u) if u.state == "downloading"),
-            ),
-            (
-                br#"{"event":"exoAccount.changed","data":{}}"#,
-                |ev| matches!(ev, HostEvent::ExoAccountChanged),
-            ),
-            (
-                br#"{"event":"autopilot.report","data":{"game":"steam:10","title":"Halo"}}"#,
-                |ev| matches!(ev, HostEvent::AutopilotReport(r) if r.game == "steam:10" && r.title == "Halo"),
-            ),
-            (
-                br#"{"event":"autopilot.live","data":null}"#,
-                |ev| matches!(ev, HostEvent::AutopilotLive(None)),
-            ),
-            (
-                br#"{"event":"shaders.changed","data":{}}"#,
-                |ev| matches!(ev, HostEvent::ShadersChanged),
             ),
             (
                 br#"{"event":"store.changed","data":{"what":"wishlist"}}"#,
@@ -2867,14 +2446,46 @@ mod tests {
     fn bounded_queue_drops_oldest_when_full() {
         let q = BoundedQueue::new(3);
         for i in 0..5 {
-            assert!(q.push_drop_oldest(i));
+            assert!(q.push_drop_oldest(i).is_ok());
         }
         assert_eq!(q.pop_blocking(), Some(2));
         assert_eq!(q.pop_blocking(), Some(3));
         assert_eq!(q.pop_blocking(), Some(4));
         q.close();
         assert_eq!(q.pop_blocking(), None);
-        assert!(!q.push_drop_oldest(9));
+        assert!(q.push_drop_oldest(9).is_err());
+    }
+
+    #[test]
+    fn evicted_outbound_frame_resolves_its_pending_callback() {
+        let queue = BoundedQueue::new(1);
+        let pending: Mutex<HashMap<String, PendingCallback>> = Mutex::new(HashMap::new());
+        let seen = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&seen);
+        pending.lock().unwrap().insert(
+            "1".to_string(),
+            Box::new(move |res| {
+                assert!(matches!(res, Err(RpcError::Overflow)));
+                flag.store(true, Ordering::Release);
+            }),
+        );
+        let first = OutboundFrame {
+            request_id: Some("1".to_string()),
+            bytes: vec![1],
+        };
+        let evicted = queue.push_drop_oldest(first).expect("first enqueue");
+        assert!(evicted.is_none());
+        let second = OutboundFrame {
+            request_id: Some("2".to_string()),
+            bytes: vec![2],
+        };
+        let evicted = queue.push_drop_oldest(second).expect("second enqueue");
+        let id = evicted.and_then(|f| f.request_id).expect("evicted id");
+        assert_eq!(id, "1");
+        let callback = pending.lock().unwrap().remove(&id).expect("pending entry");
+        callback(Err(RpcError::Overflow));
+        assert!(seen.load(Ordering::Acquire));
+        assert!(pending.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -2933,103 +2544,9 @@ mod tests {
     #[test]
     fn parses_all_wp9_push_events() {
         assert!(matches!(
-            parse_event("gpu.driver", r#"{"stage":"downloading","percent":42}"#, None),
-            Ok(HostEvent::GpuDriver(p)) if p.stage == "downloading" && (p.percent - 42.0).abs() < 0.01
-        ));
-        assert!(matches!(
-            parse_event("gpu.driverInstall", r#"{"phase":"restoring","version":"621.35","restored":["profile"]}"#, None),
-            Ok(HostEvent::GpuDriverInstall(ev)) if ev.phase == "restoring" && ev.version.as_deref() == Some("621.35") && ev.restored == vec!["profile"]
-        ));
-        assert!(matches!(
-            parse_event("drivers.step", r#"{"id":"drv1","working":"Installing"}"#, None),
-            Ok(HostEvent::DriversStep(s)) if s.id == "drv1"
-        ));
-        assert!(matches!(
-            parse_event("bios.progress", r#"{"share":0.75}"#, None),
-            Ok(HostEvent::BiosProgress { share }) if (share - 0.75).abs() < 0.01
-        ));
-        assert!(matches!(
             parse_event("compress.progress", r#"{"id":"steam:730","compress":{"state":"compressing","percent":0.5}}"#, None),
             Ok(HostEvent::CompressProgress(c)) if c.id == "steam:730" && c.compress.state == "compressing"
         ));
-        assert!(matches!(
-            parse_event("runtimes.progress", r#"{"phase":"download","name":"Visual C++"}"#, None),
-            Ok(HostEvent::RuntimesProgress(p)) if p.name.as_deref() == Some("Visual C++")
-        ));
-        assert!(matches!(
-            parse_event("runtimes.done", r#"{"ok":true,"results":[{"id":"vcredist","name":"Visual C++","outcome":"installed"}]}"#, None),
-            Ok(HostEvent::RuntimesDone(r)) if r.ok && r.results.len() == 1
-        ));
-        assert!(matches!(
-            parse_event("shaders.event", r#"{"name":"progress","data":{"rev":2}}"#, None),
-            Ok(HostEvent::ShadersEvent(s)) if s.name == "progress"
-        ));
-        assert!(matches!(
-            parse_event("shaders.rebuild", r#"{"state":"running","ready":3,"total":8}"#, None),
-            Ok(HostEvent::ShadersRebuild(r)) if r.ready == 3 && r.total == 8
-        ));
-    }
-
-    #[test]
-    fn parses_perf_tuning_and_hdr_events_and_dtos() {
-        assert!(matches!(
-            parse_event(
-                "gpu.tuningChanged",
-                r#"{"mode":"manual","statusLine":"Manual active · NVAPI","pausedAfterCrash":false,"queuedPending":false,"backend":"nvapi"}"#,
-                None
-            ),
-            Ok(HostEvent::GpuTuningChanged(ev)) if ev.mode == "manual" && ev.backend == "nvapi"
-        ));
-        assert!(matches!(
-            parse_event(
-                "gpu.tuningTestProgress",
-                r#"{"running":true,"kind":"stability","phase":"running","elapsedSec":15,"totalSec":60,"passes":30,"checksumOk":true,"currentStep":"Pass 30"}"#,
-                None
-            ),
-            Ok(HostEvent::GpuTuningTestProgress(p)) if p.running && p.elapsed_sec == 15 && p.total_sec == 60
-        ));
-        assert!(matches!(
-            parse_event(
-                "hdr.calibrationProgress",
-                r#"{"devicePath":"DISPLAY#1","step":3,"total":8,"slider":60,"measuredNits":612,"targetNits":600}"#,
-                None
-            ),
-            Ok(HostEvent::HdrCalibrationProgress(p)) if p.step == 3 && p.measured_nits == Some(612)
-        ));
-        assert!(matches!(
-            parse_event(
-                "hdr.warning",
-                r#"{"devicePath":"DISPLAY#1","kind":"brightness","message":"Brightness changed externally"}"#,
-                None
-            ),
-            Ok(HostEvent::HdrWarning(w)) if w.kind == "brightness"
-        ));
-
-        let range: GpuTuningRange = serde_json::from_str(
-            r#"{"min":-500,"max":500,"step":15,"default":0,"supported":true}"#,
-        )
-        .expect("range");
-        assert!(range.supported);
-        assert_eq!(range.min, -500);
-        assert_eq!(range.max, 500);
-        assert_eq!(range.step, 15);
-        assert_eq!(range.default_val, 0);
-
-        let hdr: HdrState = serde_json::from_str(
-            r#"{"supported":true,"internal":true,"edidPeakNits":600,"dxgiPeakNits":420,"peakHealth":{"status":"mismatch","edidNits":600,"dxgiNits":420,"gapPercent":30,"warning":"Reports 30% below EDID"}}"#,
-        )
-        .expect("hdr");
-        assert!(hdr.internal);
-        assert_eq!(
-            hdr.peak_health.as_ref().map(|h| h.status.as_str()),
-            Some("mismatch")
-        );
-
-        let dc: DiscordClientSettings =
-            serde_json::from_str(r#"{"evenVoices":true,"voiceTargetLufs":-18,"micAutoGain":true}"#)
-                .expect("discord settings");
-        assert_eq!(dc.voice_target_lufs, -18);
-        assert!(dc.mic_auto_gain);
     }
 
     #[test]
@@ -3049,7 +2566,6 @@ mod tests {
         ew.put_bool(true);
         ew.put_opt_u32(Some(9));
         ew.put_opt_u32(Some(25));
-        ew.put_bool(false);
         ew.put_opt_str(None);
         dispatch_wire_frame(
             exo_wire::FrameHeader {
@@ -3097,20 +2613,19 @@ mod tests {
 
         let mut aw = exo_wire::WireWriter::with_capacity(64);
         aw.put_u8(exo_wire::PayloadEncoding::BinaryTyped as u8);
-        aw.put_bool(true);
-        aw.put_str("steam:870780");
-        aw.put_str("Control");
-        aw.put_f64(10.0);
-        aw.put_f64(144.0);
-        aw.put_f64(110.0);
-        aw.put_f64(90.0);
-        aw.put_i32(0);
-        aw.put_u16(0);
+        aw.put_opt_str(Some("steam:870780"));
+        aw.put_str("downloading");
+        aw.put_f64(42.5);
+        aw.put_u64(512);
+        aw.put_u64(1024);
+        aw.put_u64(64);
+        aw.put_opt_str(None);
+        aw.put_u8(1);
         dispatch_wire_frame(
             exo_wire::FrameHeader {
                 version: exo_wire::WIRE_VERSION,
                 kind: exo_wire::FrameKind::Event,
-                method_id: exo_wire::EVENT_ID_AUTOPILOT_LIVE,
+                method_id: exo_wire::EVENT_ID_INSTALL_PROGRESS,
                 req_id: 0,
                 payload_len: aw.as_slice().len() as u32,
             },
@@ -3120,7 +2635,7 @@ mod tests {
         );
         assert!(matches!(
             queue.pop_blocking().unwrap(),
-            DispatchWork::Event(ev) if matches!(&*ev, HostEvent::AutopilotLive(Some(live)) if live.fps == 144.0)
+            DispatchWork::Event(ev) if matches!(&*ev, HostEvent::InstallProgress(p) if p.phase == "downloading" && p.can_cancel)
         ));
 
         let mut mw = exo_wire::WireWriter::with_capacity(64);
@@ -3386,7 +2901,6 @@ mod tests {
             assert!(wire_codec::decode_library_payload(bomb).is_err());
             assert!(wire_codec::decode_game_extras(bomb).is_err());
             assert!(wire_codec::decode_shell_bootstrap(bomb).is_err());
-            assert!(wire_codec::decode_autopilot_live(bomb).is_err());
             assert!(wire_codec::decode_install_progress_frame(bomb).is_err());
         }
 
@@ -3410,7 +2924,6 @@ mod tests {
             let _ = wire_codec::decode_library_payload(&buf);
             let _ = wire_codec::decode_game_extras(&buf);
             let _ = wire_codec::decode_shell_bootstrap(&buf);
-            let _ = wire_codec::decode_autopilot_live(&buf);
             let _ = wire_codec::decode_install_progress_frame(&buf);
 
             let hdr = exo_wire::FrameHeader {

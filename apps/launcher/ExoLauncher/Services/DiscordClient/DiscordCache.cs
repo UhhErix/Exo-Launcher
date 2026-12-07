@@ -168,22 +168,15 @@ internal sealed partial class DiscordCache
     private readonly HashSet<string> _blocked = [], _ignored = [];
     // Presence of friends and DM people: user id -> (status, what they're doing).
     private readonly Dictionary<string, Presence> _presence = [];
-    // Friends whose Exo says what they play (the friend link): the game, and their presence as Discord sent it.
-    private readonly Dictionary<string, (ExoGame Game, Presence Plain)> _exoGames = [];
-    // Friends whose Exo says what it is getting ready (the friend link's prep section): installing, building shaders, ready.
-    private readonly Dictionary<string, ExoPrep> _exoPrep = [];
-    private volatile bool _linkPeersChanged;
 
     /// <summary>What Discord shows under a name: the custom status, else the activity (no verb, as Discord writes it),
     /// with its type for the icon, and the activity itself for Active Now.</summary>
     // All: every activity but the custom status, as a profile shows them (Rich is the first).
-    // LinkKey: the friend link key in their presence (FriendKeyCarrier), when they show one.
-    internal sealed record Presence(string Status, string? Activity, int? Kind, Rich? Rich, IReadOnlyList<Rich>? All = null, string? LinkKey = null);
+    internal sealed record Presence(string Status, string? Activity, int? Kind, Rich? Rich, IReadOnlyList<Rich>? All = null);
 
     // End: when it ends (Spotify's song); Url: a stream's page; SyncId: Spotify's track id; Album: the large picture's words.
-    // ThroughExo: their Exo said so over the friend link (Discord never heard it).
     internal sealed record Rich(int Type, string Name, string? Details, string? State, long? Start, string? Image, long? End = null, string? Url = null,
-        string? SyncId = null, string? Album = null, bool ThroughExo = false);
+        string? SyncId = null, string? Album = null);
     private string _myStatus = "online";
     // The server list as Discord keeps it (guild_folders): folders and servers on their own, top to bottom. _order is its
     // servers that are here; servers it lacks go on top, as Discord's SortedGuildStore adds them.
@@ -241,7 +234,7 @@ internal sealed partial class DiscordCache
                 _read[Str(entry, "id") ?? ""] = (Str(entry, "last_message_id"), Int(entry, "mention_count"));
             }
             foreach (var entry in Entries(d, "user_guild_settings")) ApplyGuildSettings(entry);
-            _relationships.Clear(); _blocked.Clear(); _ignored.Clear(); _presence.Clear(); _exoGames.Clear(); _exoPrep.Clear(); _notes.Clear(); _linkPeersChanged = true;
+            _relationships.Clear(); _blocked.Clear(); _ignored.Clear(); _presence.Clear(); _notes.Clear();
             if (d.TryGetProperty("notes", out var readyNotes) && readyNotes.ValueKind == JsonValueKind.Object)
             {
                 foreach (var entry in readyNotes.EnumerateObject())
@@ -317,9 +310,11 @@ internal sealed partial class DiscordCache
                 case "MESSAGE_CREATE":
                 case "MESSAGE_UPDATE":
                 case "MESSAGE_DELETE":
+                    if (Str(d, "channel_id") is { } changed) DiscordRest.ForgetMessages(changed);
                     OnMessage(type, d, events);
                     break;
                 case "MESSAGE_DELETE_BULK":
+                    if (Str(d, "channel_id") is { } bulkCleared) DiscordRest.ForgetMessages(bulkCleared);
                     OnBulkDelete(d, events);
                     break;
                 case "MESSAGE_ACK":
@@ -565,14 +560,12 @@ internal sealed partial class DiscordCache
                 case "RELATIONSHIP_UPDATE":
                     if (d.TryGetProperty("user", out var addedUser) && addedUser.ValueKind == JsonValueKind.Object) Remember(ReadUser(addedUser));
                     if (Str(d, "id") is { } added && Int(d, "type") is var t && t is 1 or 3 or 4) _relationships[added] = t;
-                    _linkPeersChanged = true;
                     if (Str(d, "id") is { } relId) { if (Int(d, "type") == 2) { _blocked.Add(relId); _relationships.Remove(relId); } else _blocked.Remove(relId); }
                     if (Str(d, "id") is { } ignoredRel && d.TryGetProperty("user_ignored", out _)) { if (Bool(d, "user_ignored")) _ignored.Add(ignoredRel); else _ignored.Remove(ignoredRel); }
                     events.Add(("discord.changed", new { guildId = (string?)null, friends = true }));
                     break;
                 case "RELATIONSHIP_REMOVE":
                     if (Str(d, "id") is { } removed) { _relationships.Remove(removed); _blocked.Remove(removed); }
-                    _linkPeersChanged = true;
                     events.Add(("discord.changed", new { guildId = (string?)null, friends = true }));
                     break;
                 case "USER_UPDATE":
@@ -636,7 +629,6 @@ internal sealed partial class DiscordCache
                             if (DiscordUserSettings.DecodeStatus(protoBytes) is { } updatedStatus && updatedStatus != _myStatus)
                             {
                                 _myStatus = updatedStatus;
-                                _linkPeersChanged = true;
                                 events.Add(("discord.presence", new { userId = Me?.Id, status = updatedStatus, activity = (string?)null }));
                             }
                         }
@@ -653,7 +645,6 @@ internal sealed partial class DiscordCache
                     if (Str(d, "status") is { } mine)
                     {
                         _myStatus = mine;
-                        _linkPeersChanged = true;
                         events.Add(("discord.presence", new { userId = Me?.Id, status = mine, activity = (string?)null }));
                     }
                     break;
@@ -1618,7 +1609,6 @@ internal sealed partial class DiscordCache
                     activity = presence?.Activity,
                     activityType = presence?.Kind,
                     rich = presence?.Rich,
-                    prep = r.Value == 1 ? _exoPrep.GetValueOrDefault(r.Key) : null,
                     dmId = _dmByUser.GetValueOrDefault(r.Key),
                 };
             }).OrderBy(f => f.name, StringComparer.OrdinalIgnoreCase).ToList();
@@ -1645,7 +1635,6 @@ internal sealed partial class DiscordCache
     internal void SetMyStatus(string status)
     {
         lock (_gate) _myStatus = status;
-        _linkPeersChanged = true;
     }
 
     /// <summary>Every channel of a server the user can see that is unread or mentions them (muted ones too), with its newest message, for marking it read.</summary>
@@ -1707,15 +1696,7 @@ internal sealed partial class DiscordCache
     {
         var id = PresenceUser(p);
         if (id is null) return null;
-        var read = ReadPresence(p);
-        var before = _presence.GetValueOrDefault(id);
-        if (before?.LinkKey != read.LinkKey || (before?.Status == "offline") != (read.Status == "offline")) _linkPeersChanged = true;
-        if (_exoGames.TryGetValue(id, out var linked))
-        {
-            _exoGames[id] = (linked.Game, read);
-            read = WithExoGame(read, linked.Game);
-        }
-        _presence[id] = read;
+        _presence[id] = ReadPresence(p);
         return id;
     }
 
@@ -1731,106 +1712,8 @@ internal sealed partial class DiscordCache
         var rich = all.FirstOrDefault();
         // Discord's line: the custom status, else Spotify's artist, else the activity's name.
         var line = custom ?? (rich is null ? null : rich.Type == 2 && rich.State is { Length: > 0 } artist ? artist : rich.Name);
-        return new Presence(Str(p, "status") ?? "offline", line, custom is not null ? 4 : rich?.Type, rich, all, null);
+        return new Presence(Str(p, "status") ?? "offline", line, custom is not null ? 4 : rich?.Type, rich, all);
     }
-
-    /// <summary>A game a friend's Exo said they play.</summary>
-    internal sealed record ExoGame(string Title, long StartedMs);
-
-    /// <summary>What a friend's Exo said it is doing to get a game ready: Kind is installing, compiling or ready; Percent is an install's, in tens.</summary>
-    internal sealed record ExoPrep(string Title, string Kind, int? Percent);
-
-    /// <summary>
-    /// Their presence with what their Exo said added, in the shape the page already reads: it comes first, as Discord sorts
-    /// a game above music; a game Discord also reports is the same one, marked, with Discord's fuller details.
-    /// </summary>
-    internal static Presence WithExoGame(Presence plain, ExoGame game)
-    {
-        var all = plain.All ?? [];
-        var same = all.FirstOrDefault(r => r.Type == 0 && r.Name.Equals(game.Title, StringComparison.OrdinalIgnoreCase));
-        var rich = same is null ? new Rich(0, game.Title, null, null, game.StartedMs, null, ThroughExo: true) : same with { ThroughExo = true };
-        var custom = plain.Kind == 4;
-        return plain with { Rich = rich, All = [rich, .. all.Where(r => !ReferenceEquals(r, same))], Kind = custom ? 4 : 0, Activity = custom ? plain.Activity : rich.Name };
-    }
-
-    /// <summary>What a friend's Exo says they play now (null: nothing), over the friend link. The events that show it, when it changed.</summary>
-    internal List<(string Name, object Data)> SetExoGame(string userId, ExoGame? game)
-    {
-        lock (_gate)
-        {
-            var had = _exoGames.GetValueOrDefault(userId);
-            if (had.Game == game) return [];
-            // Someone who stopped being a friend while their message was on its way isn't shown.
-            if (game is not null && _relationships.GetValueOrDefault(userId) != 1) return [];
-            var plain = had.Plain ?? _presence.GetValueOrDefault(userId) ?? new Presence("offline", null, null, null);
-            if (game is null)
-            {
-                _exoGames.Remove(userId);
-                _presence[userId] = plain;
-            }
-            else
-            {
-                _exoGames[userId] = (game, plain);
-                _presence[userId] = WithExoGame(plain, game);
-            }
-            return [("discord.presence", PresenceEvent(userId))];
-        }
-    }
-
-    /// <summary>What a friend's Exo says it is getting ready now (null: nothing), over the friend link. The events that show it, when it changed.</summary>
-    internal List<(string Name, object Data)> SetExoPrep(string userId, ExoPrep? prep)
-    {
-        lock (_gate)
-        {
-            if (_exoPrep.GetValueOrDefault(userId) == prep) return [];
-            // Someone who stopped being a friend while their message was on its way isn't shown.
-            if (prep is not null && _relationships.GetValueOrDefault(userId) != 1) return [];
-            if (prep is null) _exoPrep.Remove(userId); else _exoPrep[userId] = prep;
-            _presence.TryAdd(userId, new Presence("offline", null, null, null));
-            return [("discord.presence", PresenceEvent(userId))];
-        }
-    }
-
-    /// <summary>The links ended: every game and every readiness they told of goes.</summary>
-    internal List<(string Name, object Data)> ClearExoGames()
-    {
-        lock (_gate)
-        {
-            var told = new HashSet<string>(_exoGames.Keys.Concat(_exoPrep.Keys), StringComparer.Ordinal);
-            foreach (var (userId, linked) in _exoGames) _presence[userId] = linked.Plain;
-            _exoGames.Clear();
-            _exoPrep.Clear();
-            return [.. told.Select(userId => ("discord.presence", PresenceEvent(userId)))];
-        }
-    }
-
-    /// <summary>Whether a friend's key, who is online or your own status changed since last asked: friend links are worked out again only then.</summary>
-    internal bool TakeLinkPeersChanged()
-    {
-        if (!_linkPeersChanged) return false;
-        _linkPeersChanged = false;
-        return true;
-    }
-
-    /// <summary>
-    /// The people to link with: actual friends (relationship 1, never a server-mate, a request or someone ignored) who are
-    /// online and show a key, the ones you last talked with first, so a full list keeps whoever you message.
-    /// </summary>
-    internal List<(string Id, string Key)> LinkPeers()
-    {
-        lock (_gate)
-        {
-            var lastTalked = new Dictionary<string, string>();
-            foreach (var channel in _private.Values)
-                if (channel.Recipients.Count == 1 && channel.LastMessageId is { } last) lastTalked[channel.Recipients[0]] = last;
-            return [.. _relationships.Where(r => r.Value == 1 && !_ignored.Contains(r.Key))
-                .Select(r => (Id: r.Key, Presence: _presence.GetValueOrDefault(r.Key)))
-                .Where(p => p.Presence is { LinkKey: not null } and not { Status: "offline" })
-                .OrderByDescending(p => lastTalked.GetValueOrDefault(p.Id, "").Length).ThenByDescending(p => lastTalked.GetValueOrDefault(p.Id, ""), StringComparer.Ordinal).ThenBy(p => p.Id, StringComparer.Ordinal)
-                .Select(p => (p.Id, p.Presence!.LinkKey!))];
-        }
-    }
-
     /// <summary>
     /// What a profile shows beyond Discord's profile reply: the member's roles on this server, highest first with
     /// their colors, and what they're doing now (a friend's, or the member list's). The reply's server member is
@@ -1923,7 +1806,7 @@ internal sealed partial class DiscordCache
     private object PresenceEvent(string userId)
     {
         var p = _presence[userId];
-        return new { userId, status = p.Status, activity = p.Activity, activityType = p.Kind, rich = p.Rich, prep = _exoPrep.GetValueOrDefault(userId) };
+        return new { userId, status = p.Status, activity = p.Activity, activityType = p.Kind, rich = p.Rich };
     }
 
     /// <summary>Whether Discord has sent this server's member list on this connection.</summary>

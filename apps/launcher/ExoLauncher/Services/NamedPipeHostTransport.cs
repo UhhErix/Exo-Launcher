@@ -16,10 +16,11 @@ namespace ExoLauncher.Services;
 /// </summary>
 public sealed class NamedPipeHostTransport : IHostTransport
 {
-    internal const int MaxMessageBytes = ExoBridgeProtocol.MaxImageRequestCharacters;
+    internal const int MaxMessageBytes = ExoBridgeProtocol.MaxLargestRequestCharacters;
     internal const int MaxVideoFrameBytes = 8 * 1024 * 1024;
     internal const int MaxVideoMetaBytes = 64 * 1024;
     internal const int ReliableQueueCapacity = 2048;
+    internal const int ControlQueueCapacity = 256;
     private const int StreamQueueCapacity = 64;
     private const int MediaQueueCapacity = 16;
     private const int WriteBatchBytes = 64 * 1024;
@@ -35,6 +36,12 @@ public sealed class NamedPipeHostTransport : IHostTransport
         SingleReader = true,
         SingleWriter = false,
         FullMode = BoundedChannelFullMode.Wait,
+    });
+    private readonly Channel<ExoWireOutboundFrame> _control = Channel.CreateBounded<ExoWireOutboundFrame>(new BoundedChannelOptions(ControlQueueCapacity)
+    {
+        SingleReader = true,
+        SingleWriter = false,
+        FullMode = BoundedChannelFullMode.DropOldest,
     });
     private readonly Channel<ExoWireOutboundFrame> _stream = Channel.CreateBounded<ExoWireOutboundFrame>(new BoundedChannelOptions(StreamQueueCapacity)
     {
@@ -72,6 +79,9 @@ public sealed class NamedPipeHostTransport : IHostTransport
     public string FullPipePath => $@"\\.\pipe\{PipeName}";
     public string FullMediaPipePath => $@"\\.\pipe\{MediaPipeName}";
     internal bool IsBinaryWireActive => Volatile.Read(ref _wireMode) == WireModeExoWireV1;
+    internal static bool IsControlReply(string? method) => method is "shell.heartbeat" or "rpc.cancel";
+    internal System.Threading.Channels.ChannelReader<ExoWireOutboundFrame> ControlLane => _control.Reader;
+    internal System.Threading.Channels.ChannelReader<ExoWireOutboundFrame> ReliableLane => _reliable.Reader;
     internal bool UseSchemaIds => Volatile.Read(ref _useSchemaIds) == 1;
     internal bool UseBinaryHotCodecs => Volatile.Read(ref _useBinaryHotCodecs) == 1;
 
@@ -112,11 +122,20 @@ public sealed class NamedPipeHostTransport : IHostTransport
         PostJsonUtf8(Encoding.UTF8.GetBytes(json));
     }
 
-    public void PostJsonUtf8(byte[] utf8Json)
+    public void PostJsonUtf8(byte[] utf8Json) => PostJsonUtf8(utf8Json, control: false);
+
+    internal void PostJsonUtf8Control(byte[] utf8Json) => PostJsonUtf8(utf8Json, control: true);
+
+    private void PostJsonUtf8(byte[] utf8Json, bool control)
     {
         if (Volatile.Read(ref _detached) || utf8Json.Length == 0) return;
         var sanitized = SanitizeNdjsonLine(utf8Json);
-        if (_reliable.Writer.TryWrite(new ExoWireOutboundFrame(sanitized, sanitized.Length, pooled: false, isBinaryWire: false)))
+        var frame = new ExoWireOutboundFrame(sanitized, sanitized.Length, pooled: false, isBinaryWire: false);
+        if (control)
+        {
+            if (_control.Writer.TryWrite(frame)) { SignalOutbound(); return; }
+        }
+        else if (_reliable.Writer.TryWrite(frame))
         {
             Interlocked.Increment(ref _reliableEnqueued);
             SignalOutbound();
@@ -137,14 +156,14 @@ public sealed class NamedPipeHostTransport : IHostTransport
         return copy;
     }
 
-    internal void PostWireFrame(ExoWireOutboundFrame frame, bool reliable = true)
+    internal void PostWireFrame(ExoWireOutboundFrame frame, bool reliable = true, bool control = false)
     {
         if (Volatile.Read(ref _detached) || frame.Length == 0)
         {
             frame.Release();
             return;
         }
-        var written = reliable ? _reliable.Writer.TryWrite(frame) : _stream.Writer.TryWrite(frame);
+        var written = control ? _control.Writer.TryWrite(frame) : reliable ? _reliable.Writer.TryWrite(frame) : _stream.Writer.TryWrite(frame);
         if (written)
         {
             if (reliable) Interlocked.Increment(ref _reliableEnqueued);
@@ -246,11 +265,11 @@ public sealed class NamedPipeHostTransport : IHostTransport
         try { pipe?.Dispose(); } catch { }
     }
 
-    internal void PostWireResponse(ulong reqId, ushort methodId, bool ok, object? result, string? error)
+    internal void PostWireResponse(ulong reqId, ushort methodId, bool ok, object? result, string? error, bool control = false)
     {
         if (Volatile.Read(ref _detached)) return;
         var frame = ExoWireCodec.EncodeResponseFrame(reqId, methodId, ok, result, error, UseBinaryHotCodecs);
-        PostWireFrame(frame, reliable: true);
+        PostWireFrame(frame, reliable: true, control);
     }
 
     internal void PostWireEvent(string name, object? data)
@@ -365,6 +384,7 @@ public sealed class NamedPipeHostTransport : IHostTransport
                 {
                     try { await pipe.DisposeAsync().ConfigureAwait(false); } catch { }
                 }
+                while (_control.Reader.TryRead(out var droppedControl)) droppedControl.Release();
                 var droppedReliable = 0L;
                 while (_reliable.Reader.TryRead(out var dropped))
                 {
@@ -635,7 +655,7 @@ public sealed class NamedPipeHostTransport : IHostTransport
             {
                 Interlocked.Exchange(ref _outboundSignaled, 0);
                 if (Volatile.Read(ref _wireMode) == WireModePending &&
-                    (_reliable.Reader.TryPeek(out _) || _stream.Reader.TryPeek(out _)))
+                    (_control.Reader.TryPeek(out _) || _reliable.Reader.TryPeek(out _) || _stream.Reader.TryPeek(out _)))
                 {
                     try
                     {
@@ -652,6 +672,27 @@ public sealed class NamedPipeHostTransport : IHostTransport
                 var sent = false;
                 var offset = 0;
                 var batchCount = 0L;
+
+                while (_control.Reader.TryRead(out var controlMessage))
+                {
+                    try
+                    {
+                        if (!pipe.IsConnected || ct.IsCancellationRequested) return;
+                        if (controlMessage.IsBinaryWire == binaryMode)
+                        {
+                            if (controlMessage.IsBinaryWire)
+                                await pipe.WriteAsync(controlMessage.Buffer.AsMemory(0, controlMessage.Length), ct).ConfigureAwait(false);
+                            else
+                                await WriteLargeLineAsync(pipe, controlMessage.Buffer, controlMessage.Length, ct).ConfigureAwait(false);
+                            sent = true;
+                            continue;
+                        }
+                    }
+                    finally
+                    {
+                        controlMessage.Release();
+                    }
+                }
 
                 while (_reliable.Reader.TryRead(out var message))
                 {
@@ -881,6 +922,7 @@ public sealed class NamedPipeHostTransport : IHostTransport
         Volatile.Write(ref _mediaConnected, 0);
         ReleaseAllFlushWaiters();
         _reliable.Writer.TryComplete();
+        _control.Writer.TryComplete();
         _stream.Writer.TryComplete();
         _mediaFrames.Writer.TryComplete();
         try { _cts.Cancel(); } catch { }

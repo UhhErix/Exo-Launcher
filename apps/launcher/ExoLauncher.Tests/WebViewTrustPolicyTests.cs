@@ -21,8 +21,4 @@ public sealed class WebViewTrustPolicyTests
     [InlineData(null)]
     public void UntrustedOriginsAreRefused(string? source) =>
         Assert.False(WebViewTrustPolicy.IsTrustedAppUri(source));
-
-    [Fact]
-    public void ExoMouseHasItsOwnOrigin() =>
-        Assert.False(WebViewTrustPolicy.IsTrustedAppUri("https://" + WebViewTrustPolicy.MouseHost + "/index.html"));
 }

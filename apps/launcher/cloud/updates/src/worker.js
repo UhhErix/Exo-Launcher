@@ -2,7 +2,6 @@
 // app names a host that can change under it. Everything is served from the mirror, R2 bucket `exo-releases` (binding MIRROR):
 //   <app>/latest.json            the manifest for the newest release (schema 2, see README.md)
 //   <app>/<tag>/<file>           the release files, immutable under their tag
-//   advisories.json              Exo Launcher's driver advisories, signed by ../advisories.mjs
 //   <app>/CHANGELOG.md           each app's change list, for getexo.app's Changelog pages (/v1/<app>/changelog)
 //   <app>/<tag>/payload-manifest.json   every file of the installed app at that release: path, size, SHA-256 (/v1/<app>/payload/<tag>)
 //   <app>/files/<sha256>.gz      one app file, gzipped, named by the SHA-256 of its bytes (/v1/<app>/file/<sha256>), never replaced
@@ -11,9 +10,8 @@
 // Exo Launcher's and Exo Cinema's releases come from GitHub (github.js): the Worker reads each app's newest stable release,
 // writes its manifest and small files into the mirror, and copies large files into R2 the first time they are asked for (or
 // on the next cron tick), so the apps still only ever talk to this address. Manual publish-release.ps1 uploads (including
-// Cinema's payload-manifest.json and /file/<sha256>) stay compatible. The card is announce.js; cache is cache-mirror.mjs.
-import { announce } from './announce.js'
-import { GITHUB_APPS, LARGE, NAMES, PENDING_CARD, assetsOf, fill, materialize, namesOf, promote, readJson, reconcileChangelog, releaseForTag, stream } from './github.js'
+// Cinema's payload-manifest.json and /file/<sha256>) stay compatible. cache is cache-mirror.mjs.
+import { GITHUB_APPS, LARGE, NAMES, assetsOf, fill, materialize, namesOf, promote, readJson, reconcileChangelog, releaseForTag, stream } from './github.js'
 import { r2Store, runWatch } from './watch.js'
 import { counted } from './signal.js'
 const APPS = {
@@ -29,16 +27,11 @@ const CHANGELOG = /^\/v1\/(launcher|cinema)\/changelog$/
 // files it doesn't already have, each by the SHA-256 of its bytes. A release without a list answers 404 and the app uses Setup.
 const PAYLOAD = /^\/v1\/(launcher|cinema)\/payload\/(v\d{1,4}\.\d{1,4}\.\d{1,4})$/
 const FILE = /^\/v1\/(launcher|cinema)\/file\/([0-9a-f]{64})$/
-// publish-release.ps1 asks once a release is verified live; announce.js posts the card, once per tag (the only POST route).
-const ANNOUNCE = /^\/v1\/(launcher|cinema)\/announce$/
-const ANNOUNCE_BYTES = 1024
-const ANNOUNCE_STATUS = { 'not-live': 409, 'wrong-version': 409, refused: 409, failed: 502 }
 // The newest-version answer is kept at the edge for a minute: a release reaches everyone within about a minute.
 const FRESH_SECONDS = 60
 // The edge cache is shared by every Worker version: bump this whenever the latest response shape changes, so a deploy never serves an older version's cached answer.
 const CACHE_SCHEMA = 4
 const TAG_SECONDS = 86400
-const ADVISORIES_SECONDS = 3600
 // A change list changes with each release, so it is kept at the edge a minute, as the newest-version answer is.
 const CHANGELOG_SECONDS = 60
 const CHANGELOG_TYPE = 'text/markdown; charset=utf-8'
@@ -52,9 +45,6 @@ const WITHHELD_REPOS = new Set(['optiscaler/optiscaler', 'dashdogy/mfg-unlocker'
 const CACHE_POINTER_SECONDS = 300
 /** The keys that move: a vendor's releases/latest, and the DLSS Swapper catalog the cache watch rewrites. */
 const MUTABLE = new RegExp('/releases/latest$|^cache/exo/dlss-swapper/catalog[.]json$')
-/** The driver advisories' path and its R2 object. */
-const ADVISORIES = '/v1/advisories.json'
-const ADVISORIES_KEY = 'advisories.json'
 /** The three files every release has: the installer, its SHA-256 and the change list. */
 const filesOf = (app) => ({ setup: APPS[app].setup, sha256: APPS[app].setup + '.sha256', whatsNew: 'whats-new.json' })
 /** Exo Launcher's file-level update, when a release carries it: the file list and the pack. Both or neither. */
@@ -65,13 +55,12 @@ const EXOPACK_FULL = { fullPack: NAMES.fullPack, fullSig: NAMES.fullSig }
 const servedOf = (app) => (app === 'launcher' ? { ...filesOf(app), ...DELTA, ...EXOPACK_DELTA, ...EXOPACK_FULL } : filesOf(app))
 const ROUTES = [
   ['latest', LATEST], ['download', DOWNLOAD], ['changelog', CHANGELOG], ['payload', PAYLOAD], ['file', FILE],
-  ['announce', ANNOUNCE], ['advisories', /^\/v1\/advisories\.json$/], ['cache', /^\/v1\/cache\//], ['health', /^\/health$/],
+  ['cache', /^\/v1\/cache\//], ['health', /^\/health$/],
 ]
 export default counted('updates', ROUTES, {
   async fetch(request, env, ctx) {
     const url = new URL(request.url)
     let match
-    if (request.method === 'POST' && (match = ANNOUNCE.exec(url.pathname))) return announceRoute(match[1], request, env, ctx)
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('GET only', { status: 405, headers: { allow: 'GET, HEAD' } })
     let response
     if ((match = LATEST.exec(url.pathname))) response = await latest(match[1], url.origin, request, env, ctx)
@@ -79,7 +68,6 @@ export default counted('updates', ROUTES, {
     else if ((match = CHANGELOG.exec(url.pathname))) response = await changelog(match[1], request, env)
     else if ((match = PAYLOAD.exec(url.pathname))) response = await payload(match[1], match[2], request, env)
     else if ((match = FILE.exec(url.pathname))) response = await file(match[1], match[2], request, env)
-    else if (url.pathname === ADVISORIES) response = await advisories(request, env)
     else if (url.pathname.startsWith(CACHE_PREFIX)) response = await cached(url, request, env)
     else if (url.pathname === '/health') response = health(env)
     else response = new Response('Not found', { status: 404 })
@@ -106,11 +94,11 @@ function health(env) {
  * An app's manifest for /latest: GitHub's newest stable release when it is newer than the mirror's and checks out
  * (github.js promote), else the mirror's <app>/latest.json. GitHub down, slow or refusing: the mirror's answer, as before.
  */
-async function appManifest(app, env, ctx, { maxAge, hintTag } = {}) {
+async function appManifest(app, env, ctx) {
   const current = await readManifest(app, env)
   if (!env.MIRROR) return current
   try {
-    const result = await promote(env, ctx, { app, current, ...(maxAge ? { maxAge } : {}), ...(hintTag ? { hintTag } : {}) })
+    const result = await promote(env, ctx, { app, current })
     if (result.promoted) ctx?.waitUntil?.(afterPromote(app, result.release, result.manifest, env).catch(() => {}))
     else if (result.release) ctx?.waitUntil?.(fillLarge(app, result.release, result.manifest, env).catch(() => {}))
     return validManifest(app, result.manifest) ? result.manifest : current
@@ -119,24 +107,9 @@ async function appManifest(app, env, ctx, { maxAge, hintTag } = {}) {
   }
 }
 
-/** A release first seen: its card (announce.js, once per tag), then its large files copied into R2. */
+/** A release first seen: its large files copied into R2. */
 async function afterPromote(app, release, manifest, env) {
-  await announcePending(app, env, manifest.tag)
   await fillLarge(app, release, manifest, env)
-}
-
-/**
- * The card of a release this Worker promoted (promote leaves a pending marker), until Discord has it: a card Discord
- * refused is asked for again on the next cron tick. A build put into the mirror by hand has no marker, so its
- * card is publish-release.ps1's business (-NoAnnounce included).
- */
-async function announcePending(app, env, tag) {
-  const key = PENDING_CARD(tag, app)
-  if (!(await env.MIRROR.head(key).catch(() => null))) return
-  const { status, posted } = await announce({ app, tag, env, mirror: env.MIRROR }).catch(() => ({ status: 'failed' }))
-  if (status !== 'failed' && status !== 'not-live' && !(status === 'already' && !posted)) {
-    await env.MIRROR.delete(key).catch(() => {})
-  }
 }
 
 async function fillLarge(app, release, manifest, env) {
@@ -147,48 +120,16 @@ async function fillLarge(app, release, manifest, env) {
   }
 }
 
-/** The cron's part per app: promote a new release (with its card), reconcile missed changelogs, and fill its large files in R2. */
+/** The cron's part per app: promote a new release, reconcile missed changelogs, and fill its large files in R2. */
 async function syncApp(app, env, ctx) {
   const current = await readManifest(app, env)
   const result = await promote(env, ctx, { app, current })
   if (!validManifest(app, result.manifest)) return
-  await announcePending(app, env, result.manifest.tag)
   await reconcileChangelog(env, result.manifest.tag, app)
   const release = result.release ?? (await releaseForTag(result.manifest.tag, env, ctx, { app }))
   if (release) await fillLarge(app, release, result.manifest, env)
 }
-/**
- * POST /v1/<app>/announce, body {"tag":"vX.Y.Z","announce":true|false}. It posts the release card only for a tag the mirror
- * already serves as newest, once; announce:false (publish-release -NoAnnounce) is a no-op. A missing
- * webhook is logged and answered 200, so a release never fails over the card.
- */
-async function announceRoute(app, request, env, ctx) {
-  if (!env.MIRROR) return reply({ status: 'unavailable' }, 503)
-  const text = await request.text()
-  if (text.length > ANNOUNCE_BYTES) return reply({ status: 'too-large' }, 413)
-  let body
-  try {
-    body = JSON.parse(text)
-  } catch {
-    return reply({ status: 'bad-request' }, 400)
-  }
-  if (typeof body?.tag !== 'string' || !TAG.test(body.tag)) return reply({ status: 'bad-request' }, 400)
-  try {
-    // A release just published on GitHub is promoted here (asking the announced tag directly when GitHub's
-    // /latest listing is still catching up), so the announce workflow finds it on the first call when ready.
-    if (body.announce !== false && GITHUB_APPS.includes(app)) {
-      const live = await readJson(env.MIRROR, `${app}/latest.json`)
-      if (live?.tag !== body.tag) await appManifest(app, env, ctx, { maxAge: 30, hintTag: body.tag })
-    }
-    const result = await announce({ app, tag: body.tag, announce: body.announce !== false, env, mirror: env.MIRROR })
-    return reply({ status: result.status }, ANNOUNCE_STATUS[result.status] ?? 200)
-  } catch {
-    return reply({ status: 'failed' }, 502)
-  }
-}
-function reply(body, status) {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
-}
+
 async function latest(app, origin, request, env, ctx) {
   const cache = globalThis.caches?.default
   const key = new Request(`${origin}/v1/${app}/latest?schema=${CACHE_SCHEMA}`)
@@ -310,14 +251,6 @@ async function file(app, sha256, request, env) {
 /** A 404 that nothing keeps: the publish run asks for a file before it uploads it, and must see it right after. */
 function found(response) {
   return response.status === 404 ? new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } }) : response
-}
-/** The driver advisories, kept at the edge an hour (the app reads them at most once a day). */
-async function advisories(request, env) {
-  const copy = await fromMirror(ADVISORIES_KEY, request, env, { seconds: ADVISORIES_SECONDS })
-  if (copy.status !== 200) return copy
-  const headers = new Headers(copy.headers)
-  headers.set('content-type', 'application/json')
-  return new Response(copy.body, { headers })
 }
 /**
  * Exo's cache for a GitHub path (/v1/cache/<owner>/<repo>/...), read-only: the R2 object under `cache/` with the same

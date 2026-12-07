@@ -62,8 +62,6 @@ Commit 1 (`62f1cb77`) reproduces all 7 live bugs against unmodified `origin/main
 | `4393619c` / `35faa81e` / `41e9f6fd` | `FailureReportRules` noisy/expected exception exclusion & `SafeUpdateUrl` secret stripping | C# `HistoricalBugHostIpcPropertyTests.FailureReportRulesAndSafeUpdateUrlProperty` | 400 | PASS |
 | `3dd0992a` (#138) | `DiscordRest.IsId` snowflake validation & path/query injection rejection | C# `HistoricalBugHostIpcPropertyTests.DiscordSnowflakeValidationProperty` | 800 | PASS |
 | `b562bcd9` (#137) | `LeftoverScan.RecycleSteps` >260-char & quoted path chunking strictly under 7500-char limit | C# `HistoricalBugSafetyDomainPropertyTests.LeftoverScanRecycleStepsLineLimitAndLosslessProperty` | 400 | PASS |
-| `8c4fe22a` (#223) | `AccountDevices.Merge` per-PC deduplication, idempotence, newest `LastUsed` | C# `HistoricalBugSafetyDomainPropertyTests.AccountDevicesMergeIdempotentAndDeduplicatedProperty` | 400 | PASS |
-| `dc328fb0` (#241) | `AccountSyncRules` `ChangedKeys` symmetry & `Overlay` key isolation | C# `HistoricalBugSafetyDomainPropertyTests.AccountSyncRulesOverlayAndDiffProperty` | 400 | PASS |
 | `54c65193` / `fc6d3ba5` / `3.17.0` / `021b878f` | `AppFiles` path traversal safety, zstd roundtrip, `Ranges` lossless merge, `VersionNumber` total order | C# `HistoricalBugSafetyDomainPropertyTests.AppFilesAndVersionNumberProperties` | 500 | PASS |
 
 ### 3. IPC, Wire Protocol & Bridge

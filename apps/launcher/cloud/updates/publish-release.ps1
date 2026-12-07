@@ -21,14 +21,9 @@
     Older tags are deleted only with -PruneOlder and -OlderTag, and only after the new release verifies.
     The dry run is the default (as -WhatIf): the local checks, the read-only latest check and the read-only tag check, the
     plan, and nothing uploaded, deleted or verified. -Publish uploads for real.
-    Last, after a live pass, it asks the exo-updates Worker to post the release card to Discord (POST /v1/<app>/announce; the Worker
-    holds the webhook and posts each tag once). -NoAnnounce tells it to skip the card for this tag; a re-upload of the tag that was
-    already live before this run asks for nothing. -WhatIf posts nothing and asks nothing.
-    Exit 0 on pass, 1 on fail; a failed announcement is a warning, since the release is live. Wrangler is pinned by $WranglerVersion
+    Exit 0 on pass, 1 on fail; a warning (the file-level update, the older tags) never fails the release. Wrangler is pinned by $WranglerVersion
     below; the Cloudflare login is wrangler's own. Releases are not signed (no keys, owner's rule): the apps check the SHA-256,
     the size and the host.
-.PARAMETER NoAnnounce
-    Skip the release card for this tag: the Worker is not asked, and nothing is recorded, so a later run can still post it.
 .PARAMETER App
     launcher or cinema.
 .PARAMETER Tag
@@ -57,7 +52,6 @@ param(
     [switch]$PruneOlder,
     # Backfill before the schema-2 Worker is deployed: the old Worker does not pass "checks" through, so skip that one check.
     [switch]$SkipManifestChecks,
-    [switch]$NoAnnounce,
     # File-level updates (misc\updates\file-level-updates.md): the app folder the installer was built from, with its
     # payload-manifest.json. Its files go up by SHA-256 (only those not there yet) and its file list under the tag, before
     # latest.json. Without it the release updates through Setup only, as before.
@@ -263,21 +257,6 @@ function Publish-Payload([object[]]$Files) {
     }
 }
 
-function Invoke-Announce {
-    # The Worker posts the card once per tag and only for a tag it serves as newest; -NoAnnounce sends announce:false, which it ignores.
-    if (-not $NoAnnounce -and $current -eq $Tag) { Step "Release card skipped: $Tag was already live before this run"; return }
-    Step $(if ($NoAnnounce) { 'Release card: -NoAnnounce, so the Worker is not asked' } else { 'Release card: exo-updates posts it to Discord' })
-    if ($WhatIfPreference) { Write-Host "  WHATIF would POST $Base/v1/$App/announce for $Tag (nothing posted)" -ForegroundColor Yellow; return }
-    $body = @{ tag = $Tag; announce = [bool](-not $NoAnnounce) } | ConvertTo-Json -Compress
-    try {
-        $reply = Invoke-RestMethod -Method Post -Uri "$Base/v1/$App/announce" -ContentType 'application/json' -Body $body -TimeoutSec 60
-        Write-Host "  release card: $($reply.status)"
-    } catch {
-        $detail = if ($_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { $_.Exception.Message }
-        Write-Host "  [WARN] the release card was not posted ($detail); the release is live." -ForegroundColor Yellow
-    }
-}
-
 function Send-Get([string]$url) {
     $request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $url)
     try {
@@ -468,7 +447,6 @@ try {
         Write-Host "  then check $Base/v1/$App/latest names $Tag; on a failure the latest.json from before is put back"
         if ($hasChangelog) { Publish-Object "$App/CHANGELOG.md" $changelogFile 'text/markdown; charset=utf-8' }
         Invoke-Prune
-        Invoke-Announce
         Write-Host "`nWHATIF PASS: $Name $Tag local checks pass; nothing uploaded or deleted." -ForegroundColor Green
     } else {
         Step "1. Upload $Tag's files to R2 bucket $Bucket"
@@ -547,7 +525,6 @@ try {
         Invoke-Prune
         Write-Host "`nPASS: $Name $Tag is live on $Base (latest names $Tag; three files 200 with no redirect; installer SHA-256 $expected)." -ForegroundColor Green
         if ($Payload) { Write-Host "File-level update: $(if ($fileLevel) { 'published; installed copies download only the files that changed' } else { 'NOT published; this version updates through Setup only (see the warning above)' })." -ForegroundColor $(if ($fileLevel) { 'Green' } else { 'Yellow' }) }
-        Invoke-Announce
     }
 } catch {
     Write-Host "`nFAIL: $($_.Exception.Message)" -ForegroundColor Red

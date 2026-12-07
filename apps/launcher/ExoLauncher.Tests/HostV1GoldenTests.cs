@@ -25,8 +25,6 @@ public sealed partial class HostV1GoldenTests
         "coversDir",
         "devicesDir",
         "notesDir",
-        "capturesDir",
-        "captureThumbsDir",
         "defaultInstallRoot",
     };
 
@@ -122,7 +120,6 @@ public sealed partial class HostV1GoldenTests
 
     private static AppSettings FixedSettings() => new()
     {
-        WhatsNewSeen = "3.29.0",
         ReduceMotion = false,
         StartMaximized = true,
         StartWithWindows = false,
@@ -142,36 +139,14 @@ public sealed partial class HostV1GoldenTests
         ShowLibraryTools = true,
         AchievementBanners = true,
         AchievementVolume = 75,
-        FpsCounter = false,
-        FpsCounterPosition = "top-right",
-        FpsCounterItems = ["fps", "frametime"],
-        FpsCounterHideOverBuiltIn = true,
-        HdrForGames = true,
-        FrameGenEverywhere = false,
-        HdrSdrGamma = true,
         DiscordNoiseSuppression = true,
         DiscordQuietWhilePlaying = true,
         PauseDownloadsWhilePlaying = true,
         DownloadHoursStart = null,
         DownloadHoursEnd = null,
         AutoUpdateGames = true,
-        AutoUpdateChipset = true,
-        AutoUpdateUpscalers = true,
-        UpscalerAntiCheatEverywhere = false,
         KeepAwakeDownloads = true,
         StoreClientsQuiet = true,
-        LibraryFolders =
-        [
-            new LibraryFolder
-            {
-                Id = "folder-coop",
-                Name = "Co-op",
-                Color = "blue",
-                Sort = "folder",
-                Art = null,
-                Games = ["steam:620"],
-            },
-        ],
         HiddenGames = [],
     };
 
@@ -179,12 +154,7 @@ public sealed partial class HostV1GoldenTests
         WebHostBridge.BuildSettingsResponse(
             FixedSettings(),
             appVersion: "3.29.0",
-            musicService: "spotify",
-            riotId: null,
-            riotBaseline: null,
-            frameGenEverywhereCard: true,
-            chipset: "amd",
-            resolveFolderArt: _ => null);
+            musicService: "spotify");
 
     private static object FixedLibraryResponse()
     {
@@ -258,76 +228,6 @@ public sealed partial class HostV1GoldenTests
             recent: ["steam:620"]);
     }
 
-    private static object FixedStoreGameResponse()
-    {
-        var detail = new StoreService.GameDetail(
-            AppId: "620",
-            Name: "Portal 2",
-            Description: "The Perpetual Testing Initiative has been expanded to allow you to design co-op puzzles.",
-            Header: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/620/header.jpg",
-            ComingSoon: false,
-            Released: "Apr 18, 2011",
-            Developers: ["Valve"],
-            Publishers: ["Valve"],
-            Genres: ["Action", "Adventure"],
-            Metacritic: 95,
-            ReviewWord: "Overwhelmingly Positive",
-            ReviewPercent: 98,
-            ReviewCount: 340000,
-            Free: false,
-            Offers:
-            [
-                new StoreService.Offer(
-                    Store: "steam",
-                    Name: "Steam",
-                    Final: 999,
-                    Initial: 999,
-                    Discount: 0,
-                    Url: "https://store.steampowered.com/app/620")
-                {
-                    Currency = "USD",
-                    PriceText = "$9.99",
-                },
-            ],
-            Media:
-            [
-                new StoreService.Media(
-                    Thumb: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/256658589/movie.293x165.jpg",
-                    Hls: "https://video.fastly.steamstatic.com/store_trailers/256658589/hls_264_master.m3u8",
-                    Trailer: true),
-            ],
-            Screenshots:
-            [
-                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/620/ss_1.1920x1080.jpg",
-            ])
-        {
-            Art = new StoreService.Art(
-                Poster: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/620/library_600x900.jpg",
-                Hero: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/620/library_hero.jpg",
-                Capsule: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/620/capsule_616x353.jpg",
-                Header: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/620/header.jpg"),
-            Specs =
-            [
-                new StoreService.Spec("OS", "Windows 10", "Windows 11"),
-                new StoreService.Spec("Memory", "2 GB RAM", "4 GB RAM"),
-                new StoreService.Spec("Storage", "8 GB available space", "8 GB available space"),
-            ],
-            Tags = ["Puzzle", "Co-op", "Sci-fi"],
-            Controller = "full",
-            PlayStation = true,
-            Languages = ["English", "Spanish"],
-        };
-        var pc = new StoreService.ThisPc(
-            Cpu: "AMD Ryzen 7 9800X3D",
-            Gpu: "NVIDIA GeForce RTX 4090",
-            RamGb: 64,
-            Windows: 11,
-            FreeGb: 512,
-            VramGb: 24,
-            DirectX: 12,
-            Online: true);
-        return WebHostBridge.BuildStoreGameResponse(detail, pc);
-    }
 
     private static object FixedDiscordStatusResponse() =>
         DiscordSession.BuildStatusResponse(state: "ready", message: null, signedIn: true);
@@ -403,9 +303,7 @@ public sealed partial class HostV1GoldenTests
             covers: LocalFileHost.Url(CoverArtService.VirtualHost, ""),
             coversDir: @"C:\Users\Fixture\AppData\Local\ExoLauncher\covers",
             devicesDir: @"C:\Users\Fixture\AppData\Local\ExoLauncher\devices",
-            notesDir: @"C:\Users\Fixture\AppData\Local\ExoLauncher\notes",
-            capturesDir: @"C:\Users\Fixture\Videos\Exo Captures",
-            captureThumbsDir: @"C:\Users\Fixture\AppData\Local\ExoLauncher\thumbs");
+            notesDir: @"C:\Users\Fixture\AppData\Local\ExoLauncher\notes");
 
     private static object DispatchFixed(NamedPipeHostTransport pipe, string method, JsonElement paramsEl, bool hasParams) =>
         method switch
@@ -418,8 +316,6 @@ public sealed partial class HostV1GoldenTests
                 FixedDiscordStatusResponse(),
                 pipe.MediaPipeName),
             "library.get" => FixedLibraryResponse(),
-            "store.game" when hasParams && paramsEl.TryGetProperty("appId", out var appId) && appId.GetString() == "620" => FixedStoreGameResponse(),
-            "store.game" => new { ok = false, message = "No game." },
             "discord.status" => FixedDiscordStatusResponse(),
             "discord.home" => FixedDiscordHomeResponse(),
             "music.playback" => FixedMusicPlaybackResponse(),
@@ -494,9 +390,6 @@ public sealed partial class HostV1GoldenTests
 
     [Fact]
     public Task LibraryGetMatchesGolden() => AssertMatchesGoldenAsync("library.get");
-
-    [Fact]
-    public Task StoreGameMatchesGolden() => AssertMatchesGoldenAsync("store.game", new { appId = "620" });
 
     [Fact]
     public Task DiscordStatusMatchesGolden() => AssertMatchesGoldenAsync("discord.status");

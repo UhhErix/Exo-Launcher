@@ -13,22 +13,18 @@
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
 
-    <UseWinUI>true</UseWinUI>
-    <EnableMsixTooling>true</EnableMsixTooling>
+    <UseWinUI>false</UseWinUI>
+    <UseWindowsForms>false</UseWindowsForms>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <WebView2EnableCsWinRTProjection>true</WebView2EnableCsWinRTProjection>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <WindowsPackageType>None</WindowsPackageType>
-    <!-- Exo carries the Windows App SDK itself, so no PC needs its runtime installed. -->
-    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <PublishSelfContained>true</PublishSelfContained>
-    <!-- Keep private source metadata in local build symbols, outside release downloads. -->
     <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
     <PublishReadyToRun Condition="'$(Configuration)' == 'Release'">true</PublishReadyToRun>
-    <!-- Trim only what is marked trimmable: the runtime and the Windows, WinUI and WebView2
-         projections (Microsoft.Windows.SDK.NET alone shipped 60 MB). Exo's own assembly stays
-         whole, so its reflection JSON (anonymous RPC replies) and [ComImport] interop keep
-         working; Native AOT can express neither. The analyzers would only repeat that. -->
     <PublishTrimmed>true</PublishTrimmed>
     <TrimMode>partial</TrimMode>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
@@ -42,7 +38,6 @@
     <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
     <MetricsSupport>false</MetricsSupport>
     <XmlResolverIsNetworkingEnabledByDefault>false</XmlResolverIsNetworkingEnabledByDefault>
-    <!-- No instrumented JIT tier: less JIT work at start and while idle. -->
     <TieredPGO>false</TieredPGO>
     <ApplicationIcon Condition="Exists('Assets\ExoLauncher.ico')">Assets\ExoLauncher.ico</ApplicationIcon>
     <AssemblyName>ExoLauncher</AssemblyName>
@@ -51,7 +46,7 @@
     <Company>Exo</Company>
     <Copyright>Copyright (c) 2026 Erix (UhhErix)</Copyright>
     <Description>One calm Windows library UI. Other store clients become invisible backends.</Description>
-    <DefineConstants>DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <DefineConstants>$(DefineConstants);EXO_HEADLESS_HOST</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -67,22 +62,7 @@
     <AssemblyMetadata Include="EXO_OAUTH_EPIC_CLIENT_ID" Value="$(EXO_OAUTH_EPIC_CLIENT_ID)" Condition="'$(EXO_OAUTH_EPIC_CLIENT_ID)' != ''" />
   </ItemGroup>
 
-
-
   <ItemGroup>
-    <!-- Reference only the WinUI components used by the active host. -->
-    <PackageReference Include="Microsoft.WindowsAppSDK.Base" Version="2.7.0" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.0" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.0" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.7.0" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.0" />
-    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
-    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools.MSIX" Version="1.7.261201100">
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-      <PrivateAssets>all</PrivateAssets>
-    </PackageReference>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
@@ -91,19 +71,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The driver advisories built in: the same bytes cloud/updates/advisories.mjs signs as Exo's feed (DriverAdvisories.cs). -->
-    <EmbeddedResource Include="Services\DriverAdvisories.json" LogicalName="DriverAdvisories.json" />
     <EmbeddedResource Include="Services\StartupCatalog.json" LogicalName="StartupCatalog.json" />
-    <!-- The file-level update's swap (AppUpdateService.Delta): the installer's own scripts, run after Exo closes. -->
     <EmbeddedResource Include="..\tools\installer\Apply-ExoDelta.ps1;..\tools\installer\Complete-ExoUpdate.ps1;..\tools\installer\Verify-Payload.ps1;..\tools\installer\Close-ExoLauncher.ps1;..\tools\installer\Clean-ExoInstall.ps1" LogicalName="installer/%(Filename)%(Extension)" Link="Installer\%(Filename)%(Extension)" />
     <Content Include="..\native-ui\crates\exo-kit\assets\fonts\KatagamiSans-Variable.ttf;..\native-ui\crates\exo-kit\assets\fonts\LICENSE-Katagami.txt" Link="Assets\Fonts\%(Filename)%(Extension)">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <CopyToPublishDirectory>Always</CopyToPublishDirectory>
     </Content>
     <Content Include="Assets\**\*">
-      <!-- Asset archives can retain upstream timestamps. Always copy them so a
-           rebuilt app never ships an older cue merely because its source date
-           predates a previous publish. -->
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <CopyToPublishDirectory>Always</CopyToPublishDirectory>
     </Content>
@@ -111,13 +85,19 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>Always</CopyToPublishDirectory>
     </Content>
-
   </ItemGroup>
 
+  <Target Name="RejectUnsupportedPublishAot" BeforeTargets="BeforeBuild;BeforePublish" Condition="'$(PublishAot)' == 'true'">
+    <Error Text="ExoLauncher.csproj does not support PublishAot=true until all System.Text.Json call sites are migrated to source-generated JsonSerializerContext. Build or publish without -p:PublishAot=true (ReadyToRun)." />
+  </Target>
 
+  <Target Name="TrimUnusedWebView2UiWrappers" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="BuildWwwroot" Condition="Exists('$(MSBuildThisFileDirectory)..\tools\build-wwwroot.mjs') and '$(SkipWebUiBuild)' != 'true'">
-    <Error Condition="Exists('$(MSBuildThisFileDirectory)..\mouse\package.json') and !Exists('$(MSBuildThisFileDirectory)..\mouse\node_modules')" Text="mouse/node_modules is missing. Run: npm ci --prefix mouse" />
     <Exec Command="node &quot;$(MSBuildThisFileDirectory)..\tools\build-wwwroot.mjs&quot;" WorkingDirectory="$(MSBuildThisFileDirectory).." IgnoreExitCode="false" />
   </Target>
 
@@ -130,21 +110,13 @@
     </ItemGroup>
   </Target>
 
-  <ItemGroup Condition="'$(DisableMsixProjectCapabilityAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
-    <ProjectCapability Include="Msix" />
-  </ItemGroup>
-
   <PropertyGroup>
     <_SteamIpcPub>$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\bin\x64\$(Configuration)\native-publish\</_SteamIpcPub>
   </PropertyGroup>
   <ItemGroup>
-    <_SteamIpcInputs Include="$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\*.cs;$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\*.csproj;$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\app.manifest;$(MSBuildThisFileDirectory)Assets\ExoLauncher.ico;$(MSBuildThisFileDirectory)Adapters\SteamIpcStubResolver.cs;$(MSBuildThisFileDirectory)Adapters\SteamProgressCounters.cs;$(MSBuildThisFileDirectory)Adapters\SteamStateFlags.cs;$(MSBuildThisFileDirectory)..\Directory.Build.props;$(MSBuildThisFileDirectory)..\global.json;$(MSBuildThisFileDirectory)..\VERSION;$(MSBuildThisFileFullPath)" />
+    <_SteamIpcInputs Include="$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\*.cs;$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\*.csproj;$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\app.manifest;$(MSBuildThisFileDirectory)Assets\ExoLauncher.ico;$(MSBuildThisFileDirectory)Adapters\SteamIpcStubResolver.cs;$(MSBuildThisFileDirectory)Adapters\SteamProgressCounters.cs;$(MSBuildThisFileDirectory)Adapters\SteamStateFlags.cs;$(MSBuildThisFileDirectory)..\Directory.Build.props;$(MSBuildThisFileDirectory)..\global.json;$(MSBuildThisFileDirectory)..\VERSION" />
   </ItemGroup>
   <Target Name="PrepareSteamIpc" Inputs="@(_SteamIpcInputs)" Outputs="$(_SteamIpcPub)ExoLauncher.SteamIpc.exe" Condition="'$(DesignTimeBuild)' != 'true'">
-    <!-- A fresh helper must be evaluated again after restore so its NativeAOT
-         package targets are imported. Restore;Publish in one MSBuild instance
-         misses those imports when obj was cleaned. dotnet publish handles this. NativeAOT's linker step runs
-         Visual Studio's scripts, which call vswhere.exe by name: its folder is put on PATH for it. -->
     <Exec Command="dotnet publish &quot;$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\ExoLauncher.SteamIpc.csproj&quot; -c $(Configuration) -r win-x64 -p:Platform=x64 --self-contained true -p:PublishAot=true --output &quot;$(_SteamIpcPub).&quot;"
           EnvironmentVariables="PATH=$(MSBuildProgramFiles32)\Microsoft Visual Studio\Installer%3B$([MSBuild]::Escape($(PATH)))" />
   </Target>
@@ -170,7 +142,7 @@
   <Target Name="TrimUnusedPublishFiles" AfterTargets="Publish" Condition="'$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
       <_UnusedLocaleMui Include="$(PublishDir)*\*.mui" Exclude="$(PublishDir)en-US\*.mui;$(PublishDir)en-us\*.mui" />
-      <_UnusedPublishFiles Include="$(PublishDir)Microsoft.DiaSymReader.Native.amd64.dll;$(PublishDir)mscordaccore*.dll;$(PublishDir)mscordbi.dll;$(PublishDir)createdump.exe;$(PublishDir)DWriteCore.dll;$(PublishDir)WinUIEdit.dll;$(PublishDir)Microsoft.UI.Xaml.winmd;$(PublishDir)Microsoft.UI.winmd;$(PublishDir)Microsoft.UI.Designer.dll;$(PublishDir)Microsoft.WindowsAppRuntime.Bootstrap.dll" />
+      <_UnusedPublishFiles Include="$(PublishDir)Microsoft.DiaSymReader.Native.amd64.dll;$(PublishDir)mscordaccore*.dll;$(PublishDir)mscordbi.dll;$(PublishDir)createdump.exe" />
     </ItemGroup>
     <Delete Files="@(_UnusedLocaleMui);@(_UnusedPublishFiles)" />
     <RemoveDir Directories="@(_UnusedLocaleMui->'%(RootDir)%(Directory)')" />
@@ -192,28 +164,20 @@
   </Target>
 
   <ItemGroup>
-    <!-- Discord voice: libdave (DAVE end-to-end encryption), libopus and exo_apm (WebRTC's echo cancellation), built by voice\build.ps1.
-         Each is copied once it is built: CI builds and tests without them (their tests skip), and tools\Build-Release.ps1
-         builds them first and refuses a release whose app folder lacks any. -->
     <Content Include="..\voice\out\dave.dll" Condition="Exists('..\voice\out\dave.dll')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\voice\out\opus.dll" Condition="Exists('..\voice\out\opus.dll')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\voice\out\exo_apm.dll" Condition="Exists('..\voice\out\exo_apm.dll')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <!-- DeepFilterNet noise suppression (Exo's build of its C interface, voice\build.ps1): ships in the app, so a call has it from the first join. -->
     <Content Include="..\voice\out\exo-deepfilter.dll" Condition="Exists('..\voice\out\exo-deepfilter.dll')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\native-ui\target\release-cdylib\exo_voice_ml.dll" Condition="Exists('..\native-ui\target\release-cdylib\exo_voice_ml.dll')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\native-ui\target\release-cdylib\exo_apo.dll" Condition="Exists('..\native-ui\target\release-cdylib\exo_apo.dll')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\native-ui\target\release\exo-apo-helper.exe" Condition="Exists('..\native-ui\target\release\exo-apo-helper.exe')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\voice\out\LICENSE-*.txt" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\voice\licenses\LICENSE-*.txt" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\native-ui\target\release\exo-ui.exe" Condition="Exists('..\native-ui\target\release\exo-ui.exe')" Link="exo-ui.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\native-ui\target\release\exo-power-guard.exe" Condition="Exists('..\native-ui\target\release\exo-power-guard.exe')" Link="exo-power-guard.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 
     <Content Include="..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\PRIVACY.md" Link="PRIVACY.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Every host delete goes through the deletion gate (BannedSymbols.txt bans the raw File/Directory deletes). -->
     <Using Include="ExoLauncher.Helpers" />
   </ItemGroup>
 </Project>

@@ -195,13 +195,8 @@ internal sealed partial class RuneHostSession
 
     private static void StartGameServices()
     {
-        GameSettings.StartKeeping();
-        DriveHeat.Start();
         _ = Task.Run(ExoLinks.Register);
-        _ = Task.Run(GpuPreference.WindowedGamesOptimized);
         Achievements.AchievementWatch.Start();
-        FpsCounter.Start();
-        Achievements.AchievementSource.Start();
     }
 
     internal const string MissingFileMessage = "Exo is missing a file. Reinstall Exo to repair it.";
@@ -215,7 +210,6 @@ internal sealed partial class RuneHostSession
             MessageBoxW(IntPtr.Zero, MissingFileMessage, "Exo Launcher", 0x10);
             return 2;
         }
-        SystemSpecs.WarmInBackground();
         WebViewRuntimeLocator.ClearStaleBrowserFolderPin();
         var services = App.Services;
         services.Initialize();
@@ -232,10 +226,9 @@ internal sealed partial class RuneHostSession
                 return 0;
             }
         }
-        if (options.SpawnUi)
+        if (options.SpawnUi && !PackagedSmoke.Enabled && !HostMode.IsDisposable)
         {
-            AutoTuneService.CheckAtStart();
-            if (!PackagedSmoke.Enabled && !HostMode.IsDisposable) _ = services.Updater.OpenCheck(services.AppVersion);
+            _ = services.Updater.OpenCheck(services.AppVersion);
         }
         KeepAwake.SettingOn = () => true;
 
@@ -265,24 +258,24 @@ internal sealed partial class RuneHostSession
         bridge.RequestHostShutdown = () => TriggerStop("host shutdown requested");
         bridge.Attach(transport);
         transport.Start();
-        services.HdrHost.Start();
         bridge.StartBackgroundMonitors();
         if (options.SpawnUi)
         {
-            AchievementBanner.Start(queue);
             services.StartDeferredServices();
             StartGameServices();
             if (!PackagedSmoke.Enabled)
             {
+                ExoLauncher.Helpers.Telemetry.Consent = () => services.Settings.Current.SendUsageData;
+                ExoLauncher.Helpers.CrashReport.Consent = () => services.Settings.Current.SendCrashReports;
+                ExoLauncher.Helpers.CrashReport.DiagnosticLogsConsent = () => services.Settings.Current.SendDiagnosticLogs;
                 Telemetry.Start();
                 Telemetry.Track("app.start", ("startup_ms", (long)(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds));
-                PendingReports.SendOnLaunch(TimeSpan.FromSeconds(15));
+                if (ExoLauncher.Helpers.CrashReport.Consent()) PendingReports.SendOnLaunch(TimeSpan.FromSeconds(15));
                 _ = Task.Run(() =>
                 {
                     try { Adapters.StoreWindowHider.CollapseOrphanSurfaces(); } catch { }
                     InstalledAppsEntry.Refresh(AppServices.RunningVersion);
                 });
-                DlssSwapService.WatchUpscalerReleases();
             }
         }
         Action<int> onDiscordBadge = count => bridge.PostFriendsBadge(count);
@@ -324,6 +317,7 @@ internal sealed partial class RuneHostSession
                 lock (ActiveUiLock) _activeUiProcess = uiProcess;
                 uiProcess.EnableRaisingEvents = true;
                 uiProcess.Exited += (_, _) => TriggerStop("ui process exited");
+                HostTrim.SetHidden(false);
                 if (uiProcess.HasExited) TriggerStop("ui already exited");
             }
 
@@ -343,7 +337,6 @@ internal sealed partial class RuneHostSession
             try { bridge.Detach(); } catch { }
             try { transport.Detach(); } catch { }
             try { services.MusicEngine.Close(); } catch { }
-            try { services.MousePanel.Close(); } catch { }
             if (uiProcess is not null)
             {
                 try

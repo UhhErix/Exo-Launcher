@@ -111,9 +111,7 @@ public sealed class PlayerDataTests : IDisposable
     {
         var found = FilesInExo();
 
-        Assert.Contains(("frame-gen/games.json", "DlssSwapService"), found);  // two literals in one Path.Combine
-        Assert.Contains(("controllers/games.json", "ControllerLab"), found);
-        Assert.Contains(("riot-id.txt", "RiotIdStore"), found);               // a constant
+        Assert.Contains(("playtime.json", "PlaytimeService"), found);       // a constant
         Assert.DoesNotContain(found, pair => pair.Place == nameof(PlayerData)); // the registry's own list is not read
     }
 
@@ -148,13 +146,8 @@ public sealed class PlayerDataTests : IDisposable
 
 
     [Theory]
-    [InlineData("game-settings/kept.json", "game-settings/*.json")]
-    [InlineData("game-settings/cs2.original.cfg", "game-settings/*")]
-    [InlineData("controllers/games.json", "controllers/games.json")]
-    [InlineData("controllers/054c_0ce6.json", "controllers/*.json")]
     [InlineData("startup-removed/task-0f.xml", "startup-removed/*")]
     [InlineData("startup-removed/20261110/Discord.lnk", "startup-removed/*/*")]
-    [InlineData("covers/folder-art-f1-0123456789abcdef.jpg", "covers/folder-art-*")]
     public void A_name_belongs_to_the_first_entry_it_fits(string name, string path) =>
         Assert.Equal(path, PlayerData.Of(name)?.Path);
 
@@ -163,7 +156,6 @@ public sealed class PlayerDataTests : IDisposable
     [InlineData("game-settings/../identity.json")]
     [InlineData("startup-removed/change.reg")]
     [InlineData("startup-removed/20261110/run.exe")]
-    [InlineData("covers/folder-art-f1.webp")]
     [InlineData("discord-client.bin")]
     [InlineData("account-session.bin")]
     [InlineData(@"game-settings\kept.json")]
@@ -209,52 +201,23 @@ public sealed class PlayerDataTests : IDisposable
     }
 
     private static readonly string CoverFile = "custom-cover-" + new string('b', 64) + ".jpg";
-    private const string FolderArt = "folder-art-f1-0123456789abcdef.jpg";
     private const string Shortcut = "startup-removed/20261110/Discord.lnk";
     private static readonly ShellLinkFile.Link DiscordLink = new(ProfileA + @"\AppData\Local\Discord\Update.exe", "--processStart Discord.exe", ProfileA + @"\AppData\Local\Discord", "", 0, "Discord");
 
     /// <summary>A player's profile with one file of every kind the registry names (paths under PC A's user), and the sign-in files a backup must never hold.</summary>
     private static Dictionary<string, byte[]> Profile() => new(StringComparer.Ordinal)
     {
-        ["settings.json"] = Utf8($$$$"""{"textSize":"large","customCoverImages":{"steam:1":"{{{{CoverFile}}}}"},"libraryFolders":[{"id":"f1","name":"Co-op","art":"{{{{FolderArt}}}}","games":["steam:1"]}],"uiPrefs":{"discord":{"streamerMode":true}}}"""),
+        ["settings.json"] = Utf8($$$$"""{"textSize":"large","customCoverImages":{"steam:1":"{{{{CoverFile}}}}"},"uiPrefs":{"discord":{"streamerMode":true}}}"""),
         ["playtime.json"] = Utf8("""{"exoMinutes":{"steam:1":120}}"""),
         ["reported-hours.json"] = Utf8("""{"xbox":[]}"""),
-        ["riot-ledger/" + "012345" + "6789ab" + "cdef01" + "23" + ".jsonl"] = Utf8("""{"schema":1,"kind":"play","game":"riot:valorant","key":"a","minutes":5}""" + "\n"),
-        ["riot-id.txt"] = Utf8("Erix#EUW"),
-        ["riot-matches.json"] = Utf8("{\"" + "012345" + "6789ab" + "cdef01" + "23" + "\":{\"riot:valorant|m1\":{\"s\":2400,\"m\":\"competitive\",\"t\":1760000000000}}}"),
-        ["exo-imported-lifetime.json"] = Utf8("{\"accountKey\":\"" + "012345" + "6789ab" + "cdef01" + "23" + "\",\"minutes\":{\"riot:valorant\":600}}"),
-        ["replaced.json"] = Utf8("""{"removed":["nvidia-app"]}"""),
         ["window-placement.json"] = Utf8("""{"x":10,"y":20}"""),
         ["notes/notes.json"] = Utf8("""{"notes":[{"id":"n1","text":"boss at 3"}]}"""),
         ["covers/" + CoverFile] = Jpeg(1),
-        ["covers/" + FolderArt] = Jpeg(2),
         ["installed-games.json"] = Utf8("""{"games":[{"id":"local:abc","title":"Celeste","path":"C:\\Users\\Player One\\Games\\Celeste\\Celeste.exe"}]}"""),
         ["store/wishlist-v2.json"] = Utf8("""[{"appId":"620","name":"Portal 2","addedAt":"2026-11-01T00:00:00+00:00"}]"""),
         ["web-client-preferences.json"] = Utf8("""{"musicService":"youtube","microphone":"allow"}"""),
-        ["mouse/profiles.json"] = Utf8("""{"m1":[{"id":"p1","name":"Desktop","steps":[]}]}"""),
-        ["mouse/presets.json"] = Utf8("""{"hits-presets":[{"name":"Fast"}]}"""),
-        ["controllers/games.json"] = Utf8("""[{"game":"steam:1","layout":"xbox"}]"""),
-        ["controllers/054c_0ce6.json"] = Utf8("""{"original":{"deadzone":4}}"""),
         ["keyboard-backups/wooting-1340-20261110-120000.json"] = Utf8("""{"schemaVersion":1,"model":"Wooting 60HE v2","productId":4928,"activeProfile":0,"profiles":[]}"""),
-        ["exo-eq.json"] = Utf8("""{"version":1,"on":true}"""),
-        ["frame-gen/games.json"] = Utf8("""{"steam:1":{"on":true,"wrote":["C:\\Users\\Player One\\Games\\x\\dlssg.dll"]}}"""),
         ["keep.json"] = Utf8("""{"version":1,"games":{"cs2":{"entries":{"fps_max":{"target":"fps_max","intended":"0"}}}}}"""),
-        ["session-recorder.json"] = Utf8("""{"version":1,"sessions":[{"game":"steam:1","version":"none","seconds":600,"frames":60000,"histogram":[0]}]}"""),
-        ["autopilot-reports.json"] = Utf8("""{"version":1,"reports":[]}"""),
-        ["autopilot-journal.json"] = Utf8("""{"version":1,"entries":[]}"""),
-        ["hdr-journal.json"] = Utf8("""{"version":1,"entries":[]}"""),
-        ["hdr-calibration.json"] = Utf8("""{}"""),
-        ["game-settings/kept.json"] = Utf8("""{"cs2":{"file":"C:/Users/Player One/Saved/cs2_video.txt"}}"""),
-        ["game-settings/window-modes.json"] = Utf8("""{"steam:730":"borderless"}"""),
-        ["game-settings/cs2.on.json"] = Utf8("""{"lines":[]}"""),
-        ["game-settings/cs2.nvidia.json"] = Utf8("""{"values":[]}"""),
-        ["game-settings/cs2.original.cfg"] = Utf8("fps_max 0\r\n"),
-        ["graphics-features/state.json"] = Utf8("""{"Games":{}}"""),
-        ["graphics-features/backups/demo.orig"] = Utf8("r.RayTracing=0\r\n"),
-        ["startup-removed.json"] = Utf8("""[{"id":"task:\\Foo","name":"Foo"}]"""),
-        ["shader-rebuild.json"] = Utf8("""{"Driver":"32.0.15.7270","State":3,"Queue":["steam:1"],"StalledStarts":0,"ReadyAtStart":0,"Ready":0}"""),
-        ["unreal-shader-ini.json"] = Utf8("""{"Files":{"games/Engine.ini":{"GameId":"steam:1","AddedSection":true,"HadTrailingNewLine":true}}}"""),
-        ["startup-guard.json"] = Utf8("""{"Version":1,"Items":[{"Id":"task:\\Foo","Mechanism":"task","State":0,"Since":"2026-11-01T00:00:00+00:00","Comebacks":[]}]}"""),
         ["startup-removed/task-0f.xml"] = Utf8("<?xml version=\"1.0\"?><Task><Principals><Principal><UserId>PC-A\\Player One</UserId></Principal></Principals><Actions><Exec><Command>C:\\Users\\Player One\\foo.exe</Command></Exec></Actions></Task>"),
     };
 
@@ -346,10 +309,9 @@ public sealed class PlayerDataTests : IDisposable
 
         Assert.True(restored.Ok, restored.Message);
         // That PC's Optimize originals and frame generation records would write its files into this PC's games: left out.
-        foreach (var undo in new[] { "game-settings/kept.json", "game-settings/cs2.on.json", "game-settings/cs2.nvidia.json", "game-settings/cs2.original.cfg", "frame-gen/games.json", "keep.json", "autopilot-reports.json", "autopilot-journal.json" })
+        foreach (var undo in new[] { "keep.json" })
             Assert.False(File.Exists(At(undo)), undo + " came from another PC");
-        // Choices still come: each game's window mode, the games added by hand, under this PC's profile and user.
-        Assert.True(File.Exists(At("game-settings/window-modes.json")));
+        // Choices still come: the games added by hand, under this PC's profile and user.
         Assert.Contains(@"D:\\Profiles\\Someone Else\\Games\\Celeste", File.ReadAllText(At("installed-games.json")));
         Assert.Contains(@"<UserId>PC-B\Someone Else</UserId>", File.ReadAllText(At("startup-removed/task-0f.xml")));
         Assert.Equal(@"D:\Profiles\Someone Else\AppData\Local\Discord\Update.exe", ShellLinkFile.Read(At(Shortcut))!.Target);
@@ -360,7 +322,7 @@ public sealed class PlayerDataTests : IDisposable
     {
         Put(Data, "settings.json", Utf8("{}"));
         Put(Data, "store/wishlist-v2.json", Utf8("[]"));
-        Put(Data, "game-settings/huge.original.sav", new byte[600_000]);
+        Put(Data, "notes/notes.json", new byte[600_000]);
 
         var backedUp = LauncherBackup.BackUpDaily(Data, Backups, Now, Version, replace: true, PcA, cap: 100_000);
 
@@ -416,19 +378,10 @@ public sealed class PlayerDataTests : IDisposable
         Assert.Equal(due, LauncherBackup.Due(Enum.Parse<LauncherBackup.Moment>(moment), todayWritten, gameRunning, TimeSpan.FromSeconds(secondsSince)));
 
     [Fact]
-    public void Exo_eq_goes_into_the_backup()
-    {
-        Put(Data, "settings.json", Utf8("{}"));
-        Put(Data, "exo-eq.json", Utf8("""{"version":1,"on":true}"""));
-
-        Assert.Single(LauncherBackup.Gather(Data, PcA), e => e.Name == "exo-eq.json");
-    }
-
-    [Fact]
     public void A_file_past_its_limit_stays_out_and_the_rest_is_still_backed_up()
     {
         Put(Data, "settings.json", Utf8("{}"));
-        Put(Data, "game-settings/huge.original.sav", new byte[5 * 1024 * 1024]);
+        Put(Data, "notes/notes.json", new byte[5 * 1024 * 1024]);
 
         var entries = LauncherBackup.Gather(Data, PcA);
 
@@ -448,7 +401,6 @@ public sealed class PlayerDataTests : IDisposable
     }
 
     [Theory]
-    [InlineData("riot-id.txt", "not a riot id")]
     [InlineData("store/wishlist-v2.json", "{\"appId\":\"620\"}")]
     [InlineData("installed-games.json", "[]")]
     [InlineData("startup-removed/task-0f.xml", "MZ not a task")]
@@ -549,7 +501,7 @@ public sealed class PlayerDataTests : IDisposable
         var restored = LauncherBackup.Restore(Data, read.Files, Path.Combine(_root, "before"), Now, Version, PcA, read.Machine, read.MissingPictures);
 
         Assert.True(restored.Ok);
-        Assert.Equal("Restored. One cover or folder picture was not in the backups folder, so it shows the store's art.", restored.Message);
+        Assert.Equal("Restored. One cover was not in the backups folder, so it shows the store's art.", restored.Message);
     }
 
     [Theory]
@@ -678,14 +630,6 @@ public sealed class PlayerDataTests : IDisposable
         Assert.False(first.Is("machine-b"));
         Assert.DoesNotContain("machine-a", first.Mark + first.Salt);
     }
-
-    [Theory]
-    [InlineData("00000000-0000-0000-0000-000000000000", true)]
-    [InlineData("ffffffff-ffff-ffff-ffff-ffffffffffff", true)]
-    [InlineData("03000200-0400-0500-0006-000700080009", true)]
-    [InlineData("4c4c4544-0042-3510-8051-b4c04f4d5432", false)]
-    public void A_placeholder_board_uuid_marks_no_PC(string uuid, bool placeholder) =>
-        Assert.Equal(placeholder, PcHealth.IsPlaceholderUuid(Guid.Parse(uuid).ToByteArray()));
 
     [Fact]
     public void A_shortcut_that_cannot_be_made_again_and_a_task_that_ran_as_Windows_stay_out_and_are_said()

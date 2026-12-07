@@ -1,0 +1,154 @@
+{
+  "surface": "settings",
+  "scene": "discord-voice-settings",
+  "phoenix": "13-user-settings",
+  "phoenixOffsetY": 28,
+  "notes": [
+    "13-user-settings is the Account page; Exo's scene is the Voice and video page. The shell (modal, sidebar column, profile row, first nav tab, content pane, close button, breadcrumb) is the same on every page, so only the shell is mapped.",
+    "The selected-nav colour point is Phoenix's selected Account row against Exo's selected Voice and video row: the scene opens on Voice, so the same fill is compared on both sides.",
+    "Phoenix's settings search is keyed as the 38 px Edit field; Exo keys the text line inside it, so the search field is not mapped.",
+    "Phoenix's nav lists Account/Data & Privacy/Messaging Permissions/Notifications/Billing/Experience/Games & Apps/Staff/Other; Exo's lists the headings it draws, so nav rows after the first are not mapped.",
+    "Exo draws no section label above the first nav group and gives later groups Phoenix's 25 px lead, 18 px label and 8 px gap; Phoenix's own first label ('General') is a 1x1 a11y-only node, so the first tab starts 12 px into the list on both sides.",
+    "The settings body column is 696 px wide and horizontally centred in the content pane, as Phoenix's 1058..1754 groups are; its rows are not mapped."
+  ],
+  "allowed": [],
+  "elements": [
+    {
+      "key": "dc-settings-modal",
+      "phoenix": {
+        "index": 2,
+        "role": "Window",
+        "rect": [
+          580,
+          72,
+          1400,
+          1296
+        ]
+      }
+    },
+    {
+      "key": "dc-set-sidebar",
+      "phoenix": {
+        "index": 5,
+        "role": "Group",
+        "rect": [
+          581,
+          73,
+          253,
+          1294
+        ]
+      }
+    },
+    {
+      "key": "dc-set-me",
+      "phoenix": {
+        "index": 9,
+        "role": "Hyperlink",
+        "rect": [
+          597,
+          89,
+          220,
+          64
+        ]
+      }
+    },
+    {
+      "key": "dc-set-nav-account",
+      "phoenix": {
+        "index": 19,
+        "role": "TabItem",
+        "rect": [
+          597,
+          213,
+          220,
+          36
+        ]
+      }
+    },
+    {
+      "key": "dc-set-page-title",
+      "phoenix": {
+        "index": 74,
+        "role": "Group",
+        "rect": [
+          850,
+          87,
+          1089,
+          20
+        ]
+      }
+    },
+    {
+      "key": "dc-set-close",
+      "phoenix": {
+        "index": 78,
+        "role": "Button",
+        "rect": [
+          1939,
+          81,
+          32,
+          32
+        ]
+      }
+    },
+    {
+      "key": "dc-set-pane",
+      "phoenix": {
+        "index": 79,
+        "role": "Group",
+        "rect": [
+          834,
+          122,
+          1145,
+          1245
+        ]
+      }
+    }
+  ],
+  "colours": [
+    {
+      "name": "scrim",
+      "exo": [
+        200,
+        300
+      ],
+      "phoenix": [
+        200,
+        300
+      ]
+    },
+    {
+      "name": "modal ground",
+      "exo": [
+        900,
+        800
+      ],
+      "phoenix": [
+        900,
+        800
+      ]
+    },
+    {
+      "name": "sidebar fill",
+      "exo": [
+        600,
+        700
+      ],
+      "phoenix": [
+        600,
+        700
+      ]
+    },
+    {
+      "name": "selected nav fill",
+      "exo": [
+        700,
+        386
+      ],
+      "phoenix": [
+        700,
+        231
+      ]
+    }
+  ]
+}

@@ -9,7 +9,7 @@ public sealed partial class WebHostBridge
     /// Library › Refresh: everything Exo shows about every game, read again.
     /// Sizes are measured again (the size cache is cleared), every store is
     /// asked for its games, time played and last launched again (games that
-    /// weren't showing appear), Riot hours stay in their own ledger (tracker.gg is asked only by hand),
+    /// weren't showing appear),
     /// achievements are read for every installed or played game
     /// (three at a time), gifts waiting on Steam and Epic are read again, and every cover is fetched again. Each part that
     /// fails is logged and the rest go on.
@@ -37,7 +37,6 @@ public sealed partial class WebHostBridge
             catch (Exception ex) { AppLog.Debug($"Refresh: achievements for {game.Id} skipped: {ex.GetType().Name}"); }
         }).ConfigureAwait(false);
 
-        _queue.Enqueue(() => _ = ReadGiftsAsync());
         var covers = await _services.Artwork.RefetchAllAsync(hidden, ct).ConfigureAwait(false);
         OnLibraryUpdated();
         AppLog.Info($"Library read again, achievements for {played.Count} games ({achievements} answered), {covers} covers; {hidden.Count} hidden games left as they were.");

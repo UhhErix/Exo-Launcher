@@ -19,11 +19,9 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <WindowsPackageType>None</WindowsPackageType>
-    <!-- The host carries the Windows App SDK itself (self-contained). The test run loads ExoLauncher.dll, whose module initializer
-         starts the runtime; a second copy of the SDK's auto-initializer here only conflicts with it (CS0436). -->
-    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
-    <WindowsAppSdkUndockedRegFreeWinRTInitialize>false</WindowsAppSdkUndockedRegFreeWinRTInitialize>
-  </PropertyGroup>
+    <UseWinUI>false</UseWinUI>
+    <WebView2EnableCsWinRTProjection>true</WebView2EnableCsWinRTProjection>
+      </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />

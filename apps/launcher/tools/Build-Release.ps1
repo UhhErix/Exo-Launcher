@@ -3,9 +3,9 @@
 # updater's file-level update; tools\AppFiles). cloud\updates\publish-release.ps1 puts the installer files in the update
 # mirror; -Release vX.Y.Z uploads files.json, files.pack and whats-new.json to that GitHub release (it must exist; gh signed in).
 #   pwsh -File tools\Build-Release.ps1 [-Release vX.Y.Z]
-# Steps: a clean Release publish (self-contained, ReadyToRun), the UI and Exo Mouse
-# builds, Exo Shaders' engine (from shaders\) under addons\shaders, Exo Capture under
-# addons\capture and Exo Voice's models under voice\models in the app folder,
+# Steps: a clean Release publish (self-contained, ReadyToRun), the UI builds,
+# Exo Capture under addons\capture and Exo Voice's models under voice\models in the
+# app folder,
 # then the NSIS installer and the SHA-256 file the in-app updater checks.
 [CmdletBinding()]
 param(
@@ -158,12 +158,10 @@ $prevCargoTarget = $env:CARGO_TARGET_DIR
 $env:CARGO_TARGET_DIR = $sharedTarget
 try {
     Push-Location native-ui
-    cargo build --release --locked -p exo-ui -p exo-audio-apo -p exo-power-guard -p exo-installer --bin exo-ui --bin exo-apo-helper --bin exo-power-guard --bin exo-installer
+    cargo build --release --locked -p exo-ui -p exo-installer --bin exo-ui --bin exo-installer
     if ($LASTEXITCODE) { throw "Native UI release build failed ($LASTEXITCODE)." }
     cargo build --profile release-cdylib --locked -p exo-voice-ml
     if ($LASTEXITCODE) { throw "Exo Voice ML release build failed ($LASTEXITCODE)." }
-    cargo build --profile release-cdylib --locked -p exo-audio-apo --lib
-    if ($LASTEXITCODE) { throw "Exo Audio APO library release build failed ($LASTEXITCODE)." }
     Pop-Location
 } finally {
     $env:CARGO_TARGET_DIR = $prevCargoTarget
@@ -173,11 +171,8 @@ if ([IO.Path]::GetFullPath($sharedTarget).TrimEnd('\') -ne [IO.Path]::GetFullPat
     New-Item -ItemType Directory -Force -Path (Join-Path $localTarget 'release'), (Join-Path $localTarget 'release-cdylib') | Out-Null
     foreach ($relArt in @(
         'release\exo-ui.exe', 'release\exo_ui.pdb',
-        'release\exo-apo-helper.exe', 'release\exo_apo_helper.pdb',
-        'release\exo-power-guard.exe', 'release\exo-installer.exe', 'release\exo_installer.pdb',
-        'release\exo_shaders_service.pdb',
-        'release-cdylib\exo_voice_ml.dll', 'release-cdylib\exo_voice_ml.pdb',
-        'release-cdylib\exo_apo.dll', 'release-cdylib\exo_apo.pdb'
+        'release\exo-installer.exe', 'release\exo_installer.pdb',
+        'release-cdylib\exo_voice_ml.dll', 'release-cdylib\exo_voice_ml.pdb'
     )) {
         $srcArt = Join-Path $sharedTarget $relArt
         if (Test-Path -LiteralPath $srcArt) {
@@ -195,21 +190,6 @@ $noVoice = @('dave.dll', 'opus.dll', 'exo_apm.dll', 'exo-deepfilter.dll') | Wher
 if ($noVoice) { throw "The app folder lacks Discord voice's $($noVoice -join ', ')." }
 
 if (-not $PackageOnly) {
-$shaders = & (Join-Path $repo 'tools\Build-ShadersEngine.ps1')
-$engine = Join-Path $shaders 'engine'
-$addon = Join-Path $publish.FullName 'addons\shaders'
-New-Item -ItemType Directory -Force -Path $addon | Out-Null
-robocopy $engine (Join-Path $addon 'engine') /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
-if ($LASTEXITCODE -ge 8) { throw "Copying the Shaders engine failed ($LASTEXITCODE)." }
-$exoBuild = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $addon 'engine\SCSKiller.Core.dll'))).GetType('SCSKiller.Core.App.ExoBuild').GetField('Enabled').GetRawConstantValue()
-if ($exoBuild -ne $true) { throw "The Exo Shaders engine in $engine is not the Exo build (ExoBuild.Enabled is off)." }
-$shadersCommit = (Get-Content (Join-Path $shaders 'commit.txt') -Raw).Trim()
-foreach ($notice in 'LICENSE', 'LICENSE-EXCEPTION.txt', 'THIRD-PARTY-NOTICES.md') {
-    $source = Join-Path $shaders $notice
-    if (Test-Path $source) { Copy-Item $source (Join-Path $addon $notice) -Force }
-}
-Remove-Item $shaders -Recurse -Force
-
 # Exo Capture (MIT, capture\LICENSE, source in capture\; OBS hook files stay GPL-2.0-or-later): built here, under addons\capture.
 pwsh -NoProfile -File (Join-Path $repo 'capture\build.ps1')
 if ($LASTEXITCODE) { throw "Exo Capture build failed ($LASTEXITCODE)." }
@@ -218,11 +198,6 @@ New-Item -ItemType Directory -Force -Path $captureAddon | Out-Null
 Copy-Item (Join-Path $repo 'capture\out\ExoCapture.exe'), (Join-Path $repo 'capture\LICENSE') $captureAddon -Force
 # OBS Studio's signed game capture files (GPL-2.0-or-later, see capture\third_party\obs\README.md).
 Copy-Item (Join-Path $repo 'capture\out\obs') $captureAddon -Recurse -Force
-} else {
-$shadersCommit = (git -C (Join-Path $repo 'shaders') rev-parse --short=12 HEAD).Trim()
-$addon = Join-Path $publish.FullName 'addons\shaders'
-$exoBuild = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $addon 'engine\SCSKiller.Core.dll'))).GetType('SCSKiller.Core.App.ExoBuild').GetField('Enabled').GetRawConstantValue()
-if ($exoBuild -ne $true) { throw "The Exo Shaders engine in $addon is not the Exo build (ExoBuild.Enabled is off)." }
 }
 
 $voiceModels = @(& (Join-Path $repo 'tools\Fetch-VoiceModels.ps1') -Destination $publish.FullName)
@@ -230,10 +205,13 @@ $voiceModels = @(& (Join-Path $repo 'tools\Fetch-VoiceModels.ps1') -Destination 
 # What every release must hold. The voice libraries are only copied once they're built, and releases have gone out
 # without them, so a missing part stops the build, and the voice libraries must also load here.
 $voice = 'dave.dll', 'opus.dll', 'exo_apm.dll', 'exo-deepfilter.dll', 'exo_voice_ml.dll', 'onnxruntime.dll'
-$nativeAudio = $voice + 'exo_apo.dll'
+$nativeAudio = $voice
 if (Test-Path (Join-Path $publish.FullName 'sherpa-onnx-c-api.dll')) { throw 'sherpa-onnx-c-api.dll must not ship; exo_voice_ml.dll replaces it.' }
-$parts = $nativeAudio + 'ExoLauncher.exe', 'exo-ui.exe', 'exo-apo-helper.exe', 'exo-power-guard.exe', 'wwwroot\mouse\index.html', 'wwwroot\changelog.gz', 'steam-ipc\ExoLauncher.SteamIpc.exe',
-    'addons\shaders\engine\ExoShaders.Service.exe', 'addons\capture\ExoCapture.exe'
+$installerEngine = Join-Path $repo 'native-ui\target\release\exo-installer.exe'
+if (-not (Test-Path -LiteralPath $installerEngine)) { throw 'exo-installer.exe was not built; the update engine must ship in the app folder.' }
+Copy-Item -LiteralPath $installerEngine -Destination (Join-Path $publish.FullName 'exo-installer.exe') -Force
+$parts = $nativeAudio + 'ExoLauncher.exe', 'exo-installer.exe', 'exo-ui.exe', 'wwwroot\changelog.gz', 'steam-ipc\ExoLauncher.SteamIpc.exe',
+    'addons\capture\ExoCapture.exe'
 $parts += $voiceModels
 $missing = $parts | Where-Object { -not (Test-Path (Join-Path $publish.FullName $_)) }
 if ($missing) { throw "The app folder lacks $($missing -join ', ')." }
@@ -257,10 +235,7 @@ $symbolCandidates = @(
     (Join-Path $repo 'ExoLauncher.SteamIpc\bin\x64\Release\native-publish\ExoLauncher.SteamIpc.pdb'),
     (Join-Path $repo 'capture\out\ExoCapture.pdb'),
     (Join-Path $repo 'native-ui\target\release\exo_ui.pdb'),
-    (Join-Path $repo 'native-ui\target\release\exo_shaders_service.pdb'),
     (Join-Path $repo 'native-ui\target\release-cdylib\exo_voice_ml.pdb'),
-    (Join-Path $repo 'native-ui\target\release-cdylib\exo_apo.pdb'),
-    (Join-Path $repo 'native-ui\target\release\exo_apo_helper.pdb'),
     (Join-Path $repo 'native-ui\target\release\exo_installer.pdb')
 )
 foreach ($pdb in $symbolCandidates) {
@@ -319,11 +294,6 @@ dotnet run --project (Join-Path $repo 'tools\AppFiles\AppFiles.csproj') -c Relea
     --setup (Join-Path $packShell 'ExoSetup.exe') --version $version --installer $installerRevision --out $artifacts
 if ($LASTEXITCODE) { throw "Building files.json and files.pack failed ($LASTEXITCODE)." }
 $deltaManifest = Get-Content (Join-Path $artifacts 'files.json') -Raw | ConvertFrom-Json
-$deltaPaths = @($deltaManifest.files | ForEach-Object { $_.path })
-foreach ($apoAsset in 'exo_apo.dll', 'exo-apo-helper.exe') {
-    if ($deltaPaths -notcontains $apoAsset) { throw "Delta pack manifest files.json lacks $apoAsset." }
-}
-
 $installerBin = Join-Path $repo 'native-ui\target\release\exo-installer.exe'
 if (Test-Path $installerBin) { Copy-Item $installerBin (Join-Path $artifacts 'exo-installer.exe') -Force }
 $setupChecks = @($setup, $shell)
@@ -365,7 +335,7 @@ Remove-Item $packShell -Recurse -Force
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -Path "$setup.sha256" -Value "$hash  ExoLauncher-Setup.exe" -NoNewline -Encoding ascii
 Set-Content -Path (Join-Path $artifacts 'whats-new.json') -Value ($whatsNew | ConvertTo-Json -Depth 4) -NoNewline -Encoding utf8NoBOM
-Write-Output "Exo Launcher ${version}: $setup ($([math]::Round((Get-Item $setup).Length / 1MB, 1)) MB), SHA-256 $hash, Exo Shaders engine from shaders\ at $shadersCommit"
+Write-Output "Exo Launcher ${version}: $setup ($([math]::Round((Get-Item $setup).Length / 1MB, 1)) MB), SHA-256 $hash"
 Write-Output "File-level update: files.pack $([math]::Round((Get-Item (Join-Path $artifacts 'files.pack')).Length / 1MB, 1)) MB, ExoLauncher-win-x64.zip $([math]::Round((Get-Item $payloadZip).Length / 1MB, 1)) MB, installer revision $installerRevision"
 
 # The release's file list and pack (and its What's New) on the GitHub release, beside the installer. Never replaced: an

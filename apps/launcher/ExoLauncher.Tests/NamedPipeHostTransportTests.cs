@@ -58,9 +58,9 @@ public sealed class NamedPipeHostTransportTests
         using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
         using var reader = new StreamReader(client, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
 
-        await writer.WriteLineAsync("""{"id":"1","method":"system.about"}""".AsMemory(), ct);
+        await writer.WriteLineAsync("""{"id":"1","method":"library.get"}""".AsMemory(), ct);
         var gotInbound = await received.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
-        Assert.Equal("""{"id":"1","method":"system.about"}""", gotInbound);
+        Assert.Equal("""{"id":"1","method":"library.get"}""", gotInbound);
 
         transport.PostJson("""{"id":"1","result":{"ok":true}}""");
         var gotOutbound = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);
@@ -264,7 +264,7 @@ public sealed class NamedPipeHostTransportTests
 
         using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         await client.ConnectAsync(5000, ct);
-        var largePayload = "{\"id\":\"big\",\"method\":\"capture.saveImage\",\"data\":\"" + new string('x', 5 * 1024 * 1024) + "\"}";
+        var largePayload = "{\"id\":\"big\",\"method\":\"discord.camera\",\"data\":\"" + new string('x', 5 * 1024 * 1024) + "\"}";
         using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
         await writer.WriteLineAsync(largePayload.AsMemory(), ct);
 
@@ -363,31 +363,6 @@ public sealed class NamedPipeHostTransportTests
 
         Assert.Equal(tokened, WebHostBridge.OutboundForTransport(webTransport, raw));
         Assert.Equal(raw, WebHostBridge.InboundForTransport(webTransport, tokened));
-    }
-
-    [Fact]
-    public void ResolveFastFrameGenGpuUsesFallbackBeforeWarmupAndWarmedValueAfter()
-    {
-        var warmedCalls = 0;
-        var fallbackCalls = 0;
-
-        var cold = SystemSpecs.ResolveFastFrameGenGpu(
-            warmed: false,
-            () => { warmedCalls++; return "NVIDIA GeForce RTX 4090"; },
-            () => { fallbackCalls++; return "NVIDIA GeForce RTX 4090"; });
-
-        Assert.Equal("NVIDIA GeForce RTX 4090", cold);
-        Assert.Equal(0, warmedCalls);
-        Assert.Equal(1, fallbackCalls);
-
-        var warm = SystemSpecs.ResolveFastFrameGenGpu(
-            warmed: true,
-            () => { warmedCalls++; return "AMD Radeon RX 7900 XTX"; },
-            () => { fallbackCalls++; return "fallback"; });
-
-        Assert.Equal("AMD Radeon RX 7900 XTX", warm);
-        Assert.Equal(1, warmedCalls);
-        Assert.Equal(1, fallbackCalls);
     }
 
     [Fact]
@@ -630,9 +605,9 @@ public sealed class NamedPipeHostTransportTests
             Assert.False(errDoc.RootElement.TryGetProperty("result", out _));
         }
 
-        var evNullUtf8 = ExoBridgeProtocol.SerializeEventUtf8("autopilot.live", null);
+        var evNullUtf8 = ExoBridgeProtocol.SerializeEventUtf8("music.level", null);
         using var evDoc = JsonDocument.Parse(evNullUtf8);
-        Assert.Equal("autopilot.live", evDoc.RootElement.GetProperty("event").GetString());
+        Assert.Equal("music.level", evDoc.RootElement.GetProperty("event").GetString());
         Assert.Equal(JsonValueKind.Null, evDoc.RootElement.GetProperty("data").ValueKind);
     }
 
@@ -741,18 +716,18 @@ public sealed class NamedPipeHostTransportTests
     }
 
     [Fact]
-    public void HeadlessCaptureForwardsStateAndReelEventsWhenAttachedAndSuppressesAfterDetach()
+    public void HeadlessCaptureForwardsStateAndSavedEventsWhenAttachedAndSuppressesAfterDetach()
     {
         using var capture = new HeadlessCaptureService(null!);
         var events = new List<(string Name, object? Data)>();
         capture.Attach((name, data) => events.Add((name, data)));
 
         capture.HandleAddonEvent("state", System.Text.Json.Nodes.JsonNode.Parse("""{"replay":true,"buffering":true,"recording":false}"""));
-        capture.HandleAddonEvent("concat", System.Text.Json.Nodes.JsonNode.Parse("""{"state":"working","percent":42,"wait":false}"""));
+        capture.HandleAddonEvent("saved", System.Text.Json.Nodes.JsonNode.Parse("""{"path":"Exo Captures/clip.mp4"}"""));
 
         Assert.Equal(2, events.Count);
         Assert.Equal("capture.state", events[0].Name);
-        Assert.Equal("capture.reel", events[1].Name);
+        Assert.Equal("capture.saved", events[1].Name);
 
         capture.Detach();
         capture.HandleAddonEvent("state", System.Text.Json.Nodes.JsonNode.Parse("""{"replay":false,"buffering":false,"recording":false}"""));

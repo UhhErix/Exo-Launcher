@@ -5,7 +5,7 @@ using ExoLauncher.Helpers;
 namespace ExoLauncher.Services;
 
 /// <summary>
-/// An RPC answer kept as its JSON (apps.list's), stale while it revalidates: the last answer comes back at once, from
+/// An RPC answer kept as its JSON, stale while it revalidates: the last answer comes back at once, from
 /// memory or, after a restart, from its file, while a read behind it refreshes it (at most one at a time, none within
 /// <c>fresh</c> of the last); a read that differs is kept, saved and <see cref="Changed"/> says so. A change made here
 /// (<see cref="Invalidate"/>: an uninstall, a clean) makes the next answer a fresh read, never the answer from before it,

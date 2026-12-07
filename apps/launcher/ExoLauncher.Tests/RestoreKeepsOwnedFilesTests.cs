@@ -23,13 +23,11 @@ public sealed class RestoreKeepsOwnedFilesTests : IDisposable
         Directory.CreateDirectory(_folder);
         Environment.SetEnvironmentVariable(PathHelper.DataDirOverrideVariable, _folder);
         PlaytimeService.ForgetLoaded();
-        RiotLedger.ForgetLoaded();
     }
 
     public void Dispose()
     {
         PlaytimeService.ForgetLoaded();
-        RiotLedger.ForgetLoaded();
         Environment.SetEnvironmentVariable(PathHelper.DataDirOverrideVariable, _priorDataDir);
         try { DeletionGate.DeleteDirectory(_folder, recursive: true); } catch { /* temp */ }
     }
@@ -62,37 +60,6 @@ public sealed class RestoreKeepsOwnedFilesTests : IDisposable
         Assert.Equal(30, MinutesOnDisk(Game));
     }
 
-    [Fact]
-    public void ARiotLedgerCheckpointAfterARestoreAppendsNothing()
-    {
-        var ledger = In("riot-ledger");
-        const string restored = "{\"schema\":1,\"kind\":\"seed\",\"key\":\"seed|riot:valorant|restored\",\"game\":\"riot:valorant\",\"minutes\":7}\n";
-        RiotLedger.Begin(RiotLedger.Unassigned, "riot:valorant", DateTimeOffset.UtcNow.AddMinutes(-30));
-        Directory.CreateDirectory(ledger);
-        File.WriteAllText(System.IO.Path.Combine(ledger, RiotLedger.Unassigned + ".jsonl"), restored);
-        RiotLedger.KeepRestoredFile();
-
-        RiotLedger.Checkpoint(DateTimeOffset.UtcNow);
-        RiotLedger.End("riot:valorant", DateTimeOffset.UtcNow);
-
-        Assert.Equal(restored, File.ReadAllText(System.IO.Path.Combine(ledger, RiotLedger.Unassigned + ".jsonl")));
-    }
-
-    [Fact]
-    public void ANoteSavedAfterARestoreDoesNotReplaceTheRestoredNotes()
-    {
-        var statePath = In("notes-state.json");
-        var store = new NoteStore(statePath, In("notes"));
-        var note = store.Create("first line", markdown: false, gameId: null, out _);
-        Assert.NotNull(note);
-        const string restored = "{\"folder\":null,\"notes\":{}}";
-        File.WriteAllText(statePath, restored);
-        store.KeepRestoredFile();
-
-        store.Pin(note!.Id, true, out _);
-
-        Assert.Equal(restored, File.ReadAllText(statePath));
-    }
 
     [Fact]
     public void AWindowMoveAfterARestoreDoesNotReplaceTheRestoredPlacement()

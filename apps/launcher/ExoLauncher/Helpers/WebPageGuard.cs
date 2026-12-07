@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using ExoLauncher.Adapters;
-using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 
 namespace ExoLauncher.Helpers;
@@ -25,7 +24,7 @@ namespace ExoLauncher.Helpers;
 internal sealed partial class WebPageGuard
 {
     private readonly CoreWebView2 _core;
-    private readonly WebView2? _view;
+    private readonly object? _view;
     private readonly string _log;
     private readonly AppAskLimit _limit = new();
     // Each main-frame navigation's latest address (after its redirects), by navigation.
@@ -34,7 +33,7 @@ internal sealed partial class WebPageGuard
     private string? _certificateHost;
     private bool _asking;
 
-    private WebPageGuard(CoreWebView2 core, string log, WebView2? view)
+    private WebPageGuard(CoreWebView2 core, string log, object? view)
     {
         _core = core;
         _log = log;
@@ -56,7 +55,7 @@ internal sealed partial class WebPageGuard
     }
 
     /// <param name="view">The view the user sees this page in; null where no one does.</param>
-    internal static WebPageGuard Attach(CoreWebView2 core, string log, WebView2? view = null) => new(core, log, view);
+    internal static WebPageGuard Attach(CoreWebView2 core, string log, object? view = null) => new(core, log, view);
 
     /// <summary>Why this main-frame navigation failed, in a few plain words; null for success or no failure at all.</summary>
     internal string? Failure(CoreWebView2NavigationCompletedEventArgs e) =>

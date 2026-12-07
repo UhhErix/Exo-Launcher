@@ -174,10 +174,11 @@ public sealed class GoLiveTests
     public void GoLiveIdentifiesAsAScreenWithItsChannel()
     {
         var identify = System.Text.Json.JsonSerializer.SerializeToElement(
-            Services.DiscordClient.Voice.VoiceConnection.Identify("1001", "1000", "7", "s", "t", "screen", 1));
+            Services.DiscordClient.Voice.VoiceConnection.Identify("1001", "1000", "7", "s", "t", "screen",
+                Services.DiscordClient.Voice.DaveSession.MaxVersion));
         Assert.Equal("1000", identify.GetProperty("channel_id").GetString());
         Assert.Equal("1001", identify.GetProperty("server_id").GetString());
-        Assert.Equal(1, identify.GetProperty("max_dave_protocol_version").GetInt32());
+        Assert.Equal(Services.DiscordClient.Voice.DaveSession.MaxVersion, identify.GetProperty("max_dave_protocol_version").GetInt32());
         var stream = identify.GetProperty("streams")[0];
         Assert.Equal("screen", stream.GetProperty("type").GetString());
         Assert.Equal("100", stream.GetProperty("rid").GetString());
@@ -187,10 +188,17 @@ public sealed class GoLiveTests
             Services.DiscordClient.Voice.VoiceConnection.Video(1, 2, 3, "video", 1920, 1080, 60, 12_000_000));
         var sent = on.GetProperty("streams")[0];
         Assert.Equal("video", sent.GetProperty("type").GetString());
+        Assert.Equal(1u, on.GetProperty("audio_ssrc").GetUInt32());
+        Assert.Equal(2u, on.GetProperty("video_ssrc").GetUInt32());
+        Assert.Equal(3u, on.GetProperty("rtx_ssrc").GetUInt32());
         Assert.Equal(2u, sent.GetProperty("ssrc").GetUInt32());
         Assert.Equal(3u, sent.GetProperty("rtx_ssrc").GetUInt32());
         Assert.True(sent.GetProperty("active").GetBoolean());
         Assert.Equal(1080, sent.GetProperty("max_resolution").GetProperty("height").GetInt32());
+        Assert.Equal(10_000_000, sent.GetProperty("max_bitrate").GetInt64());
+        var quad = System.Text.Json.JsonSerializer.SerializeToElement(
+            Services.DiscordClient.Voice.VoiceConnection.Video(1, 2, 3, "video", 3840, 2160, 60, 40_000_000));
+        Assert.Equal(10_000_000, quad.GetProperty("streams")[0].GetProperty("max_bitrate").GetInt64());
         var off = System.Text.Json.JsonSerializer.SerializeToElement(
             Services.DiscordClient.Voice.VoiceConnection.Video(1, 2, 3, "screen", 0, 0, 0, 0));
         Assert.Equal(0u, off.GetProperty("video_ssrc").GetUInt32());
@@ -205,6 +213,18 @@ public sealed class GoLiveTests
         Assert.Equal("1100000000000000000", DiscordSession.StreamChannel("1100000000000000001", ""));
         Assert.Null(DiscordSession.StreamChannel("not a number", null));
         Assert.Null(DiscordSession.StreamChannel("0", null));
+    }
+
+    [Fact]
+    public void DaveIsMadeBeforeReadyAndNoDaveMessageIsLost()
+    {
+        var connection = new Services.DiscordClient.Voice.VoiceConnection("127.0.0.1:1", "1000", "999", "7", "session", "token", listening: false, screen: true);
+        Assert.Equal(Services.DiscordClient.Voice.DaveSession.MaxVersion > 0, connection.DaveNow is not null);
+        Assert.Equal(0, connection.DaveDropped);
+        connection.OnBinary([0, 0, 29]);
+        Assert.Equal(Services.DiscordClient.Voice.DaveSession.MaxVersion == 0, connection.DaveDropped == 1);
+        connection.OnBinary([0, 0, 31]);
+        Assert.Equal(Services.DiscordClient.Voice.DaveSession.MaxVersion == 0, connection.DaveDropped == 1);
     }
 
     [Fact]

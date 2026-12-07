@@ -1,0 +1,252 @@
+{
+  "surface": "friends",
+  "scene": "discord",
+  "phoenix": "01-friends-online",
+  "phoenixOffsetY": 27,
+  "notes": [
+    "Phoenix draws a 32 px title row and a 1 px divider at y 32, so content that begins at Phoenix y 33 lands at Exo y 60: the offset is 27, not the 28 of the SPEC frame formula (which measures from y 32). Elements that start at Phoenix y 32 itself carry a dy allowance instead.",
+    "The reference capture is the Online tab; Exo's fixture has four online friends where Phoenix shows twenty-one, so only the first friend row and its action buttons are mapped.",
+    "Phoenix's search control is the whole 38 px field keyed as Edit; Exo keys the 16 px text line inside the field, so the field is compared through its container only.",
+    "Friends' header now spans the whole main column like Phoenix's (2184 wide, right tools at 2520); the Active now column starts under it at x 2140."
+  ],
+  "allowed": [
+    {
+      "id": "exo-font",
+      "axes": [
+        "dw",
+        "dh"
+      ],
+      "reason": "Exo keeps Katagami Sans/Mono, so a text box is not Phoenix's gg sans box; control boxes, positions and colours stay enforced"
+    },
+    {
+      "id": "tab-flow",
+      "axes": [
+        "dx",
+        "dw"
+      ],
+      "reason": "Tab pills are sized by their Katagami label and follow the Friends title, whose Katagami width differs from gg sans; the fixture also has pending and blocked entries, so Exo draws a Pending tab Phoenix's capture lacks and Add Friend sits one pill further right. Their x and width carry that; the row's y, 32 px height and the title, header, tools and colours stay enforced"
+    }
+  ],
+  "elements": [
+    {
+      "key": "dc-friends-head",
+      "phoenix": {
+        "index": 306,
+        "role": "Group",
+        "rect": [
+          376,
+          33,
+          2184,
+          49
+        ]
+      }
+    },
+    {
+      "key": "dc-friends-title",
+      "phoenix": {
+        "index": 307,
+        "role": "Text",
+        "rect": [
+          424,
+          48,
+          49,
+          18
+        ]
+      },
+      "allowed": [
+        "exo-font"
+      ]
+    },
+    {
+      "key": "dc-friends-tab-online",
+      "phoenix": {
+        "index": 309,
+        "role": "TabItem",
+        "rect": [
+          501,
+          41,
+          65,
+          32
+        ]
+      },
+      "allowed": [
+        "tab-flow"
+      ]
+    },
+    {
+      "key": "dc-friends-tab-all",
+      "phoenix": {
+        "index": 310,
+        "role": "TabItem",
+        "rect": [
+          582,
+          41,
+          42,
+          32
+        ]
+      },
+      "allowed": [
+        "tab-flow"
+      ]
+    },
+    {
+      "key": "dc-add-friend-toggle",
+      "phoenix": {
+        "index": 311,
+        "role": "TabItem",
+        "rect": [
+          640,
+          41,
+          95,
+          32
+        ]
+      },
+      "allowed": [
+        "tab-flow"
+      ]
+    },
+    {
+      "key": "dc-new-group-dm",
+      "phoenix": {
+        "index": 312,
+        "role": "Button",
+        "rect": [
+          2520,
+          41,
+          32,
+          32
+        ]
+      }
+    },
+    {
+      "key": "dc-friends-sec-rest",
+      "phoenix": {
+        "index": 317,
+        "role": "Text",
+        "rect": [
+          400,
+          158,
+          65,
+          17
+        ]
+      }
+    },
+    {
+      "key": "dc-friend-200001",
+      "phoenix": {
+        "index": 318,
+        "role": "ListItem",
+        "rect": [
+          390,
+          192,
+          1724,
+          61
+        ]
+      }
+    },
+    {
+      "key": "dc-fr-msg-200001",
+      "phoenix": {
+        "index": 323,
+        "role": "Button",
+        "rect": [
+          2022,
+          204,
+          36,
+          36
+        ]
+      }
+    },
+    {
+      "key": "dc-fr-more-200001",
+      "phoenix": {
+        "index": 324,
+        "role": "Button",
+        "rect": [
+          2068,
+          204,
+          36,
+          36
+        ]
+      }
+    },
+    {
+      "key": "dc-active-now",
+      "phoenix": {
+        "index": 492,
+        "role": "Group",
+        "rect": [
+          2140,
+          82,
+          420,
+          1358
+        ]
+      },
+      "anchor": "bottom"
+    },
+    {
+      "key": "dc-active-now-title",
+      "phoenix": {
+        "index": 493,
+        "role": "Text",
+        "rect": [
+          2157,
+          96,
+          387,
+          22
+        ]
+      },
+      "allowed": [
+        "exo-font"
+      ]
+    },
+    {
+      "key": "dc-active-200001-tile",
+      "phoenix": {
+        "index": 494,
+        "role": "Button",
+        "rect": [
+          2157,
+          130,
+          387,
+          134
+        ]
+      }
+    }
+  ],
+  "colours": [
+    {
+      "name": "page ground",
+      "exo": [
+        1200,
+        760
+      ],
+      "phoenix": [
+        1200,
+        760
+      ]
+    },
+    {
+      "name": "search field fill",
+      "exo": [
+        1600,
+        141
+      ],
+      "phoenix": [
+        1600,
+        114
+      ]
+    },
+    {
+      "name": "active now ground",
+      "exo": [
+        2400,
+        700
+      ],
+      "phoenix": [
+        2400,
+        700
+      ]
+    }
+  ]
+}

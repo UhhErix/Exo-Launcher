@@ -11,7 +11,7 @@ namespace ExoLauncher.Services;
 
 /// <summary>
 /// Exo Launcher's backups: every file the player's choices live in (<see cref="PlayerData.Files"/>: settings, playtime, the
-/// Riot ledger and ID, covers and folder pictures, games added by hand, the wishlist, mouse and controller memory, Exo EQ,
+/// covers, games added by hand, the wishlist, mouse and controller memory, Exo EQ,
 /// Optimize's undo data, start-up choices) copied into one JSON file, so a reinstall or a new PC gets it back. Daily
 /// backups go to Documents\Exo\Backups\Launcher; export and import use the same file. The file names carry this PC's short id,
 /// so two PCs on one Documents folder never overwrite each other.
@@ -83,7 +83,7 @@ internal static class LauncherBackup
     /// <summary>
     /// Where a backup is made or restored: the Windows user's profile folder and name (a backup holds neither: a path under the
     /// profile becomes <c>%EXO_PROFILE%</c> and a task's user <c>%EXO_USER%</c>, filled in again for whoever restores), this
-    /// PC's hardware id (<see cref="PcHealth.MachineId"/>, which outlives a reinstall; only a salted mark of it is written).
+    /// PC's hardware id, which outlives a reinstall (only a salted mark of it is written).
     /// </summary>
     internal sealed record Here(string Profile, string User, string Machine);
 
@@ -91,7 +91,7 @@ internal static class LauncherBackup
     internal static Here ThisPc(string dataDir) => new(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         Environment.UserDomainName + "\\" + Environment.UserName,
-        PcHealth.MachineId() ?? "install-" + DeviceId(dataDir));
+        MachineId() ?? "install-" + DeviceId(dataDir));
 
     private const string ProfileMark = "%EXO_PROFILE%";
     private const string ProfileMarkSlash = "%EXO_PROFILE_SLASH%";
@@ -273,17 +273,7 @@ internal static class LauncherBackup
         entries.Add(new Entry(name, kept));
     }
 
-    /// <summary>
-    /// A ledger's lines that read as JSON objects, in order. A torn or foreign line is dropped, as the Riot reader drops it, so
-    /// one bad line never makes a backup unrestorable.
-    /// </summary>
-    private static byte[] KeepReadableLines(byte[] bytes)
-    {
-        var lines = Encoding.UTF8.GetString(bytes).Split('\n').Select(raw => raw.Trim()).Where(RiotLedger.IsWellFormedLine).ToList();
-        return Encoding.UTF8.GetBytes(lines.Count == 0 ? "" : string.Join('\n', lines) + "\n");
-    }
-
-    /// <summary>The pictures the settings choose (custom covers and folder pictures), so only those are copied.</summary>
+    /// <summary>The pictures the settings choose (custom covers), so only those are copied.</summary>
     private static HashSet<string> ChosenNames(string dataDir)
     {
         var chosen = new HashSet<string>(StringComparer.Ordinal);
@@ -293,7 +283,7 @@ internal static class LauncherBackup
         try { loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(settings), SettingsJson); }
         catch (JsonException ex) { throw new IOException("settings.json cannot be read.", ex); }
         if (loaded is null) return chosen;
-        foreach (var value in loaded.CustomCoverImages.Values.Concat(loaded.LibraryFolders.Select(folder => folder.Art)))
+        foreach (var value in loaded.CustomCoverImages.Values)
         {
             var name = Path.GetFileName(value ?? "");
             if (name.Length > 0) chosen.Add("covers/" + name);
@@ -412,8 +402,13 @@ internal static class LauncherBackup
         if (!File.Exists(path) || new FileInfo(path).Length > file.MaxBytes) return null;
         var bytes = File.ReadAllBytes(path);
         return PictureFileOf(bytes, Path.GetExtension(name), parts.Groups[1].Value) == name && Path.GetExtension(name) == Path.GetExtension(entry)
-            && Account.AccountSyncApply.IsPictureOf(bytes, Path.GetExtension(entry)) ? bytes : null;
+            && IsPictureOf(bytes, Path.GetExtension(entry)) ? bytes : null;
     }
+    private static bool IsPictureOf(byte[] bytes, string extension) =>
+        extension.Equals(".png", StringComparison.Ordinal)
+            ? bytes is [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, ..]
+            : bytes is [0xFF, 0xD8, 0xFF, ..];
+
     /// <summary>The bytes of one file's value, or null when its shape is wrong.</summary>
     private static byte[]? Content(string name, JsonElement value)
     {
@@ -426,7 +421,7 @@ internal static class LauncherBackup
             if (bytes.Length == 0 || bytes.Length > file.MaxBytes) return null;
             return file.Shape switch
             {
-                PlayerData.Shape.Picture => Account.AccountSyncApply.IsPictureOf(bytes, Path.GetExtension(name)) ? bytes : null,
+                PlayerData.Shape.Picture => IsPictureOf(bytes, Path.GetExtension(name)) ? bytes : null,
                 _ => bytes,
             };
         }
@@ -435,10 +430,6 @@ internal static class LauncherBackup
         if (Encoding.UTF8.GetByteCount(content) > file.MaxBytes) return null;
         switch (file.Shape)
         {
-            case PlayerData.Shape.JsonLines:
-                return KeepReadableLines(Encoding.UTF8.GetBytes(content));
-            case PlayerData.Shape.RiotId:
-                return RiotIdStore.Normalize(content) is { } riotId ? Encoding.UTF8.GetBytes(riotId) : null;
             case PlayerData.Shape.TaskXml:
                 return content.TrimStart('\uFEFF').TrimStart().StartsWith('<') ? Encoding.UTF8.GetBytes(content) : null;
             case PlayerData.Shape.Shortcut:
@@ -576,7 +567,7 @@ internal static class LauncherBackup
     internal static string RestoredWords(int missingPictures, int shortcutsLeft, int tasksLeft)
     {
         var words = new List<string> { "Restored." };
-        if (missingPictures > 0) words.Add(missingPictures == 1 ? "One cover or folder picture was not in the backups folder, so it shows the store's art." : $"{missingPictures} covers or folder pictures were not in the backups folder, so they show the store's art.");
+        if (missingPictures > 0) words.Add(missingPictures == 1 ? "One cover was not in the backups folder, so it shows the store's art." : $"{missingPictures} covers were not in the backups folder, so they show the store's art.");
         if (shortcutsLeft > 0) words.Add(shortcutsLeft == 1 ? "One start-up shortcut could not be made again, so it was left out." : $"{shortcutsLeft} start-up shortcuts could not be made again, so they were left out.");
         if (tasksLeft > 0) words.Add(tasksLeft == 1 ? "One start-up task ran as Windows itself, so it was left out." : $"{tasksLeft} start-up tasks ran as Windows itself, so they were left out.");
         return string.Join(' ', words);
@@ -619,8 +610,7 @@ internal static class LauncherBackup
         finally { if (File.Exists(temp)) DeletionGate.DeleteFile(temp); }
     }
     /// <summary>
-    /// What a restore writes for one file. Playtime and the Riot ledger merge with the data here, so nothing played after the
-    /// backup is lost. Settings never carry "onboarding complete": the setup steps after a restore still run. Anything else is
+    /// What a restore writes for one file. Playtime merges with the data here, so nothing played after the backup is lost. Settings never carry "onboarding complete": the setup steps after a restore still run. Anything else is
     /// replaced as it is.
     /// </summary>
     internal static byte[] Prepare(string name, byte[] incoming, byte[]? live)
@@ -641,8 +631,6 @@ internal static class LauncherBackup
             return Encode(settings);
         }
         if (name == "playtime.json") return PlaytimeFile(incoming, live);
-        if (live is null) return incoming;
-        if (name.StartsWith("riot-ledger/", StringComparison.Ordinal)) return MergeLedger(live, incoming);
         return incoming;
     }
 
@@ -694,29 +682,6 @@ internal static class LauncherBackup
             return liveValue.DeepClone();
         }
         return (live ?? incoming)?.DeepClone();
-    }
-
-    /// <summary>The ledger's lines from both, once each: a line is its "key" (or its whole text when it has none). Here first.</summary>
-    private static byte[] MergeLedger(byte[] live, byte[] incoming)
-    {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var lines = new List<string>();
-        foreach (var source in new[] { live, incoming })
-            foreach (var raw in Encoding.UTF8.GetString(source).Split('\n'))
-            {
-                var line = raw.Trim();
-                if (!RiotLedger.IsWellFormedLine(line)) continue;
-                if (seen.Add(LedgerKey(line))) lines.Add(line);
-            }
-        return Encoding.UTF8.GetBytes(string.Join('\n', lines) + "\n");
-    }
-
-    private static string LedgerKey(string line)
-    {
-        using var parsed = JsonDocument.Parse(line);
-        return parsed.RootElement.TryGetProperty("key", out var key) && key.ValueKind == JsonValueKind.String
-            ? "key:" + key.GetString()
-            : "line:" + line;
     }
 
     private static void PutBack(string target, byte[]? original)
@@ -1038,6 +1003,16 @@ internal static class LauncherBackup
         if (!DayShape.IsMatch(day) || !DeviceShape.IsMatch(device)) return null;
         var path = Path.Combine(folder, $"{DailyPrefix}{day.Replace("-", "", StringComparison.Ordinal)}-{device}.json");
         return File.Exists(path) ? path : null;
+    }
+
+    internal static string? MachineId()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+            return (key?.GetValue("MachineGuid") as string)?.Trim() is { Length: > 0 } id ? id : null;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return null; }
     }
 
     /// <summary>This PC's short id (eight hex), made once and kept in the data folder. It is not in a backup.</summary>

@@ -1,13 +1,12 @@
 use crate::downloads::DownloadsList;
-use crate::pc_state::SettingsSection;
 use crate::settings_host_tests::{
-    SIZE, about, general, ingame_ready, library_with_stores, library_without_stores, press,
-    signed_out, step, sync_error, words,
+    SIZE, about, general, ingame_ready, library_with_stores, library_without_stores, press, step,
+    words,
 };
 use crate::settings_shell::tests::settled;
+use crate::settings_state::SettingsSection;
 use crate::settings_state::{SETTINGS_INDEX, StoreNote};
 use crate::state::{AppState, ContextMenuTarget};
-use crate::whats_new::WhatsNewMode;
 use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime, TextEdit};
 use serde_json::json;
 
@@ -58,11 +57,6 @@ fn search_results_are_a_list_arrows_walk_and_enter_lands_on_the_control() {
         focused(&rt).and_then(|e| e.key).as_deref(),
         Some("set-hit-downloads-auto-update-surface")
     );
-    key(&mut rt, Key::Down, &mut at);
-    assert_eq!(
-        focused(&rt).and_then(|e| e.key).as_deref(),
-        Some("set-hit-downloads-upscalers-surface")
-    );
     key(&mut rt, Key::Enter, &mut at);
     for _ in 0..3 {
         step(&mut rt, &mut at);
@@ -70,7 +64,7 @@ fn search_results_are_a_list_arrows_walk_and_enter_lands_on_the_control() {
     assert_eq!(rt.state.pc.settings_section, SettingsSection::Library);
     assert_eq!(
         focused(&rt).and_then(|e| e.key).as_deref(),
-        Some("set-upscalers-anticheat")
+        Some("set-auto-upd")
     );
 }
 
@@ -96,13 +90,11 @@ fn the_privacy_policy_result_lights_its_row_and_takes_focus() {
 #[test]
 fn search_lists_exactly_the_rows_its_pages_show() {
     fn no_riot() -> AppState {
-        let mut s = library_without_stores();
-        s.wp4.shaders_present = false;
+        let s = library_without_stores();
         s
     }
     fn quiet_ingame() -> AppState {
         let mut s = ingame_ready();
-        s.settings.fps_counter = false;
         if let Some(c) = s
             .media
             .capture_status
@@ -124,7 +116,7 @@ fn search_lists_exactly_the_rows_its_pages_show() {
         s.media.music_service = crate::media_state::MusicService::Apple;
         s
     }
-    let states: [Build; 10] = [
+    let states: [Build; 8] = [
         general,
         apple_music,
         library_without_stores,
@@ -133,8 +125,6 @@ fn search_lists_exactly_the_rows_its_pages_show() {
         ingame_ready,
         quiet_ingame,
         no_capture,
-        signed_out,
-        sync_error,
     ];
     for (n, build) in states.into_iter().enumerate() {
         let home = build().pc.settings_section.tab();
@@ -151,67 +141,6 @@ fn search_lists_exactly_the_rows_its_pages_show() {
             );
         }
     }
-    let mut s = signed_out();
-    s.pc.settings_query = TextEdit::new("account");
-    let (rt, _) = opened(s);
-    let said = words(&rt);
-    assert!(said.contains("Sign in to Exo"));
-    assert!(!said.contains("Delete account"));
-}
-
-#[test]
-fn typed_passwords_and_open_questions_do_not_survive_cancel_or_close() {
-    fn typed() -> TextEdit {
-        TextEdit::new("hunter2 hunter2").secure()
-    }
-    fn empty_and_secure(s: &AppState) {
-        for (name, edit) in [
-            ("current", &s.wp4.account_current_pass),
-            ("new", &s.wp4.account_new_pass),
-            ("recovery", &s.wp4.account_code_pass),
-            ("delete", &s.wp4.account_delete_pass),
-            ("passkey", &s.wp4.account_passkey_reauth_pw),
-        ] {
-            assert!(edit.text.is_empty(), "{name} kept what was typed");
-            assert!(edit.is_secure(), "{name} is shown in the clear");
-        }
-    }
-    fn filled(s: &mut AppState) {
-        s.wp4.account_current_pass = typed();
-        s.wp4.account_new_pass = typed();
-        s.wp4.account_code_pass = typed();
-        s.wp4.account_delete_pass = typed();
-        s.wp4.account_passkey_reauth_pw = typed();
-    }
-    for toggle in [
-        "set-acct-pass-toggle",
-        "set-acct-rec-toggle",
-        "set-acct-delete-toggle",
-    ] {
-        let (mut rt, mut at) = opened(sync_error());
-        press(&mut rt, toggle, &mut at);
-        rt.update(|s, _| filled(s));
-        press(&mut rt, toggle, &mut at);
-        empty_and_secure(&rt.state);
-    }
-    let mut s = sync_error();
-    filled(&mut s);
-    s.wp4.backup_confirm_import = true;
-    s.wp4.privacy_confirming = true;
-    s.wp4.account_sign_out_confirm = true;
-    s.wp4.epic_confirm_remove = Some("e1".into());
-    s.wp4.account_session_confirm_remove = Some("d2".into());
-    s.wp4.passkey_confirm_remove = Some("pk1".into());
-    s.wp4.download_hours_open = true;
-    s.media.captures_ui.settings_open_choice = Some("days".into());
-    s.close_settings();
-    empty_and_secure(&s);
-    assert!(!s.wp4.backup_confirm_import && !s.wp4.privacy_confirming);
-    assert!(!s.wp4.account_sign_out_confirm && !s.wp4.download_hours_open);
-    assert_eq!(s.wp4.epic_confirm_remove, None);
-    assert_eq!(s.wp4.account_session_confirm_remove, None);
-    assert_eq!(s.wp4.passkey_confirm_remove, None);
-    assert_eq!(s.media.captures_ui.settings_open_choice, None);
 }
 
 #[test]
@@ -237,33 +166,6 @@ fn a_store_note_joins_the_account_it_is_about() {
     assert!(
         said.contains("Signed in as Moonpetal · Switching…"),
         "{said}"
-    );
-}
-
-#[test]
-fn riot_hours_say_what_is_wrong_and_help_until_the_input_is_good() {
-    const HELP: &str = "request a Riot data export at privacy.riotgames.com";
-    let mut s = library_with_stores();
-    s.wp4.riot_hours_note = None;
-    s.wp4.riot_hours_editing = true;
-    let (mut rt, mut at) = opened(s);
-    assert!(words(&rt).contains(HELP));
-    for (typed, said) in [
-        ("lots", "VALORANT: “lots” isn’t a number of hours"),
-        ("-3", "VALORANT: hours must be more than 0"),
-    ] {
-        rt.update(|s, _| s.wp4.riot_val_input = TextEdit::new(typed));
-        step(&mut rt, &mut at);
-        let shown = words(&rt);
-        assert!(shown.contains(said), "{typed}: {shown}");
-        assert!(shown.contains(HELP), "{typed}");
-    }
-    rt.update(|s, _| s.wp4.riot_val_input = TextEdit::new("120.5"));
-    step(&mut rt, &mut at);
-    let shown = words(&rt);
-    assert!(
-        shown.contains("Ready to save") && !shown.contains(HELP),
-        "{shown}"
     );
 }
 
@@ -321,47 +223,6 @@ fn the_right_click_capture_menu_says_why_replay_cannot_be_saved() {
     assert!(!words(&rt).contains("Ctrl+Alt+F10"));
 }
 
-#[test]
-fn the_release_sheet_is_named_for_what_it_holds_and_is_never_blank() {
-    let (mut rt, mut at) = opened(about());
-    press(&mut rt, "set-about-changelog", &mut at);
-    assert_eq!(
-        named(&rt, "whats-new-close").label.as_deref(),
-        Some("Close changelog")
-    );
-    assert!(words(&rt).contains("Changelog"));
-    rt.update(|s, _| s.whats_new.mode = Some(WhatsNewMode::Missed));
-    step(&mut rt, &mut at);
-    assert_eq!(
-        named(&rt, "whats-new-close").label.as_deref(),
-        Some("Close what’s new")
-    );
-    let mut s = about();
-    s.whats_new.current_version = Some("0.0.1".into());
-    s.whats_new.mode = Some(WhatsNewMode::Missed);
-    s.whats_new.seen_version = Some("0.0.1".into());
-    let (rt, _) = opened(s);
-    assert!(rt.presented("whats-new-empty").is_some());
-}
-
-#[test]
-fn the_passkey_password_is_named_like_the_row_that_shows_it() {
-    let mut s = sync_error();
-    s.wp4.account_passkey_reauth_needed = true;
-    let (rt, _) = opened(s);
-    assert!(words(&rt).contains("Confirm account password"));
-    assert!(
-        rt.elements()
-            .iter()
-            .any(|e| e.label.as_deref() == Some("Confirm account password"))
-    );
-    assert!(
-        !rt.elements()
-            .iter()
-            .any(|e| e.label.as_deref() == Some("Account password"))
-    );
-}
-
 fn downloads() -> AppState {
     let mut s = AppState::with_demo_games();
     s.downloads.open = true;
@@ -374,48 +235,11 @@ fn downloads() -> AppState {
     s
 }
 
-fn captures() -> AppState {
-    let mut s = AppState::with_demo_games();
-    s.media.captures_open = true;
-    s.media.capture_items = vec![exo_rpc::CaptureItem {
-        id: "cap-a".into(),
-        kind: "video".into(),
-        game: "Hades II".into(),
-        name: "cap-a.mp4".into(),
-        created: "2026-11-30T10:15:00Z".into(),
-        url: "capture://cap-a.mp4".into(),
-        favourite: true,
-        duration_ms: Some(20_000.0),
-        ..Default::default()
-    }];
-    s
-}
-
 #[test]
 fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_tooltip() {
-    fn picking() -> AppState {
-        let mut s = captures();
-        s.media.captures_ui.selection = Some(Default::default());
-        s
-    }
-    fn viewer() -> AppState {
-        let mut s = captures();
-        s.media.open_capture_id = Some("cap-a".into());
-        s
-    }
-    fn editor() -> AppState {
-        let mut s = viewer();
-        s.media.clip_editor_open = true;
-        s
-    }
     fn searching() -> AppState {
         let mut s = general();
         s.pc.settings_query = TextEdit::new("update");
-        s
-    }
-    fn changelog() -> AppState {
-        let mut s = about();
-        s.whats_new.mode = Some(WhatsNewMode::All);
         s
     }
     fn report() -> AppState {
@@ -450,39 +274,28 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         });
         s
     }
-    let scenes: [(&str, Build); 18] = [
+    let scenes: [(&str, Build); 11] = [
         ("settings general", general),
         ("settings library", library_with_stores),
         ("settings no stores", library_without_stores),
         ("settings capture", ingame_ready),
-        ("settings signed out", signed_out),
-        ("settings account", sync_error),
         ("settings about", about),
         ("settings search", searching),
         ("downloads", downloads),
-        ("captures", captures),
-        ("captures selecting", picking),
-        ("capture viewer", viewer),
-        ("clip editor", editor),
-        ("changelog", changelog),
         ("report", report),
         ("key entry", key_entry),
         ("palette", palette),
         ("volume", volume),
     ];
-    const SURFACES: [&str; 12] = [
+    const SURFACES: [&str; 8] = [
         "settings-modal",
         "downloads-sheet",
-        "captures-sheet",
-        "cap-ed",
-        "whats-new-sheet",
         "report-problem-modal",
         "activate-key-modal",
         "command-palette",
         "mini-volume-popover",
         "notice-stack",
         "update-sheet",
-        "exo-account-sheet",
     ];
     let mut seen = std::collections::BTreeSet::new();
     let scenes = scenes.into_iter().chain([("notice", notices as Build)]);
@@ -504,26 +317,13 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
             .flat_map(ancestors)
             .collect();
         for (i, e) in elements.iter().enumerate() {
-            let art = e
-                .key
-                .as_deref()
-                .is_some_and(|k| k.starts_with("cap-card-") && !k.starts_with("cap-card-fav-"));
             let on_surface = ancestors(i).into_iter().any(|a| {
                 elements[a].key.as_deref().is_some_and(|k| {
-                    SURFACES.iter().any(|s| k.starts_with(s))
-                        || k.starts_with("clip-")
-                        || k.starts_with("cap-viewer")
-                        || k.starts_with("notice-")
+                    SURFACES.iter().any(|s| k.starts_with(s)) || k.starts_with("notice-")
                 })
             });
             let backdrop = e.key.as_deref().is_some_and(|k| k.ends_with("-scrim"));
-            if e.role != "button"
-                || e.exiting
-                || worded.contains(&i)
-                || art
-                || backdrop
-                || !on_surface
-            {
+            if e.role != "button" || e.exiting || worded.contains(&i) || backdrop || !on_surface {
                 continue;
             }
             let key = e.key.clone().unwrap_or_else(|| e.path.clone());
@@ -546,16 +346,6 @@ fn every_icon_only_button_on_a_sheet_or_floating_surface_has_a_name_and_a_toolti
         "dl-pause-all",
         "dl-pause-demo:hades2",
         "dl-resume-demo:bg3",
-        "cap-close",
-        "cap-open-settings",
-        "cap-sel-delete",
-        "cap-card-fav-cap-a",
-        "cap-viewer-back",
-        "cap-viewer-fav",
-        "cap-viewer-more",
-        "clip-ed-play",
-        "clip-ed-mute",
-        "whats-new-close",
     ] {
         assert!(seen.contains(key), "{key} was not checked: {seen:?}");
     }

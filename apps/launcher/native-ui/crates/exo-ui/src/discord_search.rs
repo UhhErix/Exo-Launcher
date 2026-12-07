@@ -616,7 +616,7 @@ pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .fill(BG)
         .transition(dc_drawer_transition())
         .modal(true, |s: &mut AppState| s.discord.inbox_open = false)
-        .modal_live(["top-bar", "dc-band-inbox"])
+        .modal_live(["top-bar", "dc-hdr-inbox"])
         .on_visible(|_: &mut AppState, vis, tx| {
             if vis {
                 tx.focus("dc-inb-fy", false);

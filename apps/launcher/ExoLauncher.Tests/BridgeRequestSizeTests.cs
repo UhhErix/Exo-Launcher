@@ -4,7 +4,7 @@ namespace ExoLauncher.Tests;
 
 /// <summary>
 /// Ways the bridge's size limit could fail:
-/// - an edited snip (a few MB of base64) is dropped, so Save never answers;
+/// - a camera keyframe (a few MB of base64) is dropped, so the call never answers;
 /// - the larger limit leaks to every other method;
 /// - a request over its limit is dropped without its id, so the page waits for a reply that never comes.
 /// </summary>
@@ -14,8 +14,8 @@ public sealed class BridgeRequestSizeTests
         "{\"version\":1,\"id\":\"r1\",\"method\":\"" + method + "\",\"params\":{\"png\":\"" + new string('A', payload) + "\"}}";
 
     [Fact]
-    public void AnEditedSnipFits() =>
-        Assert.True(ExoBridgeProtocol.TryParseRequest(Request("capture.saveImage", 8_000_000), out _));
+    public void ACameraKeyframeFits() =>
+        Assert.True(ExoBridgeProtocol.TryParseRequest(Request("discord.camera", 8_000_000), out _));
 
     [Fact]
     public void OtherMethodsKeepTheSmallLimitAndKeepTheirId()

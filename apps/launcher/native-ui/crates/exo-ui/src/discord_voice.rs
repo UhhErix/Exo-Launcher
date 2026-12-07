@@ -18,7 +18,7 @@ use exo_kit::{
     material, modal_card_transition, modal_host, pressed_fill, switch_pill, type_body,
     type_control, type_detail, type_label, type_section, type_title, warn,
 };
-use exo_kit::{CONTROL_GAP, RADIUS_TAG, fg_tertiary};
+
 use exo_rpc::{
     DiscordChannel, DiscordGoLiveStatsEvent, DiscordSoundItem, DiscordVoiceMember, GoLiveSource,
 };
@@ -26,8 +26,6 @@ use rune::{
     Cursor, El, Key, ScrollSpec, SurfaceFit, TextEdit, col, edit_access, el, row, text, text_input,
 };
 use serde_json::json;
-
-const DOCK_PAD_X: f32 = 10.0;
 
 pub fn fit_tiles(width: f32, height: f32, count: usize, gap: f32) -> f32 {
     if count == 0 || width <= 0.0 || height <= 0.0 {
@@ -397,7 +395,8 @@ fn participant_tile(
             scale,
         ));
 
-    if m.stream {
+    let is_me = s.discord.home.me.as_ref().is_some_and(|me| me.id == m.id);
+    if m.stream && !is_me {
         center_col = center_col.child(
             row()
                 .key(format!("dc-watch-{}", m.id))
@@ -537,11 +536,15 @@ fn my_stream_tile(s: &AppState, members: &[DiscordVoiceMember], tile_w: f32, sca
         .fill(BG);
 
     if let Some(me_id) = s.discord.home.me.as_ref().map(|m| m.id.as_str())
-        && let Some((px, _)) = s.discord.voice_ui.stream_pixels_for(me_id)
+        && let Some(dec) = s
+            .discord
+            .voice_ui
+            .decoders
+            .get(&("self".to_string(), me_id.to_string()))
     {
         tile = tile.child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .pixels_fit(&px, SurfaceFit::Fit),
+                .pixels_fit(&dec.pixels, SurfaceFit::Fit),
         );
     } else {
         tile = tile.child(
@@ -555,26 +558,43 @@ fn my_stream_tile(s: &AppState, members: &[DiscordVoiceMember], tile_w: f32, sca
         );
     }
 
-    tile = tile.child(
-        row()
-            .pin(None, Some(10.0), Some(10.0), None)
-            .gap(6.0)
-            .child(
-                Btn::quiet("dc-mystream-hide", "Hide preview")
-                    .compact()
-                    .on_press(|s: &mut AppState| {
-                        s.discord.voice_ui.golive_preview_shown = false;
-                    }),
-            )
-            .child(
-                Btn::destructive("dc-mystream-stop", "Stop streaming")
-                    .compact()
-                    .icon(icon_close(12.0, bad()))
-                    .on_press(|s: &mut AppState| s.stop_discord_golive()),
-            ),
-    );
+    let narrow = tile_w < 300.0;
+    let mut controls = row().pin(None, Some(8.0), Some(8.0), None).gap(6.0);
+    controls = controls.child(if narrow {
+        IconBtn::plain(
+            "dc-mystream-hide",
+            "Hide preview",
+            icon_screen_share(14.0, fg_secondary()),
+        )
+        .build()
+        .size(28.0, 28.0)
+    } else {
+        Btn::quiet("dc-mystream-hide", "Hide preview")
+            .compact()
+            .on_press(|s: &mut AppState| {
+                s.discord.voice_ui.golive_preview_shown = false;
+                s.want_own_stream_frames(false);
+            })
+    });
+    controls = controls.child(if narrow {
+        IconBtn::new(
+            BtnKind::Destructive,
+            "dc-mystream-stop",
+            "Stop streaming",
+            icon_close(14.0, bad()),
+        )
+        .build()
+        .size(28.0, 28.0)
+    } else {
+        Btn::destructive("dc-mystream-stop", "Stop streaming")
+            .compact()
+            .icon(icon_close(12.0, bad()))
+            .on_press(|s: &mut AppState| s.stop_discord_golive())
+    });
+    tile = tile.child(controls);
 
     let badge_text = match stats_line {
+        Some(st) if narrow => st,
         Some(st) => format!("{title} · {st}"),
         None => title,
     };
@@ -845,6 +865,7 @@ fn golive_modal(s: &AppState) -> El {
                     .icon(icon_screen_share(16.0, PRIMARY_FG))
                     .on_press(|s: &mut AppState| {
                         s.discord.voice_ui.golive_preview_shown = true;
+                        s.want_own_stream_frames(true);
                         s.start_discord_golive();
                     })
                     .autofocus(),
@@ -1565,155 +1586,6 @@ pub fn voice_overlay_layers(s: &AppState) -> Vec<El> {
     }
 }
 
-pub fn call_dock(s: &AppState) -> Option<El> {
-    if s.discord.voice.state == "off" {
-        return None;
-    }
-    let connected = s.discord.voice.state == "connected";
-    let label = s.discord.voice_channel_label();
-    let dur = s.voice_duration_label();
-    let is_golive = matches!(
-        s.discord.voice_ui.golive_state.as_str(),
-        "live" | "connecting" | "starting"
-    );
-    let cam = s.discord.voice_ui.camera_on;
-    let tone = if connected { good() } else { warn() };
-    let detail = match dur {
-        Some(ref d) if connected => format!("{label} · {d}"),
-        _ => label,
-    };
-
-    let status = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(3.0)
-        .child(
-            row()
-                .key("dc-dock-status")
-                .role("button")
-                .label(if connected {
-                    "Voice connected, voice connection details"
-                } else {
-                    "Connecting, voice connection details"
-                })
-                .focusable(true)
-                .dc_focus(RADIUS_TAG)
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
-                .self_start()
-                .min_w(0.0)
-                .gap(7.0)
-                .center_y()
-                .radius(RADIUS_TAG)
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Audio))
-                .child(icon_volume(16.0, tone))
-                .child(
-                    text(if connected {
-                        "Voice connected"
-                    } else {
-                        "Connecting"
-                    })
-                    .font(type_control())
-                    .color(tone)
-                    .min_w(0.0)
-                    .truncate(),
-                ),
-        )
-        .child(
-            row()
-                .key("dc-dock-channel")
-                .role("button")
-                .label(format!("Open voice channel, {detail}"))
-                .focusable(true)
-                .dc_focus(RADIUS_TAG)
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
-                .self_start()
-                .min_w(0.0)
-                .radius(RADIUS_TAG)
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .on_press(|s: &mut AppState| s.open_active_voice_channel())
-                .child(
-                    text(detail)
-                        .font(type_detail())
-                        .color(fg_tertiary())
-                        .truncate(),
-                ),
-        );
-
-    let mut dock = col()
-        .key("dc-call-dock")
-        .w_full()
-        .px(DOCK_PAD_X)
-        .gap(10.0)
-        .transition(modal_card_transition())
-        .child(
-            row()
-                .w_full()
-                .gap(CONTROL_GAP)
-                .center_y()
-                .child(status)
-                .child(
-                    IconBtn::quiet("dc-dock-leave", "Leave call", icon_phone_off(16.0, bad()))
-                        .on_press(|s: &mut AppState| s.leave_discord_voice()),
-                ),
-        );
-    if connected {
-        let tool = |key: &'static str, label: &'static str, on: bool, icon: El, twin: El| {
-            exo_kit::IconBtn::quiet(key, label, icon)
-                .checked_icon(twin)
-                .checked(on)
-        };
-        let sb_open = s.discord.voice_ui.panel == VoicePanel::Soundboard;
-        dock = dock.child(
-            row()
-                .key("dc-dock-tools")
-                .w_full()
-                .gap(CONTROL_GAP)
-                .child(
-                    tool(
-                        "dc-dock-cam",
-                        "Camera",
-                        cam,
-                        icon_video(16.0, FG),
-                        exo_kit::icon_video_filled(16.0, FG),
-                    )
-                    .broadcast_look()
-                    .on_press(|s: &mut AppState| s.toggle_discord_camera()),
-                )
-                .child(
-                    tool(
-                        "dc-dock-share",
-                        "Share screen",
-                        is_golive,
-                        icon_screen_share(16.0, FG),
-                        exo_kit::icon_screen_share_filled(16.0, FG),
-                    )
-                    .broadcast_look()
-                    .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::GoLive)),
-                )
-                .child(
-                    tool(
-                        "dc-dock-sb",
-                        "Soundboard",
-                        sb_open,
-                        icon_music(16.0, FG),
-                        exo_kit::icon_music_filled(16.0, FG),
-                    )
-                    .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Soundboard)),
-                ),
-        );
-    }
-    Some(dock)
-}
-
 pub fn voice_stage_view(
     s: &AppState,
     guild_id: Option<&str>,
@@ -1748,15 +1620,7 @@ pub fn voice_stage_view(
     );
     let chat_open = s.discord.voice_ui.show_voice_chat;
 
-    let count_text = if members.is_empty() {
-        "Nobody here".to_string()
-    } else if members.len() == 1 {
-        "1 here".to_string()
-    } else {
-        format!("{} here", members.len())
-    };
-
-    let mut head_left = row()
+    let head_left = row()
         .gap(10.0)
         .center_y()
         .grow(1.0)
@@ -1767,58 +1631,29 @@ pub fn voice_stage_view(
                 .font(type_title())
                 .color(FG)
                 .truncate(),
-        )
-        .child(text(count_text).font(type_detail()).color(fg_secondary()));
-
-    if in_this_voice {
-        let connected = s.discord.voice.state == "connected";
-        let tone = if connected { good() } else { warn() };
-        let status_label = if connected {
-            "Voice connected"
-        } else {
-            "Connecting"
-        };
-        head_left = head_left.child(
-            row()
-                .key("dc-voice-head-diag")
-                .role("button")
-                .label("Voice diagnostics")
-                .focusable(true)
-                .dc_focus(RADIUS_PILL)
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
-                .press_scale(PRESS_SCALE)
-                .min_h(26.0)
-                .px(10.0)
-                .gap(6.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .fill(control_fill())
-                .hover(exo_kit::control_hover())
-                .press(exo_kit::control_pressed())
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .motion(MOTION_OUT)
-                .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Audio))
-                .child(el().size(6.0, 6.0).radius(3.0).fill(tone))
-                .child(text(status_label).font(type_label()).color(tone)),
         );
-    }
 
-    let head_right = row().gap(8.0).center_y().child(
-        IconBtn::plain(
-            "dc-voice-chat-toggle",
-            if chat_open {
-                "Hide channel chat"
-            } else {
-                "Show channel chat"
-            },
-            icon_chat(16.0, FG),
-        )
-        .checked_icon(exo_kit::icon_chat_filled(16.0, FG))
-        .checked(chat_open)
-        .on_press(|s: &mut AppState| s.toggle_voice_chat()),
-    );
+    let head_right = row()
+        .gap(8.0)
+        .center_y()
+        .children(in_this_voice.then(|| {
+            IconBtn::plain("dc-voice-head-diag", "Audio mixer", icon_settings(16.0, FG))
+                .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Audio))
+        }))
+        .child(
+            IconBtn::plain(
+                "dc-voice-chat-toggle",
+                if chat_open {
+                    "Hide channel chat"
+                } else {
+                    "Show channel chat"
+                },
+                icon_chat(16.0, FG),
+            )
+            .checked_icon(exo_kit::icon_chat_filled(16.0, FG))
+            .checked(chat_open)
+            .on_press(|s: &mut AppState| s.toggle_voice_chat()),
+        );
 
     let voice_head = row()
         .w_full()
@@ -2105,7 +1940,7 @@ pub fn voice_stage_view(
                 st.width,
                 st.height,
                 st.fps,
-                st.bitrate / 1000.0,
+                st.bitrate / 1_000_000.0,
                 if viewer_count == 1 {
                     "viewer"
                 } else {

@@ -21,8 +21,6 @@ public sealed partial class WebHostBridge
     private readonly AppServices _services;
     private readonly DispatcherQueue _queue;
     private IHostTransport? _transport;
-    private readonly DlssSwapService _dlss = new();
-    private readonly FolderArtStore _folderArt = new();
     private readonly CancellationTokenSource _bridgeLifetime = new();
     private readonly BridgeRequestRegistry _rpcRequests = new();
     private readonly EarlyCancelTracker _earlyCancels = new();
@@ -33,7 +31,6 @@ public sealed partial class WebHostBridge
     private int _backgroundMonitorsStarted;
     private Action<UpdateFlow.State>? _updaterStateChanged;
     private Action? _libraryAntiCheatWarm;
-    private Action<string, System.Text.Json.Nodes.JsonNode?>? _shadersHostEvent;
     internal Action? RequestHostShutdown { get; set; }
 
     private CancellationTokenSource? _keyWatchCts;
@@ -42,7 +39,6 @@ public sealed partial class WebHostBridge
     private long _libraryPushedAtMs;
     // The last library push's hash, not the push: the whole library's JSON (a large-object-heap string) stayed alive between pushes.
     private byte[]? _libraryPushedHash;
-    private int _riotHoursRefreshing;
     // One timer for the run-state scan: due after an event (debounced), repeating only in the fallback (RunStatePlan).
     private System.Threading.Timer? _runStatePoll;
     private int _runStatePolling;
@@ -71,7 +67,6 @@ public sealed partial class WebHostBridge
         SystemSpecs.WarmInBackground();
         // The adapter and the store opener start Steam without the bridge at hand; the waiting settings go in first.
         SteamPendingSettings.Attach(this);
-        SteamSignIn.SteamWebsiteToken.Fetch = SteamWebsiteTokenAsync;
         _windowWatch = new GameWindowWatch(pid => ProcessHelper.TryGetExecutablePath((int)pid),
             new GameFolderSet(() => InstalledGames().Select(game => game.Path!).ToArray()));
         // The update's state as the host holds it (UpdateFlow): the UI draws the update from this alone.
@@ -82,16 +77,8 @@ public sealed partial class WebHostBridge
         _services.Launcher.GameSessionCompleted += OnGameSessionCompleted;
         _services.Launcher.GameLaunched += OnGameLaunched;
         _services.Launcher.GameRunStateChanged += OnGameRunStateChanged;
-        _services.Shaders.Changed += OnShadersChanged;
-        _shadersHostEvent = PostShadersEvent;
-        _services.ShadersHost.Event += _shadersHostEvent;
-        _services.HdrHost.WarningRaised += OnHdrWarning;
-        _services.ShaderPrepare.Changed += OnShadersChanged;
-        ShaderRebuildWatch.Changed += OnShadersRebuildChanged;
-        _services.Store.Changed += OnStoreChanged;
         LauncherBackup.StopAnnounced += OnBackupStopped;
         _services.Achievements.SummaryChanged += OnAchievementsChanged;
-        _services.Store.SaleFound += OnStoreSale;
         _services.Library.LibraryUpdated += OnLibraryUpdated;
         // Play and Properties find each installed game's anti-cheat answer kept, walked behind everything else.
         _libraryAntiCheatWarm = () => AntiCheatCheck.Warm(_services.Library.PeekCachedLibrary());
@@ -100,12 +87,6 @@ public sealed partial class WebHostBridge
         _services.Library.LibraryUpdated += SteamOverlaySoon;
         InstalledSizeCache.MeasurementUpdated += OnLibraryUpdated;
         ExoComponents.FailedTwice += OnComponentFailed;
-        GameSettings.AppliedAgain += OnOptimizedAgain;
-        AutopilotWatch.Reported += OnAutopilotReported;
-        AutopilotWatch.Shared.LiveChanged += OnAutopilotLiveChanged;
-        InitGpuAndDisplayCaches();
-        GameSettings.WindowModeHeld += OnOptimizeHeld;
-        Account.AccountSessionStore.Changed += OnAccountChanged;
         _runStatePoll = new System.Threading.Timer(_ => PollRunStates(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         ForegroundWatcher.WindowActivity += OnWindowActivity;
         _services.Library.LibraryUpdated += OnLibraryChangedForGames;
@@ -115,14 +96,8 @@ public sealed partial class WebHostBridge
         _services.Launcher.GameLaunchFailed += OnGameSessionEndedScan;
         // One scan shortly after launch finds games already running; then only events (or the fallback) wake it.
         ArmRunStatePoll(TimeSpan.FromSeconds(10));
-        _services.Launcher.GameSessionCompleted += ReapplyCalibrationsAfter;
         _services.Launcher.GameSessionCompleted += SteamOnlineAfterFamily;
-        _services.Launcher.GameLaunching += ApplyGameProfile;
         _services.Launcher.LaunchNotice += OnLaunchNotice;
-        _services.Dependencies.DeferredProgress += PostRuntimeProgress;
-        _services.Dependencies.DeferredCompleted += PostRuntimeDone;
-        GpuManualTuningService.Shared.StateChanged += PostGpuTuningChanged;
-        GpuManualTuningService.Shared.TestProgressChanged += PostGpuTuningTestProgress;
     }
 
     /// <summary>
@@ -132,13 +107,7 @@ public sealed partial class WebHostBridge
     internal void StartBackgroundMonitors()
     {
         if (_detached || Interlocked.Exchange(ref _backgroundMonitorsStarted, 1) != 0) return;
-        WatchDevices();
-        WatchGpuAndDisplayHardware();
         KeepSteamClientCurrent();
-        KeepShadersPrepared();
-        WatchVersions();
-        WatchEq();
-        ExoAiCoordinator.Shared.Start(() => _services.Settings.Current);
         _ = Task.Run(() => EpicQuietSettings.HandToExo(EpicQuietWanted()));
     }
 
@@ -184,9 +153,6 @@ public sealed partial class WebHostBridge
                 AppLog.Info($"Game running signal: no game process for {sessionOnlyFor.TotalSeconds:0} s; the open session no longer counts.");
             _runStateSessionOnly = running && !found;
             GameRunningSignal.Update(running, generation);
-            var playing = installed.Where(game => runningIds.Contains(game.Id) && !_services.ShaderPrepare.Preparing(game.Id)).ToArray();
-            FpsCounter.Follow(_services.Launcher, playing);
-            Autopilot.Follow(_services.Launcher, playing);
         }
         catch (Exception ex) { AppLog.Debug("Run-state poll failed: " + ex.GetType().Name); }
         finally
@@ -287,11 +253,9 @@ public sealed partial class WebHostBridge
     public void Attach(IHostTransport transport)
     {
         ObjectDisposedException.ThrowIf(_detached, this);
-        HangWatchdog.PageAttached();
         _services.GogAuth.AttachDispatcher(_queue);
         _services.EpicAuth.AttachDispatcher(_queue);
         _services.MusicEngine.Attach(_queue, PostEvent);
-        _services.MousePanel.Attach(_queue, this);
         _services.HeadlessMusic.Attach(PostEvent, () => _services.MusicEngine.IsActive);
         _services.HeadlessCapture.Attach(PostCaptureEvent);
         Services.Achievements.AchievementWatch.Unlocked -= OnAchievementUnlocked;
@@ -318,10 +282,7 @@ public sealed partial class WebHostBridge
         Volatile.Write(ref _libraryPushedHash, null);
         try { Interlocked.Exchange(ref _keyWatchCts, null)?.Cancel(); } catch { }
         // A reloaded session never turns off the controller's live view it asked for (60 events a second, up to 10 minutes).
-        StopWatch(Interlocked.Exchange(ref _controllerWatch, null));
         _musicLevel.SetWatching(false);
-        _services.MousePanel.Close();
-        _services.MousePanel.EnsureWatch();
     });
 
     public void Detach()
@@ -329,13 +290,11 @@ public sealed partial class WebHostBridge
         if (_detached) return;
         Volatile.Write(ref _detached, true);
         _musicLevel.Dispose();
-        _services.MousePanel.Close();
         _services.HeadlessMusic.Detach();
         _services.HeadlessCapture.Detach();
         Services.Achievements.AchievementWatch.Unlocked -= OnAchievementUnlocked;
         try { _bridgeLifetime.Cancel(); } catch { }
         try { Interlocked.Exchange(ref _keyWatchCts, null)?.Cancel(); } catch { }
-        StopWatch(Interlocked.Exchange(ref _controllerWatch, null));
         if (Interlocked.Exchange(ref _transport, null) is { } transport)
         {
             transport.MessageReceived -= OnMessage;
@@ -350,23 +309,12 @@ public sealed partial class WebHostBridge
         _services.Launcher.ProgressChanged -= OnProgress;
         _services.Launcher.DownloadQueueChanged -= OnDownloadQueueChanged;
         _services.Launcher.GameSessionCompleted -= OnGameSessionCompleted;
-        _services.Launcher.GameSessionCompleted -= ReapplyCalibrationsAfter;
         _services.Launcher.GameSessionCompleted -= SteamOnlineAfterFamily;
-        _services.Launcher.GameLaunching -= ApplyGameProfile;
         _services.Launcher.LaunchNotice -= OnLaunchNotice;
         _services.Launcher.GameLaunched -= OnGameLaunched;
         _services.Launcher.GameRunStateChanged -= OnGameRunStateChanged;
-        _services.Shaders.Changed -= OnShadersChanged;
-        if (_shadersHostEvent is { } shadersEvt) _services.ShadersHost.Event -= shadersEvt;
-        _services.HdrHost.WarningRaised -= OnHdrWarning;
-        _shadersHostEvent = null;
-        UnwireCompress();
-        _services.ShaderPrepare.Changed -= OnShadersChanged;
-        ShaderRebuildWatch.Changed -= OnShadersRebuildChanged;
-        _services.Store.Changed -= OnStoreChanged;
         LauncherBackup.StopAnnounced -= OnBackupStopped;
         _services.Achievements.SummaryChanged -= OnAchievementsChanged;
-        _services.Store.SaleFound -= OnStoreSale;
         _services.Library.LibraryUpdated -= OnLibraryUpdated;
         if (_libraryAntiCheatWarm is { } warmHandler) _services.Library.LibraryUpdated -= warmHandler;
         _libraryAntiCheatWarm = null;
@@ -374,40 +322,15 @@ public sealed partial class WebHostBridge
         _services.Library.LibraryUpdated -= SteamOverlaySoon;
         InstalledSizeCache.MeasurementUpdated -= OnLibraryUpdated;
         ExoComponents.FailedTwice -= OnComponentFailed;
-        GameSettings.AppliedAgain -= OnOptimizedAgain;
-        AutopilotWatch.Reported -= OnAutopilotReported;
-        AutopilotWatch.Shared.LiveChanged -= OnAutopilotLiveChanged;
-        DetachGpuAndDisplayCaches();
-        GameSettings.WindowModeHeld -= OnOptimizeHeld;
-        Account.AccountSessionStore.Changed -= OnAccountChanged;
-        if (Volatile.Read(ref _driverEvents) is { } driverEvents)
-        {
-            NvidiaDriverService.Changed -= driverEvents;
-            GpuDriverUpdate.Changed -= driverEvents;
-            DriverInstallSignal.Changed -= PostDriverInstall;
-        }
-        if (Volatile.Read(ref _hidWired) == 1)
-        {
-            _services.Hid.Input -= OnHidInput;
-            _services.Hid.Changed -= OnHidChanged;
-        }
         // Static events: a bridge left subscribed would keep posting to its page, and stay alive with it.
         if (_discordEvents)
         {
             DiscordClient.DiscordSession.Event -= PostEvent;
             DiscordClient.DiscordSession.VideoFrame -= PostVideoFrame;
         }
-        StopGiftsTimer();
-        CloseGifts();
-        DetachAppsCache();
-        UnwatchDevices();
-        UnwatchEq();
-        Interlocked.Exchange(ref _versionWatch, null)?.Dispose();
         Interlocked.Exchange(ref _steamClientPoll, null)?.Dispose();
-        Interlocked.Exchange(ref _shaderPreparePoll, null)?.Dispose();
         Interlocked.Exchange(ref _steamOutagePoll, null)?.Dispose();
         StopPendingWriteCheck();
-        if (SteamSignIn.SteamWebsiteToken.Fetch == SteamWebsiteTokenAsync) SteamSignIn.SteamWebsiteToken.Fetch = null;
         _runStatePoll?.Dispose();
         _runStatePoll = null;
         ForegroundWatcher.WindowActivity -= OnWindowActivity;
@@ -416,11 +339,6 @@ public sealed partial class WebHostBridge
         _services.Launcher.GameLaunching -= OnGameLaunchingAllowance;
         _services.Launcher.GameSessionCompleted -= OnGameSessionEndedScan;
         _services.Launcher.GameLaunchFailed -= OnGameSessionEndedScan;
-        _services.Dependencies.DeferredProgress -= PostRuntimeProgress;
-        _services.Dependencies.DeferredCompleted -= PostRuntimeDone;
-        GpuManualTuningService.Shared.StateChanged -= PostGpuTuningChanged;
-        GpuManualTuningService.Shared.TestProgressChanged -= PostGpuTuningTestProgress;
-        FpsCounter.Stop();
     }
 
     // Store tools report a sample per output line; the UI repaints at 4 Hz.
@@ -706,6 +624,7 @@ public sealed partial class WebHostBridge
         byte binaryFlags,
         long started)
     {
+        var control = NamedPipeHostTransport.IsControlReply(method);
         string? perfKey = null;
         BridgeRequestRegistry.Lease? scope = null;
         try
@@ -763,8 +682,7 @@ public sealed partial class WebHostBridge
 
             object? result = method switch
             {
-                // The library's account checks (registry, store config files) run before its first await: off the UI thread.
-                "library.get" => await _rpcWork.RunAsync(method, token => LibraryGetAsync(paramsEl, hasParams).WaitAsync(token), requestToken).ConfigureAwait(false),
+                                "library.get" => await _rpcWork.RunAsync(method, token => LibraryGetAsync(paramsEl, hasParams).WaitAsync(token), requestToken).ConfigureAwait(false),
                 "library.refresh" => await _rpcWork.RunAsync(method, token => LibraryGetAsync(paramsEl, hasParams: true, force: true,
                     full: ReadBool(paramsEl, hasParams, "full") == true).WaitAsync(token), requestToken).ConfigureAwait(false),
                 "keys.preview" => await KeysPreviewAsync(requestToken).ConfigureAwait(true),
@@ -784,9 +702,7 @@ public sealed partial class WebHostBridge
                 "art.replace" => await ArtworkReplaceAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "art.reset" => await ArtworkResetAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "art.refetch" => await ArtworkRefetchAsync(paramsEl, hasParams).ConfigureAwait(true),
-                // Answered at once, so it reaches the page before the library does (cover art the page names itself).
-                "art.base" => BuildArtBase(),
-                "library.folderArt" => await LibraryFolderArtAsync(paramsEl, hasParams).ConfigureAwait(true),
+                                "art.base" => BuildArtBase(),
                 "library.refreshAll" => await LibraryRefreshAllAsync(_bridgeLifetime.Token).ConfigureAwait(true),
                 "game.cancelInstall" => _services.Launcher.Cancel(ReadString(paramsEl, hasParams, "id")),
                 "game.pauseInstall" => _services.Launcher.Pause(ReadString(paramsEl, hasParams, "id") ?? ""),
@@ -799,27 +715,6 @@ public sealed partial class WebHostBridge
                 "game.autoUpdate" => GameAutoUpdate(paramsEl, hasParams),
                 "game.progress" => GameProgress(paramsEl, hasParams),
                 "stores.auth" => await StoresAuthAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.state" => ExoAccountState(),
-                "exoAccount.create" => await ExoAccountCreateAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.signIn" => await ExoAccountSignInAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.markAsked" => ExoAccountMarkAsked(),
-                "exoAccount.saveCode" => await ExoAccountSaveCodeAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.overview" => ExoAccountOverview(),
-                "exoAccount.sync" => await ExoAccountSyncAsync().ConfigureAwait(true),
-                "exoAccount.sessions" => await ExoAccountSessionsAsync().ConfigureAwait(true),
-                "exoAccount.revoke" => await ExoAccountRevokeAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.changePassword" => await ExoAccountChangePasswordAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.newRecoveryCode" => await ExoAccountNewRecoveryCodeAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.export" => await ExoAccountExportAsync().ConfigureAwait(true),
-                "exoAccount.delete" => await ExoAccountDeleteAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "exoAccount.signOut" => await ExoAccountSignOutAsync().ConfigureAwait(true),
-                "exoAccount.reset" => await ExoAccountResetAsync(paramsEl, hasParams).ConfigureAwait(true),
-            "exoAccount.probe" => await ExoAccountProbeAsync().ConfigureAwait(true),
-            "exoAccount.codeConfirmed" => ExoAccountCodeConfirmed(),
-            "exoAccount.passkeyStatus" => await ExoAccountPasskeyStatusAsync().ConfigureAwait(true),
-            "exoAccount.passkeyRegister" => await ExoAccountPasskeyRegisterAsync(paramsEl, hasParams).ConfigureAwait(true),
-            "exoAccount.passkeySignIn" => await ExoAccountPasskeySignInAsync(paramsEl, hasParams).ConfigureAwait(true),
-            "exoAccount.passkeyDelete" => await ExoAccountPasskeyDeleteAsync(paramsEl, hasParams).ConfigureAwait(true),
             "auth.nativeProviders" => AuthNativeProviders(),
                 "stores.outages" => StoresOutages(),
                 "stores.playOffline" => await StoresPlayOfflineAsync(paramsEl, hasParams).ConfigureAwait(true),
@@ -832,9 +727,6 @@ public sealed partial class WebHostBridge
                 "steam.signInPassword" => await SteamSignInPasswordAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "steam.signInGuard" => await SteamSignInGuardAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "steam.signOut" => await SteamSignOutAsync(requestToken).ConfigureAwait(true),
-                "playtime.riotRefresh" => await RiotHoursRefreshAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "playtime.importRiotExport" => await ImportRiotExportAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "playtime.setRiotBaseline" => await SetRiotBaselineAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "web.preferences.get" => WebClientPreferences.Reload(),
 
                 "web.preferences.set" => await SaveWebPreferencesAsync(paramsEl),
@@ -884,37 +776,10 @@ public sealed partial class WebHostBridge
                 "music.signIn" => await _services.MusicEngine.SignInAsync(ReadString(paramsEl, hasParams, "service")).ConfigureAwait(false),
                 "music.warm" => await _services.MusicEngine.WarmAsync().ConfigureAwait(false),
                 "music.levelWatch" => HandleMusicLevelWatch(paramsEl, hasParams),
-                "shaders.addon" => await _rpcWork.RunAsync(method, _services.ShadersHost.Status, requestToken).ConfigureAwait(false),
-                "shaders.call" => await _services.ShadersHost.CallAsync(ReadString(paramsEl, hasParams, "method"),
-                        hasParams && paramsEl.TryGetProperty("params", out var shadersParams) ? System.Text.Json.Nodes.JsonNode.Parse(shadersParams.GetRawText()) : null,
-                        requestToken).ConfigureAwait(true),
                 "capture.status" => _services.HeadlessCapture.Status(),
                 "capture.settings" => await _services.HeadlessCapture.UpdateSettingsAsync(paramsEl).ConfigureAwait(false),
                 "capture.act" => await _services.HeadlessCapture.ActAsync(ReadString(paramsEl, hasParams, "action"), requestToken).ConfigureAwait(false),
-                "capture.list" => await Task.Run(() => _services.HeadlessCapture.List(ReadString(paramsEl, hasParams, "gameId"), (int?)ReadDouble(paramsEl, hasParams, "limit"))).ConfigureAwait(false),
-                "capture.item" => await Task.Run(() => _services.HeadlessCapture.ItemAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "action"))).ConfigureAwait(false),
-                "capture.edit" => await Task.Run(() => _services.HeadlessCapture.EditAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "preset"),
-                    ReadDouble(paramsEl, hasParams, "startMs"), ReadDouble(paramsEl, hasParams, "endMs"), requestToken)).ConfigureAwait(false),
-                "capture.reel" => hasParams ? await Task.Run(() => _services.HeadlessCapture.ReelStart(paramsEl)).ConfigureAwait(false) : new { ok = false },
-                "capture.reel.cancel" => _services.HeadlessCapture.ReelCancel(),
-                "capture.text" => await Task.Run(() => _services.HeadlessCapture.TextAsync(ReadString(paramsEl, hasParams, "id"), ReadDouble(paramsEl, hasParams, "x"), ReadDouble(paramsEl, hasParams, "y"),
-                    ReadDouble(paramsEl, hasParams, "width"), ReadDouble(paramsEl, hasParams, "height"))).ConfigureAwait(false),
-                "capture.send" => await CaptureSendAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "capture.saveImage" => await Task.Run(() => _services.HeadlessCapture.SaveImageAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "png"))).ConfigureAwait(false),
                 "friends.badge" => new { count = DiscordClient.DiscordSession.CurrentBadge },
-                "deps.list" => await _rpcWork.RunAsync(method, DepsList, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "runtimes.list" => await _rpcWork.RunAsync(method, RuntimesListAsync, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "runtimes.install" => await RuntimesInstallAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "runtimes.cancel" => _services.Dependencies.Cancel(),
-                "notes.list" => await Task.Run(() => NotesList(ReadString(paramsEl, hasParams, "query"))).ConfigureAwait(false),
-                "notes.read" => await Task.Run(() => NotesRead(ReadString(paramsEl, hasParams, "id"))).ConfigureAwait(false),
-                "notes.photo" => await NotesPhotoAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "notes.save" => await Task.Run(() => NotesSave(paramsEl, hasParams)).ConfigureAwait(false),
-                "notes.act" => await NotesActAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "notes.session" => await Task.Run(() => NotesSession(paramsEl, hasParams)).ConfigureAwait(false),
-                "notes.open" => await NotesOpenAsync().ConfigureAwait(true),
-                "notes.saveAs" => await NotesSaveAsAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "notes.pending" => NotesPending(),
                 "backup.status" => await _rpcWork.RunAsync(method, BackupStatus, requestToken, coalesceKey: method).ConfigureAwait(false),
                 "backup.decline" => BackupDecline(),
                 "backup.now" => await _rpcWork.RunAsync(method, BackupNow, requestToken).ConfigureAwait(false),
@@ -922,55 +787,15 @@ public sealed partial class WebHostBridge
                 "backup.import" => await BackupImportAsync().ConfigureAwait(true),
                 "backup.restore" => await BackupRestoreOfferAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "app.pendingOpen" => AppPendingOpen(),
-                "notes.spell" => await NotesSpellAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "notes.textFiles" => await NotesTextFilesAsync(ReadString(paramsEl, hasParams, "action")).ConfigureAwait(true),
-                "replaced.scan" => await _rpcWork.RunAsync(method, () => ReplacedScan(ReadBool(paramsEl, hasParams, "clean") == true), requestToken).ConfigureAwait(false),
-                "replaced.remove" => await ReplacedRemoveAsync(ReadString(paramsEl, hasParams, "id") ?? "", requestToken).ConfigureAwait(true),
-                "apps.list" => await _rpcWork.RunAsync(method, AppsList, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "apps.icons" => await _rpcWork.RunAsync(method, _ => AppsIconsAsync(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "apps.confirm" => await AppsConfirmAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "telemetry.sent" => new { ok = true, payloads = Telemetry.Sent() },
                 "telemetry.delete" => await TelemetryDeleteAsync(requestToken).ConfigureAwait(true),
                 "telemetry.track" => await Task.Run(() => TelemetryTrack(paramsEl, hasParams)).ConfigureAwait(false),
-                "apps.uninstall" => await AppsUninstallAsync(ReadString(paramsEl, hasParams, "id") ?? "", ReadBool(paramsEl, hasParams, "quiet") == true, requestToken).ConfigureAwait(true),
-                "apps.restorePoint" => await AppsRestorePointAsync(requestToken).ConfigureAwait(true),
-                "apps.installerCache" => await _rpcWork.RunAsync(method, _ => AppsInstallerCacheAsync(), requestToken).ConfigureAwait(false),
-                "apps.installerCacheClean" => await AppsInstallerCacheCleanAsync(requestToken).ConfigureAwait(true),
-                "apps.scan" => await AppsScanAsync(ReadString(paramsEl, hasParams, "id") ?? "", requestToken).ConfigureAwait(true),
-                "apps.clean" => await AppsCleanAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "apps.allowEdge" => await AppsAllowEdgeAsync(requestToken).ConfigureAwait(true),
-                "apps.openDefaults" => AppsOpenDefaults(),
-                "apps.packages" => await _rpcWork.RunAsync(method, _ => AppsPackagesAsync(), requestToken, coalesceKey: method).ConfigureAwait(false),
-                "apps.packagesPlan" => await _rpcWork.RunAsync(method, _ => AppsPackagesPlanAsync(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "apps.packagesRemove" => await AppsPackagesRemoveAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "apps.packageAddBack" => await AppsPackageAddBackAsync(ReadString(paramsEl, hasParams, "id") ?? "", requestToken).ConfigureAwait(true),
-                "apps.tidy" => await _rpcWork.RunAsync(method, _ => AppsTidyAsync(ReadBool(paramsEl, hasParams, "fresh") == true), requestToken).ConfigureAwait(false),
-                "apps.leave" => AppsLeave(paramsEl, hasParams),
-                "apps.history" => await _rpcWork.RunAsync(method, AppsHistory, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "apps.undo" => await AppsUndoAsync(ReadString(paramsEl, hasParams, "id") ?? "", requestToken).ConfigureAwait(true),
-                "junk.scan" => await _rpcWork.RunAsync(method, _ => JunkScanAsync(), requestToken).ConfigureAwait(false),
-                "compress.state" => await _rpcWork.RunAsync(method, token => CompressStateAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "compress.list" => await _rpcWork.RunAsync(method, CompressListAsync, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "compress.act" => await CompressActAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "compress.all" => await CompressAllAsync(requestToken).ConfigureAwait(true),
-                "compress.settings" => CompressSettings(paramsEl, hasParams),
-                "junk.clean" => await JunkCleanAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "startup.list" => await _rpcWork.RunAsync(method, _ => StartupListAsync(), requestToken, coalesceKey: method).ConfigureAwait(false),
-                "bios.update" => await BiosUpdateAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "achievements.preview" => AchievementsPreview(paramsEl, hasParams),
-                "fps.counter" => await FpsCounterRpcAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "startup.remove" => await StartupChangeAsync(paramsEl, hasParams, restore: false).ConfigureAwait(true),
-                "startup.restore" => await StartupChangeAsync(paramsEl, hasParams, restore: true).ConfigureAwait(true),
-                "startup.clean" => await StartupCleanAsync().ConfigureAwait(true),
                 "stores.check" => await StoresCheckAsync().ConfigureAwait(false),
                 "stores.matrix" => await _rpcWork.RunAsync(method, StoreMatrixMapped, requestToken, coalesceKey: method).ConfigureAwait(false),
                 "settings.get" => BuildSettings(),
                 "settings.set" => await Task.Run(() => SetSettings(paramsEl, hasParams)).ConfigureAwait(false),
                 "accounts.list" => await _rpcWork.RunAsync(method, AccountsList, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "gifts.list" => GiftsList(ReadBool(paramsEl, hasParams, "force") == true),
-                "gifts.answer" => await GiftsAnswerAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "gifts.steamSignIn" => await GiftsSteamSignInAsync(requestToken).ConfigureAwait(true),
-                "gifts.steamSignOut" => await GiftsSteamSignOutAsync(requestToken).ConfigureAwait(true),
                 "accounts.switch" => await AccountsSwitchAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "accounts.add" => await AccountsAddAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "accounts.remove" => await AccountsRemoveAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
@@ -983,7 +808,7 @@ public sealed partial class WebHostBridge
                 "accounts.epicRemove" => await AccountsEpicRemoveAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "shell.minimize" => MinimizeWindow(),
                 "shell.maximize" => ToggleMaximize(),
-                "shell.windowState" => WindowState(),
+                "shell.windowState" => WindowState(paramsEl, hasParams),
                 "shell.close" => CloseWindow(),
                 "shell.openUrl" => OpenUrl(paramsEl, hasParams),
                 "shell.showStore" => await ShowStoreAsync(paramsEl, hasParams).ConfigureAwait(true),
@@ -998,30 +823,6 @@ public sealed partial class WebHostBridge
                 "report.send" => await ReportSendAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "app.checkUpdate" => await CheckUpdateAsync(ReadBool(paramsEl, hasParams, "manual") == true, requestToken).ConfigureAwait(true),
                 "app.installUpdate" => await InstallUpdateAsync(requestToken).ConfigureAwait(true),
-                "dlss.status" => await _rpcWork.RunAsync(method, token => DlssStatusAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "dlss.updateAll" => await DlssUpdateAllAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "dlss.newer" => DlssNewer(),
-                "dlss.downloadNewer" => await DlssDownloadNewerAsync(requestToken).ConfigureAwait(true),
-                "dlss.restore" => await DlssRestoreAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "dlss.consent" => await DlssConsentAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "dlss.frameGen" => await DlssFrameGenAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "dlss.frameGenSet" => await DlssFrameGenSetAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "game.frameGen" => await GameFrameGenAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                // Windows' administrator prompt blocks the thread that asks until it is answered.
-                "shaders.status" => await _rpcWork.RunAsync(method, token => ShadersStatusAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "shaders.prepare.games" => await _rpcWork.RunAsync(method, ShaderPrepareGamesAsync, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "shaders.prepare.start" => await ShaderPrepareStartAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "shaders.prepare.cancel" => ShaderPrepareCancel(paramsEl, hasParams),
-                "shaders.estimates" => await _rpcWork.RunAsync(method, ShadersEstimatesAsync, requestToken, coalesceKey: method).ConfigureAwait(false),
-            "shaders.rebuild" => ShadersRebuildStatus(),
-                "hdr.state" => await _rpcWork.RunAsync(method, HdrState, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "hdr.game" => await HdrGameAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "hdr.calibrate" => await HdrCalibrateAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "game.settings" => await GameSettingsAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "game.graphicsFeatures" => await GameGraphicsFeaturesAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "game.graphicsFeatures.set" => await GameGraphicsFeaturesSetAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "keep.status" => await Task.Run(() => KeepStatusForPage(paramsEl, hasParams)).ConfigureAwait(false),
-                "gpu.display" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuDisplayAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
                 "discord.status" => DiscordStatus(paramsEl, hasParams),
                 "discord.signIn" => DiscordSignIn(paramsEl, hasParams),
                 "discord.accounts" => DiscordAccountsCall(paramsEl, hasParams),
@@ -1081,99 +882,23 @@ public sealed partial class WebHostBridge
                 "discord.typing" => await DiscordTypingAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "discord.userSettings" => await DiscordUserSettingsAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "discord.account" => await DiscordAccountAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "discord.shop" => await DiscordShopAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
                 "discord.font" => await DiscordFontAsync(paramsEl, hasParams).ConfigureAwait(false),
                 "discord.clientSettings" => await Task.Run(() => DiscordClientSettings(paramsEl, hasParams)).ConfigureAwait(false),
                 "discord.micTest" => DiscordMicTest(paramsEl, hasParams),
                 "discord.micMonitor" => DiscordMicMonitor(paramsEl, hasParams),
                 "discord.myVoice" => await DiscordMyVoiceAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                "eq" => await _rpcWork.RunAsync(method, _ => EqAsync(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "eq.headphones" => await _rpcWork.RunAsync(method, _ => EqHeadphonesAsync(), requestToken, coalesceKey: method).ConfigureAwait(false),
-                "devices.image" => await _rpcWork.RunAsync(method, token => DevicesImageAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "controller.read" => await _rpcWork.RunAsync(method, _ => ControllerReadAsync(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "controller.measure" => await _rpcWork.RunAsync(method, token => ControllerMeasureAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "controller.test" => await _rpcWork.RunAsync(method, token => ControllerTestAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "controller.quality" => await _rpcWork.RunAsync(method, token => ControllerQualityAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "controller.watch" => await _rpcWork.RunAsync(method, () => ControllerWatch(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "steamInput.state" => await _rpcWork.RunAsync(method, SteamInputState, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "controller.calibrate" => await _rpcWork.RunAsync(method, token => ControllerCalibrateAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "controller.settings" => await _rpcWork.RunAsync(method, token => ControllerSettingsAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "controller.sound" => await _rpcWork.RunAsync(method, _ => ControllerSoundAsync(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "controller.gameProfiles" => ControllerGameProfiles(),
-                "controller.gameProfilesSave" => await _rpcWork.RunAsync(method, () => ControllerGameProfilesSave(paramsEl, hasParams), requestToken).ConfigureAwait(false),
                 "discord.sound" => DiscordSound(paramsEl, hasParams),
-                "gpu.driver" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuDriverAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(55), requestToken).ConfigureAwait(false),
-                "gpu.profile" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuProfileAsync(paramsEl, hasParams, token), requestToken), GpuProfileDeadline(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "gpu.afmf3" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuAfmf3Async(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.game" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuGameAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.controlPanel" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, GpuControlPanel.Open, requestToken), TimeSpan.FromSeconds(15), requestToken).ConfigureAwait(true),
-                "gpu.processes" => await _rpcWork.RunAsync(method, () => GpuProcesses(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "gpu.tuning.state" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, GpuTuningStateAsync, requestToken, coalesceKey: method), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.tuning.apply" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuTuningApplyAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.tuning.reset" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, GpuTuningResetAsync, requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.tuning.waiver" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuTuningWaiverAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.tuning.test" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuTuningTestAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "gpu.tuning.undervolt" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => GpuTuningUndervoltAsync(paramsEl, hasParams, token), requestToken), TimeSpan.FromSeconds(25), requestToken).ConfigureAwait(false),
-                "system.health" => await GpuDeadlineAsync(_rpcWork.RunAsync(method, token => SystemHealthAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)), SystemHealthDeadline(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "system.about" => await _rpcWork.RunAsync(method, SystemAboutAsync, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "system.tune" => await _rpcWork.RunAsync(method, () => AutoTuneService.Act(ReadString(paramsEl, hasParams, "action"), ReadString(paramsEl, hasParams, "part"), ReadString(paramsEl, hasParams, "mode")), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)).ConfigureAwait(false),
-                "autopilot.state" => await _rpcWork.RunAsync(method, AutopilotState, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "autopilot.set" => await _rpcWork.RunAsync(method, () => AutopilotSet(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "exoAi.state" => await _rpcWork.RunAsync(method, ExoAiState, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "exoAi.set" => await _rpcWork.RunAsync(method, () => ExoAiSet(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "system.interrupts" => await _rpcWork.RunAsync(method, token => SystemInterruptsAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)).ConfigureAwait(false),
-                "system.tuning" => await _rpcWork.RunAsync(method, token => SystemTuningAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)).ConfigureAwait(false),
-                "system.qos" => await _rpcWork.RunAsync(method, token => SystemQosAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)).ConfigureAwait(false),
-                "system.overlays" => await _rpcWork.RunAsync(method, token => SystemOverlaysAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)).ConfigureAwait(false),
-                "system.mouseCore" => await _rpcWork.RunAsync(method, token => SystemMouseCoreAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams)).ConfigureAwait(false),
-                "mouse.diag.status" => await _rpcWork.RunAsync(method, MouseDiagStatusAsync, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "mouse.diag.measure" => await _rpcWork.RunAsync(method, token => MouseDiagMeasureAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "mouse.diag.cancel" => MouseDiagCancel(),
-                "mouse.diag.fix" => await _rpcWork.RunAsync(method, token => MouseDiagFixAsync(paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
-                "system.drives" => await _rpcWork.RunAsync(method, token => SystemDrivesAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadOnlyCoalesceKey(method, paramsEl, hasParams, ReadBool(paramsEl, hasParams, "space") == true ? "space" : "base")).ConfigureAwait(false),
-                "system.drivers" => await _rpcWork.RunAsync(method, token => SystemDriversAsync(paramsEl, hasParams, token), requestToken, coalesceKey: ReadBool(paramsEl, hasParams, "fresh") == true ? null : ReadOnlyCoalesceKey(method, paramsEl, hasParams)).WaitAsync(TimeSpan.FromMinutes(4), requestToken).ConfigureAwait(false),
-                "store.home" => await StoreHomeAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "store.search" => await StoreSearchAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "store.game" => await StoreGameAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "store.gameOffers" => await StoreGameOffersAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "store.gameReviews" => await StoreGameReviewsAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "store.wishlist" => await StoreWishlistAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "store.open" => await StoreOpenAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
-                // Listing opens every device to read its reports: off the UI thread, like the calls below.
-                "hid.list" => await _rpcWork.RunAsync(method, () => HidList(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "devices.list" => await _rpcWork.RunAsync(method, DevicesList, requestToken, coalesceKey: method).ConfigureAwait(false),
-                "keyboard.read" => await _rpcWork.RunAsync(method, () => KeyboardRead(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "keyboard.profile" => await _rpcWork.RunAsync(method, () => KeyboardProfile(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "keyboard.settings" => await _rpcWork.RunAsync(method, () => KeyboardSettings(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "keyboard.openApp" => await _rpcWork.RunAsync(method, KeyboardOpenApp, requestToken).ConfigureAwait(false),
-                "keyboard.backup" => await _rpcWork.RunAsync(method, () => KeyboardBackup(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "keyboard.backups" => await _rpcWork.RunAsync(method, () => KeyboardBackups(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "keyboard.restore" => await _rpcWork.RunAsync(method, () => KeyboardRestore(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "audio.read" => await _rpcWork.RunAsync(method, () => AudioRead(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "audio.formats" => await _rpcWork.RunAsync(method, () => AudioFormats(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "audio.setVolume" => await _rpcWork.RunAsync(method, () => AudioSetVolume(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "audio.setMute" => await _rpcWork.RunAsync(method, () => AudioSetMute(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "audio.setFormat" => await _rpcWork.RunAsync(method, () => AudioSetFormat(paramsEl, hasParams), requestToken).ConfigureAwait(false),
-                "mouse.profiles.get" => await Task.Run(() => MouseFileGet("profiles.json", "profiles")).ConfigureAwait(false),
-                "mouse.profiles.set" => await Task.Run(() => MouseFileSet("profiles.json", "profiles", paramsEl, hasParams)).ConfigureAwait(false),
-                "mouse.presets.get" => await Task.Run(() => MouseFileGet("presets.json", "presets")).ConfigureAwait(false),
-                "mouse.presets.set" => await Task.Run(() => MouseFileSet("presets.json", "presets", paramsEl, hasParams)).ConfigureAwait(false),
-                "mouse.panel.open" => await MousePanelOpenAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "mouse.panel.bounds" => await MousePanelBoundsAsync(paramsEl, hasParams).ConfigureAwait(false),
-                "mouse.panel.close" => await MousePanelCloseAsync().ConfigureAwait(false),
-                "hid.open" or "hid.close" or "hid.sendReport" or "hid.sendFeatureReport" or "hid.receiveFeatureReport" or "hid.receiveInputReport"
-                    => await _rpcWork.RunAsync(method, token => HidCallAsync(method, paramsEl, hasParams, token), requestToken).ConfigureAwait(false),
                 _ => throw new UserFacingException($"Unknown method: {method}")
             };
 
             if (!_detached && scope?.Token.IsCancellationRequested != true)
-                PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: true, result: result, elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: true, result: result, elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds, control: control);
             if (result is ExoUpdateResponse { ShouldExit: true })
                 ScheduleUpdateExit();
         }
         catch (OperationCanceledException)
         {
-            if (!_detached && id is not null) PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: false, error: "The request was canceled or timed out.", elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            if (!_detached && id is not null) PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: false, error: "The request was canceled or timed out.", elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds, control: control);
         }
         catch (BridgeRequestRegistry.DuplicateRequestException)
         {
@@ -1184,7 +909,7 @@ public sealed partial class WebHostBridge
             AppLog.Warn($"RPC {method} {id}: {ex.Message}");
             if (FailureReportRules.IsHostCallBug(ex)) CrashReport.Submit("HostCallFailed", FailureReportRules.HostCallReason(method ?? "unknown", ex), "rpc");
             if (!_detached && id is not null)
-                PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: false, error: UserMessage(ex, "Exo could not finish that. The details are in the log."), elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: false, error: UserMessage(ex, "Exo could not finish that. The details are in the log."), elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds, control: control);
         }
         finally
         {
@@ -1220,7 +945,7 @@ public sealed partial class WebHostBridge
         var libraryMs = Stopwatch.GetElapsedTime(libraryStarted).TotalMilliseconds;
         var settings = _services.Settings.Current;
         var projectionStarted = Stopwatch.GetTimestamp();
-        var mapped = await Task.Run(() => games.Select(game => MapGame(game)).ToList()).ConfigureAwait(false);
+        var mapped = await Task.Run(() => ProjectLibrary(games)).ConfigureAwait(false);
         var projectionMs = Stopwatch.GetElapsedTime(projectionStarted).TotalMilliseconds;
         if (Interlocked.Exchange(ref _libraryTimingLogged, 1) == 0)
         {
@@ -1237,6 +962,21 @@ public sealed partial class WebHostBridge
             _services.Launcher.PausedDownloads,
             settings.SortMode,
             settings.Recent);
+    }
+
+    private List<GamePageDto> ProjectLibrary(IReadOnlyList<GameEntry> games)
+    {
+        if (games.Count == 0) return [];
+        var entries = new List<GameEntry>(games.Count);
+        foreach (var game in games)
+        {
+            entries.Add(game);
+            foreach (var variant in game.Variants) entries.Add(variant.ToGameEntry(game));
+        }
+        var runStates = _services.Launcher.GetGameRunStates(entries, underRootOnly: true);
+        var mapped = new List<GamePageDto>(games.Count);
+        foreach (var game in games) mapped.Add(MapGame(game, runStates));
+        return mapped;
     }
 
     internal static object BuildLibraryResponse(
@@ -1426,7 +1166,7 @@ public sealed partial class WebHostBridge
 
     /// <summary>
     /// report.send: Report a problem's Send. The excerpt is the preview the player saw (null with Attach logs off); the host
-    /// scrubs it again before it leaves (UserReport.ToJson). Answers the issue's number in Exo-Reports, or its reference.
+    /// scrubs it again before it leaves (UserReport.ToJson). Answers its reference.
     /// </summary>
     private async Task<object> ReportSendAsync(JsonElement p, bool hasParams, CancellationToken ct)
     {
@@ -1474,9 +1214,6 @@ public sealed partial class WebHostBridge
                 return new { ok = false, message = "Game not found. Refresh the library." };
         }
 
-        await RecorderOutOfTheWayAsync(game).ConfigureAwait(true);
-        if (ScsKillerStatus.LooksUnreal(game.Path))
-            await Task.Run(() => UnrealShaderIni.Apply(game, _dlss.AntiCheatAnswer(game, _bridgeLifetime.Token), () => _services.Launcher.GetGameRunState(game).IsRunning)).ConfigureAwait(true);
 
         // Steam can't sign in because its servers are down: Play offers its offline mode instead of waiting on it.
         // Both Steam checks read its logs, process table and appinfo: off the UI thread.
@@ -1720,8 +1457,6 @@ public sealed partial class WebHostBridge
 
         // A drive left nearly full slows down and can't patch: said on the game's line with the roomiest SSD named, never
         // asked a second time (the Install press already asked, DESIGN.md › Confirm); one it can't fit on is refused.
-        var room = gameId == Adapters.LocalAdapter.AddPortableId ? null : await InstallRoomAsync(game, path).ConfigureAwait(true);
-        if (room is { Fits: false }) return new { ok = false, message = room.Value.Words };
 
         var result = await _services.Launcher.InstallAsync(game, path, skipDeps).ConfigureAwait(true);
         if (result.Ok)
@@ -1730,7 +1465,7 @@ public sealed partial class WebHostBridge
         return new
         {
             ok = result.Ok,
-            message = result.Ok && room is { Words: var low } ? string.Join(" ", new[] { result.Message, low }.Where(words => !string.IsNullOrEmpty(words))) : result.Message,
+            message = result.Message,
             handoffOnly = result.HandoffOnly,
             needsDependencies = result.NeedsDependencies,
             missingDependencies = MapMissingDeps(result.MissingDependencies),
@@ -1920,17 +1655,15 @@ public sealed partial class WebHostBridge
             return new { ok = false, message = "Game not found." };
 
         // Who the game is, read while it is still there: what Windows keeps about it goes once it is gone.
-        var trail = await Task.Run(() => GameTrail(game)).ConfigureAwait(true);
         var antiCheatBefore = await Task.Run(DependencyService.AntiCheatPresent).ConfigureAwait(true);
         var result = await _services.Launcher.UninstallAsync(game).ConfigureAwait(true);
         if (result.Ok && !result.Queued && antiCheatBefore.Count > 0) _ = WatchAntiCheatAsync(game, antiCheatBefore);
         if (result.Ok && !result.Queued && !result.HandoffOnly)
         {
             _services.Library.Invalidate();
-            if (trail is not null) _ = Task.Run(() => ClearGameTraces(game.Title, trail));
         }
         if (result.Ok && result.HandoffOnly)
-            _ = FollowStoreRemovalAsync(game, trail);
+            _ = FollowStoreRemovalAsync(game);
         return new
         {
             ok = result.Ok,
@@ -1941,6 +1674,7 @@ public sealed partial class WebHostBridge
             message = result.Message,
         };
     }
+
 
     /// <summary>
     /// A store's uninstall can take Easy Anti-Cheat with the game: it runs the anti-cheat's own uninstall, and the service
@@ -1988,7 +1722,7 @@ public sealed partial class WebHostBridge
     /// is gone (20 minutes at most), then that store is re-read so the card changes by itself: GOG, Ubisoft and
     /// Battle.net keep installs in the registry, where no library watcher sees one go.
     /// </summary>
-    private async Task FollowStoreRemovalAsync(GameEntry game, Trail? trail)
+    private async Task FollowStoreRemovalAsync(GameEntry game)
     {
         Func<bool> stillInstalled = game.Store == StoreKind.Gog && GogAdapter.ExtractGogId(game) is { Length: > 0 } gogId
             ? () => GogAdapter.GogRegistryStillInstalled(gogId)
@@ -2001,7 +1735,6 @@ public sealed partial class WebHostBridge
                 await Task.Delay(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
                 if (await Task.Run(stillInstalled, ct).ConfigureAwait(false)) continue;
                 AppLog.Info($"Store removal finished: gameId={game.Id}.");
-                if (trail is not null) ClearGameTraces(game.Title, trail);
                 await _services.Library.RefreshStoreAsync(game.Store, ct).ConfigureAwait(false);
                 return;
             }
@@ -2055,9 +1788,6 @@ public sealed partial class WebHostBridge
             Ok = true,
             AchievementsUnlocked = hasAchievements ? achievements!.Unlocked : null,
             AchievementsTotal = hasAchievements ? achievements!.Total : null,
-            DriveHeat = DriveHeat.Last(game.Id) is { } heat
-                ? new DriveHeatDto { Peak = heat.PeakC, Warn = heat.WarnC, SlowedSeconds = heat.SlowedSeconds }
-                : null,
         };
     }
 
@@ -2145,23 +1875,6 @@ public sealed partial class WebHostBridge
         return MapArtworkMutation(await _services.Artwork.RefetchAsync(gameId).ConfigureAwait(true));
     }
 
-    /// <summary>
-    /// library.folderArt: the folder sheet's cropped picture (base64), stored for the folder's id; the sheet's Save then
-    /// names it in the folder. Any picture no folder holds (one picked before and cancelled) goes.
-    /// </summary>
-    private async Task<object> LibraryFolderArtAsync(JsonElement p, bool hasParams)
-    {
-        var image = ReadString(p, hasParams, "image") ?? "";
-        if (image.Length > ExoBridgeProtocol.MaxFolderArtCharacters) return new { ok = false, message = "Pictures have to be under 15 MB." };
-        byte[] bytes;
-        try { bytes = Convert.FromBase64String(image); }
-        catch (FormatException) { return new { ok = false, message = "That file isn't a picture." }; }
-        var saved = await _folderArt.SaveAsync(ReadString(p, hasParams, "folderId"), bytes).ConfigureAwait(true);
-        if (!saved.Ok) return new { ok = false, message = saved.Message };
-        _folderArt.DeleteUnreferenced([.. _services.Settings.Current.LibraryFolders.Select(folder => folder.Art), saved.FileName]);
-        return new { ok = true, art = _folderArt.ResolveUrl(saved.FileName) };
-    }
-
     private object MapArtworkMutation(GameArtworkService.MutationResult result) => new
     {
         result.Ok,
@@ -2207,305 +1920,6 @@ public sealed partial class WebHostBridge
             message = result.Message,
             requiresUserAction = result.RequiresUserAction,
             handoff = false,
-        };
-    }
-
-    /// <summary>
-    /// Riot hours from tracker.gg, asked for only by hand. A Riot ID saved in Settings imports its lifetime total once (one
-    /// that already has a total keeps it); Settings › Stores › Riot ID › Import hours (no ID) reads the saved one again. After
-    /// that Exo's own session log is the only source.
-    /// </summary>
-    private Task<object> RiotHoursRefreshAsync(JsonElement p, bool hasParams)
-    {
-        var typed = hasParams &&
-                    p.ValueKind == JsonValueKind.Object &&
-                    p.TryGetProperty("riotId", out var id) &&
-                    id.ValueKind == JsonValueKind.String
-            ? id.GetString()
-            : null;
-        return ImportRiotHoursAsync(typed, CancellationToken.None);
-    }
-
-    private async Task<object> ImportRiotHoursAsync(string? typedId, CancellationToken ct)
-    {
-        var riotId = RiotIdStore.Normalize(typedId) ?? (typedId is null ? RiotIdStore.TryRead() : null);
-        if (riotId is null)
-            return new { ok = false, profilePrivate = false, source = (string?)null, clientNeeded = false, message = "Save a Riot ID first (Name#TAG)." };
-        var account = RiotLedger.AccountKey(riotId)!;
-
-        if (typedId is not null) RiotIdStore.Save(riotId);
-
-        if (Interlocked.CompareExchange(ref _riotHoursRefreshing, 1, 0) != 0)
-            return new { ok = false, profilePrivate = false, source = (string?)null, clientNeeded = false, message = "Hours refresh is already running." };
-
-        try
-        {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(45));
-
-            var local = await RiotLocalMatchHistory.SyncAsync(account, ct: timeout.Token).ConfigureAwait(false);
-            var cloud = await RiotHoursClient.LoadAsync(riotId, timeout.Token).ConfigureAwait(false);
-
-            var cloudWrote = false;
-            if (cloud.Ok)
-            {
-                var now = DateTimeOffset.UtcNow;
-                var importedAt = cloud.LatestMatchUtc() is { } latest && latest <= now ? latest : now;
-                cloudWrote = RiotLedger.SeedIfHigher(account, cloud.ToSeeds(), importedAt, RiotLedger.CloudSource);
-            }
-
-            if (!local.Ok && !cloud.Ok)
-            {
-                var clientNeeded = !local.ClientAvailable && (cloud.Unconfigured || cloud.TransientFailure);
-                var message = clientNeeded
-                    ? "Open Riot Client (signed in) and press Sync hours again, or import your Riot data export."
-                    : local.AuthorizationRejected
-                        ? "Riot denied local match history lookup. Try importing your Riot data export instead."
-                        : cloud.Message;
-                return new
-                {
-                    ok = false,
-                    profilePrivate = false,
-                    unconfigured = cloud.Unconfigured,
-                    source = (string?)null,
-                    clientNeeded,
-                    message,
-                    profileUrl = TrackerGgPlaytime.ProfilePageUrl(riotId),
-                    baseline = RiotBaselineFor(riotId),
-                };
-            }
-
-            var wrote = local.SeedUpdated || cloudWrote;
-            if (wrote)
-            {
-                try
-                {
-                    await _services.Library.RefreshDerivedStateAsync(CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    AppLog.Debug("Riot hours library refresh skipped: " + ex.GetType().Name);
-                }
-            }
-
-            var baselines = RiotLedger.Baselines(account);
-            baselines.TryGetValue("riot:valorant", out var valMinutes);
-            baselines.TryGetValue("riot:league_of_legends", out var lolMinutes);
-            baselines.TryGetValue("riot:teamfighttactics", out var tftMinutes);
-            var source = local.SeedUpdated || (local.Ok && !cloudWrote) ? "local" : "service";
-            var okMessage = !wrote
-                ? "Your saved Riot hours are already up to date."
-                : source == "local"
-                    ? local.Message
-                    : cloud.Message;
-
-            return new
-            {
-                ok = true,
-                skipped = !wrote,
-                profilePrivate = false,
-                partial = cloud.Ok ? cloud.Readings.Values.Any(r => r.Partial) : local.Seeds.Values.Any(s => s.Partial),
-                unconfigured = false,
-                source,
-                clientNeeded = false,
-                message = okMessage,
-                valorantMinutes = valMinutes > 0 ? valMinutes : (int?)null,
-                leagueMinutes = lolMinutes > 0 ? lolMinutes : (int?)null,
-                tftMinutes = tftMinutes > 0 ? tftMinutes : (int?)null,
-                profileUrl = TrackerGgPlaytime.ProfilePageUrl(riotId),
-                baseline = RiotBaselineFor(riotId),
-            };
-        }
-        catch (OperationCanceledException)
-        {
-            return new { ok = false, profilePrivate = false, source = (string?)null, clientNeeded = false, message = "Riot hours sync did not answer in time." };
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _riotHoursRefreshing, 0);
-        }
-    }
-
-    private async Task<object> ImportRiotExportAsync(JsonElement p, bool hasParams)
-    {
-        var typed = ReadString(p, hasParams, "riotId");
-        var riotId = RiotIdStore.Normalize(typed) ?? (typed is null ? RiotIdStore.TryRead() : null);
-        if (riotId is null)
-            return new { ok = false, cancelled = false, message = "Save a Riot ID first (Name#TAG)." };
-        var account = RiotLedger.AccountKey(riotId)!;
-        if (typed is not null) RiotIdStore.Save(riotId);
-
-        var picked = await PickRiotExportFileAsync().ConfigureAwait(false);
-        if (picked.Cancelled || string.IsNullOrWhiteSpace(picked.Path))
-            return new { ok = false, cancelled = true, message = picked.Message };
-
-        var imported = await RiotDataExportImporter.ImportFromFileAsync(picked.Path, CancellationToken.None).ConfigureAwait(false);
-        if (!imported.Ok)
-            return new { ok = false, cancelled = false, message = imported.Message };
-
-        var now = DateTimeOffset.UtcNow;
-        var importedAt = imported.LatestMatchUtc is { } latest && latest <= now ? latest : now;
-        if (!RiotLedger.Seed(account, imported.Seeds, importedAt, RiotLedger.ExportSource))
-            return new { ok = false, cancelled = false, message = "Riot export hours could not be saved." };
-
-        try
-        {
-            await _services.Library.RefreshDerivedStateAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Debug("Riot export library refresh skipped: " + ex.GetType().Name);
-        }
-
-        return new
-        {
-            ok = true,
-            cancelled = false,
-            message = imported.Message,
-            matchCounts = imported.MatchCounts,
-            baseline = RiotBaselineFor(riotId),
-        };
-    }
-
-    private async Task<PickedFile> PickRiotExportFileAsync()
-    {
-        var tcs = new TaskCompletionSource<PickedFile>();
-        void Run() => _ = RunPickRiotExportAsync(tcs);
-        if (!_queue.HasThreadAccess)
-            _queue.Enqueue(Run);
-        else
-            Run();
-        return await tcs.Task.ConfigureAwait(true);
-    }
-
-    private static async Task RunPickRiotExportAsync(TaskCompletionSource<PickedFile> tcs)
-    {
-        try
-        {
-            var (path, failed) = await HostWindow.PickOpenFileAsync(
-                "Choose Riot data export",
-                [("Riot data export", "*.zip;*.json")],
-                HostWindow.DownloadsFolder()).ConfigureAwait(false);
-            tcs.TrySetResult(failed
-                ? new PickedFile(null, true, "The file picker could not open.")
-                : path is null
-                    ? new PickedFile(null, true, null)
-                    : new PickedFile(path, false, null));
-        }
-        catch (Exception ex)
-        {
-            tcs.TrySetResult(new PickedFile(null, false, UserMessage(ex, "Exo could not open the picker.")));
-        }
-    }
-
-    private async Task<object> SetRiotBaselineAsync(JsonElement p, bool hasParams)
-    {
-        var typed = ReadString(p, hasParams, "riotId");
-        var riotId = RiotIdStore.Normalize(typed) ?? (typed is null ? RiotIdStore.TryRead() : null);
-        if (riotId is null)
-            return new { ok = false, message = "Save a Riot ID first (Name#TAG)." };
-        var account = RiotLedger.AccountKey(riotId)!;
-        if (typed is not null) RiotIdStore.Save(riotId);
-
-        if (!TryParseBaselineMinutes(p, hasParams, "valorantHours", "valorantMinutes", out var valorant, out var err)
-            || !TryParseBaselineMinutes(p, hasParams, "leagueHours", "leagueMinutes", out var league, out err)
-            || !TryParseBaselineMinutes(p, hasParams, "tftHours", "tftMinutes", out var tft, out err)
-            || !TryParseBaselineMinutes(p, hasParams, "lorHours", "lorMinutes", out var lor, out err)
-            || !TryParseBaselineMinutes(p, hasParams, "twoXkoHours", "twoXkoMinutes", out var twoXko, out err))
-        {
-            return new { ok = false, message = err ?? "Enter a valid number of hours." };
-        }
-
-        var seeds = new Dictionary<string, GameSeed>(StringComparer.OrdinalIgnoreCase);
-        if (valorant > 0) seeds["riot:valorant"] = new GameSeed(valorant);
-        if (league > 0) seeds["riot:league_of_legends"] = new GameSeed(league);
-        if (tft > 0) seeds["riot:teamfighttactics"] = new GameSeed(tft);
-        if (lor > 0) seeds["riot:bacon"] = new GameSeed(lor);
-        if (twoXko > 0) seeds["riot:lion"] = new GameSeed(twoXko);
-        if (seeds.Count == 0)
-            return new { ok = false, message = "Enter starting hours for at least one Riot game." };
-
-        if (!RiotLedger.Seed(account, seeds, DateTimeOffset.UtcNow, RiotLedger.ManualSource))
-            return new { ok = false, message = "Starting hours could not be saved." };
-
-        try
-        {
-            await _services.Library.RefreshDerivedStateAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Debug("Riot baseline library refresh skipped: " + ex.GetType().Name);
-        }
-
-        return new
-        {
-            ok = true,
-            message = "Starting hours saved.",
-            baseline = RiotBaselineFor(riotId),
-        };
-    }
-
-    private static bool TryParseBaselineMinutes(
-        JsonElement p,
-        bool hasParams,
-        string hoursProp,
-        string minutesProp,
-        out int minutes,
-        out string? error)
-    {
-        minutes = 0;
-        error = null;
-        if (!hasParams || p.ValueKind != JsonValueKind.Object) return true;
-        if (p.TryGetProperty(hoursProp, out var hoursEl) && hoursEl.ValueKind != JsonValueKind.Null)
-        {
-            if (hoursEl.ValueKind != JsonValueKind.Number || !hoursEl.TryGetDouble(out var hours) || double.IsNaN(hours) || double.IsInfinity(hours) || hours < 0)
-            {
-                error = "Enter a valid number of hours.";
-                return false;
-            }
-            if (hours > 0)
-            {
-                var scaled = hours * 60d;
-                if (scaled > RiotLedger.MaxSeedMinutes)
-                {
-                    error = "Starting hours is too large.";
-                    return false;
-                }
-                minutes = Math.Clamp((int)Math.Round(scaled), 1, RiotLedger.MaxSeedMinutes);
-            }
-            return true;
-        }
-        if (p.TryGetProperty(minutesProp, out var minsEl) && minsEl.ValueKind != JsonValueKind.Null)
-        {
-            if (minsEl.ValueKind != JsonValueKind.Number || !minsEl.TryGetInt32(out var raw) || raw < 0 || raw > RiotLedger.MaxSeedMinutes)
-            {
-                error = "Starting hours is out of range.";
-                return false;
-            }
-            minutes = raw;
-        }
-        return true;
-    }
-
-    private static object? RiotBaselineFor(string? riotId)
-    {
-        var normalized = RiotIdStore.Normalize(riotId);
-        if (normalized is null) return null;
-        var account = RiotLedger.AccountKey(normalized);
-        if (account is null) return null;
-        var baselines = RiotLedger.Baselines(account);
-        baselines.TryGetValue("riot:valorant", out var valorant);
-        baselines.TryGetValue("riot:league_of_legends", out var league);
-        baselines.TryGetValue("riot:teamfighttactics", out var tft);
-        baselines.TryGetValue("riot:bacon", out var lor);
-        baselines.TryGetValue("riot:lion", out var twoXko);
-        return new
-        {
-            valorantMinutes = valorant > 0 ? valorant : (int?)null,
-            leagueMinutes = league > 0 ? league : (int?)null,
-            tftMinutes = tft > 0 ? tft : (int?)null,
-            lorMinutes = lor > 0 ? lor : (int?)null,
-            twoXkoMinutes = twoXko > 0 ? twoXko : (int?)null,
         };
     }
 
@@ -2610,32 +2024,24 @@ public sealed partial class WebHostBridge
     {
         var s = _services.Settings.Current;
         var musicService = WebClientPreferences.EffectiveMusicService(WebClientPreferences.Read().MusicService);
-        var riotId = RiotIdStore.TryRead();
         return BuildSettingsResponse(
             s,
             _services.AppVersion,
-            musicService,
-            riotId,
-            RiotBaselineFor(riotId),
-            DlssSwapService.FrameGenEverywhereCard(SystemSpecs.FastFrameGenGpu) is not null,
-            ChipsetUpdate.ThisPc is { } update && update.Installed() is not null ? update.Vendor : null,
-            _folderArt.ResolveUrl);
+            musicService);
     }
 
     internal static object BuildSettingsResponse(
         AppSettings s,
         string appVersion,
-        string musicService,
-        string? riotId,
-        object? riotBaseline,
-        bool frameGenEverywhereCard,
-        string? chipset,
-        Func<string?, string?> resolveFolderArt) =>
+        string musicService) =>
         new
         {
             appVersion,
-            whatsNewSeen = s.WhatsNewSeen,
             reduceMotion = s.ReduceMotion,
+            sendUsageData = s.SendUsageData,
+            sendCrashReports = s.SendCrashReports,
+            sendDiagnosticLogs = s.SendDiagnosticLogs,
+            privacyChoiceMade = s.PrivacyChoiceMade,
             startMaximized = s.StartMaximized,
             startWithWindows = s.StartWithWindows,
             framelessPinTop = s.FramelessPinTop,
@@ -2650,32 +2056,16 @@ public sealed partial class WebHostBridge
             preferredGameSources = s.PreferredGameSources,
             recent = s.Recent,
             onboardingComplete = s.OnboardingComplete,
-            riotId,
-            riotBaseline,
             showLibraryTools = s.ShowLibraryTools,
             achievementBanners = s.AchievementBanners,
             achievementVolume = s.AchievementVolume,
-            fpsCounter = s.FpsCounter,
-            fpsCounterPosition = FpsOverlay.PositionOf(s.FpsCounterPosition),
-            fpsCounterItems = s.FpsCounterItems,
-            fpsCounterHideOverBuiltIn = s.FpsCounterHideOverBuiltIn,
-            hdrForGames = s.HdrForGames,
-            frameGenEverywhere = s.FrameGenEverywhere,
-            frameGenEverywhereCard,
-            graphicsFeaturesBestSettings = s.GraphicsFeaturesBestSettings,
-            hdrSdrGamma = s.HdrSdrGamma,
             discordNoiseSuppression = true,
             discordQuietWhilePlaying = s.DiscordQuietWhilePlaying,
             pauseDownloadsWhilePlaying = s.PauseDownloadsWhilePlaying,
             downloadHoursStart = s.DownloadHoursStart,
             downloadHoursEnd = s.DownloadHoursEnd,
             autoUpdateGames = s.AutoUpdateGames,
-            autoUpdateChipset = s.AutoUpdateChipset,
-            autoUpdateUpscalers = s.AutoUpdateUpscalers,
-            upscalerAntiCheatEverywhere = s.UpscalerAntiCheatEverywhere,
             keepAwakeDownloads = s.KeepAwakeDownloads,
-            chipset,
-            libraryFolders = s.LibraryFolders.Select(folder => new { id = folder.Id, name = folder.Name, color = folder.Color, sort = folder.Sort, art = resolveFolderArt(folder.Art), games = folder.Games }),
             hiddenGames = s.HiddenGames,
         };
 
@@ -2689,6 +2079,7 @@ public sealed partial class WebHostBridge
         // copyPortableIntoLibrary, allowResize, checkForUpdates,
         // libraryShowInstalled, libraryShowOwned) are ignored if an older UI sends them.
         bool? onboard = null;
+        bool? sendUsageData = null, sendCrashReports = null, sendDiagnosticLogs = null, privacyChoiceMade = null;
         bool? startMaximized = null;
         bool? framelessPinTop = null, framelessPinSide = null;
         bool? showLibraryTools = null;
@@ -2709,6 +2100,10 @@ public sealed partial class WebHostBridge
             }
         }
 
+        PrivacyFlag(p, "sendUsageData", ref sendUsageData);
+        PrivacyFlag(p, "sendCrashReports", ref sendCrashReports);
+        PrivacyFlag(p, "sendDiagnosticLogs", ref sendDiagnosticLogs);
+        PrivacyFlag(p, "privacyChoiceMade", ref privacyChoiceMade);
         if (p.TryGetProperty("onboardingComplete", out var ob) &&
             (ob.ValueKind is JsonValueKind.True or JsonValueKind.False))
             onboard = ob.GetBoolean();
@@ -2731,32 +2126,14 @@ public sealed partial class WebHostBridge
         if (p.TryGetProperty("showLibraryTools", out var slt) &&
             (slt.ValueKind is JsonValueKind.True or JsonValueKind.False))
             showLibraryTools = slt.GetBoolean();
-        bool? hdrForGames = null;
-        if (p.TryGetProperty("hdrForGames", out var hdr) &&
-            (hdr.ValueKind is JsonValueKind.True or JsonValueKind.False))
-            hdrForGames = hdr.GetBoolean();
-        bool? frameGenEverywhere = null;
-        if (p.TryGetProperty("frameGenEverywhere", out var fge) &&
-            (fge.ValueKind is JsonValueKind.True or JsonValueKind.False))
-            frameGenEverywhere = fge.GetBoolean();
-        bool? graphicsFeaturesBestSettings = null;
-        if (p.TryGetProperty("graphicsFeaturesBestSettings", out var gfbs) &&
-            (gfbs.ValueKind is JsonValueKind.True or JsonValueKind.False))
-            graphicsFeaturesBestSettings = gfbs.GetBoolean();
         bool? discordQuietWhilePlaying = null;
         if (p.TryGetProperty("discordQuietWhilePlaying", out var dq) &&
             (dq.ValueKind is JsonValueKind.True or JsonValueKind.False))
             discordQuietWhilePlaying = dq.GetBoolean();
-        bool? hdrSdrGamma = null;
-        if (p.TryGetProperty("hdrSdrGamma", out var sdrGamma) &&
-            (sdrGamma.ValueKind is JsonValueKind.True or JsonValueKind.False))
-            hdrSdrGamma = sdrGamma.GetBoolean();
-
         if (p.TryGetProperty("textColour", out var tc) && tc.ValueKind == JsonValueKind.String)
             textColour = tc.GetString();
         if (p.TryGetProperty("textSize", out var tsz) && tsz.ValueKind == JsonValueKind.String)
             textSize = tsz.GetString();
-        string? whatsNewSeen = p.TryGetProperty("whatsNewSeen", out var wn) && wn.ValueKind == JsonValueKind.String ? wn.GetString() : null;
         var previousShowLibraryTools = _services.Settings.Current.ShowLibraryTools;
         // Settings validate and commit first; a rejected patch must not leave
         // the Riot ID or developer secrets half-applied.
@@ -2771,39 +2148,17 @@ public sealed partial class WebHostBridge
             framelessPinSide: framelessPinSide,
             showLibraryTools: showLibraryTools,
             preferredGameSources: preferredGameSources,
-            hdrForGames: hdrForGames,
-            hdrSdrGamma: hdrSdrGamma,
             discordQuietWhilePlaying: discordQuietWhilePlaying,
-            whatsNewSeen: whatsNewSeen,
-            frameGenEverywhere: frameGenEverywhere,
-            graphicsFeaturesBestSettings: graphicsFeaturesBestSettings);
-        if (hdrForGames is not null || hdrSdrGamma is not null) _services.HdrHost.SyncSoon();
-        if (frameGenEverywhere is not null) DlssSwapService.FrameGenEverywhereSoon();
-        if (textSize is not null) _services.MousePanel.NotifySettingsChanged();
+            sendUsageData: sendUsageData,
+            sendCrashReports: sendCrashReports,
+            sendDiagnosticLogs: sendDiagnosticLogs,
+            privacyChoiceMade: privacyChoiceMade);
+        if (sendUsageData is not null) Telemetry.ConsentChanged();
         if (showLibraryTools is { } tools && tools != previousShowLibraryTools)
             RefreshLibraryAfterToolsToggle();
         ApplyDownloadSettings(p);
         ApplyStartWithWindowsSetting(p);
         ApplyAchievementSettings(p);
-        ApplyFpsCounterSettings(p);
-        if (p.TryGetProperty("libraryFolders", out var folders) && folders.ValueKind == JsonValueKind.Array)
-        {
-            static string? Text(JsonElement folder, string key) =>
-                folder.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-            var kept = _services.Settings.SetLibraryFolders(folders.EnumerateArray().Where(folder => folder.ValueKind == JsonValueKind.Object).Select(folder => new LibraryFolder
-            {
-                Id = Text(folder, "id") ?? "",
-                Name = Text(folder, "name") ?? "",
-                Color = Text(folder, "color") ?? "gray",
-                Sort = Text(folder, "sort") ?? "folder",
-                Art = Text(folder, "art"),
-                Games = folder.TryGetProperty("games", out var list) && list.ValueKind == JsonValueKind.Array
-                    ? list.EnumerateArray().Where(game => game.ValueKind == JsonValueKind.String).Select(game => game.GetString()!).ToList()
-                    : [],
-            }).ToList());
-            // A deleted folder's picture, and a removed or replaced one, goes with it.
-            _folderArt.DeleteUnreferenced(kept.Select(folder => folder.Art));
-        }
         string? requestedMusicService = p.TryGetProperty("musicService", out var musicServiceProp) && musicServiceProp.ValueKind == JsonValueKind.String
             ? musicServiceProp.GetString()
             : null;
@@ -2812,21 +2167,6 @@ public sealed partial class WebHostBridge
             var (fromUiPrefs, remaining) = WebClientPreferences.ExtractMusicServiceFromUiPrefs(uiPrefs);
             requestedMusicService ??= fromUiPrefs;
             if (remaining.Count > 0) _services.Settings.SetUiPrefs(remaining);
-        }
-        // A choice the page kept before Exo did, moved once: it never counts as a newer change than the account's.
-        if (p.TryGetProperty("uiPrefsMoved", out var moved) && moved.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var pref in moved.EnumerateObject())
-            {
-                if (pref.Name is WebClientPreferences.UiPrefMusicServiceKey or "musicService")
-                {
-                    if (pref.Value.ValueKind == JsonValueKind.String && WebClientPreferences.Read().MusicService is null &&
-                        WebClientPreferences.TryNormalizeMusicService(pref.Value.GetString()) is { } movedService)
-                        WebClientPreferences.ApplySyncedMusicService(movedService);
-                    continue;
-                }
-                _services.Settings.MoveUiPref(pref.Name, pref.Value);
-            }
         }
         if (requestedMusicService is not null)
         {
@@ -2838,13 +2178,6 @@ public sealed partial class WebHostBridge
         if (p.TryGetProperty("hiddenGames", out var hidden) && hidden.ValueKind == JsonValueKind.Array)
             _services.Settings.SetHiddenGames(hidden.EnumerateArray().Where(id => id.ValueKind == JsonValueKind.String).Select(id => id.GetString()));
 
-        if (p.TryGetProperty("riotId", out var riotId) && riotId.ValueKind == JsonValueKind.String)
-        {
-            if (!RiotIdStore.Save(riotId.GetString()))
-                throw new UserFacingException("Riot ID was not saved.");
-            if (!string.IsNullOrWhiteSpace(riotId.GetString()))
-                _ = Task.Run(() => PlaytimeService.TryAutoSeedRiotHoursAsync(() => _services.Library.RefreshDerivedStateAsync(CancellationToken.None)));
-        }
         return BuildSettings();
     }
 
@@ -2878,7 +2211,15 @@ public sealed partial class WebHostBridge
 
     private static object ToggleMaximize() => new { ok = true, maximized = false };
 
-    private static object WindowState() => new { ok = true, maximized = false };
+    private object WindowState(JsonElement p, bool hasParams)
+    {
+        var minimized = ReadBool(p, hasParams, "minimized");
+        var hidden = ReadBool(p, hasParams, "hidden");
+        var visible = ReadBool(p, hasParams, "visible");
+        if (minimized is not null || hidden is not null || visible is not null)
+            HostTrim.SetHidden(minimized == true || hidden == true || visible == false);
+        return new { ok = true, maximized = false };
+    }
 
     private static object SetChrome(JsonElement p, bool hasParams)
     {
@@ -2897,7 +2238,7 @@ public sealed partial class WebHostBridge
         }
         var queued = _queue.Enqueue(() =>
         {
-            try { Microsoft.UI.Xaml.Application.Current?.Exit(); } catch { }
+            try { Environment.Exit(0); } catch { }
         });
         return new { ok = queued };
     }
@@ -3175,172 +2516,6 @@ public sealed partial class WebHostBridge
         return _services.Library.Find(gameId);
     }
 
-    private async Task<object> DlssStatusAsync(JsonElement p, bool hasParams, CancellationToken ct)
-    {
-        var gameId = ReadString(p, hasParams, "id");
-        if (string.IsNullOrWhiteSpace(gameId))
-            return new { ok = false, message = "Pick a game first.", items = Array.Empty<object>() };
-
-        var game = _services.Library.Find(gameId!);
-        if (game is null)
-            return new { ok = false, message = "Game not found.", items = Array.Empty<object>() };
-
-        var refresh = ReadBool(p, hasParams, "refresh") == true;
-        var consented = _services.Settings.UpscalerConsent(game.Id);
-        // The folder check too: a sleeping or network drive would hold the UI thread while it answers.
-        return await Task.Run(() => DlssSwapService.ResolveInstallRoot(game.Path) is null
-            ? new { ok = false, message = "The install folder is unavailable. Refresh the library or reconnect the drive.", items = Array.Empty<object>() }
-            : MapDlssStatus(_dlss.GetStatus(game, refresh, consented, ct)), ct).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// The game sheet's confirmation. <c>allow</c> true with the
-    /// <c>antiCheat</c> the page showed: saves the user's acceptance of the ban
-    /// risk for this game, only if a fresh walk finds that same anti-cheat and
-    /// it is not a Riot game or Riot Vanguard. <c>allow</c> false: withdraws it.
-    /// </summary>
-    private async Task<object> DlssConsentAsync(JsonElement p, bool hasParams, CancellationToken ct)
-    {
-        var game = await FindGameAsync(ReadString(p, hasParams, "id"), ct).ConfigureAwait(false);
-        if (game is null)
-            return new { ok = false, message = "Game not found." };
-
-        if (ReadBool(p, hasParams, "allow") != true)
-        {
-            _services.Settings.SetUpscalerConsent(game.Id, null);
-            AppLog.Info($"Upscaler consent withdrawn: gameId={game.Id}.");
-            return new { ok = true, message = "Exo will not change this game's files." };
-        }
-
-        var shown = ReadString(p, hasParams, "antiCheat");
-        var antiCheat = await Task.Run(() => _dlss.AntiCheatNow(game, ct), ct).ConfigureAwait(false);
-        if (antiCheat is null)
-            return new { ok = false, message = "Exo found no anti-cheat in this game, so there is nothing to allow." };
-        if (DlssSwapService.NeverAllowed(game, antiCheat))
-        {
-            AppLog.Info($"Upscaler consent refused: gameId={game.Id}; antiCheat={antiCheat}.");
-            return new { ok = false, message = DlssSwapService.AntiCheatMessage(game, antiCheat, null) };
-        }
-        if (!string.Equals(shown, antiCheat, StringComparison.OrdinalIgnoreCase))
-            return new { ok = false, message = $"This game now shows {antiCheat}. Check the warning again before allowing changes." };
-
-        _services.Settings.SetUpscalerConsent(game.Id, antiCheat);
-        AppLog.Info($"Upscaler consent: gameId={game.Id}; anti-cheat {antiCheat}; user accepted the risk.");
-        return new { ok = true, message = "Allowed for this game. Any ban is your risk." };
-    }
-
-    /// <summary>
-    /// No <c>file</c>: every file to the newest release. With <c>file</c> (the
-    /// row key from dlss.status) and <c>release</c>: that file to exactly that
-    /// release, or <c>latest</c>. Anti-cheat games are refused by the service
-    /// unless this game's saved consent names the anti-cheat found under the
-    /// write lock.
-    /// </summary>
-    /// <summary>What the last check listed as newer than what is installed, for the notice that offers the download.</summary>
-    private static object DlssNewer() => new
-    {
-        ok = true,
-        items = DlssSwapService.AvailableUpscalers().Select(item => new { family = item.Family, version = item.Version }).ToArray(),
-    };
-
-    /// <summary>The notice's button: downloads and verifies what was listed. <c>message</c> is the failure, null when it ran.</summary>
-    private async Task<object> DlssDownloadNewerAsync(CancellationToken ct)
-    {
-        var message = await Task.Run(() => DlssSwapService.DownloadAvailableUpscalersAsync(ct), ct).ConfigureAwait(false);
-        return new { ok = message is null, message };
-    }
-
-    private async Task<object> DlssUpdateAllAsync(JsonElement p, bool hasParams, CancellationToken ct)
-    {
-        var game = await FindGameAsync(ReadString(p, hasParams, "id"), ct).ConfigureAwait(false);
-        if (game is null)
-            return new { ok = false, message = "Game not found." };
-        // A store writing the game's files would leave a half-written original behind.
-        if (_services.Launcher.IsGameBusy(game))
-            return new { ok = false, message = "Wait for the game's update to finish." };
-
-        try
-        {
-            var file = ReadString(p, hasParams, "file");
-            var release = ReadString(p, hasParams, "release");
-            var result = await Task.Run(() => _dlss.ApplyAsync(game, file, release, () => _services.Settings.UpscalerConsent(game.Id), ct), ct).ConfigureAwait(false);
-            return MapDlssRun(result);
-        }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
-        {
-            AppLog.Warn("dlss.updateAll failed: " + ex.Message);
-            return new { ok = false, updated = 0, skipped = 0, failed = 0, message = "Could not update." };
-        }
-    }
-
-    private async Task<object> DlssRestoreAsync(JsonElement p, bool hasParams)
-    {
-        var game = await FindGameAsync(ReadString(p, hasParams, "id"), _bridgeLifetime.Token).ConfigureAwait(true);
-        if (game is null)
-            return new { ok = false, message = "Game not found." };
-        if (_services.Launcher.IsGameBusy(game))
-            return new { ok = false, message = "Wait for the game's update to finish." };
-
-        // Once a restore has started, finish its owned file transaction even if
-        // the requesting page goes away. The next status read observes the result.
-        var file = ReadString(p, hasParams, "file");
-        var result = await Task.Run(() => _dlss.RestoreGame(game, file), _bridgeLifetime.Token).ConfigureAwait(false);
-        return MapDlssRun(result);
-    }
-
-    /// <summary>One press, reported per file with its version before and after.</summary>
-    private static object MapDlssRun(DlssSwapService.UpdateResult result) => new
-    {
-        ok = result.Ok,
-        updated = result.Updated,
-        skipped = result.Skipped,
-        failed = result.Failed,
-        message = result.Message,
-        files = (result.Files ?? []).Select(file => new
-        {
-            fileName = file.FileName,
-            folder = file.Folder,
-            state = file.State,
-            before = file.Before,
-            after = file.After,
-            message = file.Message,
-        }).ToList(),
-    };
-
-    /// <summary>
-    /// Bounded DTO: a file's place in the game is its path relative to the
-    /// install folder, never an absolute path.
-    /// </summary>
-    private static object MapDlssStatus(DlssSwapService.StatusResult status) => new
-    {
-        ok = status.Ok,
-        message = status.Message,
-        antiCheat = status.AntiCheat,
-        consent = status.Consent,
-        items = status.Rows.Select(row => new
-        {
-            key = row.Dll.RelativePath,
-            fileName = row.Dll.FileName,
-            folder = DlssSwapService.FolderOf(row.Dll.RelativePath),
-            displayName = DlssSwapService.DisplayName(row.Dll.FileName),
-            api = DlssSwapService.ApiName(row.Dll.FileName),
-            currentVersion = DlssSwapService.DisplayVersion(row.Dll),
-            fileVersion = row.Dll.CurrentVersion,
-            currentRelease = row.Dll.MatchedRelease,
-            latestVersion = row.Latest?.Display,
-            latestRelease = row.Latest?.Release,
-            state = row.State,
-            origin = row.Dll.Origin,
-            originalVersion = DlssSwapService.TrimVersion(row.Dll.OriginalVersion),
-            originalState = row.Dll.OriginalState,
-            canUpdate = row.CanUpdate,
-            canRestore = row.CanRestore,
-            skipReason = row.Dll.SkipReason,
-            mod = row.Dll.Mod,
-        }).ToList(),
-    };
-
     /// <summary>A launch target the page may see: a store id or a store URI, never a file path (AGENTS.md).</summary>
     internal static string? PageTarget(string? target)
     {
@@ -3351,8 +2526,14 @@ public sealed partial class WebHostBridge
     }
 
     private GamePageDto MapGame(GameEntry g, bool discoverExternalRunningGame = false) =>
-        GameForPage(g, _services.Launcher.GetGameRunState(g, discoverExternalRunningGame),
-            variant => _services.Launcher.GetGameRunState(variant.ToGameEntry(g), discoverExternalRunningGame));
+        MapGame(g, null, discoverExternalRunningGame);
+
+    private GamePageDto MapGame(GameEntry g, IReadOnlyDictionary<string, GameRunState>? runStates, bool discoverExternalRunningGame = false) =>
+        GameForPage(g, RunStateOf(g, runStates, discoverExternalRunningGame),
+            variant => RunStateOf(variant.ToGameEntry(g), runStates, discoverExternalRunningGame), display: true);
+
+    private GameRunState RunStateOf(GameEntry game, IReadOnlyDictionary<string, GameRunState>? runStates, bool discoverExternalRunningGame) =>
+        runStates is not null && runStates.TryGetValue(game.Id, out var state) ? state : _services.Launcher.GetGameRunState(game, discoverExternalRunningGame);
 
     /// <summary>
     /// The line a failed call may show the player. A <see cref="UserFacingException"/>, or an InvalidOperation or InvalidData
@@ -3411,7 +2592,7 @@ public sealed partial class WebHostBridge
         string.IsNullOrEmpty(text) || PathInText.IsMatch(text) ? "" : text;
 
     /// <summary>What the page may know about one game: ids, flags and words, never a file path (AGENTS.md).</summary>
-    internal static GamePageDto GameForPage(GameEntry g, GameRunState runState, Func<GameVariant, GameRunState> variantRunState)
+    internal static GamePageDto GameForPage(GameEntry g, GameRunState runState, Func<GameVariant, GameRunState> variantRunState, bool display = false)
     {
         return new GamePageDto
         {
@@ -3472,7 +2653,7 @@ public sealed partial class WebHostBridge
             CanStop = runState.CanStop,
             BuyUrl = Storefront.BuyUrl(g),
             Tags = SteamAppTags.For(g),
-            AntiCheatClass = AntiCheatClass.WireClass(g, AntiCheatCheck.PeekCached(g)),
+            AntiCheatClass = AntiCheatClass.WireClass(g, display ? AntiCheatCheck.PeekDisplay(g) : AntiCheatCheck.PeekCached(g)),
         };
     }
 
@@ -3519,7 +2700,6 @@ public sealed partial class WebHostBridge
     /// <summary>The page's heartbeat (ui/src/lib/heartbeat.ts): recorded for the hang watchdog; nothing else.</summary>
     private static object HeartbeatReply(JsonElement p, bool hasParams)
     {
-        HangWatchdog.PageBeat(ReadBool(p, hasParams, "visible") != false);
         return new { ok = true };
     }
 
@@ -3537,6 +2717,7 @@ public sealed partial class WebHostBridge
             hwnd = (nint)raw;
         var active = ReadBool(p, hasParams, "active");
         HostWindow.SetNativeState(hwnd, active);
+        if (active is { } shown) HostTrim.SetHidden(!shown);
         if (active == false) _musicLevel.SetWatching(false);
         if (active == true && DiscordClient.DiscordSession.Viewing is { } open) DiscordClient.DiscordSession.ClearNotices(open);
         return new { ok = true };
@@ -3595,9 +2776,7 @@ public sealed partial class WebHostBridge
         string covers,
         string coversDir,
         string devicesDir,
-        string notesDir,
-        string capturesDir,
-        string captureThumbsDir) =>
+        string notesDir) =>
         isNamedPipe
             ? new
             {
@@ -3605,8 +2784,6 @@ public sealed partial class WebHostBridge
                 coversDir,
                 devicesDir,
                 notesDir,
-                capturesDir,
-                captureThumbsDir,
             }
             : (object)new { covers };
 
@@ -3615,10 +2792,8 @@ public sealed partial class WebHostBridge
             _transport is NamedPipeHostTransport,
             LocalFileHost.Url(CoverArtService.VirtualHost, ""),
             CoverArtService.CacheRoot,
-            DeviceImages.CacheRoot,
-            NoteStore.Shared.PhotosFolder,
-            _services.HeadlessCapture.CaptureFolder,
-            HeadlessCaptureService.ThumbsDir);
+            "",
+            "");
 
     internal static object BuildShellBootstrapResponse(
         object artBase,
@@ -3663,7 +2838,7 @@ public sealed partial class WebHostBridge
     private void PostResponse(string id, bool ok, object? result = null, string? error = null, double elapsedMs = 0) =>
         PostResponseCore(id, 0, 0, isWire: false, ok, result, error, elapsedMs);
 
-    private void PostResponseCore(string id, ulong wireReqId, ushort wireMethodId, bool isWire, bool ok, object? result = null, string? error = null, double elapsedMs = 0)
+    private void PostResponseCore(string id, ulong wireReqId, ushort wireMethodId, bool isWire, bool ok, object? result = null, string? error = null, double elapsedMs = 0, bool control = false)
     {
         var transport = _transport;
         if (transport is null || _detached) return;
@@ -3674,7 +2849,9 @@ public sealed partial class WebHostBridge
             try
             {
                 if (isWire && pipeTransport.IsBinaryWireActive)
-                    pipeTransport.PostWireResponse(wireReqId, wireMethodId, ok, result, error);
+                    pipeTransport.PostWireResponse(wireReqId, wireMethodId, ok, result, error, control);
+                else if (control)
+                    pipeTransport.PostJsonUtf8Control(ExoBridgeProtocol.SerializeResponseUtf8(id, ok, result, error));
                 else
                     pipeTransport.PostJsonUtf8(ExoBridgeProtocol.SerializeResponseUtf8(id, ok, result, error));
             }
@@ -3683,10 +2860,6 @@ public sealed partial class WebHostBridge
         }
         PostSerialized(ExoBridgeProtocol.SerializeResponse(id, ok, result, error));
     }
-
-    /// <summary>An event from the shader add-on's engine, for its page.</summary>
-    internal void PostShadersEvent(string name, System.Text.Json.Nodes.JsonNode? data) =>
-        PostEvent("shaders.event", new { name, data });
 
     /// <summary>capture.state and capture.saved: from Exo Capture, through MainWindow.Capture.</summary>
     internal void PostCaptureEvent(string name, object? data) => PostEvent(name, data);
@@ -3795,4 +2968,4 @@ public sealed partial class WebHostBridge
         DiscordClient.DiscordNotifier.ShowApp(title, body);
         return new { ok = true };
     }
-}
+}

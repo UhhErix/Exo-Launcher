@@ -1,22 +1,25 @@
 use crate::discord::{avatar_box, status_color, status_label};
+use crate::discord_look::{divider, page, sheet_line};
 use crate::discord_state::DiscordSettingsPage;
 use crate::discord_threads::{
     dc_finish_modal, dc_modal_footer, dc_modal_header_bar, dc_modal_size,
 };
 use crate::settings_shell::{
-    Choice, Group, Level, Page, SearchHit, SetRow, Sheet, chips, choice_row, choice_values,
-    controls, group, header_button, level_row, nav_item, nav_list, row_block, row_note, rows_of,
-    search_field, search_hits, set_btn, set_danger_btn, set_primary_btn, settings_card,
-    sheet_with_escape, stack, step_row, text_field, toggle_row, value_row,
+    Choice, Group, Level, SearchHit, SetRow, chips, choice_row, choice_values, controls, group,
+    header_button, level_row, row_block, row_note, rows_of, search_field, search_hits, set_btn,
+    set_danger_btn, set_primary_btn, settings_card, stack, step_row, text_field, toggle_row,
+    value_row,
 };
 use crate::state::{AppState, HostStatus, InputMode, Room};
 use exo_kit::{
-    BG, Btn, Chip, FG, MOTION_OUT, Material, PAGE_X, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
-    RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SelectMenuSpec, SelectOption,
-    SelectTrigger, bad, fg_secondary, good, icon_bell, icon_chat, icon_check, icon_close,
-    icon_edit, icon_keyboard, icon_link, icon_mic, icon_shield, icon_user, modal_host, scaled,
-    select_menu_layers, select_trigger, selected_fill, switch_pill_keyed, type_body, type_control,
-    type_detail, type_label, warn,
+    BG, Btn, Chip, ExoScrollBar, FG, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRIMARY_FG,
+    RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y,
+    SelectMenuSpec, SelectOption, SelectTrigger, Shape, TOP_BAR_H, TRANSPARENT, bad, close_group,
+    fg_secondary, good, hex, hover_fill, icon_bell, icon_chat, icon_check, icon_close, icon_edit,
+    icon_keyboard, icon_link, icon_mic, icon_shield, icon_user, material, modal_card_transition,
+    modal_host, pressed_fill, scaled, scrim_fill, select_menu_layers, select_trigger,
+    selected_fill, switch_pill_keyed, type_body, type_control, type_detail, type_label, type_menu,
+    type_title, warn,
 };
 use exo_rpc::{
     ActionResult, DiscordAccount, DiscordAccountConnection, DiscordAccountReply,
@@ -1265,43 +1268,9 @@ fn account_page(s: &AppState) -> Vec<Group> {
                     }),
             ),
         ),
-        value_row(
-            "Username",
-            username,
-            Some(
-                set_btn("dc-set-edit-uname", "Edit", None)
-                    .label("Edit username")
-                    .on_press(|s: &mut AppState| {
-                        s.open_external_url("https://discord.com/settings")
-                    }),
-            ),
-        ),
-        value_row(
-            "Email",
-            email.clone(),
-            Some(
-                set_btn(
-                    "dc-set-edit-email",
-                    if email != "None" { "Edit" } else { "Add" },
-                    None,
-                )
-                .label("Edit email")
-                .on_press(|s: &mut AppState| s.open_external_url("https://discord.com/settings")),
-            ),
-        ),
-        value_row(
-            "Phone number",
-            phone.clone(),
-            Some(
-                set_btn(
-                    "dc-set-edit-phone",
-                    if phone != "None" { "Edit" } else { "Add" },
-                    None,
-                )
-                .label("Edit phone number")
-                .on_press(|s: &mut AppState| s.open_external_url("https://discord.com/settings")),
-            ),
-        ),
+        value_row("Username", username, None),
+        value_row("Email", email.clone(), None),
+        value_row("Phone number", phone.clone(), None),
     ]);
     groups.push(group("Account", account_rows));
 
@@ -1362,28 +1331,10 @@ fn account_page(s: &AppState) -> Vec<Group> {
     groups.push(group(
         "Password and security",
         vec![
-            SetRow::new("Password")
-                .control(
-                    set_btn("dc-set-edit-pass", "Edit", None)
-                        .label("Edit password")
-                        .on_press(|s: &mut AppState| {
-                            s.open_external_url("https://discord.com/settings")
-                        }),
-                )
-                .build(),
             value_row(
                 "Multi-factor authentication",
                 if mfa_on { "On" } else { "Off" },
-                Some(
-                    set_btn(
-                        "dc-set-edit-mfa",
-                        if mfa_on { "Manage" } else { "Set up" },
-                        None,
-                    )
-                    .on_press(|s: &mut AppState| {
-                        s.open_external_url("https://discord.com/settings")
-                    }),
-                ),
+                None,
             ),
             SetRow::new("Logged-in devices")
                 .control(
@@ -1545,24 +1496,7 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
         ),
     ));
 
-    vec![
-        Group::card("User profile", None, rows_of(rows)),
-        group(
-            "Server profiles",
-            vec![
-                SetRow::new("Per-server profiles")
-                    .detail(Some(
-                        "Edit server nicknames and server profiles in Discord.",
-                    ))
-                    .control(
-                        set_btn("dc-prof-open-discord", "Open in Discord", None).on_press(
-                            |s: &mut AppState| s.open_external_url("https://discord.com/settings"),
-                        ),
-                    )
-                    .build(),
-            ],
-        ),
-    ]
+    vec![Group::card("User profile", None, rows_of(rows))]
 }
 
 const MISSING_FROM_INSTALL: &str = "Missing from this install. Reinstall Exo to repair it.";
@@ -2901,6 +2835,384 @@ fn page_icon(page: DiscordSettingsPage) -> fn(f32, rune::Color) -> El {
     }
 }
 
+const DC_SHEET_W: f32 = 1400.0;
+const DC_SHEET_H: f32 = 1296.0;
+const DC_SHEET_MARGIN: f32 = 24.0;
+const DC_SHEET_SIDEBAR_W: f32 = 253.0;
+const DC_SHEET_PAD: f32 = 16.0;
+const DC_SHEET_INSET: f32 = 1.0;
+const DC_SHEET_LIFT: f32 = 2.0;
+const DC_NAV_ROW_H: f32 = 36.0;
+const DC_NAV_GAP: f32 = 4.0;
+const DC_NAV_RADIUS: f32 = 6.0;
+const DC_NAV_PAD_X: f32 = 10.0;
+const DC_LABEL_PAD_X: f32 = 8.0;
+const DC_SECTION_LABEL_H: f32 = 18.0;
+const DC_GROUP_GAP: f32 = 25.0;
+const DC_SECTION_GAP: f32 = 8.0;
+const DC_HEAD_H: f32 = 48.0;
+const DC_HEAD_PAD_X: f32 = 16.0;
+const DC_HEAD_PAD_END: f32 = 8.0;
+const DC_TITLE_H: f32 = 20.0;
+const DC_CLOSE: f32 = 32.0;
+const DC_AVATAR: f32 = 48.0;
+const DC_SEARCH_H: f32 = 40.0;
+const DC_ME_GAP: f32 = 8.0;
+const DC_COLUMN_W: f32 = 696.0;
+
+fn dc_nav_selected() -> Color {
+    hex(0x232325, 1.0)
+}
+
+fn dc_sheet_size(s: &AppState) -> (f32, f32) {
+    let room_w = if s.chrome.top_bar_width > 0.0 {
+        s.chrome.top_bar_width - 2.0 * DC_SHEET_MARGIN
+    } else {
+        f32::MAX
+    };
+    let room_h = if s.chrome.window_height > 0.0 {
+        s.chrome.window_height - TOP_BAR_H - 2.0 * DC_SHEET_MARGIN
+    } else {
+        f32::MAX
+    };
+    (
+        scaled(DC_SHEET_W).min(room_w),
+        scaled(DC_SHEET_H).min(room_h),
+    )
+}
+
+fn dc_nav_groups() -> [(&'static str, &'static [DiscordSettingsPage]); 4] {
+    [
+        (
+            "General",
+            &[DiscordSettingsPage::Account, DiscordSettingsPage::Profiles],
+        ),
+        (
+            "Experience",
+            &[
+                DiscordSettingsPage::Voice,
+                DiscordSettingsPage::Chat,
+                DiscordSettingsPage::Notifications,
+            ],
+        ),
+        ("Privacy", &[DiscordSettingsPage::Privacy]),
+        (
+            "Advanced",
+            &[
+                DiscordSettingsPage::Keybinds,
+                DiscordSettingsPage::ConnectedApps,
+            ],
+        ),
+    ]
+}
+
+fn dc_nav_row(page: DiscordSettingsPage, active: bool) -> El {
+    let ink = if active { FG } else { fg_secondary() };
+    let mut row_el = row()
+        .key(page.key())
+        .role("tab")
+        .label(page.label())
+        .checked(active)
+        .focus_selected(active)
+        .focusable(true)
+        .hit()
+        .cursor(rune::Cursor::Pointer)
+        .press_on_down()
+        .press_scale(exo_kit::PRESS_SCALE)
+        .w_full()
+        .h(DC_NAV_ROW_H)
+        .px(DC_NAV_PAD_X)
+        .gap(10.0)
+        .center_y()
+        .radius(DC_NAV_RADIUS)
+        .fill(TRANSPARENT)
+        .hover(if active { TRANSPARENT } else { hover_fill() })
+        .press(pressed_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
+        .on_press(move |s: &mut AppState| s.select_discord_settings_page(page))
+        .child(page_icon(page)(
+            16.0,
+            if active { FG } else { fg_secondary() },
+        ))
+        .child(
+            text(page.label())
+                .font(type_menu())
+                .color(ink)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        );
+    if active {
+        row_el = row_el.autofocus().child(
+            el().key("dc-set-nav-pill")
+                .inert()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(DC_NAV_RADIUS)
+                .fill(dc_nav_selected()),
+        );
+    }
+    row_el
+}
+
+fn dc_sidebar_header(s: &AppState) -> El {
+    let me_name = s
+        .discord
+        .home
+        .me
+        .as_ref()
+        .map(|m| m.name.clone())
+        .unwrap_or_else(|| "You".into());
+    let me_avatar = s.discord.home.me.as_ref().and_then(|m| m.avatar.clone());
+    row()
+        .key("dc-set-me")
+        .role("link")
+        .label(format!("Edit profiles for {me_name}"))
+        .focusable(true)
+        .w_full()
+        .h(64.0)
+        .px(8.0)
+        .gap(12.0)
+        .center_y()
+        .radius(DC_NAV_RADIUS)
+        .hover(hover_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
+        .hit()
+        .cursor(rune::Cursor::Pointer)
+        .on_press(|s: &mut AppState| s.select_discord_settings_page(DiscordSettingsPage::Profiles))
+        .child(avatar_box(
+            s,
+            me_avatar.as_deref(),
+            &me_name,
+            DC_AVATAR,
+            DC_AVATAR * 0.5,
+            None,
+            false,
+            1.0,
+        ))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(text(me_name).font(type_title()).color(FG).truncate())
+                .child(
+                    text("Edit Profiles")
+                        .font(type_detail())
+                        .color(accent_link())
+                        .truncate(),
+                ),
+        )
+}
+
+fn dc_nav(page: DiscordSettingsPage) -> El {
+    let mut groups = col().w_full().gap(0.0);
+    for (index, (label, pages)) in dc_nav_groups().iter().enumerate() {
+        if index > 0 {
+            groups = groups.child(el().w_full().h(DC_GROUP_GAP)).child(
+                el().w_full()
+                    .h(DC_SECTION_LABEL_H)
+                    .pl(DC_LABEL_PAD_X)
+                    .child(text(*label).font(type_label()).color(fg_secondary())),
+            );
+        }
+        groups = groups.child(
+            col()
+                .w_full()
+                .gap(DC_NAV_GAP)
+                .pt(if index == 0 { 0.0 } else { DC_SECTION_GAP })
+                .children(pages.iter().map(|p| dc_nav_row(*p, *p == page))),
+        );
+    }
+    let orphans: Vec<DiscordSettingsPage> = DiscordSettingsPage::ALL
+        .iter()
+        .copied()
+        .filter(|p| !dc_nav_groups().iter().any(|(_, pages)| pages.contains(p)))
+        .collect();
+    if !orphans.is_empty() {
+        groups = groups
+            .child(el().w_full().h(DC_GROUP_GAP))
+            .child(
+                el().w_full()
+                    .h(DC_SECTION_LABEL_H)
+                    .pl(DC_LABEL_PAD_X)
+                    .child(text("Other").font(type_label()).color(fg_secondary())),
+            )
+            .child(
+                col()
+                    .w_full()
+                    .gap(DC_NAV_GAP)
+                    .pt(DC_SECTION_GAP)
+                    .children(orphans.into_iter().map(|p| dc_nav_row(p, p == page))),
+            );
+    }
+
+    col()
+        .key("dc-set-nav")
+        .role("tablist")
+        .label("Sections")
+        .focus_group()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(0.0)
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(rune::ScrollFade::strength(12.0).with_end(rune::ScrollFade::strength(18.0)))
+        .child(col().w_full().pt(12.0).pb(12.0).child(groups))
+        .exo_scroll_bar()
+}
+
+fn accent_link() -> Color {
+    hex(0x5865f2, 1.0)
+}
+
+struct DcSheet {
+    search: El,
+    nav: El,
+    title: String,
+    pane: String,
+    action: Option<El>,
+    body: El,
+}
+
+fn dc_sheet(
+    s: &AppState,
+    spec: DcSheet,
+    close: impl Fn(&mut AppState) + Clone + 'static,
+    escape: impl Fn(&mut AppState) + 'static,
+) -> El {
+    let (w, h) = dc_sheet_size(s);
+    let close_btn = close_group("dc-set-close", "Close Discord settings", close.clone())
+        .size(DC_CLOSE, DC_CLOSE);
+    let sidebar = col()
+        .key("dc-set-sidebar")
+        .w(scaled(DC_SHEET_SIDEBAR_W))
+        .h_full()
+        .min_h(0.0)
+        .pt(DC_SHEET_PAD)
+        .pb(DC_SHEET_PAD)
+        .pl(DC_SHEET_PAD)
+        .pr(DC_SHEET_PAD + DC_SHEET_INSET)
+        .gap(0.0)
+        .fill(page())
+        .border_sides([0.0, DC_SHEET_INSET, 0.0, 0.0], sheet_line())
+        .child(
+            el().w_full()
+                .h(DC_AVATAR + 16.0)
+                .child(dc_sidebar_header(s)),
+        )
+        .child(el().w_full().pt(DC_ME_GAP).child(spec.search))
+        .child(spec.nav);
+    let header = row()
+        .w_full()
+        .h(DC_HEAD_H)
+        .pl(DC_HEAD_PAD_X)
+        .pr(DC_HEAD_PAD_END)
+        .gap(0.0)
+        .center_y()
+        .child(
+            el().key("dc-set-page-title")
+                .grow(1.0)
+                .min_w(0.0)
+                .h(DC_TITLE_H)
+                .center_y()
+                .child(
+                    text(spec.title)
+                        .key(format!("dc-set-page-title-{}", spec.pane))
+                        .font(type_title())
+                        .color(FG)
+                        .truncate(),
+                ),
+        )
+        .children(spec.action)
+        .child(close_btn);
+    let scroll = col()
+        .key("dc-set-scroll")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(rune::ScrollFade::strength(16.0).with_end(rune::ScrollFade::strength(28.0)))
+        .child(
+            row().w_full().justify_center().pt(12.0).pb(30.0).child(
+                col()
+                    .key("dc-set-column")
+                    .w_full()
+                    .max_w(scaled(DC_COLUMN_W))
+                    .child(spec.body),
+            ),
+        )
+        .exo_scroll_bar();
+    let pane = col()
+        .key("dc-set-pane")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(
+            col()
+                .key(format!("dc-set-pane-{}", spec.pane))
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(scroll),
+        );
+    let right = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .gap(0.0)
+        .fill(page())
+        .child(header)
+        .child(el().w_full().h(DC_SHEET_INSET).fill(sheet_line()))
+        .child(pane);
+    let sheet = row()
+        .key("dc-settings-modal")
+        .role("dialog")
+        .label("Discord settings")
+        .w(w)
+        .h(h)
+        .items_start()
+        .transition(modal_card_transition())
+        .hit()
+        .on_press(|_: &mut AppState| {})
+        .cursor(rune::Cursor::Default)
+        .child(sidebar)
+        .child(right);
+    let catcher = close;
+    el().key("dc-set-layer")
+        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
+        .px(DC_SHEET_MARGIN)
+        .pt(DC_SHEET_MARGIN - DC_SHEET_LIFT)
+        .pb(DC_SHEET_MARGIN + DC_SHEET_LIFT)
+        .center()
+        .modal(false, escape)
+        .modal_live(["top-bar"])
+        .modal_scrim(scrim_fill())
+        .child(
+            el().key("dc-set-scrim")
+                .a11y_hidden()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(BG.alpha(0.01))
+                .hit()
+                .on_press(move |s: &mut AppState| catcher(s)),
+        )
+        .child(
+            material(
+                sheet,
+                Material::Dialog.shaped(Shape::Radius(scaled(crate::discord_look::RADIUS))),
+                Ground::Void,
+            )
+            .fill(page())
+            .border(DC_SHEET_INSET, divider())
+            .padding(DC_SHEET_INSET),
+        )
+}
+
 pub fn settings_layers(s: &AppState) -> Vec<El> {
     let mut out = vec![settings_modal(s)];
     out.extend(device_menu_layers(s));
@@ -2914,23 +3226,7 @@ fn settings_modal(s: &AppState) -> El {
     let q = ext.search.text.trim().to_string();
 
     let nav = if q.is_empty() {
-        nav_list(
-            DiscordSettingsPage::ALL
-                .into_iter()
-                .map(|p| {
-                    let active = p == page;
-                    let item = nav_item(
-                        "dc-set",
-                        p.key(),
-                        p.label(),
-                        page_icon(p),
-                        active,
-                        move |s: &mut AppState| s.select_discord_settings_page(p),
-                    );
-                    if active { item.autofocus() } else { item }
-                })
-                .collect(),
-        )
+        dc_nav(page)
     } else {
         search_hits(
             "dc-set",
@@ -3014,32 +3310,26 @@ fn settings_modal(s: &AppState) -> El {
     }
     body = body.child(stack(groups));
 
-    sheet_with_escape(
+    dc_sheet(
         s,
-        Sheet {
-            prefix: "dc-set",
-            key: "dc-settings-modal",
-            title: "Discord settings",
+        DcSheet {
             search: search_field(
                 "dc-set",
                 &ext.search,
                 "Search Discord settings",
                 "Clear Discord settings search",
                 |s: &mut AppState| &mut s.discord.settings_ext.search,
-            ),
+            )
+            .h(DC_SEARCH_H),
             nav,
-            page: Page {
-                pane: if devices {
-                    "Devices".into()
-                } else {
-                    format!("{page:?}")
-                },
-                title,
-                action,
-                body,
+            title,
+            pane: if devices {
+                "Devices".into()
+            } else {
+                format!("{page:?}")
             },
-            close_key: "dc-set-close",
-            close_label: "Close Discord settings",
+            action,
+            body,
         },
         |s: &mut AppState| s.close_discord_settings_clean(),
         |s: &mut AppState| s.dismiss_discord_settings_escape(),
@@ -3577,7 +3867,10 @@ mod tests {
         assert!(rt.find("dc-prof-tab-srv").is_none());
         assert!(rt.find("dc-prof-nick").is_none());
         assert!(rt.find("dc-prof-dname").is_some());
-        assert!(rt.find("dc-prof-open-discord").is_some());
+        assert!(
+            rt.find("dc-prof-open-discord").is_none(),
+            "Exo never links out to Discord"
+        );
     }
 
     #[test]
@@ -3705,7 +3998,7 @@ mod tests {
 
         let mut general = AppState::with_demo_games();
         general.switch_room(Room::Settings);
-        general.pc.settings_section = crate::pc_state::SettingsSection::General;
+        general.pc.settings_section = crate::settings_state::SettingsSection::General;
         general.set_music_service("youtube");
         assert_controls_update_state(
             general,
@@ -3730,7 +4023,7 @@ mod tests {
 
         let mut library = AppState::with_demo_games();
         library.switch_room(Room::Settings);
-        library.pc.settings_section = crate::pc_state::SettingsSection::Library;
+        library.pc.settings_section = crate::settings_state::SettingsSection::Library;
         assert_controls_update_state(
             library,
             (1920.0, 1800.0),
@@ -3742,25 +4035,19 @@ mod tests {
 
         let mut downloads = AppState::with_demo_games();
         downloads.switch_room(Room::Settings);
-        downloads.pc.settings_section = crate::pc_state::SettingsSection::Downloads;
+        downloads.pc.settings_section = crate::settings_state::SettingsSection::Downloads;
         assert_controls_update_state(
             downloads,
             (1920.0, 1800.0),
-            vec![
-                (
-                    "set-auto-upd",
-                    Box::new(|s| s.settings.auto_update_games.to_string()),
-                ),
-                (
-                    "set-upscalers-anticheat",
-                    Box::new(|s| s.settings.upscaler_anti_cheat_everywhere.to_string()),
-                ),
-            ],
+            vec![(
+                "set-auto-upd",
+                Box::new(|s| s.settings.auto_update_games.to_string()),
+            )],
         );
 
         let mut ingame = AppState::with_demo_games();
         ingame.switch_room(Room::Settings);
-        ingame.pc.settings_section = crate::pc_state::SettingsSection::InGame;
+        ingame.pc.settings_section = crate::settings_state::SettingsSection::InGame;
         assert_controls_update_state(
             ingame,
             (1920.0, 2200.0),
@@ -3768,10 +4055,6 @@ mod tests {
                 (
                     "set-ach-banners",
                     Box::new(|s| s.settings.achievement_banners.to_string()),
-                ),
-                (
-                    "set-fps-counter",
-                    Box::new(|s| s.settings.fps_counter.to_string()),
                 ),
                 (
                     "cap-set-call",

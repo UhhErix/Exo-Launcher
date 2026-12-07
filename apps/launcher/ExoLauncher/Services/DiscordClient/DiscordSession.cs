@@ -107,14 +107,6 @@ internal sealed partial class DiscordSession
         Interlocked.Exchange(ref _customExpiry, null)?.Cancel();
         Interlocked.Exchange(ref _statusExpiry, null)?.Cancel();
         StopKeybinds();
-        StopFriendLinks();
-        lock (_linkGate)
-        {
-            _linkSync?.Dispose();
-            _linkSync = null;
-            _linkLapse?.Dispose();
-            _linkLapse = null;
-        }
     }
 
     /// <summary>Disconnects; the sign-in stays saved until <see cref="SignOutAsync"/> clears it.</summary>
@@ -196,7 +188,6 @@ internal sealed partial class DiscordSession
         var account = _current?.Cache.Me?.Id;
         Stop();
         DiscordToken.Clear();
-        if (account is not null) FriendLinkKeys.Forget(account);
         if (token is not null) DiscordAccounts.ForgetToken(token);
         SetState("signedOut");
         if (token is null) return;
@@ -321,13 +312,12 @@ internal sealed partial class DiscordSession
             var began = Environment.TickCount64;
             var (fatal, ready, limited) = await ConnectOnceAsync().ConfigureAwait(false);
             if (_stop.IsCancellationRequested) return;
-            OnGatewayLost();
             if (fatal is not null)
             {
                 StopTimers();
                 Rest.Dispose();
                 Drop(this);
-                if (fatal == "signedOut") { DiscordToken.Clear(); DiscordAccounts.ForgetToken(_token); if (Cache.Me?.Id is { } gone) FriendLinkKeys.Forget(gone); }
+                if (fatal == "signedOut") { DiscordToken.Clear(); DiscordAccounts.ForgetToken(_token); }
                 SetState(fatal == "signedOut" ? "signedOut" : "error",
                     fatal == "signedOut" ? "Discord signed you out. Sign in again." : fatal);
                 return;
@@ -409,7 +399,6 @@ internal sealed partial class DiscordSession
                                 var nowMs = sw.Elapsed.TotalMilliseconds;
                                 AppLog.Info($"PERF discord gateway ready connectMs={connectMs:F1} readyMs={nowMs:F1} loadReadyMs={nowMs - loadStart:F1} wireBytes={wireBytes} jsonBytes={jsonBytes}");
                             }
-                            if (Cache.TakeLinkPeersChanged()) SyncLinksSoon();
                         }
                         catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
                         {
@@ -466,16 +455,19 @@ internal sealed partial class DiscordSession
                 DiscordToken.Save(rotated);
             }
             Cache.LoadReady(data);
-            AskForMyRoles();
-            AskVoiceMembers();
             AppLog.Info("Discord client: ready.");
             if (Cache.MeCard is { } me) DiscordAccounts.Remember(me.Id, me.Name, me.Avatar, _token);
             SetState("ready");
             Event?.Invoke("discord.changed", new { guildId = (string?)null });
-            PublishBadge();
-            Resubscribe();
+            _ = Task.Run(() =>
+            {
+                if (_stop.IsCancellationRequested) return;
+                PublishBadge();
+                Resubscribe();
+                AskForMyRoles();
+                AskVoiceMembers();
+            });
             _ = Task.Run(RunPostReadyMaintenanceAsync);
-            OnGatewayReady(freshSession: true);
             UpdateKeyTick();
             return;
         }
@@ -484,7 +476,6 @@ internal sealed partial class DiscordSession
             // A resume comes every few hours: what the cache holds by then, so its growth can be read from app.log.
             AppLog.Info("Discord client: resumed; the cache holds " + Cache.Counts() + ".");
             Resubscribe();
-            OnGatewayReady(freshSession: false);
             SetState("ready");
             return;
         }
@@ -675,7 +666,6 @@ internal sealed partial class DiscordSession
         if (status == "online") until = null;
         Cache.SetMyStatus(status);
         await SendPresenceAsync().ConfigureAwait(false);
-        SyncLinks();
         Event?.Invoke("discord.presence", new { userId = Cache.Me?.Id, status, activity = (string?)null, until });
         var (_, error) = await UserSettingsAsync(new Dictionary<string, JsonElement>
         {
@@ -901,7 +891,7 @@ internal sealed partial class DiscordSession
     internal static async Task<(JsonDocument? Doc, int WireBytes, int JsonBytes)> ReceiveFrameAsync(
         ClientWebSocket ws, int maxBytes, GatewayZlibInflater? inflater, CancellationToken ct)
     {
-        var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        var buffer = ArrayPool<byte>.Shared.Rent(Math.Min(256 * 1024, Math.Max(16 * 1024, maxBytes)));
         try
         {
             var count = 0;
