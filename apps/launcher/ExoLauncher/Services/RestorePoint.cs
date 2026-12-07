@@ -32,6 +32,16 @@ internal static class RestorePoint
         _ => Outcome.Failed,
     };
 
+    internal const string RestoreStep = "Making a restore point.";
+
+    internal static string? AskTwice(bool windowsAsks) =>
+        windowsAsks ? " Windows will ask for permission twice: once to make the restore point, once to install the driver." : null;
+
+    internal static string? NoPointMessage(Outcome outcome, bool keptPrevious) => Problem(outcome) is not { } why ? null
+        : why + (keptPrevious
+            ? " No restore point was made; the previous driver installer is kept so you can go back."
+            : " No restore point was made, and no earlier driver installer is kept; Windows' Device Manager can roll the driver back.");
+
     internal static string? Problem(Outcome outcome) => outcome switch
     {
         Outcome.Made or Outcome.Recent => null,

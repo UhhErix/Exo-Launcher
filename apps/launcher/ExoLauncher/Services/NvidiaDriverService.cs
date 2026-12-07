@@ -363,11 +363,31 @@ internal static partial class NvidiaDriverService
 
     internal static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ExoLauncher", "drivers");
 
-    internal static async Task RestorePointStepAsync(Action<string, string?> step)
+    internal static async Task RestorePointStepAsync(Action<string, string?> step, bool keptPrevious)
     {
-        step("restore", "Making a restore point");
+        step("restore", RestorePoint.RestoreStep + RestorePoint.AskTwice(ElevatedCommands.WindowsAsks()));
         var point = await RestorePoint.BeforeInstallAsync().ConfigureAwait(false);
-        if (RestorePoint.Problem(point) is { } problem) step("restore", problem);
+        if (RestorePoint.NoPointMessage(point, keptPrevious) is { } message) step("restore", message);
+    }
+
+    internal static async Task<IReadOnlyList<string>> ArchiveEntriesAsync(string package)
+    {
+        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "tar.exe"))
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        info.ArgumentList.Add("-tf");
+        info.ArgumentList.Add(package);
+        using var list = Process.Start(info) ?? throw new InvalidOperationException("Windows' tar did not start.");
+        var errors = list.StandardError.ReadToEndAsync();
+        var text = await list.StandardOutput.ReadToEndAsync().ConfigureAwait(false);
+        _ = await errors.ConfigureAwait(false);
+        await list.WaitForExitAsync().ConfigureAwait(false);
+        if (list.ExitCode != 0) throw new InvalidDataException("The driver package couldn't be read.");
+        return [.. text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
     }
 
 
@@ -395,7 +415,8 @@ internal static partial class NvidiaDriverService
             if (Directory.Exists(unpacked)) DeletionGate.DeleteDirectory(unpacked, true);
             Directory.CreateDirectory(unpacked);
             var components = DriverComponents.ForThisPc(laptop, audio);
-            string[] keep = [.. DriverComponents.UnpackPaths(components)];
+            var entries = await ArchiveEntriesAsync(package).ConfigureAwait(false);
+            string[] keep = [.. DriverComponents.Choose(DriverComponents.Requests(components), pattern => DriverComponents.Has(entries, pattern))];
             var unpackInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "tar.exe")) { UseShellExecute = false, CreateNoWindow = true };
             foreach (var arg in (string[])["-xf", package, "-C", unpacked, .. keep]) unpackInfo.ArgumentList.Add(arg);
             using (var unpack = Process.Start(unpackInfo) ?? throw new InvalidOperationException("Windows' tar did not start."))
@@ -409,7 +430,7 @@ internal static partial class NvidiaDriverService
 
             await GpuDriverUpdate.WaitQuietAsync(GpuDriverUpdate.HoldingAsync, reason => { Report("waiting", 0, reason); Step("waiting", reason); }, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
 
-            await RestorePointStepAsync(Step).ConfigureAwait(false);
+            await RestorePointStepAsync(Step, DriverRestore.Previous(Root, Installed()) is not null).ConfigureAwait(false);
 
             Report("installing", 0, "Installing the driver. Your screens go black for a moment");
             Step("installing", "Installing the driver. Your screens go black for a moment");

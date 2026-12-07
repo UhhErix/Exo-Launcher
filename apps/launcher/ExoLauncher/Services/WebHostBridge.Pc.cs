@@ -7,6 +7,7 @@ public sealed partial class WebHostBridge
 {
     private int _pcArmed;
     private Action<DriverInstallSignal.Step>? _driverStep;
+    private Action<ChipsetStep>? _chipsetStep;
 
     internal static string GpuVendor()
     {
@@ -23,8 +24,10 @@ public sealed partial class WebHostBridge
     private void ArmPc()
     {
         if (Interlocked.Exchange(ref _pcArmed, 1) != 0) return;
-        _driverStep = step => PostEvent("pc.driverStep", new { phase = step.Phase, version = step.Version, message = step.Message });
+        _driverStep = step => PostEvent("pc.driverStep", new { kind = "gpu", phase = step.Phase, version = step.Version, message = step.Message });
         DriverInstallSignal.Changed += _driverStep;
+        _chipsetStep = step => PostEvent("pc.driverStep", new { kind = "chipset", phase = step.Phase, version = step.Version, message = step.Message });
+        ChipsetInstallSignal.Changed += _chipsetStep;
     }
 
     private static object ComponentRow(DriverComponent component) => new

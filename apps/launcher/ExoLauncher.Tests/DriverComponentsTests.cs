@@ -73,6 +73,44 @@ public sealed class DriverComponentsTests
     }
 
     [Fact]
+    public void AnOptionalPathMissingFromTheArchiveIsSkippedAndTheInstallProceeds()
+    {
+        var requests = DriverComponents.Requests(DriverComponents.ForThisPc(laptop: true, displayAudio: true));
+        var chosen = DriverComponents.Choose(requests, pattern => pattern != "NVPCF" && pattern != "HDAudio");
+
+        Assert.DoesNotContain("NVPCF", chosen);
+        Assert.DoesNotContain("HDAudio", chosen);
+        Assert.Contains("Display.Driver", chosen);
+        Assert.Contains("setup.exe", chosen);
+        Assert.Equal(["setup.exe", "setup.cfg", "EULA.txt", "ListDevices.txt", "Display.Driver", "NVI2", "NvApp/Unified_EULA", "NvApp/PrivacyPolicy", "NvApp/FunctionalConsent_*"], chosen);
+    }
+
+    [Fact]
+    public void ARequiredPathMissingFromTheArchiveFailsAndNamesIt()
+    {
+        var requests = DriverComponents.Requests(DriverComponents.ForThisPc(laptop: false, displayAudio: false));
+
+        var missing = Assert.Throws<InvalidDataException>(() => DriverComponents.Choose(requests, pattern => pattern != "Display.Driver"));
+        Assert.Equal("The driver package has no Display.Driver.", missing.Message);
+
+        var noInstaller = Assert.Throws<InvalidDataException>(() => DriverComponents.Choose(requests, pattern => pattern != "NVI2"));
+        Assert.Contains("NVI2", noInstaller.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheArchiveListingMatchesFoldersWildcardsAndEntries()
+    {
+        string[] entries = ["setup.exe", "Display.Driver/", "Display.Driver/nvapi64.dll", "NvApp/FunctionalConsent_1", "HDAudio/nvhda.inf"];
+
+        Assert.True(DriverComponents.Has(entries, "setup.exe"));
+        Assert.True(DriverComponents.Has(entries, "Setup.Exe"));
+        Assert.True(DriverComponents.Has(entries, "Display.Driver"));
+        Assert.True(DriverComponents.Has(entries, "NvApp/FunctionalConsent_*"));
+        Assert.False(DriverComponents.Has(entries, "NvApp/PrivacyPolicy"));
+        Assert.False(DriverComponents.Has(entries, "NVPCF"));
+    }
+
+    [Fact]
     public void UnpackPathsAreUniqueAndTheLicencePagesAreAlwaysTheirs()
     {
         var paths = DriverComponents.UnpackPaths(DriverComponents.ForThisPc(laptop: true, displayAudio: true));

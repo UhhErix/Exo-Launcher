@@ -55,6 +55,43 @@ public sealed class RestorePointTests
     }
 
     [Fact]
+    public void ADeclinedOrFailedPointSaysTheKeptInstallerIsTheWayBack()
+    {
+        foreach (var outcome in (RestorePoint.Outcome[])[RestorePoint.Outcome.Off, RestorePoint.Outcome.Declined, RestorePoint.Outcome.Failed])
+        {
+            var message = RestorePoint.NoPointMessage(outcome, keptPrevious: true);
+            Assert.NotNull(message);
+            Assert.Contains("No restore point was made; the previous driver installer is kept so you can go back", message, StringComparison.Ordinal);
+        }
+
+        Assert.Null(RestorePoint.NoPointMessage(RestorePoint.Outcome.Made, keptPrevious: true));
+        Assert.Null(RestorePoint.NoPointMessage(RestorePoint.Outcome.Recent, keptPrevious: false));
+    }
+
+    [Fact]
+    public void WithoutAnEarlierInstallerTheMessageNamesWindowsOwnRollBack()
+    {
+        var message = RestorePoint.NoPointMessage(RestorePoint.Outcome.Off, keptPrevious: false);
+
+        Assert.NotNull(message);
+        Assert.Contains("System Restore is off", message, StringComparison.Ordinal);
+        Assert.Contains("no earlier driver installer is kept", message, StringComparison.Ordinal);
+        Assert.Contains("Device Manager", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheRestorePointStepSaysUpFrontWhenWindowsWillAskTwice()
+    {
+        Assert.Null(RestorePoint.AskTwice(windowsAsks: false));
+        var notice = RestorePoint.AskTwice(windowsAsks: true);
+        Assert.NotNull(notice);
+        Assert.Contains("Windows will ask for permission twice", notice, StringComparison.Ordinal);
+        Assert.Contains("once to make the restore point", notice, StringComparison.Ordinal);
+        Assert.Contains("once to install the driver", notice, StringComparison.Ordinal);
+        Assert.Equal("Making a restore point.", RestorePoint.RestoreStep);
+    }
+
+    [Fact]
     public void TheStepAsksWindowsForTheModifySettingsPointAndWritesOneWord()
     {
         var step = RestorePoint.Step(Path.Combine(Path.GetTempPath(), "exo-test.restore"), "Exo Launcher: before a driver", "MODIFY_SETTINGS");

@@ -240,7 +240,7 @@
     "library.updated": "{ games: Game[]; count: number }",
     "music.playback": "MusicPlayback",
     "music.volume": "{ level: number; source: 'app' }",
-    "pc.driverStep": "{ phase: string; version?: string | null; message?: string | null }",
+    "pc.driverStep": "{ kind: string; phase: string; version?: string | null; message?: string | null }",
     "shell.window": "{ maximized: boolean; maximizeHover?: boolean }",
     "stores.outage": "StoreOutage"
   }

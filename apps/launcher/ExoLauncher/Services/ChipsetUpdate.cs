@@ -140,6 +140,8 @@ internal sealed class ChipsetUpdate(string vendor, ChipsetUpdate.IHost host, str
         get { lock (_gate) return _running ?? Task.CompletedTask; }
     }
 
+    private static void Step(string phase, string? version, string? message) => ChipsetInstallSignal.Report(new(phase, version, message));
+
     internal async Task RunAsync(string? installed, Package latest, CancellationToken ct)
     {
         var log = Maker + " chipset: ";
@@ -149,6 +151,7 @@ internal sealed class ChipsetUpdate(string vendor, ChipsetUpdate.IHost host, str
         {
             Directory.CreateDirectory(folder);
             AppLog.Info($"{log}{installed} installed, downloading {latest.Version} from {latest.Url}.");
+            Step("downloading", latest.Version, "Downloading the chipset driver");
             await host.DownloadAsync(latest, package, ct).ConfigureAwait(false);
             if (!host.Verified(package, latest)) throw new InvalidDataException($"The download isn't {Maker}'s signed installer.");
             AppLog.Info($"{log}{Path.GetFileName(package)} ({new FileInfo(package).Length / 1048576} MB) is signed by {Maker}.");
@@ -156,6 +159,7 @@ internal sealed class ChipsetUpdate(string vendor, ChipsetUpdate.IHost host, str
             if (host.Advised(latest.Version) is { } advised) throw new InvalidDataException(advised);
             var before = host.RestartMarks();
             AppLog.Info($"{log}installing silently ({Arguments(vendor)}).");
+            Step("installing", latest.Version, $"Installing {Maker} chipset {latest.Version}. Windows will ask for permission");
             var exit = await host.InstallAsync(package, ct).ConfigureAwait(false);
             var after = host.Installed();
             for (var waited = 0; waited < settleSeconds && !Updated(after, latest.Version); waited++)
@@ -165,6 +169,7 @@ internal sealed class ChipsetUpdate(string vendor, ChipsetUpdate.IHost host, str
             }
             end = Outcome(Maker, exit, after, latest.Version, before, host.RestartMarks(), DateTime.UtcNow);
             AppLog.Info($"{log}installer exited {exit}; driver now {after ?? "unknown"}; {end?.Phase.ToString().ToLowerInvariant() ?? "done"}{(end?.Reason is { } why ? ": " + why : "")}");
+            Step(end?.Phase.ToString().ToLowerInvariant() ?? "done", latest.Version, end?.Reason ?? $"{Maker} chipset {latest.Version} installed");
         }
         catch (InvalidOperationException ex)
         {
@@ -176,11 +181,13 @@ internal sealed class ChipsetUpdate(string vendor, ChipsetUpdate.IHost host, str
         {
             end = new Status(Phase.Failed, latest.Version, "Windows didn't get permission, so nothing changed.", DateTime.UtcNow);
             AppLog.Info(log + "permission refused.");
+            Step("failed", latest.Version, end.Reason);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException or IOException or UnauthorizedAccessException or InvalidDataException or Win32Exception)
         {
             end = new Status(Phase.Failed, latest.Version, ex is InvalidDataException ? ex.Message : "The update stopped. Your driver is unchanged.", DateTime.UtcNow);
             AppLog.Warn(log + "update failed: " + ex.Message);
+            Step("failed", latest.Version, end.Reason);
         }
         finally
         {

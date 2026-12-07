@@ -101,6 +101,8 @@ pub struct PcDriverActionReply {
 #[serde(rename_all = "camelCase", default)]
 pub struct PcDriverStep {
     #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
     pub phase: String,
     pub version: Option<String>,
     pub message: Option<String>,

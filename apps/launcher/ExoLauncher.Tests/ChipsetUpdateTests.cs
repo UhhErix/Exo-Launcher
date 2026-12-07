@@ -79,6 +79,26 @@ public sealed class ChipsetUpdateTests : IDisposable
         Assert.Empty(Directory.GetFiles(_folder, "*.exe"));
     }
 
+    [Fact]
+    public async Task TheInstallSaysItsPhasesSoTheRoomDoesNotHaveToPoll()
+    {
+        var steps = new List<ChipsetStep>();
+        void Watch(ChipsetStep step) { lock (steps) steps.Add(step); }
+        ChipsetInstallSignal.Changed += Watch;
+        try
+        {
+            await TickAsync(Updater(new FakeHost()));
+        }
+        finally
+        {
+            ChipsetInstallSignal.Changed -= Watch;
+        }
+
+        Assert.Equal(["downloading", "installing", "done"], steps.Select(step => step.Phase));
+        Assert.All(steps, step => Assert.Equal(New, step.Version));
+        Assert.All(steps, step => Assert.False(string.IsNullOrWhiteSpace(step.Message)));
+    }
+
     public static TheoryData<string> ClosedGates => ["game", "call", "battery", "asks", "busy", "off", "uptodate"];
 
     [Theory]
