@@ -2343,8 +2343,8 @@ mod tests {
         let mut rt = Runtime::new(
             s,
             |s: &AppState, _| {
-                el().size(260.0, 370.0)
-                    .child(el().absolute(8.0, 8.0).child(super::cover_surface_inner(
+                el().size(260.0, 370.0).child(el().absolute(8.0, 8.0).child(
+                    super::cover_surface_inner(
                         &s.games[0],
                         s,
                         1.0,
@@ -2354,7 +2354,8 @@ mod tests {
                         false,
                         false,
                         "grid",
-                    )))
+                    ),
+                ))
             },
             (260.0, 370.0),
             Env::new(true, scale),
