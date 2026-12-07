@@ -5,7 +5,11 @@ use exo_kit::{
     hover_fill, md_code_bg, md_mention_bg, md_mention_fg, md_quote_bar, md_spoiler_hidden_bg,
     placeholder_fill, pressed_fill, type_body, type_detail, type_label, type_section, type_title,
 };
-pub(crate) use exo_kit::{md_code_block_bg, md_code_fg, md_link_fg as link_fg};
+pub(crate) use exo_kit::{md_code_block_bg, md_code_fg};
+
+pub(crate) fn link_fg() -> Color {
+    exo_kit::hex(0x00a8fc, 1.0)
+}
 use exo_rpc::DiscordUser;
 use rune::{
     Color, Cursor, El, InlineImage, Link, LinkPaint, Pixels, Span, TextStyle, col, el, row, text,
@@ -596,8 +600,8 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
                                             || raw_url.starts_with("http://")
                                         {
                                             let (start, end) = parse_styled(label, cx, out, |sp| {
-                                                sp.color = Some(FG);
-                                                sp.underline = Some(FG);
+                                                sp.color = Some(link_fg());
+                                                sp.underline = Some(link_fg());
                                             });
                                             out.links.push((start, end, raw_url.to_string()));
                                             i = url_start + close_paren + 1;

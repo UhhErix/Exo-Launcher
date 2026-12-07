@@ -920,12 +920,18 @@ pub struct DiscordEmbedAuthor {
     pub name: Option<String>,
     #[serde(default)]
     pub url: Option<String>,
+    #[serde(default)]
+    pub icon_url: Option<String>,
+    #[serde(default)]
+    pub proxy_icon_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct DiscordEmbedProvider {
     #[serde(default)]
     pub name: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

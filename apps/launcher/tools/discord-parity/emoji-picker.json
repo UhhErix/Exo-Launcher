@@ -6,7 +6,7 @@
   "notes": [
     "Phoenix lays the category tabs as a horizontal row across the picker top; Exo keys one tab in a vertical strip, so the tab mapping compares the Emoji tab to Phoenix's Emoji tab even though the strip direction differs.",
     "The unicode emoji grid is not mapped cell for cell: Phoenix's reference grid is scrolled to the guild emoji page, and the two grids differ in cell size (48 vs 34), which the container rows already show.",
-    "The scene is scripted: a tap on the composer's emoji button (2215,1356) opens the picker over a server text channel with the member list, the state Phoenix captured.",
+    "The scene is scripted: a tap on the composer's emoji button (2179,1403) opens the picker over a server text channel with the member list, the state Phoenix captured.",
     "The search is matched to the keyed field box (dc-exp-search-field), not the inner text input: Phoenix's ComboBox is the 262x38 field."
   ],
   "allowed": [
@@ -201,7 +201,7 @@
     {
       "t": 0.1,
       "type": "tap",
-      "x": 2219,
+      "x": 2179,
       "y": 1403
     }
   ]
