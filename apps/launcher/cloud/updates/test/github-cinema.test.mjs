@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, test } from 'node:test'
-import { CHECK_SECONDS, PENDING_CARD, compactRelease, fill, parseSha256File, stateKeyOf } from '../src/github.js'
+import { CHECK_SECONDS, compactRelease, fill, parseSha256File, stateKeyOf } from '../src/github.js'
 
 const worker = (await import('../src/worker.js')).default
 const ORIGIN = 'https://updates.test'
@@ -392,38 +392,15 @@ test('Cinema fill refuses tampered bytes and deletes mismatched copies', async (
   assert.equal(lax.objects.has('cinema/v1.5.3/ExoCinema-Setup.exe'), false)
 })
 
-test('Cinema announce route promotes hinted tag immediately and cron posts pending Cinema card and reconciles changelog', async () => {
+test('Cinema cron promotes a new release and fills its changelog and installer', async () => {
   const mirror = r2()
   seedCinema(mirror, 'v1.5.2')
-  const rel52 = cinemaRelease('v1.5.2')
   const rel53 = cinemaRelease('v1.5.3')
-  const state = github({ latest: rel52, tags: { 'v1.5.3': rel53 }, trees: { 'v1.5.3': cinemaTree('1.5.3') } })
-  gh = state
-  let discordUp = false
-  const posted = []
-  globalThis.fetch = async (url, init) => {
-    if (new URL(String(url)).hostname === 'discord.com') {
-      if (!discordUp) return new Response('bad gateway', { status: 502 })
-      if (init?.method === 'POST') posted.push(JSON.parse(init.body))
-      return Response.json({ id: '923456789012345678' })
-    }
-    return state.fetch(url, init)
-  }
-  const env = { MIRROR: mirror, DISCORD_WEBHOOK_CINEMA: 'https://discord.com/api/webhooks/2/cin' }
-  assert.equal((await ask('/v1/cinema/latest', env)).json().tag, 'v1.5.2')
-  const failedAnnounce = await ask('/v1/cinema/announce', env, { method: 'POST', body: JSON.stringify({ tag: 'v1.5.3' }) })
-  assert.equal(failedAnnounce.response.status, 502)
-  assert.equal(JSON.parse(mirror.text('cinema/latest.json')).tag, 'v1.5.3')
-  assert.equal(mirror.objects.has(PENDING_CARD('v1.5.3', 'cinema')), true)
-  mirror.delete('cinema/CHANGELOG.md')
-  mirror.delete('cinema/v1.5.3/ExoCinema-Setup.exe')
-  discordUp = true
+  use(github({ latest: rel53, trees: { 'v1.5.3': cinemaTree('1.5.3') } }))
   const ctx = context()
-  await worker.scheduled({}, env, ctx)
+  await worker.scheduled({}, { MIRROR: mirror }, ctx)
   await ctx.settle()
-  assert.equal(posted.length, 1)
-  assert.match(posted[0].embeds[0].title, /Exo Cinema 1\.5\.3/)
-  assert.equal(mirror.objects.has(PENDING_CARD('v1.5.3', 'cinema')), false)
+  assert.equal(JSON.parse(mirror.text('cinema/latest.json')).tag, 'v1.5.3')
   assert.match(mirror.text('cinema/CHANGELOG.md'), /## 1\.5\.3/)
   assert.equal(sha(mirror.objects.get('cinema/v1.5.3/ExoCinema-Setup.exe')), sha(rel53.files['ExoCinema-1.5.3-Setup.exe']))
 })

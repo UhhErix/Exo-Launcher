@@ -120,8 +120,7 @@ pwsh -File cloud\updates\release.ps1 -App cinema -Repo C:\Users\Erix\Code\Exo\Ex
 2. Writes `VERSION` (launcher: `tools\Publish-Docs.ps1` writes the release page, without `-PublicCommit`).
 3. The repo's `tools\Build-Release.ps1` writes `artifacts\` (installer, `.sha256`, `whats-new.json`); `CHANGELOG.md` is copied
    in and must hold the entry.
-4. `publish-release.ps1 -WhatIf` must pass; then `publish-release.ps1` uploads, verifies `/v1/<app>/latest` and asks the
-   Worker for the release card (`POST /v1/<app>/announce`).
+4. `publish-release.ps1 -WhatIf` must pass; then `publish-release.ps1` uploads and verifies `/v1/<app>/latest`.
 5. `exo-site`: `npm run build` (it reads the version the mirror now serves) and `npx wrangler@4.169.0 deploy`.
 6. Live check: `updates.getexo.app/v1/<app>/latest` names the tag, `getexo.app/download/` shows the version, and
    `getexo.app/<app>/changelog` has the entry.
@@ -133,35 +132,8 @@ throwaway repos (`npm test` here runs it).
 
 ## At each release
 
-The release steps are one script: `release.ps1` runs them all, and `publish-release.ps1` is its upload step, which uploads, verifies, and announces. Run it with `-WhatIf` first: it
-checks the files and prints the plan, and uploads, deletes, asks and verifies nothing.
-
-The release card runs last, after a live pass. `publish-release.ps1` sends `POST https://updates.getexo.app/v1/<app>/announce`
-with `{"tag":"vX.Y.Z","announce":true}`, and the `exo-updates` Worker (`src/announce.js`) posts the card to the app's Discord
-releases channel. The Worker acts only for a tag the mirror already serves as newest, and posts each tag once: it claims the tag
-in R2 (`announce/<app>/<tag>.json`) before posting, so a re-upload of a live tag posts nothing. `-NoAnnounce` sends
-`"announce":false`, which the Worker ignores (nothing is recorded, so a later run can still post the card). A failed card is a warning; the release is still live.
-
-Each app has its webhook and an optional role, as Worker secrets (set once, from `cloud/updates`):
-
-```powershell
-npx wrangler@4.169.0 secret put DISCORD_WEBHOOK_LAUNCHER     # the launcher releases channel's webhook URL
-npx wrangler@4.169.0 secret put DISCORD_WEBHOOK_CINEMA       # the cinema releases channel's webhook URL
-npx wrangler@4.169.0 secret put DISCORD_ROLE_LAUNCHER        # optional: a role id to ping once per release
-```
-
-A missing webhook is logged and the card is skipped; a webhook that isn't `https://discord.com/api/webhooks/` (or
-`discordapp.com`) is refused. The card has the version, the What's New titles and the download link; the mention is cleared
-after it fires. `cloud\updates\test\announce.test.mjs` tests the payload, the missing and refused webhook, the once-per-tag
-claim, the removal of older cards and the route (`node --test test`).
-
-The channel keeps one card per app: after the new card is up, the Worker deletes the cards of earlier tags (the cards still
-up are listed in `announce/<app>/cards.json`; before that file exists it reads the claims). A delete Discord refuses is tried
-again by any later announce call for the live tag, which posts nothing. Without `DISCORD_ROLE_<APP>` the card posts with no
-mention: the role is pinged silently (no sound), once, only when that secret holds its id.
-
-The route needs no token: it can only post a card for a tag the mirror serves as newest, once. Anyone could ask early for a
-live tag's card, once; nothing else can be posted or suppressed.
+The release steps are one script: `release.ps1` runs them all, and `publish-release.ps1` is its upload step, which uploads and verifies. Run it with `-WhatIf` first: it
+checks the files and prints the plan, and uploads, deletes and verifies nothing.
 
 ```powershell
 # app: launcher | cinema; tag: vX.Y.Z; dir: the folder holding the three release files
@@ -256,12 +228,6 @@ download never makes the Worker hold the rest of a 200 MB file in memory.
 **GitHub down.** `/v1/launcher/latest` answers from `launcher/latest.json` and every download from R2, as before. A file R2
 doesn't hold for a tag GitHub can't be asked about answers 404 (`no-store`).
 
-**The card.** The first request that offers a new release posts its Discord card (`announce.js`, once per tag), and
-`.github/workflows/announce-release.yml` asks for it on publish too (the announce route asks GitHub when it wasn't asked in the
-last 30 seconds, so the workflow's retries find the release within a minute); whichever comes first posts it. A promotion leaves
-`_github/announce/<tag>` until Discord has the card, so a card Discord refused is asked for again on every cron tick. A launcher
-build put into the mirror by hand has no marker: its card stays `publish-release.ps1`'s (`-NoAnnounce` included).
-
 **File-level update (`files.json`, `files.pack`).** The app reads `files.filesJson` from `/v1/launcher/latest`, then asks
 `/v1/launcher/download/<tag>/files.pack` for one byte range per changed file. `files.json` is served whole; its format is the
 release side's (`feat/delta-updates`), and the Worker only reads its optional `version` and `pack` header.
@@ -271,13 +237,13 @@ against the Launcher's own pins; a lazy GitHub fill there would skip those check
 releases still go up with `publish-release.ps1`.
 
 `test/github.test.mjs` covers the manifest, the checks above, the five-minute check, the copy and its SHA-256, never-replace,
-GitHub down, byte ranges, the file-level update and the card, with GitHub, R2 and the edge stood in for.
+GitHub down, byte ranges and the file-level update, with GitHub, R2 and the edge stood in for.
 
 ## Deploying
 
 Deploy with `npx wrangler@4.169.0 deploy` from this folder, with the owner's OK. `wrangler.toml` here keeps placeholders (no bucket name, routes or
 cron), so deploy from a local copy with the live settings: bucket `exo-releases`, the custom domain `updates.getexo.app`,
-`workers_dev = true`, cron `*/15 * * * *`. The Discord secrets stay on the Worker across deploys. Exo Cinema's releases and its
+`workers_dev = true`, cron `*/15 * * * *`. Exo Cinema's releases and its
 `CHANGELOG.md` must be in the bucket before a Worker that serves them is deployed; Exo Launcher's come from GitHub.
 
 Last deployed: version `652941e4-e735-402c-9870-fa5fb1b84cf8` (2026-11-19, the GitHub reader, `src/github.js`, with the
@@ -344,7 +310,7 @@ floor and the vendor file names checked against the Launcher's sources).
 
 Four Workers (updates, reports, covers, riot; `src/signal.js` is the same file in each, and `test/signal.test.mjs` fails when the copies differ) count what they answer, so a Worker that starts failing shows up without any log. Logs stay off.
 
-- **What is counted:** one Analytics Engine data point (binding `SIGNAL`, dataset `exo_signal`) per counted request: `blob1` the Worker, `blob2` the route from the Worker's fixed list (updates: `latest`, `download`, `changelog`, `payload`, `file`, `announce`, `advisories`, `cache`, `health`, else `other`), `blob3` the status class (`2xx`, `3xx`, `4xx`, `5xx`; a Worker that threw is `5xx`), `double1` the weight, and the Worker's name as the index. Nothing else: no address, user agent, path, query, tag or install ID.
+- **What is counted:** one Analytics Engine data point (binding `SIGNAL`, dataset `exo_signal`) per counted request: `blob1` the Worker, `blob2` the route from the Worker's fixed list (updates: `latest`, `download`, `changelog`, `payload`, `file`, `advisories`, `cache`, `health`, else `other`), `blob3` the status class (`2xx`, `3xx`, `4xx`, `5xx`; a Worker that threw is `5xx`), `double1` the weight, and the Worker's name as the index. Nothing else: no address, user agent, path, query, tag or install ID.
 - **Sampling:** the free plan takes 100,000 data points a day for the whole account. A 2xx or 3xx is written one time in 100 (weight 100), a 4xx one in 5 (weight 5), every 5xx (weight 1). Read counts as `SUM(_sample_interval * double1)` (Analytics Engine samples too, by its own `_sample_interval`), never `COUNT()`.
 - **Daily self-test:** the reports Worker's 04:20 UTC cron asks `/health` on updates, reports, covers and riot (`src/selftest.js`) and writes one data point per target under Worker `selftest` (route = target, class = the answer's status class, or `err` when it did not answer in 10 s). The reports Worker probes its own address in-process, and the other three over their custom domains. A Worker killed before it can answer (a CPU-limit or startup failure) is not counted by its own counters; only this self-test sees it. exo-account is not counted yet (its deployed source is not in git).
 - **Reading it:** the SQL API (`POST /accounts/<id>/analytics_engine/sql`, token with Account Analytics Read), for example `SELECT blob1 AS worker, blob2 AS route, blob3 AS class, SUM(_sample_interval * double1) AS n FROM exo_signal WHERE timestamp > NOW() - INTERVAL '1' DAY GROUP BY worker, route, class ORDER BY n DESC`. Counts are kept three months.

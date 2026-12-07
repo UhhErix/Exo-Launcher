@@ -513,9 +513,6 @@ async function deltaFiles(assets, tag) {
   return { list, packSha256 }
 }
 
-/** A release the Worker promoted and whose card is not posted yet (worker.js announcePending). */
-export const PENDING_CARD = (tag, app = 'launcher') => (app === 'launcher' ? `_github/announce/${tag}` : `_github/announce/${appConfig(app).app}/${tag}`)
-
 /**
  * The newest release for <app>/latest.json: GitHub's, when it is newer than the mirror's and checks out (then it is
  * written, with <app>/CHANGELOG.md); else the mirror's own. Never moves to an older tag: the pointer is written only
@@ -580,7 +577,6 @@ export async function promote(env, ctx, { app = 'launcher', current, maxAge = CH
       onlyIf: object ? { etagMatches: object.etag } : { etagDoesNotMatch: '*' },
     })
     if (!written) continue // another request wrote the pointer meanwhile: compare with what it wrote
-    await mirror.put(PENDING_CARD(release.tag, cfg.app), '{}').catch(() => {})
     await writeChangelog(mirror, cfg.app, release.tag, changelog)
     return { manifest, promoted: true, release }
   }

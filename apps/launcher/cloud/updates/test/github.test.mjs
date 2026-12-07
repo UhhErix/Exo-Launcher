@@ -560,85 +560,19 @@ test('a pack hash GitHub contradicts, or a files.json for another version, refus
   })
 })
 
-test('same-tag delta backfill adds filesJson and filesPack to latest.json without re-announcing', async () => {
+test('same-tag delta backfill adds filesJson and filesPack to latest.json', async () => {
   const mirror = r2()
   seed(mirror, 'v3.27.0')
   const rel = deltaRelease('v3.27.0')
   use(github({ latest: rel, trees: { 'v3.27.0': tree('3.27.0') } }))
-  const env = { MIRROR: mirror, DISCORD_WEBHOOK_LAUNCHER: 'https://discord.com/api/webhooks/1/abc' }
-  let posted = 0
-  const prevFetch = globalThis.fetch
-  globalThis.fetch = async (url, init) => {
-    if (new URL(String(url)).hostname === 'discord.com') {
-      posted++
-      return Response.json({ id: '123456789012345678' })
-    }
-    return prevFetch(url, init)
-  }
-  const { json } = await ask('/v1/launcher/latest', env)
+  const { json } = await ask('/v1/launcher/latest', { MIRROR: mirror })
   const body = json()
   assert.equal(body.tag, 'v3.27.0')
   assert.equal(body.files.filesJson, `${ORIGIN}/v1/launcher/download/v3.27.0/files.json`)
   assert.equal(body.files.filesPack, `${ORIGIN}/v1/launcher/download/v3.27.0/files.pack`)
-  assert.equal(posted, 0)
-  assert.ok(!mirror.objects.has('_github/announce/v3.27.0'))
   assert.equal(mirror.text('launcher/v3.27.0/files.pack'), '0123456789abcdefghij')
 })
 
-// ---- the release card -----------------------------------------------------------------------------------------------
-test('the first sight of a new release posts its card once; later polls and the announce workflow post nothing more', async () => {
-  const mirror = r2()
-  seed(mirror, 'v3.26.0')
-  const state = github({ latest: release('v3.27.0'), trees: { 'v3.27.0': tree('3.27.0') } })
-  const posted = []
-  globalThis.fetch = async (url, init) => {
-    if (new URL(String(url)).hostname === 'discord.com') {
-      posted.push({ url: String(url), method: init?.method, body: init?.body })
-      return Response.json({ id: '123456789012345678' })
-    }
-    return state.fetch(url, init)
-  }
-  gh = state
-  const env = { MIRROR: mirror, DISCORD_WEBHOOK_LAUNCHER: 'https://discord.com/api/webhooks/1/abc' }
-  await ask('/v1/launcher/latest', env)
-  edge()
-  clock += 61_000
-  await ask('/v1/launcher/latest', env)
-  const announce = await ask('/v1/launcher/announce', env, { method: 'POST', body: JSON.stringify({ tag: 'v3.27.0' }) })
-  assert.equal(announce.json().status, 'already')
-  const cards = posted.filter((p) => p.method === 'POST')
-  assert.equal(cards.length, 1)
-  assert.match(JSON.parse(cards[0].body).embeds[0].title, /Exo Launcher 3\.27\.0/)
-})
-
-test('the announce route promotes a release GitHub has just published, so the workflow\'s first ask finds it live', async () => {
-  const mirror = r2()
-  seed(mirror, 'v3.26.0')
-  use(github({ latest: release('v3.27.0'), trees: { 'v3.27.0': tree('3.27.0') } }))
-  const response = await ask('/v1/launcher/announce', { MIRROR: mirror }, { method: 'POST', body: JSON.stringify({ tag: 'v3.27.0' }) })
-  assert.equal(response.json().status, 'no-webhook')
-  assert.equal(JSON.parse(mirror.text('launcher/latest.json')).tag, 'v3.27.0')
-})
-
-test('the announce route promotes the announced tag immediately even while GitHub /releases/latest still names the previous tag, while refusing drafts and older tags', async () => {
-  const mirror = r2()
-  seed(mirror, 'v3.26.0')
-  const rel26 = release('v3.26.0')
-  const rel27 = release('v3.27.0')
-  const draft28 = release('v3.28.0')
-  draft28.json.draft = true
-  use(github({ latest: rel26, tags: { 'v3.27.0': rel27, 'v3.28.0': draft28 }, trees: { 'v3.27.0': tree('3.27.0'), 'v3.28.0': tree('3.28.0') } }))
-  // Warm the GitHub check with v3.26.0 so /releases/latest is cached/stale.
-  assert.equal((await ask('/v1/launcher/latest', { MIRROR: mirror })).json().tag, 'v3.26.0')
-  const rejectedDraft = await ask('/v1/launcher/announce', { MIRROR: mirror }, { method: 'POST', body: JSON.stringify({ tag: 'v3.28.0' }) })
-  assert.equal(rejectedDraft.response.status, 409)
-  assert.equal(rejectedDraft.json().status, 'not-live')
-  const promoted = await ask('/v1/launcher/announce', { MIRROR: mirror }, { method: 'POST', body: JSON.stringify({ tag: 'v3.27.0' }) })
-  assert.equal(promoted.json().status, 'no-webhook')
-  assert.equal(JSON.parse(mirror.text('launcher/latest.json')).tag, 'v3.27.0')
-})
-
-// ---- the cron -------------------------------------------------------------------------------------------------------
 test('the cron promotes a new release and copies its installer and pack into R2', async () => {
   const mirror = r2()
   seed(mirror, 'v3.26.0')
@@ -720,103 +654,6 @@ test('many cold edges at once ask GitHub once: the others answer with the last r
   edge()
   await ask('/v1/launcher/latest', { MIRROR: mirror })
   assert.equal(apiAsks(), 2)
-})
-
-test('the announce route asks GitHub if it was not asked in the last 30 seconds, so the workflow need not wait five minutes', async () => {
-  const mirror = r2()
-  seed(mirror, 'v3.26.0')
-  const state = github({ latest: release('v3.26.0'), trees: { 'v3.27.0': tree('3.27.0') } })
-  use(state)
-  await ask('/v1/launcher/latest', { MIRROR: mirror })
-  state.latest = release('v3.27.0')
-  state.etag = '"rel-2"'
-  clock += 40_000
-  const response = await ask('/v1/launcher/announce', { MIRROR: mirror }, { method: 'POST', body: JSON.stringify({ tag: 'v3.27.0' }) })
-  assert.equal(response.json().status, 'no-webhook')
-  assert.equal(JSON.parse(mirror.text('launcher/latest.json')).tag, 'v3.27.0')
-})
-
-test('a card Discord refused is asked for again on the next cron tick, once; a release put in by hand gets none from the cron', async () => {
-  const mirror = r2()
-  seed(mirror, 'v3.26.0')
-  const state = github({ latest: release('v3.27.0'), trees: { 'v3.27.0': tree('3.27.0') } })
-  gh = state
-  let discordUp = false
-  const posted = []
-  globalThis.fetch = async (url, init) => {
-    if (new URL(String(url)).hostname === 'discord.com') {
-      if (!discordUp) return new Response('bad gateway', { status: 502 })
-      if (init?.method === 'POST') posted.push(String(url))
-      return Response.json({ id: '123456789012345678' })
-    }
-    return state.fetch(url, init)
-  }
-  const env = { MIRROR: mirror, DISCORD_WEBHOOK_LAUNCHER: 'https://discord.com/api/webhooks/1/abc' }
-  await ask('/v1/launcher/latest', env)
-  assert.equal(posted.length, 0)
-  assert.ok(mirror.objects.has('_github/announce/v3.27.0'), 'the card is still owed')
-  discordUp = true
-  const tick = async () => { const ctx = context(); await worker.scheduled({}, env, ctx); await ctx.settle() }
-  await tick()
-  assert.equal(posted.length, 1)
-  assert.ok(!mirror.objects.has('_github/announce/v3.27.0'))
-  await tick()
-  assert.equal(posted.length, 1, 'once')
-  // v3.26.0 style: in the mirror by hand, no marker, no claim: the cron leaves its card alone.
-  const hand = r2()
-  seed(hand, 'v3.29.0')
-  state.latest = release('v3.26.0')
-  edge()
-  const ctx = context()
-  await worker.scheduled({}, { ...env, MIRROR: hand }, ctx)
-  await ctx.settle()
-  assert.equal(posted.length, 1)
-})
-
-test('an in-progress announcement claim does not drop the pending retry marker when the foreground post fails', async () => {
-  const mirror = r2()
-  seed(mirror, 'v3.26.0')
-  const state = github({ latest: release('v3.27.0'), trees: { 'v3.27.0': tree('3.27.0') } })
-  gh = state
-  let discordStatus = 502
-  let discordCalls = 0
-  let releasePost
-  const postingStarted = new Promise((resolve) => { releasePost = resolve })
-  const posted = []
-  globalThis.fetch = async (url, init) => {
-    if (new URL(String(url)).hostname === 'discord.com') {
-      discordCalls++
-      if (discordCalls === 1) {
-        // Hold the foreground POST open while the background afterPromote runs announcePending and sees the posting claim.
-        await postingStarted
-        return new Response('bad gateway', { status: discordStatus })
-      }
-      if (init?.method === 'POST') posted.push(String(url))
-      return Response.json({ id: '123456789012345678' })
-    }
-    return state.fetch(url, init)
-  }
-  const env = { MIRROR: mirror, DISCORD_WEBHOOK_LAUNCHER: 'https://discord.com/api/webhooks/1/abc' }
-  const origHead = mirror.head
-  let sawPending = false
-  mirror.head = async (key) => {
-    const res = await origHead(key)
-    if (key === '_github/announce/v3.27.0' && res && !sawPending) {
-      sawPending = true
-      releasePost()
-    }
-    return res
-  }
-  const res = await ask('/v1/launcher/announce', env, { method: 'POST', body: JSON.stringify({ tag: 'v3.27.0' }) })
-  assert.equal(res.json().status, 'failed')
-  assert.ok(mirror.objects.has('_github/announce/v3.27.0'), 'pending marker remains for cron after foreground 502')
-  assert.equal(posted.length, 0)
-  discordStatus = 200
-  const tick = context()
-  await worker.scheduled({}, env, tick)
-  await tick.settle()
-  assert.equal(posted.length, 1)
-  assert.ok(!mirror.objects.has('_github/announce/v3.27.0'))
 })
 
 test('a changelog whose three promotion writes failed is reconciled on the next cron tick without overwriting newer tags', async () => {

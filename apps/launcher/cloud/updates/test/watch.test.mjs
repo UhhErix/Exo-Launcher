@@ -2,7 +2,7 @@
  * The cache watch's discovery (src/watch.js) on the three public formats, against RECORDED fixtures of GitHub's real answers (test/fixtures):
  * the releases Atom feed, the git ref advertisement, and a raw HEAD. The file bytes are synthetic (the real DLLs are too large to fake), but
  * their sizes come from the recorded HEAD and their git blob hashes are checked against an independent computation. Also the pure parts: the
- * candidate filter, the floor and the vendor file names against the Launcher's sources.
+ * candidate filter, the floor and the vendor file names against fixtures/launcher-dlss-pins.txt, the Launcher's pins as last recorded.
  *
  * How it could fail: a release tag or commit is read from the wrong line of a feed or an advertisement; an annotated tag's commit is taken from
  * the tag object instead of the peeled line; a listing carries a blob hash that is not git's; a file of another size is stored; a key is
@@ -22,8 +22,9 @@ import {
 } from '../src/watch.js'
 
 const ORIGIN = 'https://updates.test'
-const LAUNCHER = new URL('../../../ExoLauncher/Services/', import.meta.url)
 const FIXTURES = new URL('./fixtures/', import.meta.url)
+// The Launcher's swap sources (DlssSwapService.Releases.cs, .VendorWatch.cs) were deleted in 7d754799; the fixture is their last recorded copy.
+const PINS = new URL('launcher-dlss-pins.txt', FIXTURES)
 const atomFixture = readFileSync(new URL('nvidia-releases.atom', FIXTURES), 'utf8')
 const refsFixture = readFileSync(new URL('nvidia-info-refs.bin', FIXTURES), 'utf8')
 const headFixture = readFileSync(new URL('raw-nvngx_dlss-9981c635.head', FIXTURES), 'utf8')
@@ -106,8 +107,8 @@ test('only archives strictly newer than the pinned floor are kept, per file', ()
   assert.ok(compareVersions('310.9.17.0', '310.9.16.0') > 0)
 })
 
-test("the floor is the newest pinned version per DLL in the Launcher's sources", () => {
-  const src = readFileSync(new URL('DlssSwapService.Releases.cs', LAUNCHER), 'utf8') + readFileSync(new URL('DlssSwapService.VendorWatch.cs', LAUNCHER), 'utf8')
+test('the floor is the newest pinned version per DLL in the recorded pins', () => {
+  const src = readFileSync(PINS, 'utf8')
   const pinned = {}
   for (const m of src.matchAll(/new\("([\w.]+\.dll)", "[^"]+", "[^"]*", "([\d.]+)"/g)) {
     if (!pinned[m[1]] || compareVersions(m[2], pinned[m[1]]) > 0) pinned[m[1]] = m[2]
@@ -115,8 +116,8 @@ test("the floor is the newest pinned version per DLL in the Launcher's sources",
   for (const file of Object.values(SWAPPER_FAMILIES)) assert.equal(SWAPPER_FLOOR[file], pinned[file], `${file}: the watch floor must equal the newest pin`)
 })
 
-test("each vendor repo's folder and DLL names are the ones the Launcher's VendorWatch lists", () => {
-  const src = readFileSync(new URL('DlssSwapService.VendorWatch.cs', LAUNCHER), 'utf8')
+test("each vendor repo's folder and DLL names are the ones the recorded VendorWatch lists", () => {
+  const src = readFileSync(PINS, 'utf8')
   for (const vendor of VENDOR_REPOS) {
     assert.ok(src.includes(`"${vendor.folder}"`), `${vendor.repo} folder ${vendor.folder}`)
     for (const name of vendor.files) assert.ok(src.includes(`"${name}"`), `${vendor.repo} file ${name}`)
