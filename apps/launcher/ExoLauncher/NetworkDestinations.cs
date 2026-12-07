@@ -45,6 +45,8 @@ internal static class NetworkDestinations
     internal const string SpotifyShareLinks = "Spotify share links (spotify.link, spotify.app.link)";
     internal const string ExoRelay = "Exo's relay (Cloudflare Workers)";
     internal const string LrcLib = "Synced lyrics for YouTube Music (LRCLIB, lrclib.net)";
+    internal const string DriverUpdates = "Graphics and chipset drivers: NVIDIA's version lookup and hotfix notes (gfwsl.geforce.com, www.nvidia.com, api-forums.nvidia.com) and its packages (`us.download.nvidia.com`, `international.download.nvidia.com`), AMD's driver and chipset pages (www.amd.com, drivers.amd.com), Intel's graphics and chipset pages (www.intel.com, downloadmirror.intel.com)";
+    internal const string DriverAdvisories = "Exo's driver advisories (updates.getexo.app, on Exo's Cloudflare account)";
     internal const string NvidiaAudioEffects = "NVIDIA's noise removal (Audio Effects package: `us.download.nvidia.com`)";
     internal const string Installers = "Game runtimes and app installers: Microsoft (Visual C++, DirectX, .NET and its release list, XNA, WebView2; GameInput from NuGet's `globalcdn.nuget.org`), Creative (OpenAL, `openal.org`), NVIDIA (PhysX, `us.download.nvidia.com`)";
     internal const string EpicNewLauncher = "Epic's new launcher (Epic Games: launcher-public-service-prod06.ol.epicgames.com and content-download-egs.distro.on.epicgames.com)";
@@ -169,6 +171,15 @@ internal static class NetworkDestinations
         new("globalcdn.nuget.org", Installers),
         new("openal.org", Installers),
         new("us.download.nvidia.com", Installers),
+        new("gfwsl.geforce.com", DriverUpdates),
+        new("www.nvidia.com", DriverUpdates),
+        new("api-forums.nvidia.com", DriverUpdates),
+        new("international.download.nvidia.com", DriverUpdates),
+        new("www.amd.com", DriverUpdates),
+        new("drivers.amd.com", DriverUpdates),
+        new("www.intel.com", DriverUpdates),
+        new("downloadmirror.intel.com", DriverUpdates),
+        new("updates.getexo.app", DriverAdvisories),
 
         // Exo's relay: sealed messages between the Exo apps in one Discord call (relay/README.md).
         new("exo-relay.exo-erix.workers.dev", ExoRelay),
