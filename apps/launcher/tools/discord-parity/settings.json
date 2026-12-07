@@ -11,7 +11,30 @@
     "Exo draws no section label above the first nav group and gives later groups Phoenix's 25 px lead, 18 px label and 8 px gap; Phoenix's own first label ('General') is a 1x1 a11y-only node, so the first tab starts 12 px into the list on both sides.",
     "The settings body column is 696 px wide and horizontally centred in the content pane, as Phoenix's 1058..1754 groups are; its rows are not mapped."
   ],
-  "allowed": [],
+  "allowed": [
+    {
+      "id": "raised-sheet",
+      "axes": [
+        "colour"
+      ],
+      "reason": "Exo's settings sheet is the same raised surface as every other sheet (material(Material::Raised, Ground::Void)), so its ground and its transparent sidebar sample raised() #131313 where Phoenix paints a pure black sheet."
+    },
+    {
+      "id": "borderless-sheet",
+      "axes": [
+        "dw",
+        "dh"
+      ],
+      "reason": "Exo's sheet has no border stroke, so the sidebar and the content pane run to its edge and are 2 px taller and wider than Phoenix's groups, which sit 1 px inside its 1 px window stroke on both sides."
+    },
+    {
+      "id": "kit-selected-row",
+      "axes": [
+        "colour"
+      ],
+      "reason": "Exo marks the selected page with the kit's selected_fill_raised() over the raised sheet (#222222) where Phoenix fills #232325: the kit token is one step colder and is shared with every selected row in the app."
+    }
+  ],
   "elements": [
     {
       "key": "dc-settings-modal",
@@ -28,6 +51,9 @@
     },
     {
       "key": "dc-set-sidebar",
+      "allowed": [
+        "borderless-sheet"
+      ],
       "phoenix": {
         "index": 5,
         "role": "Group",
@@ -67,6 +93,9 @@
     },
     {
       "key": "dc-set-page-title",
+      "allowed": [
+        "borderless-sheet"
+      ],
       "phoenix": {
         "index": 74,
         "role": "Group",
@@ -93,6 +122,9 @@
     },
     {
       "key": "dc-set-pane",
+      "allowed": [
+        "borderless-sheet"
+      ],
       "phoenix": {
         "index": 79,
         "role": "Group",
@@ -126,6 +158,9 @@
       "phoenix": [
         900,
         800
+      ],
+      "allowed": [
+        "raised-sheet"
       ]
     },
     {
@@ -137,17 +172,23 @@
       "phoenix": [
         600,
         700
+      ],
+      "allowed": [
+        "raised-sheet"
       ]
     },
     {
       "name": "selected nav fill",
       "exo": [
-        700,
-        386
+        807,
+        385
       ],
       "phoenix": [
         700,
         231
+      ],
+      "allowed": [
+        "kit-selected-row"
       ]
     }
   ]

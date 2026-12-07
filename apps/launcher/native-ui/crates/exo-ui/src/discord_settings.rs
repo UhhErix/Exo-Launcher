@@ -1,5 +1,4 @@
 use crate::discord::{avatar_box, status_color, status_label};
-use crate::discord_look::{divider, page, sheet_line};
 use crate::discord_state::DiscordSettingsPage;
 use crate::discord_threads::{
     dc_finish_modal, dc_modal_footer, dc_modal_header_bar, dc_modal_size,
@@ -13,13 +12,13 @@ use crate::settings_shell::{
 use crate::state::{AppState, HostStatus, InputMode, Room};
 use exo_kit::{
     BG, Btn, Chip, ExoScrollBar, FG, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRIMARY_FG,
-    RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y,
-    SelectMenuSpec, SelectOption, SelectTrigger, Shape, TOP_BAR_H, TRANSPARENT, bad, close_group,
-    fg_secondary, good, hex, hover_fill, icon_bell, icon_chat, icon_check, icon_close, icon_edit,
-    icon_keyboard, icon_link, icon_mic, icon_shield, icon_user, material, modal_card_transition,
-    modal_host, pressed_fill, scaled, scrim_fill, select_menu_layers, select_trigger,
-    selected_fill, switch_pill_keyed, type_body, type_control, type_detail, type_label, type_menu,
-    type_title, warn,
+    RADIUS_COVER, RADIUS_PILL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SelectMenuSpec,
+    SelectOption, SelectTrigger, TOP_BAR_H, TRANSPARENT, bad, close_group, fg_secondary, good,
+    hairline, hover_fill, icon_bell, icon_chat, icon_check, icon_close, icon_edit, icon_keyboard,
+    icon_link, icon_mic, icon_shield, icon_user, material, modal_card_transition, modal_host,
+    pressed_fill, scaled, scrim_fill, select_menu_layers, select_trigger, selected_fill,
+    selected_fill_raised, switch_pill_keyed, type_body, type_control, type_detail, type_label,
+    type_menu, type_title, warn,
 };
 use exo_rpc::{
     ActionResult, DiscordAccount, DiscordAccountConnection, DiscordAccountReply,
@@ -2860,10 +2859,6 @@ const DC_SEARCH_H: f32 = 40.0;
 const DC_ME_GAP: f32 = 8.0;
 const DC_COLUMN_W: f32 = 696.0;
 
-fn dc_nav_selected() -> Color {
-    hex(0x232325, 1.0)
-}
-
 fn dc_sheet_size(s: &AppState) -> (f32, f32) {
     let room_w = if s.chrome.top_bar_width > 0.0 {
         s.chrome.top_bar_width - 2.0 * DC_SHEET_MARGIN
@@ -2925,7 +2920,11 @@ fn dc_nav_row(page: DiscordSettingsPage, active: bool) -> El {
         .gap(10.0)
         .center_y()
         .radius(DC_NAV_RADIUS)
-        .fill(TRANSPARENT)
+        .fill(if active {
+            selected_fill_raised()
+        } else {
+            TRANSPARENT
+        })
         .hover(if active { TRANSPARENT } else { hover_fill() })
         .press(pressed_fill())
         .hover_motion(MOTION_IN, MOTION_OUT)
@@ -2944,13 +2943,7 @@ fn dc_nav_row(page: DiscordSettingsPage, active: bool) -> El {
                 .truncate(),
         );
     if active {
-        row_el = row_el.autofocus().child(
-            el().key("dc-set-nav-pill")
-                .inert()
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(DC_NAV_RADIUS)
-                .fill(dc_nav_selected()),
-        );
+        row_el = row_el.autofocus();
     }
     row_el
 }
@@ -2999,7 +2992,7 @@ fn dc_sidebar_header(s: &AppState) -> El {
                 .child(
                     text("Edit Profiles")
                         .font(type_detail())
-                        .color(accent_link())
+                        .color(fg_secondary())
                         .truncate(),
                 ),
         )
@@ -3064,10 +3057,6 @@ fn dc_nav(page: DiscordSettingsPage) -> El {
         .exo_scroll_bar()
 }
 
-fn accent_link() -> Color {
-    hex(0x5865f2, 1.0)
-}
-
 struct DcSheet {
     search: El,
     nav: El,
@@ -3094,10 +3083,9 @@ fn dc_sheet(
         .pt(DC_SHEET_PAD)
         .pb(DC_SHEET_PAD)
         .pl(DC_SHEET_PAD)
-        .pr(DC_SHEET_PAD + DC_SHEET_INSET)
+        .pr(DC_SHEET_PAD)
         .gap(0.0)
-        .fill(page())
-        .border_sides([0.0, DC_SHEET_INSET, 0.0, 0.0], sheet_line())
+        .border_sides([0.0, DC_SHEET_INSET, 0.0, 0.0], hairline())
         .child(
             el().w_full()
                 .h(DC_AVATAR + 16.0)
@@ -3166,9 +3154,8 @@ fn dc_sheet(
         .h_full()
         .min_h(0.0)
         .gap(0.0)
-        .fill(page())
         .child(header)
-        .child(el().w_full().h(DC_SHEET_INSET).fill(sheet_line()))
+        .child(el().w_full().h(DC_SHEET_INSET).fill(hairline()))
         .child(pane);
     let sheet = row()
         .key("dc-settings-modal")
@@ -3201,16 +3188,7 @@ fn dc_sheet(
                 .hit()
                 .on_press(move |s: &mut AppState| catcher(s)),
         )
-        .child(
-            material(
-                sheet,
-                Material::Dialog.shaped(Shape::Radius(scaled(crate::discord_look::RADIUS))),
-                Ground::Void,
-            )
-            .fill(page())
-            .border(DC_SHEET_INSET, divider())
-            .padding(DC_SHEET_INSET),
-        )
+        .child(material(sheet, Material::Raised, Ground::Void))
 }
 
 pub fn settings_layers(s: &AppState) -> Vec<El> {
@@ -3361,24 +3339,20 @@ pub fn custom_status_modal(s: &AppState) -> El {
     let body = col()
         .w_full()
         .gap(14.0)
-        .child(
+        .child(text_field(
             text_input(&s.discord.custom_status_input, type_body())
                 .key("dc-cstatus-input")
                 .label("Custom status")
                 .autofocus()
                 .placeholder("What’s going on?", fg_secondary())
-                .w_full()
-                .h(38.0)
-                .px(12.0)
-                .radius(RADIUS_SMALL)
-                .fill(BG)
+                .grow(1.0)
                 .color(FG)
                 .single_line()
                 .on_edit(edit_access(|s: &mut AppState| {
                     &mut s.discord.custom_status_input
                 }))
                 .on_submit(|s: &mut AppState, _| s.save_discord_custom_status_ext(false)),
-        )
+        ))
         .child(
             col()
                 .w_full()
@@ -4079,6 +4053,276 @@ mod tests {
                     }),
                 ),
             ],
+        );
+    }
+
+    fn settings_scene(page: DiscordSettingsPage) -> AppState {
+        let mut s = AppState::default();
+        s.room = Room::Discord;
+        s.discord.status.signed_in = true;
+        s.discord.loaded = true;
+        s.discord.settings_open = true;
+        s.discord.settings_page = page;
+        s.settings.reduce_motion = true;
+        s
+    }
+
+    #[test]
+    #[ignore = "writes GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_discord_settings_proof() {
+        std::thread::Builder::new()
+            .name("discord-settings-proof".into())
+            .stack_size(256 * 1024 * 1024)
+            .spawn(render_discord_settings_proof_inner)
+            .expect("spawn proof thread")
+            .join()
+            .expect("proof thread panicked");
+    }
+
+    fn render_discord_settings_proof_inner() {
+        use rune::render::{Gpu, Offscreen};
+        use rune::{Env, Runtime};
+
+        let Ok(out_dir) = std::env::var("EXO_PROOF_DIR") else {
+            return;
+        };
+        let out_dir = std::path::PathBuf::from(out_dir);
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let gpu = Gpu::headless();
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
+
+        for (w, h, tag) in [
+            (1280u32, 800u32, "1280x800"),
+            (1920u32, 1080u32, "1920x1080"),
+        ] {
+            let mut s = settings_scene(DiscordSettingsPage::Voice);
+            s.chrome.top_bar_width = w as f32;
+            s.chrome.window_height = h as f32;
+            let mut rt = Runtime::new(
+                s,
+                crate::shell::view,
+                (w as f32, h as f32),
+                Env::new(true, 1.0),
+            );
+            rt.set_system_reduced_motion(true);
+            exo_kit::proof::as_window(&mut rt);
+            for step in 0..4 {
+                rt.frame(step as f64 / 60.0);
+                rt.settle_all();
+            }
+            let (row, _) = rt
+                .presented(DiscordSettingsPage::Voice.key())
+                .expect("the selected nav row");
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            image::save_buffer(
+                out_dir.join(format!("discord-settings-voice-{tag}.png")),
+                &pixels,
+                w,
+                h,
+                image::ColorType::Rgba8,
+            )
+            .expect("save discord settings proof png");
+
+            let mut ink = 0usize;
+            for y in row[1].round() as u32..(row[1] + row[3]).round() as u32 {
+                for x in row[0].round() as u32..(row[0] + row[2]).round() as u32 {
+                    let at = ((y * w + x) * 4) as usize;
+                    if pixels[at] > 150 && pixels[at + 1] > 150 && pixels[at + 2] > 150 {
+                        ink += 1;
+                    }
+                }
+            }
+            assert!(
+                ink > 40,
+                "{tag}: the selected nav row is an empty box, its icon and label are painted over ({ink} bright pixels)"
+            );
+        }
+
+        let mut s = settings_scene(DiscordSettingsPage::Voice);
+        s.discord.custom_status_open = true;
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        let mut rt = Runtime::new(s, crate::shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.set_system_reduced_motion(true);
+        exo_kit::proof::as_window(&mut rt);
+        for step in 0..4 {
+            rt.frame(step as f64 / 60.0);
+            rt.settle_all();
+        }
+        renderer.set_srgb_blend(rt.srgb_blend());
+        renderer.set_fade_stops(rt.fade_stops());
+        renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+        renderer.set_liquid_glass(rt.liquid_glass_frame());
+        renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+        renderer.prepare(
+            &gpu.device,
+            &gpu.queue,
+            &mut rt.text.atlas,
+            &rt.instances,
+            (1280, 800),
+        );
+        let target = Offscreen::with_format(&gpu.device, 1280, 800, renderer.format());
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        renderer.draw(&mut enc, &target.view, rt.clear_color());
+        target.copy(&mut enc);
+        gpu.queue.submit([enc.finish()]);
+        let pixels = target.read(&gpu.device);
+        image::save_buffer(
+            out_dir.join("discord-settings-status-1280x800.png"),
+            &pixels,
+            1280,
+            800,
+            image::ColorType::Rgba8,
+        )
+        .expect("save discord status proof png");
+    }
+
+    #[test]
+    fn the_selected_settings_page_fills_its_own_row_under_the_label() {
+        for page in DiscordSettingsPage::ALL {
+            let mut rt = rune::Runtime::new(
+                settings_scene(page),
+                crate::shell::view,
+                (1280.0, 800.0),
+                rune::Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+
+            assert!(
+                rt.find("dc-set-nav-pill").is_none(),
+                "the selected page must be the row's own fill, not an opaque pill drawn over its icon and label"
+            );
+            let elements = rt.elements();
+            let row_index = elements
+                .iter()
+                .position(|e| e.key.as_deref() == Some(page.key()))
+                .unwrap_or_else(|| panic!("{} must render", page.key()));
+            let row = &elements[row_index];
+            assert_eq!(row.role, "tab");
+            assert_eq!(
+                row.fill,
+                exo_kit::selected_fill_raised(),
+                "{} must carry the kit's selected row fill",
+                page.key()
+            );
+            let (_, last_child) = elements
+                .iter()
+                .enumerate()
+                .rfind(|(_, e)| e.parent == Some(row_index))
+                .expect("the row has children");
+            assert_eq!(
+                last_child.text.as_deref(),
+                Some(page.label()),
+                "{} must paint its label last, over the fill",
+                page.key()
+            );
+        }
+    }
+
+    #[test]
+    fn the_settings_sheet_is_the_raised_sheet_with_no_line_around_it() {
+        let mut rt = rune::Runtime::new(
+            settings_scene(DiscordSettingsPage::Voice),
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let elements = rt.elements();
+        let modal = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("dc-settings-modal"))
+            .expect("the settings sheet");
+        assert_eq!(
+            modal.fill,
+            exo_kit::raised(),
+            "the sheet is the raised surface every other sheet is"
+        );
+        assert!(
+            (modal.radius - exo_kit::RADIUS_RAISED).abs() < 1.0,
+            "the sheet takes the raised radius, got {}",
+            modal.radius
+        );
+        let sidebar = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("dc-set-sidebar"))
+            .expect("the settings sidebar");
+        assert_eq!(
+            sidebar.fill,
+            Color::TRANSPARENT,
+            "the sidebar must not paint a colour of its own over the raised sheet"
+        );
+        let bordered: Vec<[f32; 4]> = rt
+            .instances
+            .iter()
+            .filter(|i| i.border[3] > 0.01)
+            .filter(|i| (0..4).all(|k| (i.rect[k] - modal.rect[k]).abs() <= 1.5))
+            .map(|i| i.rect)
+            .collect();
+        assert!(
+            bordered.is_empty(),
+            "the sheet draws a line around itself: {bordered:?}"
+        );
+    }
+
+    #[test]
+    fn the_status_field_takes_the_ground_fill_not_the_void_one() {
+        let mut s = settings_scene(DiscordSettingsPage::Voice);
+        s.discord.custom_status_open = true;
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let elements = rt.elements();
+        let index = elements
+            .iter()
+            .position(|e| e.key.as_deref() == Some("dc-cstatus-input"))
+            .expect("the status field");
+        let input = &elements[index];
+        assert_ne!(
+            input.fill,
+            exo_kit::BG,
+            "a field inside a raised sheet must not be filled Void"
+        );
+        let parent = elements[index].parent.expect("the field wraps its input");
+        let surface = &elements[parent];
+        assert_eq!(
+            surface.fill,
+            exo_kit::control_fill_raised(),
+            "the kit text_field takes the fill of the ground it sits on"
+        );
+        assert!(
+            (surface.radius - exo_kit::RADIUS_FIELD).abs() < 1.0,
+            "the kit text_field is the field shape, got {}",
+            surface.radius
         );
     }
 }
