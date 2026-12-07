@@ -163,6 +163,8 @@ pub const MENU_SEPARATOR_H: f32 = 9.0;
 pub struct MenuStyle {
     pub row_h: f32,
     pub fill: Option<Color>,
+    pub pad: f32,
+    pub separator_h: f32,
 }
 
 impl MenuStyle {
@@ -170,6 +172,8 @@ impl MenuStyle {
         Self {
             row_h: MENU_ROW_H,
             fill: None,
+            pad: MENU_PAD,
+            separator_h: MENU_SEPARATOR_H,
         }
     }
 
@@ -177,6 +181,8 @@ impl MenuStyle {
         Self {
             row_h: MENU_ROW_H + 2.0,
             fill: Some(crate::tokens::hex(0x19191b, 1.0)),
+            pad: crate::tokens::DISCORD_MENU_PAD,
+            separator_h: crate::tokens::DISCORD_MENU_SEPARATOR_H,
         }
     }
 }
@@ -208,12 +214,13 @@ impl Drop for MenuStyleScope {
 }
 
 pub fn menu_height<S>(entries: &[MenuEntry<S>]) -> f32 {
-    let row_h = menu_style().row_h;
-    2.0 * MENU_PAD
+    let style = menu_style();
+    let row_h = style.row_h;
+    2.0 * style.pad
         + entries
             .iter()
             .map(|e| match e {
-                MenuEntry::Separator => MENU_SEPARATOR_H,
+                MenuEntry::Separator => style.separator_h,
                 MenuEntry::Section(_) | MenuEntry::Item(_) => row_h,
             })
             .sum::<f32>()
@@ -283,7 +290,7 @@ pub fn menu_surface(key: String, width: f32, origin: Vec2, rows: Vec<El>) -> El 
         .w_full()
         .min_h(0.0)
         .shrink()
-        .padding(MENU_PAD)
+        .padding(style.pad)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
@@ -310,7 +317,7 @@ pub fn menu_hint(hint: impl Into<String>) -> El {
 
 pub fn menu_separator() -> El {
     el().w_full()
-        .py((MENU_SEPARATOR_H - 1.0) * 0.5)
+        .py((menu_style().separator_h - 1.0) * 0.5)
         .px(MENU_ROW_PAD_X)
         .child(el().w_full().h(1.0).fill(hairline()))
         .a11y_hidden()
