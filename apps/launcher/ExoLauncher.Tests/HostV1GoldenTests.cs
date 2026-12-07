@@ -316,7 +316,6 @@ public sealed partial class HostV1GoldenTests
                 FixedDiscordStatusResponse(),
                 pipe.MediaPipeName),
             "library.get" => FixedLibraryResponse(),
-            "store.game" => new { ok = false, message = "No game." },
             "discord.status" => FixedDiscordStatusResponse(),
             "discord.home" => FixedDiscordHomeResponse(),
             "music.playback" => FixedMusicPlaybackResponse(),

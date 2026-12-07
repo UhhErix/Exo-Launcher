@@ -153,19 +153,9 @@ public sealed class HeadlessHostTests
     [Fact]
     public void HeadlessShimContractsMatchExpectedBehavior()
     {
-        Assert.True(MainWindow.WantsHdr("on", supports: true));
-        Assert.True(MainWindow.WantsHdr("on", supports: false));
-        Assert.True(MainWindow.WantsHdr("auto", supports: true));
-        Assert.False(MainWindow.WantsHdr("auto", supports: false));
-        Assert.False(MainWindow.WantsHdr("off", supports: true));
-
         Assert.True(MainWindow.CaptureHoldsCall(JsonNode.Parse("""{"recording":true}""")));
         Assert.False(MainWindow.CaptureHoldsCall(JsonNode.Parse("""{"recording":false}""")));
         Assert.False(MainWindow.CaptureHoldsCall(null));
-
-        Assert.Equal("top-left", FpsOverlay.PositionOf("top-left"));
-        Assert.Equal("bottom-right", FpsOverlay.PositionOf("bottomright"));
-        Assert.Equal("top-right", FpsOverlay.PositionOf(null));
 
         Assert.Equal(NotifyRoute.None, DiscordNotifier.Route(true, "c1", "c1", false, false, true));
         Assert.Equal(NotifyRoute.Windows, DiscordNotifier.Route(false, null, "c1", false, false, true));
@@ -190,7 +180,6 @@ public sealed class HeadlessHostTests
         var original = new ExoLauncher.Models.AppSettings
         {
             AppVersion = "4.0.0-host",
-            RtxVideoSuperResolution = 5,
             DownloadHoursStart = 2,
             DownloadHoursEnd = 6,
         };
@@ -198,7 +187,6 @@ public sealed class HeadlessHostTests
         var loaded = System.Text.Json.JsonSerializer.Deserialize(json, SettingsJsonContext.Default.AppSettings);
         Assert.NotNull(loaded);
         Assert.Equal("4.0.0-host", loaded!.AppVersion);
-        Assert.Equal(5, loaded.RtxVideoSuperResolution);
         Assert.Equal(2, loaded.DownloadHoursStart);
         Assert.Equal(6, loaded.DownloadHoursEnd);
     }

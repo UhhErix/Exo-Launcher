@@ -81,7 +81,12 @@ public sealed class MusicLevelMonitorTests
             });
 
         monitor.SetWatching(true);
-        await Task.Delay(320, TestContext.Current.CancellationToken);
+        var waited = 0;
+        while (emitted.Count < 2 && waited < 5000)
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+            waited += 20;
+        }
         monitor.SetWatching(false);
 
         var items = emitted.ToArray();
