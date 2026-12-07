@@ -58,9 +58,10 @@ const HOVER_RADIUS: f32 = 8.0;
 const MENTION_BAR_W: f32 = 2.0;
 pub(crate) const CHAT_PAD_L: f32 = 16.0;
 pub(crate) const CHAT_PAD_R: f32 = 16.0;
-const CHAT_PAD_B: f32 = 24.0;
+const CHAT_PAD_B: f32 = 9.0;
 const COMPOSER_H: f32 = 56.0;
 const COMPOSER_PAD: f32 = 8.0;
+const COMPOSER_PAD_X: f32 = 4.0;
 const COMPOSER_RADIUS: f32 = 16.0;
 const COMPOSER_GAP: f32 = 8.0;
 const HEADER_TOOL: f32 = 32.0;
@@ -68,7 +69,27 @@ const MENU_ITEM_H: f32 = 36.0;
 const MENU_ITEM_PAD_X: f32 = 8.0;
 const HEADER_TOOL_PITCH: f32 = 40.0;
 const TYPING_H: f32 = 26.0;
-pub(crate) const PICKER_BOTTOM: f32 = CHAT_PAD_B + TYPING_H + COMPOSER_H + 15.0;
+pub(crate) const PICKER_BOTTOM: f32 = CHAT_PAD_B + COMPOSER_H + COMPOSER_GAP;
+
+pub(crate) fn composer_foot_shown(s: &AppState, channel_id: &str) -> bool {
+    let left = (s.discord.chat.char_limit as isize)
+        - (s.discord.chat.composer.text.chars().count() as isize);
+    s.discord.chat.apps.app_status.is_some()
+        || s.discord.chat.typing_label(channel_id).is_some()
+        || s.discord.chat.too_long_prompt
+        || left < 0
+        || left <= (s.discord.chat.char_limit / 10) as isize
+}
+
+pub(crate) fn picker_bottom(s: &AppState) -> f32 {
+    let channel_id = s.discord.active_channel_id.clone().unwrap_or_default();
+    let foot = if composer_foot_shown(s, &channel_id) {
+        TYPING_H + COMPOSER_GAP
+    } else {
+        0.0
+    };
+    PICKER_BOTTOM + foot
+}
 pub(crate) const HEADER_SEARCH_W: f32 = 218.0;
 const TIMELINE_FADE_TOP: f32 = 40.0;
 const EMBED_W: f32 = 520.0;
@@ -4701,8 +4722,8 @@ pub fn timeline_and_composer(
             .key("dc-composer")
             .w_full()
             .min_h(COMPOSER_H)
-            .pl(COMPOSER_PAD)
-            .pr(COMPOSER_PAD)
+            .pl(COMPOSER_PAD_X)
+            .pr(COMPOSER_PAD_X)
             .py(COMPOSER_PAD)
             .gap(COMPOSER_GAP)
             .center_y()
@@ -4788,8 +4809,6 @@ pub fn timeline_and_composer(
             .size_px(HEADER_TOOL)
             .on_press_tx(send_with_launch),
         );
-        composer_wrap = composer_wrap.child(composer);
-
         let typing = s
             .discord
             .chat
@@ -4818,6 +4837,7 @@ pub fn timeline_and_composer(
                     .child(text(words).font(type_detail()).color(fg_tertiary())),
                 None => el(),
             });
+            let show_foot = composer_foot_shown(s, channel_id);
             let mut right_foot = row().gap(8.0).center_y();
             if s.discord.chat.too_long_prompt || left < 0 {
                 right_foot = right_foot.child(
@@ -4847,8 +4867,11 @@ pub fn timeline_and_composer(
                         .color(if left < 0 { bad() } else { fg_secondary() }),
                 );
             }
-            composer_wrap = composer_wrap.child(foot.child(right_foot));
+            if show_foot {
+                composer_wrap = composer_wrap.child(foot.child(right_foot));
+            }
         }
+        composer_wrap = composer_wrap.child(composer);
     } else {
         composer_wrap = composer_wrap.child(
             row()

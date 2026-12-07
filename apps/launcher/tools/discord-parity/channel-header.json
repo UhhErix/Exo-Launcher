@@ -5,7 +5,9 @@
   "phoenixOffsetY": 27,
   "notes": [
     "Phoenix draws a 32 px title row and a 1 px divider at y 32, so content that begins at Phoenix y 33 lands at Exo y 60: the offset is 27, not the 28 of the SPEC frame formula (which measures from y 32). Elements that start at Phoenix y 32 itself carry a dy allowance instead.",
-    "Message rows are not mapped: the reference conversation and Exo's fixture are different messages, so row boxes carry no comparable geometry; the list container, header tools, search field and composer buttons are.",
+    "Message rows are not mapped: the reference conversation and Exo's fixture are different messages, so row boxes carry no comparable geometry; the pane, header tools, search field and composer buttons are.",
+    "Phoenix's Group 'general (channel)' is the whole channel pane: its Document stops at 1390 and the composer sits inside the same group, so the group runs to the window bottom. Exo keys that pane dc-channel-stage; dc-timeline-* is only the scroller the room's scroll tests drive, and it stops 67 px above the window bottom, where Exo's 65 px composer band begins.",
+    "The pane and the composer are bottom-anchored: Exo keeps its 60 px top bar, so anything pinned to the window's bottom edge sits at Phoenix's own y there (no 27 px content offset applies).",
     "Phoenix moves the Inbox button into its title row (the header keeps four tools); Exo keeps Inbox in the header as a fifth tool, so it has no reference.",
     "dc-channel-title is placed 20 px in with a 16 px hash and an 8 px gap like Phoenix's, so only its Katagami width carries exo-font; the composer and timeline boxes below it are still the chat layout's."
   ],
@@ -128,7 +130,7 @@
       ]
     },
     {
-      "key": "dc-timeline-ch-general",
+      "key": "dc-channel-stage",
       "phoenix": {
         "index": 301,
         "role": "Group",
@@ -152,7 +154,8 @@
           32,
           32
         ]
-      }
+      },
+      "anchor": "bottom"
     }
   ],
   "colours": [
@@ -182,7 +185,7 @@
       "name": "composer fill",
       "exo": [
         1200,
-        1350
+        1408
       ],
       "phoenix": [
         1200,
