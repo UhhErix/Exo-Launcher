@@ -5,7 +5,7 @@
   "phoenixOffsetY": 28,
   "notes": [
     "The scene is scripted: a tap on the header's Threads button (dc-hdr-threads) opens the popover, which no static scene exposes.",
-    "Phoenix's popover is 600 px wide with a title row, a 'Search for Thread Name' field, a Create button, the empty state 'There are no threads.' and a 'Create Thread' button; Exo carries the same parts, and its empty state carries no Discord illustration.",
+    "Phoenix's popover is a fixed 600x448 window with its title, a 'Search for Thread Name' field and a Create button on one row, then the empty state 'There are no threads.', a caption and a 'Create Thread' button; Exo carries the same parts in the same 600x448 box and its empty state carries no Discord illustration, in Exo's own words.",
     "Exo's field box is the same 254x30 as Phoenix's ComboBox edit and sits on the title row beside Create; only its x follows the header anchor."
   ],
   "allowed": [
@@ -16,14 +16,6 @@
         "dw"
       ],
       "reason": "Phoenix insets its search field 165 px into a 600 px window (behind a 40 px title gutter) and puts Create at 522; Exo starts the field at the popover's 12 px padding and puts Create after it at the right edge, so both boxes carry different x and width."
-    },
-    {
-      "id": "exo-popover-height",
-      "axes": [
-        "dy",
-        "dh"
-      ],
-      "reason": "Exo sizes the popover to its content with a 520 px cap, where Phoenix's capture is a fixed 448 px window, so the empty-state rows sit at Exo's own y."
     },
     {
       "id": "exo-empty-state",
