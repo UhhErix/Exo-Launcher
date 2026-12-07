@@ -30,8 +30,6 @@ updates:
   - package-ecosystem: nuget
     directories:
       - "/apps/launcher/ExoLauncher"
-      - "/apps/launcher/ExoLauncher.Host"
-      - "/apps/launcher/ExoLauncher.Host.Tests"
       - "/apps/launcher/ExoLauncher.SteamIpc"
       - "/apps/launcher/ExoLauncher.Tests"
       - "/apps/launcher/capture/ExoCapture"

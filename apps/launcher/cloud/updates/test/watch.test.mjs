@@ -23,7 +23,6 @@ import {
 
 const ORIGIN = 'https://updates.test'
 const FIXTURES = new URL('./fixtures/', import.meta.url)
-// The Launcher's swap sources (DlssSwapService.Releases.cs, .VendorWatch.cs) were deleted in 7d754799; the fixture is their last recorded copy.
 const PINS = new URL('launcher-dlss-pins.txt', FIXTURES)
 const atomFixture = readFileSync(new URL('nvidia-releases.atom', FIXTURES), 'utf8')
 const refsFixture = readFileSync(new URL('nvidia-info-refs.bin', FIXTURES), 'utf8')
