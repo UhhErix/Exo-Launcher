@@ -9,6 +9,7 @@ pub mod game_types;
 pub mod keyboard_layouts;
 pub mod local_time;
 pub mod media_types;
+pub mod pc_types;
 pub mod pipe;
 pub mod remote_art;
 pub mod settings_types;
@@ -303,6 +304,13 @@ pub const METHOD_STORES_AUTH: &str = "stores.auth";
 pub const METHOD_STORES_CHECK: &str = "stores.check";
 pub const METHOD_STORES_MATRIX: &str = "stores.matrix";
 pub const METHOD_STORES_PLAY_OFFLINE: &str = "stores.playOffline";
+pub const METHOD_PC_ABOUT: &str = "pc.about";
+pub const METHOD_PC_DRIVERS: &str = "pc.drivers";
+pub const METHOD_PC_DRIVER_CHECK: &str = "pc.driver.check";
+pub const METHOD_PC_DRIVER_INSTALL: &str = "pc.driver.install";
+pub const METHOD_PC_DRIVER_ROLLBACK: &str = "pc.driver.rollback";
+pub const METHOD_PC_CHIPSET_CHECK: &str = "pc.chipset.check";
+pub const METHOD_PC_CHIPSET_INSTALL: &str = "pc.chipset.install";
 pub const METHOD_TELEMETRY_SENT: &str = "telemetry.sent";
 pub const METHOD_TELEMETRY_DELETE: &str = "telemetry.delete";
 
@@ -460,6 +468,13 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_STORES_AUTH,
     METHOD_STORES_CHECK,
     METHOD_STORES_MATRIX,
+    METHOD_PC_ABOUT,
+    METHOD_PC_CHIPSET_CHECK,
+    METHOD_PC_CHIPSET_INSTALL,
+    METHOD_PC_DRIVER_CHECK,
+    METHOD_PC_DRIVER_INSTALL,
+    METHOD_PC_DRIVER_ROLLBACK,
+    METHOD_PC_DRIVERS,
     METHOD_STORES_PLAY_OFFLINE,
     METHOD_TELEMETRY_SENT,
     METHOD_TELEMETRY_DELETE,

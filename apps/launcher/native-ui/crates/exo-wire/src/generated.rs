@@ -1,5 +1,5 @@
 pub const HOST_CONTRACT_VERSION: u32 = 1;
-pub const SCHEMA_HASH: u64 = 0x143a6d0bf8df338c;
+pub const SCHEMA_HASH: u64 = 0x79dffb7caa7036d8;
 pub const METHOD_ID_UNKNOWN: u16 = 0;
 pub const EVENT_ID_UNKNOWN: u16 = 0;
 
@@ -7,7 +7,7 @@ pub const METHOD_ID_LIBRARY_GET: u16 = 126;
 pub const METHOD_ID_LIBRARY_REFRESH: u16 = 127;
 pub const METHOD_ID_GAME_GET: u16 = 111;
 pub const METHOD_ID_GAME_EXTRAS: u16 = 110;
-pub const METHOD_ID_SHELL_BOOTSTRAP: u16 = 140;
+pub const METHOD_ID_SHELL_BOOTSTRAP: u16 = 147;
 pub const METHOD_ID_RPC_CANCEL: u16 = 65535;
 
 pub const EVENT_ID_INSTALL_PROGRESS: u16 = 44;
@@ -149,6 +149,13 @@ pub const METHODS: &[&str] = &[
     "music.signIn",
     "music.volume",
     "music.warm",
+    "pc.about",
+    "pc.chipset.check",
+    "pc.chipset.install",
+    "pc.driver.check",
+    "pc.driver.install",
+    "pc.driver.rollback",
+    "pc.drivers",
     "report.preview",
     "report.send",
     "settings.get",
@@ -247,6 +254,7 @@ pub const EVENTS: &[&str] = &[
     "library.updated",
     "music.playback",
     "music.volume",
+    "pc.driverStep",
     "shell.window",
     "stores.outage",
 ];

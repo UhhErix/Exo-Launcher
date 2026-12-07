@@ -136,6 +136,13 @@
     "music.signIn": "{ ok: boolean; message?: string }",
     "music.volume": "{ ok: boolean; level?: number | null; muted?: boolean; source?: MusicVolumeSource; message?: string }",
     "music.warm": "{ ok: boolean }",
+    "pc.about": "{ ok: boolean; about: PcAbout }",
+    "pc.chipset.check": "{ ok: boolean; message?: string; chipset?: PcChipset }",
+    "pc.chipset.install": "{ ok: boolean; message?: string | null; version?: string }",
+    "pc.driver.check": "PcDrivers",
+    "pc.driver.install": "{ ok: boolean; message?: string | null; version?: string }",
+    "pc.driver.rollback": "{ ok: boolean; message?: string | null }",
+    "pc.drivers": "PcDrivers",
     "report.preview": "{ ok: boolean; excerpt?: string }",
     "report.send": "{ ok: boolean; issue?: number | null; ref?: string | null; message?: string | null }",
     "settings.get": "LauncherSettings",
@@ -233,6 +240,7 @@
     "library.updated": "{ games: Game[]; count: number }",
     "music.playback": "MusicPlayback",
     "music.volume": "{ level: number; source: 'app' }",
+    "pc.driverStep": "{ kind: string; phase: string; version?: string | null; message?: string | null }",
     "shell.window": "{ maximized: boolean; maximizeHover?: boolean }",
     "stores.outage": "StoreOutage"
   }

@@ -1,6 +1,6 @@
 # Exo Launcher — working rules
 
-Exo is a Windows 11 desktop app: one native UI over the official store clients, which stay installed where the vendor put them and become invisible backends. Rooms (`native-ui/crates/exo-ui/src/state.rs`, `Room`): Library, Discord (Exo's own client) and Music (Spotify, Apple Music and YouTube Music, each its own web player); Captures opens as a sheet and Settings holds the gear. There is no Store, PC, Notes or Apps room. `CONTEXT.md` has the domain, `ARCHITECTURE.md` the shape, `DESIGN.md` the look; read the one you need, not all three.
+Exo is a Windows 11 desktop app: one native UI over the official store clients, which stay installed where the vendor put them and become invisible backends. Rooms (`native-ui/crates/exo-ui/src/state.rs`, `Room`): Library, Discord (Exo's own client) and Music (Spotify, Apple Music and YouTube Music, each its own web player); Captures opens as a sheet and Settings holds the gear; PC is host-only so far (drivers, ADR-0014). There is no Store, Notes or Apps room. `CONTEXT.md` has the domain, `ARCHITECTURE.md` the shape, `DESIGN.md` the look; read the one you need, not all three.
 
 ## Hard stops
 

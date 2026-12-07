@@ -7,14 +7,14 @@ namespace ExoLauncher.Services;
 internal static class ExoWireSchema
 {
     internal const int HostContractVersion = 1;
-    internal const ulong SchemaHash = 0x143a6d0bf8df338cUL;
+    internal const ulong SchemaHash = 0x79dffb7caa7036d8UL;
     internal const ushort UnknownId = 0;
 
     internal const ushort MethodLibraryGet = 126;
     internal const ushort MethodLibraryRefresh = 127;
     internal const ushort MethodGameGet = 111;
     internal const ushort MethodGameExtras = 110;
-    internal const ushort MethodShellBootstrap = 140;
+    internal const ushort MethodShellBootstrap = 147;
     internal const ushort MethodRpcCancel = 65535;
 
     internal const ushort EventInstallProgress = 44;
@@ -157,6 +157,13 @@ internal static class ExoWireSchema
         "music.signIn",
         "music.volume",
         "music.warm",
+        "pc.about",
+        "pc.chipset.check",
+        "pc.chipset.install",
+        "pc.driver.check",
+        "pc.driver.install",
+        "pc.driver.rollback",
+        "pc.drivers",
         "report.preview",
         "report.send",
         "settings.get",
@@ -256,6 +263,7 @@ internal static class ExoWireSchema
         "library.updated",
         "music.playback",
         "music.volume",
+        "pc.driverStep",
         "shell.window",
         "stores.outage",
     ];
