@@ -3,11 +3,11 @@ use crate::focus::focus_rings_at;
 use crate::material::Ground;
 use crate::tokens::{
     AMBIENT_TEXT_CAP, ART_RING_GAP, ART_RING_WIDTH, BG, CONTROL_GAP, CONTROL_H, COVER_GRID_SCALE,
-    COVER_LIFT, COVER_LIFT_SCALE, COVER_RATIO, FG, FOCUS_RING_OFFSET, HERO_SHADE_BLUR, HERO_SHADE_PAD,
-    MOTION_ART_FADE, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_ARROW_INSET, SHELF_EDGE_FADE,
-    SHELF_GAP, SHELF_HEAD_GAP, SHELF_HEAD_PAD, SHELF_MAX_COVER_H, SHELF_ROOM_BOTTOM,
-    SHELF_ROOM_TOP, SHELF_ROOM_X, TRANSPARENT, art_ring, control_fill_raised, cover_veil,
-    fg_on_art, fg_on_art_faint, fg_secondary, fg_tertiary, motion_reduced,
+    COVER_LIFT, COVER_LIFT_SCALE, COVER_RATIO, FG, FOCUS_RING_OFFSET, HERO_SHADE_BLUR,
+    HERO_SHADE_PAD, MOTION_ART_FADE, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER,
+    SHELF_ARROW_INSET, SHELF_EDGE_FADE, SHELF_GAP, SHELF_HEAD_GAP, SHELF_HEAD_PAD,
+    SHELF_MAX_COVER_H, SHELF_ROOM_BOTTOM, SHELF_ROOM_TOP, SHELF_ROOM_X, TRANSPARENT, art_ring,
+    control_fill_raised, cover_veil, fg_on_art, fg_on_art_faint, fg_secondary, motion_reduced,
     placeholder_fill, raised, shadow_contact, shadow_cover_lifted, type_body, type_detail,
     type_display, type_row_title, type_section, type_title,
 };
@@ -714,10 +714,7 @@ pub fn missing_art_face(title: &str, detail: Option<&str>, dim: bool) -> El {
         .fill(control_fill_raised())
         .child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .linear_gradient(
-                    0.5,
-                    [(0.0, raised()), (1.0, TRANSPARENT)],
-                )
+                .linear_gradient(0.5, [(0.0, raised()), (1.0, TRANSPARENT)])
                 .inert()
                 .a11y_hidden(),
         )
@@ -726,11 +723,11 @@ pub fn missing_art_face(title: &str, detail: Option<&str>, dim: bool) -> El {
                 .center()
                 .inert()
                 .a11y_hidden()
-                .child(
-                    text(mark)
-                        .font(type_display())
-                        .color(if dim { fg_on_art_faint() } else { FG.alpha(0.12) }),
-                ),
+                .child(text(mark).font(type_display()).color(if dim {
+                    fg_on_art_faint()
+                } else {
+                    FG.alpha(0.12)
+                })),
         )
         .child(
             el().pin(Some(0.0), None, Some(0.0), Some(0.0))
@@ -844,6 +841,8 @@ impl ShelfHead {
     }
 }
 
+type RailPage<S> = Rc<dyn Fn(&mut S, f32, &mut Tx)>;
+
 pub struct CoverRail<S: 'static> {
     key: String,
     cover_h: f32,
@@ -851,7 +850,7 @@ pub struct CoverRail<S: 'static> {
     can_prev: bool,
     can_next: bool,
     on_scroll: Option<Rc<dyn Fn(ScrollPos)>>,
-    on_page: Option<Rc<dyn Fn(&mut S, f32, &mut Tx)>>,
+    on_page: Option<RailPage<S>>,
     strip: Option<El>,
 }
 

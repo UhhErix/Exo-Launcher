@@ -1298,10 +1298,7 @@ impl AppState {
             .first_seen
             .retain(|id, _| self.games.iter().any(|g| &g.id == id));
         for game in &self.games {
-            self.lib
-                .first_seen
-                .entry(game.id.clone())
-                .or_insert(now);
+            self.lib.first_seen.entry(game.id.clone()).or_insert(now);
         }
     }
 
