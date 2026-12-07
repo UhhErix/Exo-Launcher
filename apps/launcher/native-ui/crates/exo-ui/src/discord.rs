@@ -65,8 +65,8 @@ use exo_kit::{
     icon_more_horiz, icon_music, icon_phone, icon_phone_off, icon_plus, icon_refresh, icon_search,
     icon_sparkles, icon_trophy, icon_user_plus, icon_users, icon_video, icon_volume, material,
     placeholder_fill, popover_transition_for, pressed_fill, primary_button, qr_code_view,
-    quiet_button, status_offline, type_body, type_control, type_detail, type_label,
-    type_page_title, type_section, type_title, warn,
+    quiet_button, status_offline, type_body, type_body_on_art, type_control, type_detail,
+    type_label, type_page_title, type_section, type_title, warn,
 };
 use exo_rpc::discord_types::{DiscordLook, DiscordRestricted};
 use exo_rpc::{
@@ -1818,7 +1818,7 @@ fn dm_row(s: &AppState, dm: &DiscordDm, active: bool, sc: f32, scale: f32) -> El
     } else if active || is_unread {
         FG
     } else {
-        fg_quiet()
+        fg_secondary()
     };
     let sub_color = if active || is_unread {
         fg_quiet()
@@ -1827,15 +1827,23 @@ fn dm_row(s: &AppState, dm: &DiscordDm, active: bool, sc: f32, scale: f32) -> El
     };
 
     let look = dm.look.as_ref();
-    let mut name_row = row().min_w(0.0).gap(6.0).center_y().child(cosmetics::name(
-        text(dm.name.clone()).font(type_row_title()).truncate(),
-        if offline || (dm.muted && !active) {
-            None
-        } else {
-            look
-        },
+    let name_look = if offline || (dm.muted && !active) {
+        None
+    } else {
+        look
+    };
+    let styled = name_look
+        .and_then(|l| l.name_style.as_ref())
+        .is_some_and(|ns| !ns.colors.is_empty());
+    let mut name_text = cosmetics::name(
+        text(dm.name.clone()).font(type_body_on_art()).truncate(),
+        name_look,
         name_color,
-    ));
+    );
+    if !styled && !active {
+        name_text = name_text.group_color(FG);
+    }
+    let mut name_row = row().min_w(0.0).gap(6.0).center_y().child(name_text);
     if let Some(chip) = cosmetics::tag_chip(s, look, scale) {
         name_row = name_row.child(chip.key(format!("dc-dm-tag-{}", dm.id)));
     }
@@ -1919,10 +1927,15 @@ fn dm_row(s: &AppState, dm: &DiscordDm, active: bool, sc: f32, scale: f32) -> El
             );
         }
     })
-    .children(
-        cosmetics::backdrop(s, look, scale)
-            .map(|plate| plate.key(format!("dc-dm-plate-{}", dm.id))),
-    )
+    .hover_group()
+    .children(cosmetics::backdrop(s, look, scale).map(|plate| {
+        let plate = plate.key(format!("dc-dm-plate-{}", dm.id));
+        if active {
+            plate
+        } else {
+            plate.group_opacity(0.0, cosmetics::NAMEPLATE_ALPHA)
+        }
+    }))
     .child(
         el().opacity(if offline { OFFLINE_ALPHA } else { 1.0 })
             .child(avatar),
@@ -2224,14 +2237,19 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
     };
 
     let mut list = col().w_full().px(LIST_ROW_PAD).pb(LIST_ROW_PAD).gap(0.0);
+    let split = !pinned.is_empty() && !show_requests;
+    let mut new_dm = Some(new_dm);
     if !pinned.is_empty() {
-        list = list.child(list_label("dc-dm-pinned", "Pinned", None));
         for dm in &pinned {
             let active = active_dm_id == Some(dm.id.as_str());
             list = list.child(dm_row(s, dm, active, sc, scale));
         }
         if !unpinned.is_empty() {
-            list = list.child(list_label("dc-dm-label-rest", "Direct Messages", None));
+            list = list.child(list_label(
+                "dc-dm-label-rest",
+                "Direct Messages",
+                if split { new_dm.take() } else { None },
+            ));
         }
     }
     let unpinned_ids: Vec<String> = unpinned.iter().map(|d| d.id.clone()).collect();
@@ -2292,10 +2310,12 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
             "dc-dm-label",
             if show_requests {
                 "Message requests"
+            } else if split {
+                "Pinned"
             } else {
                 "Direct Messages"
             },
-            Some(new_dm),
+            new_dm,
         )));
     let body = col()
         .key("dc-dm-scroll")

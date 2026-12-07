@@ -212,7 +212,7 @@ fn reply_name_line(display_name: &str) -> String {
     format!("@{display_name}")
 }
 
-fn reply_preview_line(content: &str) -> String {
+pub(crate) fn reply_preview_line(content: &str) -> String {
     let mut out = String::with_capacity(content.len());
     let mut chars = content.chars().peekable();
     let mut at_line_start = true;
