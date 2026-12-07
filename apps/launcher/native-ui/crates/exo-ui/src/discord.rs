@@ -4106,14 +4106,15 @@ fn active_now_column(s: &AppState, scale: f32) -> El {
         .w(ACTIVE_NOW_W)
         .h_full()
         .child(
-            text("Active now")
-                .key("dc-active-now-title")
-                .role("heading")
-                .font(type_title())
-                .color(FG)
-                .px(17.0)
-                .pt(14.0)
-                .pb(14.0),
+            row().w_full().pl(17.0).pr(16.0).pt(14.0).pb(12.0).child(
+                text("Active now")
+                    .key("dc-active-now-title")
+                    .role("heading")
+                    .font(type_title().lh(22.0))
+                    .color(FG)
+                    .grow(1.0)
+                    .min_w(0.0),
+            ),
         )
         .child(
             col()
@@ -4132,8 +4133,8 @@ fn friends_section(key: &'static str, title: String, aside: Option<String>) -> E
     row()
         .key(format!("{key}-row"))
         .w_full()
-        .pt(16.0)
-        .pb(16.0)
+        .pt(25.0)
+        .pb(17.0)
         .px(10.0)
         .justify_between()
         .center_y()
@@ -4142,6 +4143,7 @@ fn friends_section(key: &'static str, title: String, aside: Option<String>) -> E
                 .key(key)
                 .font(TextStyle {
                     weight: 600.0,
+                    line_height: 17.0,
                     ..type_detail()
                 })
                 .color(fg_secondary()),
@@ -4223,7 +4225,7 @@ fn add_friend_view(s: &AppState) -> El {
         .exo_page_scroll_bar()
 }
 
-fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
+fn friends_panel(s: &AppState, sc: f32, scale: f32) -> (El, El) {
     let tab = s.discord.friends_tab;
     let q = s.discord.search_query.text.trim().to_lowercase();
     let matches_name = |name: &str, username: Option<&str>| {
@@ -4375,7 +4377,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                     text("Friends")
                         .key("dc-friends-title")
                         .role("heading")
-                        .font(type_panel_title())
+                        .font(type_panel_title().lh(18.0))
                         .color(FG),
                 ),
         )
@@ -4390,20 +4392,22 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
     );
 
     if tab == DiscordFriendsTab::AddFriend {
-        return col()
-            .key("dc-friends-panel")
-            .grow(1.0)
-            .min_w(0.0)
-            .h_full()
-            .on_layout_tx(|s: &mut AppState, r, tx| {
-                if (s.discord.main_width - r[2]).abs() > 0.5 {
-                    s.discord.main_width = r[2];
-                } else {
-                    tx.live_only();
-                }
-            })
-            .child(header)
-            .child(add_friend_view(s));
+        return (
+            header,
+            col()
+                .key("dc-friends-panel")
+                .grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .on_layout_tx(|s: &mut AppState, r, tx| {
+                    if (s.discord.main_width - r[2]).abs() > 0.5 {
+                        s.discord.main_width = r[2];
+                    } else {
+                        tx.live_only();
+                    }
+                })
+                .child(add_friend_view(s)),
+        );
     }
 
     let has_query = !s.discord.search_query.text.trim().is_empty();
@@ -4416,7 +4420,6 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .gap(9.0)
         .center_y()
         .radius(RADIUS_SMALL)
-        .fill(discord_look::field())
         .hit()
         .cursor(Cursor::Text)
         .child(icon_search(16.0, fg_tertiary()))
@@ -4532,7 +4535,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
         ));
     }
 
-    col()
+    let body = col()
         .key("dc-friends-panel")
         .grow(1.0)
         .min_w(0.0)
@@ -4544,7 +4547,6 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                 tx.live_only();
             }
         })
-        .child(header)
         .child(
             col()
                 .w_full()
@@ -4930,7 +4932,8 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> (El, El) {
 
 fn member_skeleton_row(sc: f32) -> El {
     row()
-        .w_full()
+        .w(MEMBERS_W - 2.0 * MEMBER_PAD)
+        .self_center()
         .h(44.0 * sc)
         .px(8.0)
         .gap(10.0)
@@ -5961,10 +5964,11 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .children(compact_members_overlay(s, sc, scale));
     } else {
         let side = side.or_else(|| (!compact_window(s, sc)).then(|| active_now_column(s, scale)));
+        let (head, pane) = friends_panel(s, sc, scale);
         body = body.child(dm_sidebar(s, sc, scale)).child(main_frame(
-            None,
-            friends_panel(s, sc, scale),
-            side.map(|p| side_frame(p, discord_look::HEADER_H)),
+            Some(head),
+            pane,
+            side.map(|p| side_frame(p, 0.0)),
         ));
     }
 
