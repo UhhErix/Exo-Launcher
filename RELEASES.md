@@ -71,13 +71,3 @@ release's installer revision differs (it may change something outside the app fo
 the changed files are not smaller than the installer, the last file-level try at that version failed,
 or anything is refused or fails to verify on the way. Releases are not code-signed today; the files a
 file-level update writes are the same bytes as the installer's.
-
-## Discord announcements
-
-The release card is posted by the same Worker the first time it offers a new release, once per tag. Publishing a stable
-release also runs `.github/workflows/announce-release.yml`, which asks the Worker for the card straight away (the Worker
-reads the new release from GitHub then) and retries for up to 20 minutes while the release isn't ready to offer. Both ask
-for the same card; the Worker posts it once.
-
-Publish through the GitHub UI or use a GitHub App or personal access token in automation. Publishing with the default
-Actions `GITHUB_TOKEN` doesn't start the workflow; the Worker still posts the card when it sees the release.

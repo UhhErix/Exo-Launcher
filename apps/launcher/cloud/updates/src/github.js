@@ -30,7 +30,7 @@ const APPS = {
     },
     versionPath: 'apps/launcher/VERSION',
     changelogPath: 'apps/launcher/CHANGELOG.md',
-    whatsNewPaths: ['apps/launcher/contracts/whats-new.json', 'apps/launcher/ui/src/lib/whatsNew.json'],
+    whatsNewPaths: ['apps/launcher/contracts/whats-new.json'],
     supportsDelta: true,
   },
   cinema: {

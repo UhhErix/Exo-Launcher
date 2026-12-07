@@ -119,7 +119,7 @@ public sealed class UpdateStartTests : IDisposable
         UpdateHandOff.Save(file, ["exolauncher://library"], now);
         Assert.Empty(UpdateHandOff.Take(file, [], now.AddHours(1)));
         UpdateHandOff.Save(file, ["exolauncher://library"], now);
-        string[] own = ["exolauncher://pc"];
+        string[] own = ["exolauncher://library?from=start-menu"];
         Assert.Equal(own, UpdateHandOff.Take(file, own, now));
     }
 

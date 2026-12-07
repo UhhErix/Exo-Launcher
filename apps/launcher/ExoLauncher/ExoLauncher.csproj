@@ -52,7 +52,6 @@
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
     <InternalsVisibleTo Include="ExoLauncher.Tests" />
-    <InternalsVisibleTo Include="ExoLauncher.Host.Tests" />
     <AssemblyMetadata Include="EXO_OAUTH_SPOTIFY_CLIENT_ID" Value="$(EXO_OAUTH_SPOTIFY_CLIENT_ID)" Condition="'$(EXO_OAUTH_SPOTIFY_CLIENT_ID)' != ''" />
     <AssemblyMetadata Include="EXO_OAUTH_DISCORD_CLIENT_ID" Value="$(EXO_OAUTH_DISCORD_CLIENT_ID)" Condition="'$(EXO_OAUTH_DISCORD_CLIENT_ID)' != ''" />
     <AssemblyMetadata Include="EXO_OAUTH_GOOGLE_CLIENT_ID" Value="$(EXO_OAUTH_GOOGLE_CLIENT_ID)" Condition="'$(EXO_OAUTH_GOOGLE_CLIENT_ID)' != ''" />
@@ -72,7 +71,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Services\DriverAdvisories.json" LogicalName="DriverAdvisories.json" />
     <EmbeddedResource Include="Services\StartupCatalog.json" LogicalName="StartupCatalog.json" />
     <EmbeddedResource Include="..\tools\installer\Apply-ExoDelta.ps1;..\tools\installer\Complete-ExoUpdate.ps1;..\tools\installer\Verify-Payload.ps1;..\tools\installer\Close-ExoLauncher.ps1;..\tools\installer\Clean-ExoInstall.ps1" LogicalName="installer/%(Filename)%(Extension)" Link="Installer\%(Filename)%(Extension)" />
     <Content Include="..\native-ui\crates\exo-kit\assets\fonts\KatagamiSans-Variable.ttf;..\native-ui\crates\exo-kit\assets\fonts\LICENSE-Katagami.txt" Link="Assets\Fonts\%(Filename)%(Extension)">

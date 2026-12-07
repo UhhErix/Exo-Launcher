@@ -16,7 +16,7 @@ namespace ExoLauncher.Services;
 /// </summary>
 public sealed class NamedPipeHostTransport : IHostTransport
 {
-    internal const int MaxMessageBytes = ExoBridgeProtocol.MaxImageRequestCharacters;
+    internal const int MaxMessageBytes = ExoBridgeProtocol.MaxLargestRequestCharacters;
     internal const int MaxVideoFrameBytes = 8 * 1024 * 1024;
     internal const int MaxVideoMetaBytes = 64 * 1024;
     internal const int ReliableQueueCapacity = 2048;
