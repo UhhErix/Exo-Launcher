@@ -2,6 +2,7 @@ use crate::settings_state::{
     MAX_REPORT_CONTACT, MAX_REPORT_MESSAGE, ReportPhase, bug_report_url, build_report_payload,
 };
 use crate::state::AppState;
+use exo_kit::IdlePlaceholder;
 use exo_kit::{
     Btn, CONTROL_GAP, CONTROL_H_COMPACT, DISABLED_ALPHA, FG, MOTION_IN, MOTION_OUT, PAGE_X,
     PRESS_SCALE, PRIMARY_FG, RADIUS_SMALL, SHEET_BODY_PAD_Y, SHEET_HEAD_BOTTOM, SHEET_HEAD_X,
@@ -57,7 +58,8 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .w_full()
         .min_h(scaled(112.0))
         .color(FG)
-        .placeholder(
+        .placeholder_when_idle(
+            &s.wp4.report_message,
             "What you did, what you expected and what happened instead",
             fg_secondary(),
         )
@@ -176,7 +178,11 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .w_full()
         .single_line()
         .color(FG)
-        .placeholder("An email or a name, if you’d like a reply", fg_secondary())
+        .placeholder_when_idle(
+            &s.wp4.report_contact,
+            "An email or a name, if you’d like a reply",
+            fg_secondary(),
+        )
         .on_edit(edit_access(|s: &mut AppState| &mut s.wp4.report_contact))
         .on_input_change(|s: &mut AppState, _| {
             if s.wp4.report_contact.text.chars().count() > MAX_REPORT_CONTACT {

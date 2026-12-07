@@ -3,6 +3,7 @@ use crate::game_actions::{
     moved_share, sections_for, transfer_for_game,
 };
 use crate::state::{AppState, HostStatus, InputMode, OpenDropdown};
+use exo_kit::IdlePlaceholder;
 use exo_kit::{
     Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, LABEL_VALUE_GAP, MOTION_IN,
     PANEL_ROW_PAD_Y, RADIUS_PILL, SECTION_HEAD_TO_ROWS, SelectDismissCb, SelectMenuSpec,
@@ -234,7 +235,11 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
                     .w_full()
                     .single_line()
                     .color(FG)
-                    .placeholder("No extra arguments", fg_secondary())
+                    .placeholder_when_idle(
+                        &s.props_launch_opts,
+                        "No extra arguments",
+                        fg_secondary(),
+                    )
                     .on_edit(edit_access(|st: &mut AppState| &mut st.props_launch_opts))
                     .on_submit(move |st: &mut AppState, _| {
                         let val = st.props_launch_opts.text.clone();
@@ -694,7 +699,11 @@ fn betas_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
                     .single_line()
                     .secure()
                     .color(FG)
-                    .placeholder("Enter an access code", fg_secondary())
+                    .placeholder_when_idle(
+                        &s.game_page.beta_code,
+                        "Enter an access code",
+                        fg_secondary(),
+                    )
                     .on_edit(edit_access(|st: &mut AppState| &mut st.game_page.beta_code))
                     .on_submit(move |st: &mut AppState, _| {
                         let code = st.game_page.beta_code.text.trim().to_string();

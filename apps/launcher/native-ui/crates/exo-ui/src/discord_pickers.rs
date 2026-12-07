@@ -8,6 +8,7 @@ use crate::discord_threads::{
     dc_window_bounds,
 };
 use crate::state::{AppState, HostStatus, RemoteImageStatus};
+use exo_kit::IdlePlaceholder;
 use exo_kit::{
     BG, Btn, Chip, DISABLED_ALPHA, ExoScrollBar, FG, Ground, IconBtn, MOTION_IN, MOTION_OUT,
     Material, PRESS_SCALE, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT, bad, chip_row,
@@ -3011,7 +3012,7 @@ pub fn slash_command_form(s: &AppState) -> Option<El> {
                             .w(140.0)
                             .single_line()
                             .color(FG)
-                            .placeholder(placeholder, fg_secondary())
+                            .placeholder_when_idle(edit_ref, placeholder, fg_secondary())
                             .on_edit(edit_access(move |s: &mut AppState| {
                                 match s.discord.chat.apps.active_command.as_mut() {
                                     Some(cmd) => cmd.values.entry(opt_k.clone()).or_default(),
@@ -3136,7 +3137,7 @@ pub fn app_modal_overlay(s: &AppState) -> Option<El> {
                     .label(label_str.clone())
                     .w_full()
                     .color(FG)
-                    .placeholder(placeholder, fg_secondary())
+                    .placeholder_when_idle(edit_ref, placeholder, fg_secondary())
                     .on_edit(edit_access(move |s: &mut AppState| {
                         match s.discord.chat.apps.active_modal.as_mut() {
                             Some(modal) => modal.text_values.entry(cid_e.clone()).or_default(),
@@ -3812,6 +3813,7 @@ mod tests {
         for (w, h, tag) in [
             (1920u32, 1080u32, "1920x1080"),
             (1280u32, 800u32, "1280x800"),
+            (2560u32, 1440u32, "2560x1440"),
         ] {
             let mut s = AppState::default();
             s.status = HostStatus::Connected;

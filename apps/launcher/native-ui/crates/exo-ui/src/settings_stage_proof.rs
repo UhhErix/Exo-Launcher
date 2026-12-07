@@ -19,7 +19,7 @@ macro_rules! from {
     };
 }
 
-const SIZES: [(u32, u32); 2] = [(1280, 800), (1920, 1080)];
+const SIZES: [(u32, u32); 3] = [(1280, 800), (1920, 1080), (2560, 1440)];
 
 const GAMES: [(&str, u32); 12] = [
     ("Elden Ring", 1_245_620),

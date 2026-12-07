@@ -90,8 +90,7 @@ fn the_privacy_policy_result_lights_its_row_and_takes_focus() {
 #[test]
 fn search_lists_exactly_the_rows_its_pages_show() {
     fn no_riot() -> AppState {
-        let s = library_without_stores();
-        s
+        library_without_stores()
     }
     fn quiet_ingame() -> AppState {
         let mut s = ingame_ready();

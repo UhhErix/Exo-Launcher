@@ -11,6 +11,7 @@ use crate::discord_pickers;
 use crate::discord_search;
 use crate::discord_threads;
 use crate::state::{AppState, ContextMenuTarget, RemoteImageStatus};
+use exo_kit::IdlePlaceholder;
 use exo_kit::{
     BG, Btn, DISABLED_ALPHA, ExoScrollBar, FG, Ground, IconBtn, MENU_PAD, MENU_ROW_GAP, MENU_ROW_H,
     MENU_ROW_PAD_X, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG,
@@ -4746,7 +4747,7 @@ pub fn timeline_and_composer(
                     .cursor(Cursor::Text)
                     .grow(1.0)
                     .color(FG)
-                    .placeholder(placeholder, fg_tertiary())
+                    .placeholder_when_idle(&s.discord.chat.composer, placeholder, fg_tertiary())
                     .on_edit(edit_access(|s: &mut AppState| {
                         s.notify_discord_typing();
                         &mut s.discord.chat.composer
@@ -7637,7 +7638,7 @@ mod tests {
         let (lw, lh, _, lpct) =
             compute_lightbox_image_layout([2400, 1600], [900.0, 600.0], 1.0, 1.0);
         assert!(lw <= 900.5 && lh <= 600.5);
-        assert!(lpct < 100 && lpct >= 30);
+        assert!((30..100).contains(&lpct));
 
         let dir = std::env::temp_dir().join(format!("exo-dc-n6-lb-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -8012,7 +8013,11 @@ mod tests {
         let gpu = Gpu::headless();
         let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
-        for (tag, (w, h)) in [("1280x800", (1280u32, 800u32)), ("1920x1080", (1920, 1080))] {
+        for (tag, (w, h)) in [
+            ("1280x800", (1280u32, 800u32)),
+            ("1920x1080", (1920, 1080)),
+            ("2560x1440", (2560, 1440)),
+        ] {
             for (mode, compact) in [("default", false), ("compact", true)] {
                 let mut s = AppState::with_demo_games();
                 s.settings.reduce_motion = true;

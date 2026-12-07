@@ -1,6 +1,7 @@
 use crate::game_actions::{format_played_opt, format_relative_last_played};
 use crate::library_state::{GameHold, format_bytes_short, is_installing_game};
 use crate::state::{AppState, ContextMenuTarget, InputMode, OpenDropdown, Room};
+use exo_kit::IdlePlaceholder;
 use exo_kit::{
     Ambient, AmbientHero, BG, Btn, CONTROL_GAP, CONTROL_H, CONTROL_H_HERO, CoverTile, EmptyTone,
     FG, GRID_GAP_X, GRID_GAP_Y, Ground, HeroHeight, IconBtn, LABEL_VALUE_GAP, Lift, MOTION_FLIGHT,
@@ -744,7 +745,7 @@ fn home_search(s: &AppState, ground: Ground) -> El {
                     .min_w(0.0)
                     .single_line()
                     .color(FG)
-                    .placeholder("Search library", fg_on_art())
+                    .placeholder_when_idle(&s.library_search, "Search library", fg_on_art())
                     .on_edit(edit_access(|s: &mut AppState| &mut s.library_search))
                     .on_input_key(|s: &mut AppState, ev, tx| {
                         if ev.key == rune::Key::Escape && ev.mods == rune::Mods::default() {
@@ -1773,7 +1774,7 @@ mod tests {
 
         let cache = ImageCache::with_budget(std::sync::Arc::new(|| {}), 64 << 20);
         let mut rgba = vec![255u8; 300 * 450 * 4];
-        for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+        for (i, px) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (x, y) = (i % 300, i / 300);
             if !(4..296).contains(&x) || !(4..446).contains(&y) {
                 px[..3].fill(0);
@@ -1883,21 +1884,19 @@ mod tests {
     fn library_tiles_are_whole_device_pixels() {
         for scale in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
             for vp in [1280.0, 1440.0, 1920.0, 2560.0] {
-                let (_, w, _) = super::all_grid_metrics(vp);
-                for base in [w] {
-                    let (tw, th) = super::whole_px_tile(base, scale);
-                    let (pw, ph) = (tw * scale, th * scale);
-                    assert!(
-                        (pw - pw.round()).abs() < 1e-3,
-                        "{base}@{scale}: width {pw} px"
-                    );
-                    assert!(
-                        (ph - ph.round()).abs() < 1e-3,
-                        "{base}@{scale}: height {ph} px"
-                    );
-                    assert!(tw <= base && base - tw < 1.0 / scale + 1e-3);
-                    assert!((th - tw * 1.5).abs() <= 0.5 / scale + 1e-3);
-                }
+                let (_, base, _) = super::all_grid_metrics(vp);
+                let (tw, th) = super::whole_px_tile(base, scale);
+                let (pw, ph) = (tw * scale, th * scale);
+                assert!(
+                    (pw - pw.round()).abs() < 1e-3,
+                    "{base}@{scale}: width {pw} px"
+                );
+                assert!(
+                    (ph - ph.round()).abs() < 1e-3,
+                    "{base}@{scale}: height {ph} px"
+                );
+                assert!(tw <= base && base - tw < 1.0 / scale + 1e-3);
+                assert!((th - tw * 1.5).abs() <= 0.5 / scale + 1e-3);
             }
         }
     }
@@ -2491,9 +2490,10 @@ mod tests {
 
         let only = std::env::var("EXO_PROOF_ONLY").ok();
         let wanted = |name: &str| only.as_deref().is_none_or(|o| name.contains(o));
-        for size in [(1920u32, 1080u32), (1280u32, 800u32)] {
+        for size in [(1920u32, 1080u32), (1280u32, 800u32), (2560u32, 1440u32)] {
             let tag = format!("{}x{}", size.0, size.1);
-            let mut shots: Vec<(&str, AppState, Box<dyn Fn(&mut Runtime<AppState>)>)> = Vec::new();
+            type Shot = (&'static str, AppState, Box<dyn Fn(&mut Runtime<AppState>)>);
+            let mut shots: Vec<Shot> = Vec::new();
 
             shots.push(("home", base_state(), Box::new(settle)));
 
@@ -3198,7 +3198,7 @@ mod tests {
             s
         };
 
-        for size in [(1280u32, 800u32), (1920u32, 1080u32)] {
+        for size in [(1280u32, 800u32), (1920u32, 1080u32), (2560u32, 1440u32)] {
             let tag = format!("{}x{}", size.0, size.1);
             let _ = RADIUS_RAISED;
 
@@ -3788,7 +3788,8 @@ mod tests {
             );
             node.is_expanded()
         };
-        let menu_buttons: [(&str, fn(&mut AppState)); 2] = [
+        type MenuOpen = (&'static str, fn(&mut AppState));
+        let menu_buttons: [MenuOpen; 2] = [
             ("More", |s| s.library_more_open = true),
             ("Add a game", |s| s.library_add_open = true),
         ];
@@ -4045,7 +4046,7 @@ mod tests {
             }
         };
         for shade in [255_u8, 0] {
-            for size in [(1280_u32, 800_u32), (1920, 1080)] {
+            for size in [(1280_u32, 800_u32), (1920, 1080), (2560, 1440)] {
                 let view = (size.0 as f32, size.1 as f32);
                 for page in [false, true] {
                     let mut s = art_library(shade);

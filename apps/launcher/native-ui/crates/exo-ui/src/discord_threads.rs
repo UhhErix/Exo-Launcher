@@ -4,6 +4,7 @@ use crate::discord_chat_state::ProfileTab;
 use crate::discord_md;
 use crate::discord_state::DiscordSettingsPage;
 use crate::state::AppState;
+use exo_kit::IdlePlaceholder;
 use exo_kit::{
     BG, Btn, Chip, DISABLED_ALPHA, FG, INSET_X, INSET_Y, IconBtn, MOTION_IN, MOTION_OUT, Material,
     PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_X, PRESS_SCALE, RADIUS_PILL, RADIUS_RAISED,
@@ -350,7 +351,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                                 .grow(1.0)
                                 .single_line()
                                 .color(FG)
-                                .placeholder("Find a friend", fg_secondary())
+                                .placeholder_when_idle(&dlg.query, "Find a friend", fg_secondary())
                                 .on_edit(edit_access(|s: &mut AppState| {
                                     match s.discord.chat.create_dm.as_mut() {
                                         Some(dlg) => &mut dlg.query,
@@ -425,7 +426,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
                         .grow(1.0)
                         .single_line()
                         .color(FG)
-                        .placeholder(format!("Answer {}", i + 1), fg_secondary())
+                        .placeholder_when_idle(ans, format!("Answer {}", i + 1), fg_secondary())
                         .on_edit(edit_access(move |s: &mut AppState| {
                             match s
                                 .discord
@@ -517,7 +518,11 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
                                 .grow(1.0)
                                 .single_line()
                                 .color(FG)
-                                .placeholder("Enter a question", fg_secondary())
+                                .placeholder_when_idle(
+                                    &pc.question,
+                                    "Enter a question",
+                                    fg_secondary(),
+                                )
                                 .on_edit(edit_access(|s: &mut AppState| {
                                     match s.discord.chat.poll_creator.as_mut() {
                                         Some(p) => &mut p.question,
@@ -1054,7 +1059,7 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .grow(1.0)
                     .single_line()
                     .color(FG)
-                    .placeholder("Search for friends", fg_secondary())
+                    .placeholder_when_idle(&dlg.query, "Search for friends", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| {
                         match s.discord.chat.invite_dialog.as_mut() {
                             Some(dlg) => &mut dlg.query,
@@ -1315,7 +1320,7 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                 .grow(1.0)
                                 .single_line()
                                 .color(FG)
-                                .placeholder("Search", fg_secondary())
+                                .placeholder_when_idle(&dlg.query, "Search", fg_secondary())
                                 .on_edit(edit_access(|s: &mut AppState| {
                                     match s.discord.chat.forward_dialog.as_mut() {
                                         Some(dlg) => &mut dlg.query,
@@ -1343,7 +1348,7 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .grow(1.0)
                     .single_line()
                     .color(FG)
-                    .placeholder("Add an optional message", fg_secondary())
+                    .placeholder_when_idle(&dlg.note, "Add an optional message", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| {
                         match s.discord.chat.forward_dialog.as_mut() {
                             Some(dlg) => &mut dlg.note,
@@ -1415,7 +1420,7 @@ pub fn new_thread_dialog_overlay(s: &AppState) -> Option<El> {
                     .grow(1.0)
                     .single_line()
                     .color(FG)
-                    .placeholder("Thread name", fg_secondary())
+                    .placeholder_when_idle(&dlg.name, "Thread name", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| {
                         match s.discord.chat.new_thread_dialog.as_mut() {
                             Some(dlg) => &mut dlg.name,
@@ -1642,7 +1647,11 @@ pub fn modify_attachment_overlay(s: &AppState) -> Option<El> {
                                 .label("Description")
                                 .w_full()
                                 .color(FG)
-                                .placeholder("Add a description", fg_secondary())
+                                .placeholder_when_idle(
+                                    &draft.description,
+                                    "Add a description",
+                                    fg_secondary(),
+                                )
                                 .on_edit(edit_access(|s: &mut AppState| {
                                     match s.discord.chat.modifying_attachment.as_mut() {
                                         Some(draft) => &mut draft.description,
@@ -2136,7 +2145,11 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                             .grow(1.0)
                                             .single_line()
                                             .color(FG)
-                                            .placeholder("Add a note", fg_secondary())
+                                            .placeholder_when_idle(
+                                                &dlg.note,
+                                                "Add a note",
+                                                fg_secondary(),
+                                            )
                                             .on_edit(edit_access(|s: &mut AppState| {
                                                 match s.discord.chat.profile_dialog.as_mut() {
                                                     Some(dlg) => &mut dlg.note,
@@ -2550,7 +2563,7 @@ fn profile_roles_section(s: &AppState) -> El {
                         .w_full()
                         .single_line()
                         .color(FG)
-                        .placeholder("Find a role", fg_secondary())
+                        .placeholder_when_idle(&dlg.role_query, "Find a role", fg_secondary())
                         .on_edit(edit_access(|s: &mut AppState| {
                             match s.discord.chat.profile_dialog.as_mut() {
                                 Some(dlg) => &mut dlg.role_query,
@@ -2834,6 +2847,119 @@ mod tests {
         );
     }
 
+    fn profile_banner_state(full: bool) -> Box<AppState> {
+        let mut s = demo_discord_base();
+        fill_banner_profile(&mut s, full);
+        s
+    }
+
+    fn fill_banner_profile(s: &mut AppState, full: bool) {
+        s.discord.chat.profile_dialog = Some(ProfileDialogState {
+            user_id: "u-kira".into(),
+            guild_id: Some("g-demo".into()),
+            full,
+            tab: ProfileTab::About,
+            fallback_name: "Kira".into(),
+            fallback_username: "kira".into(),
+            fallback_avatar: None,
+            profile: Some(exo_rpc::DiscordProfile {
+                user: exo_rpc::DiscordProfileUser {
+                    id: "u-kira".into(),
+                    username: "kira".into(),
+                    global_name: Some("Kira".into()),
+                    accent_color: Some(0x101010),
+                    banner: Some("ban1".into()),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+            extras: None,
+            note: TextEdit::default(),
+            saved_note: String::new(),
+            note_error: None,
+            mutual_friends: None,
+            role_person: None,
+            role_picker_open: false,
+            role_query: TextEdit::default(),
+            role_busy: false,
+            role_error: None,
+            loading: false,
+            error: None,
+        });
+        let url = "https://cdn.discordapp.com/banners/u-kira/ban1.webp?size=600";
+        let cache = rune::ImageCache::with_budget(std::sync::Arc::new(|| {}), 64 << 20);
+        let mut red = vec![0u8; 64 * 64 * 4];
+        for px in red.as_chunks_mut::<4>().0.iter_mut() {
+            px[0] = 255;
+            px[3] = 255;
+        }
+        let img = cache.rgba(64, 64, red);
+        let _ = img.wait();
+        for dim in [384.0f32, 480.0, 720.0] {
+            let key = format!(
+                "rem:{}@{dim:.0}",
+                exo_rpc::remote_art::canonical_cache_key(url)
+            );
+            s.images.borrow_mut().insert(
+                key,
+                Some(img.clone()),
+                crate::image_cache::CacheRoom::Discord,
+                dim,
+                1.0,
+            );
+        }
+        s.image_cache = Some(cache);
+    }
+
+    #[test]
+    fn the_profile_banner_clips_to_the_card_corners_on_both_sides() {
+        for full in [false, true] {
+            let mut rt = rune::Runtime::new(
+                *profile_banner_state(full),
+                |st: &AppState, _cx| {
+                    el().w_full()
+                        .h_full()
+                        .children(profile_dialog_overlay(st, 1.0))
+                },
+                (2560.0, 1440.0),
+                rune::Env::new(true, 1.0),
+            );
+            exo_kit::proof::as_window(&mut rt);
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
+            let (card, _) = rt.presented("dc-profile-card").expect("the profile card");
+            let (banner, _) = rt.presented("dc-pf-banner").expect("the banner");
+            assert!(
+                banner[0] >= card[0] - 0.5 && banner[0] + banner[2] <= card[0] + card[2] + 0.5,
+                "the banner must span the card, not run past it: banner {banner:?} card {card:?}"
+            );
+            let mut proof = exo_kit::proof::Proof::new();
+            let size = (2560u32, 1440u32);
+            let px = proof.render(&mut rt, size);
+            let at = |x: f32, y: f32| exo_kit::proof::pixel(&px, size.0, x as u32, y as u32);
+            let red = |c: [u8; 4]| c[0] > 100 && c[1] < 80 && c[2] < 80;
+            let top = at(card[0] + card[2] * 0.5, card[1] + 4.0);
+            assert!(
+                red(top),
+                "the banner art paints across the card's top edge: {top:?} card {card:?}"
+            );
+            for (label, x) in [
+                ("top-left", card[0] + 1.0),
+                ("top-right", card[0] + card[2] - 1.0),
+            ] {
+                let corner = at(x, card[1] + 1.0);
+                assert!(
+                    !red(corner),
+                    "the banner art must not poke past the card's {label} rounded corner: {corner:?}"
+                );
+            }
+        }
+    }
+
     fn demo_discord_base() -> Box<AppState> {
         let mut s = Box::new(AppState::with_demo_games());
         s.room = Room::Discord;
@@ -3028,11 +3154,21 @@ mod tests {
             s.discord.voice_ui.show_voice_chat = true;
         };
 
-        for size in [(1920u32, 1080u32), (1280u32, 800u32)] {
+        for size in [(1920u32, 1080u32), (1280u32, 800u32), (2560u32, 1440u32)] {
             capture(
                 format!("voice-stage-split-{}x{}.png", size.0, size.1),
                 size,
                 &setup_voice,
+            );
+            capture(
+                format!("profile-popout-banner-{}x{}.png", size.0, size.1),
+                size,
+                &|prof| fill_banner_profile(prof, false),
+            );
+            capture(
+                format!("profile-full-banner-{}x{}.png", size.0, size.1),
+                size,
+                &|prof| fill_banner_profile(prof, true),
             );
             capture(
                 format!("golive-sources-{}x{}.png", size.0, size.1),

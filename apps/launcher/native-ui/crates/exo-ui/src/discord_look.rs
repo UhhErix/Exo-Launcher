@@ -31,10 +31,6 @@ pub(crate) fn divider() -> Color {
     exo_kit::hex(0x232325, 1.0)
 }
 
-pub(crate) fn sheet_line() -> Color {
-    exo_kit::hex(0x1e1e20, 1.0)
-}
-
 pub(crate) fn row_selected() -> Color {
     exo_kit::hex(0x29292a, 1.0)
 }
