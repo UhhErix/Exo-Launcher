@@ -5068,7 +5068,8 @@ fn member_row(s: &AppState, gid: &str, m: &exo_rpc::DiscordMember, sc: f32, scal
             .key(format!("dc-mem-{}", m.id))
             .role("button")
             .label(label)
-            .w_full()
+            .w(MEMBERS_W - 2.0 * MEMBER_PAD)
+            .self_center()
             .h(MEMBER_ROW_H * sc)
             .px(MEMBER_PAD)
             .gap(MEMBER_NAME_GAP)
@@ -5180,7 +5181,6 @@ fn members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                 col()
                     .key(format!("dc-members-vrows-{gid}"))
                     .w_full()
-                    .px(MEMBER_PAD)
                     .pb(PAGE_BOTTOM)
                     .growth(GrowthSpec::default())
                     .virtual_rows(
@@ -5213,9 +5213,11 @@ fn members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                             };
                             match item {
                                 DiscordMemberItem::Group { group, count } => row()
-                                    .w_full()
+                                    .w(MEMBERS_W - MEMBER_PAD)
+                                    .self_start()
                                     .h(MEMBER_HEAD_H * sc)
-                                    .px(MEMBER_PAD)
+                                    .pl(2.0 * MEMBER_PAD)
+                                    .pr(MEMBER_PAD)
                                     .gap(4.0)
                                     .pb(6.0)
                                     .center_y()
