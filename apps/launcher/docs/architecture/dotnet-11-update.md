@@ -66,7 +66,7 @@ Banned with the rest of the process rules (`BannedSymbols.txt`, Exo Capture's to
   on a timeout, which Exo's rule forbids (only `ProcessTermination.Kill`, which refuses anti-cheat, may end one).
 - **`Adapters/Cli/CliJobPriority.cs`** keeps its job object: it lowers Legendary's and gogdl's CPU and I/O priority,
   which no process API does.
-- **`SYSLIB0057` in `AuthenticodeVerifier.cs` and `DlssSwapService.cs`**: `X509CertificateLoader` still has no way to
+- **`SYSLIB0057` in `AuthenticodeVerifier.cs`**: `X509CertificateLoader` still has no way to
   read the signer from an Authenticode-signed file; `X509Certificate.CreateFromSignedFile` stays.
 - **About forty `Process.GetProcessById` calls in a try** (`ProcessHelper`, `GameProcessRegistry` and others):
   `Process.TryGetProcessById` replaces the lookup, but each site also catches what reading the process throws. A

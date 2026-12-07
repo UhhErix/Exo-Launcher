@@ -388,11 +388,11 @@ public sealed class RiotAdapter : IStoreAdapter
 
             // Riot Client stays out of sight for the whole launch, not a handoff's first 12 s: started cold it put its
             // window up after that and stayed in front until the game came. The guard ends as this method returns.
-            using var startupGuard = StoreWindowHider.ForRiot();
+            using var coldGuard = StoreWindowHider.ForRiot();
             using var launchGuard = StoreWindowHider.ForRiot();
             if (options.MinimizeStoreUi)
             {
-                startupGuard.Start(TimeSpan.FromSeconds(12));
+                coldGuard.Start(TimeSpan.FromSeconds(12));
                 launchGuard.StartSession();
             }
             // A prompt of the Riot Client on screen (a sign-in, a licence) stops this launch's waits from timing out and the

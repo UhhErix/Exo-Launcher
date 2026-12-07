@@ -7,7 +7,7 @@ namespace ExoLauncher.Services;
 internal static class ExoWireSchema
 {
     internal const int HostContractVersion = 1;
-    internal const ulong SchemaHash = 0x852da656479e8321UL;
+    internal const ulong SchemaHash = 0x143a6d0bf8df338cUL;
     internal const ushort UnknownId = 0;
 
     internal const ushort MethodLibraryGet = 126;
@@ -17,7 +17,6 @@ internal static class ExoWireSchema
     internal const ushort MethodShellBootstrap = 140;
     internal const ushort MethodRpcCancel = 65535;
 
-    internal const ushort EventAutopilotLive = 0;
     internal const ushort EventInstallProgress = 44;
     internal const ushort EventLibraryUpdated = 48;
 
@@ -259,7 +258,6 @@ internal static class ExoWireSchema
         "music.volume",
         "shell.window",
         "stores.outage",
-        "versions.new",
     ];
 
     private static readonly FrozenDictionary<string, ushort> MethodIds = BuildLookup(Methods);

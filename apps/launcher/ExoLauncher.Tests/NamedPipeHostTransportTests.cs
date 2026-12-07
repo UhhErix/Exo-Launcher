@@ -366,31 +366,6 @@ public sealed class NamedPipeHostTransportTests
     }
 
     [Fact]
-    public void ResolveFastFrameGenGpuUsesFallbackBeforeWarmupAndWarmedValueAfter()
-    {
-        var warmedCalls = 0;
-        var fallbackCalls = 0;
-
-        var cold = SystemSpecs.ResolveFastFrameGenGpu(
-            warmed: false,
-            () => { warmedCalls++; return "NVIDIA GeForce RTX 4090"; },
-            () => { fallbackCalls++; return "NVIDIA GeForce RTX 4090"; });
-
-        Assert.Equal("NVIDIA GeForce RTX 4090", cold);
-        Assert.Equal(0, warmedCalls);
-        Assert.Equal(1, fallbackCalls);
-
-        var warm = SystemSpecs.ResolveFastFrameGenGpu(
-            warmed: true,
-            () => { warmedCalls++; return "AMD Radeon RX 7900 XTX"; },
-            () => { fallbackCalls++; return "fallback"; });
-
-        Assert.Equal("AMD Radeon RX 7900 XTX", warm);
-        Assert.Equal(1, warmedCalls);
-        Assert.Equal(1, fallbackCalls);
-    }
-
-    [Fact]
     public void RuneHostSessionParsesCliAndRejectsUnsafePipeNames()
     {
         var pipeOnly = RuneHostSession.TryParse(["--host-pipe", "exo-dev-123"], _ => null, _ => false);
@@ -630,9 +605,9 @@ public sealed class NamedPipeHostTransportTests
             Assert.False(errDoc.RootElement.TryGetProperty("result", out _));
         }
 
-        var evNullUtf8 = ExoBridgeProtocol.SerializeEventUtf8("autopilot.live", null);
+        var evNullUtf8 = ExoBridgeProtocol.SerializeEventUtf8("music.level", null);
         using var evDoc = JsonDocument.Parse(evNullUtf8);
-        Assert.Equal("autopilot.live", evDoc.RootElement.GetProperty("event").GetString());
+        Assert.Equal("music.level", evDoc.RootElement.GetProperty("event").GetString());
         Assert.Equal(JsonValueKind.Null, evDoc.RootElement.GetProperty("data").ValueKind);
     }
 

@@ -1,8 +1,6 @@
 use crate::discord_types::DiscordStatus;
 use crate::events::ShellBootstrap;
-use crate::game_types::DriveHeat;
 use crate::media_types::MusicPlaybackReply;
-use crate::pc_types::AutopilotLive;
 use crate::types::{
     ArtBase, Game, GameExtras, GameGetReply, GameInclude, GameVariant, InstallProgress,
     LauncherSettings, LibraryPayload,
@@ -231,118 +229,14 @@ pub fn decode_game_extras(bytes: &[u8]) -> Result<GameExtras, WireError> {
     let ok = r.get_bool()?;
     let achievements_unlocked = r.get_opt_u32()?;
     let achievements_total = r.get_opt_u32()?;
-    let drive_heat = if r.get_bool()? {
-        Some(DriveHeat {
-            peak: r.get_f64()?,
-            warn: r.get_opt_f64()?,
-            slowed_seconds: r.get_f64()?,
-        })
-    } else {
-        None
-    };
     let message = r.get_opt_string()?;
     r.finish()?;
     Ok(GameExtras {
         ok,
         achievements_unlocked,
         achievements_total,
-        drive_heat,
         message,
     })
-}
-
-pub fn decode_autopilot_live(bytes: &[u8]) -> Result<Option<AutopilotLive>, WireError> {
-    let mut r = WireReader::new(bytes);
-    if !r.get_bool()? {
-        r.finish()?;
-        return Ok(None);
-    }
-    let game = r.get_string()?;
-    let title = r.get_string()?;
-    let seconds = r.get_f64()?;
-    let fps = r.get_f64()?;
-    let low1 = r.get_f64()?;
-    let low01 = r.get_f64()?;
-    let stutters = r.get_i32()?;
-    let mask = r.get_u16()?;
-
-    let cpu = if (mask & (1 << 0)) != 0 {
-        Some(r.get_f64()?)
-    } else {
-        None
-    };
-    let clock = if (mask & (1 << 1)) != 0 {
-        Some(r.get_f64()?)
-    } else {
-        None
-    };
-    let gpu = if (mask & (1 << 2)) != 0 {
-        Some(r.get_f64()?)
-    } else {
-        None
-    };
-    let gpu_temp = if (mask & (1 << 3)) != 0 {
-        Some(r.get_f64()?)
-    } else {
-        None
-    };
-    let vram_gb = if (mask & (1 << 4)) != 0 {
-        Some(r.get_f64()?)
-    } else {
-        None
-    };
-    let vram_total_gb = if (mask & (1 << 5)) != 0 {
-        Some(r.get_f64()?)
-    } else {
-        None
-    };
-    let ram_gb = if (mask & (1 << 6)) != 0 {
-        Some(r.get_f64()?)
-    } else {
-        None
-    };
-    let ram_total_gb = if (mask & (1 << 7)) != 0 {
-        Some(r.get_f64()?)
-    } else {
-        None
-    };
-    let standby_gb = if (mask & (1 << 8)) != 0 {
-        Some(r.get_f64()?)
-    } else {
-        None
-    };
-    let free_gb = if (mask & (1 << 9)) != 0 {
-        Some(r.get_f64()?)
-    } else {
-        None
-    };
-    let dpc = if (mask & (1 << 10)) != 0 {
-        Some(r.get_f64()?)
-    } else {
-        None
-    };
-    r.finish()?;
-
-    Ok(Some(AutopilotLive {
-        game,
-        title,
-        seconds,
-        fps,
-        low1,
-        low01,
-        stutters,
-        cpu,
-        clock,
-        gpu,
-        gpu_temp,
-        vram_gb,
-        vram_total_gb,
-        ram_gb,
-        ram_total_gb,
-        standby_gb,
-        free_gb,
-        dpc,
-    }))
 }
 
 pub fn decode_shell_bootstrap(bytes: &[u8]) -> Result<ShellBootstrap, crate::RpcError> {
@@ -377,59 +271,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decodes_binary_autopilot_live_present_and_none() {
-        let mut none_w = WireWriter::with_capacity(4);
-        none_w.put_bool(false);
-        assert!(decode_autopilot_live(none_w.as_slice()).unwrap().is_none());
-
-        let mut w = WireWriter::with_capacity(128);
-        w.put_bool(true);
-        w.put_str("steam:870780");
-        w.put_str("Control");
-        w.put_f64(120.0);
-        w.put_f64(144.5);
-        w.put_f64(110.2);
-        w.put_f64(95.0);
-        w.put_i32(2);
-        let mask: u16 = (1 << 0) | (1 << 2) | (1 << 3) | (1 << 10);
-        w.put_u16(mask);
-        w.put_f64(42.0);
-        w.put_f64(98.0);
-        w.put_f64(67.0);
-        w.put_f64(0.4);
-
-        let live = decode_autopilot_live(w.as_slice()).unwrap().unwrap();
-        assert_eq!(live.game, "steam:870780");
-        assert_eq!(live.title, "Control");
-        assert_eq!(live.fps, 144.5);
-        assert_eq!(live.stutters, 2);
-        assert_eq!(live.cpu, Some(42.0));
-        assert_eq!(live.clock, None);
-        assert_eq!(live.gpu, Some(98.0));
-        assert_eq!(live.gpu_temp, Some(67.0));
-        assert_eq!(live.dpc, Some(0.4));
-    }
-
-    #[test]
     fn decodes_binary_game_extras_and_install_progress() {
         let mut w = WireWriter::with_capacity(64);
         w.put_bool(true);
         w.put_opt_u32(Some(14));
         w.put_opt_u32(Some(40));
-        w.put_bool(true);
-        w.put_f64(71.0);
-        w.put_opt_f64(Some(75.0));
-        w.put_f64(12.0);
         w.put_opt_str(None);
 
         let extras = decode_game_extras(w.as_slice()).unwrap();
         assert!(extras.ok);
         assert_eq!(extras.achievements_unlocked, Some(14));
         assert_eq!(extras.achievements_total, Some(40));
-        let heat = extras.drive_heat.unwrap();
-        assert_eq!(heat.peak, 71.0);
-        assert_eq!(heat.warn, Some(75.0));
-        assert_eq!(heat.slowed_seconds, 12.0);
 
         let mut p = WireWriter::with_capacity(64);
         p.put_opt_str(Some("steam:10"));

@@ -61,16 +61,6 @@ public sealed class SettingsRoundTripTests : IDisposable
                 else if (property.GetValue(settings) is Dictionary<string, List<string>> pins) pins["111"] = ["g:1", "d:2"];
                 else if (property.GetValue(settings) is List<string> list) list.Add("steam:1");
                 else if (property.GetValue(settings) is Dictionary<string, System.Text.Json.JsonElement> prefs) prefs["voiceChat"] = System.Text.Json.JsonDocument.Parse("false").RootElement.Clone();
-                else if (property.GetValue(settings) is AutopilotSettings autopilot)
-                {
-                    (autopilot.On, autopilot.GamePriority, autopilot.KeepGameMode, autopilot.CoreParking) = (true, "high", true, false);
-                    autopilot.AlwaysDemote.Add("OneDrive");
-                    autopilot.Suspend.Add("Updater");
-                }
-                else if (property.GetValue(settings) is ExoAiSettings exoAi)
-                    (exoAi.AutoApplyBestSettings, exoAi.BackgroundDriftCheck, exoAi.FanPreset) = (false, false, "balanced");
-                else if (property.GetValue(settings) is Dictionary<string, GameFrameCapPref> capMap)
-                    capMap["steam:1091500"] = new GameFrameCapPref { Tier = "max", CapFps = 138, Backend = "nvidia_drs", PriorValue = "0", PriorBackend = "nvidia_drs" };
                 else Assert.Fail(property.Name + " has a type this test does not set; add it here.");
             }
         });
@@ -101,13 +91,6 @@ public sealed class SettingsRoundTripTests : IDisposable
             else if (want is List<string> list) Assert.True(list.SequenceEqual((List<string>)got!), property.Name + " was not kept");
             else if (want is Dictionary<string, System.Text.Json.JsonElement>)
                 Assert.True(got is Dictionary<string, System.Text.Json.JsonElement> kept && kept.TryGetValue("voiceChat", out var choice) && choice.ValueKind == System.Text.Json.JsonValueKind.False, property.Name + " was not kept");
-            else if (want is AutopilotSettings autopilot)
-                Assert.True(got is AutopilotSettings { On: true, GamePriority: "high", KeepGameMode: true, CoreParking: false } kept
-                    && kept.AlwaysDemote.SequenceEqual(autopilot.AlwaysDemote) && kept.Suspend.SequenceEqual(autopilot.Suspend) && kept.Suspend.SequenceEqual(["Updater"]), property.Name + " was not kept");
-            else if (want is ExoAiSettings)
-                Assert.True(got is ExoAiSettings { AutoApplyBestSettings: false, BackgroundDriftCheck: false, FanPreset: "balanced" }, property.Name + " was not kept");
-            else if (want is Dictionary<string, GameFrameCapPref>)
-                Assert.True(got is Dictionary<string, GameFrameCapPref> kept && kept.TryGetValue("steam:1091500", out var cap) && cap is { Tier: "max", CapFps: 138, Backend: "nvidia_drs" }, property.Name + " was not kept");
             else Assert.True(Equals(want, got), $"{property.Name} was not kept: {want} became {got}");
         }
     }

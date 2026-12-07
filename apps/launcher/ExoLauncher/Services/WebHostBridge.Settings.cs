@@ -27,47 +27,6 @@ public sealed partial class WebHostBridge
 
 public sealed partial class WebHostBridge
 {
-    private void ApplyFpsCounterSettings(JsonElement p)
-    {
-        var changed = false;
-        if (p.TryGetProperty("fpsCounterPosition", out var position) && position.ValueKind == JsonValueKind.String)
-        {
-            _services.Settings.UpdateProfile(s => s.FpsCounterPosition = NormalizePosition(position.GetString()));
-            changed = true;
-        }
-        if (p.TryGetProperty("fpsCounterItems", out var items) && items.ValueKind == JsonValueKind.Array)
-        {
-            var chosen = FpsItems.Clean(items.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()!));
-            _services.Settings.UpdateProfile(s => s.FpsCounterItems = chosen);
-            changed = true;
-        }
-        if (p.TryGetProperty("fpsCounterHideOverBuiltIn", out var hideBuiltIn) && hideBuiltIn.ValueKind is JsonValueKind.True or JsonValueKind.False)
-        {
-            var value = hideBuiltIn.GetBoolean();
-            _services.Settings.UpdateProfile(s => s.FpsCounterHideOverBuiltIn = value);
-            changed = true;
-        }
-        if (changed) FpsCounter.SettingsChanged();
-    }
-
-    private static async Task<object> FpsCounterRpcAsync(JsonElement p, bool hasParams)
-    {
-        bool? on = hasParams && p.TryGetProperty("on", out var wanted) && wanted.ValueKind is JsonValueKind.True or JsonValueKind.False ? wanted.GetBoolean() : null;
-        var (now, state, message) = await Task.Run(() => on is { } value ? FpsCounter.Set(value) : FpsCounter.Status()).ConfigureAwait(true);
-        return new { on = now, state, message };
-    }
-
-    private static string NormalizePosition(string? raw) => raw?.Trim().ToLowerInvariant() switch
-    {
-        "top-left" or "topleft" => "top-left",
-        "bottom-left" or "bottomleft" => "bottom-left",
-        "bottom-right" or "bottomright" => "bottom-right",
-        _ => "right",
-    };
-}
-
-public sealed partial class WebHostBridge
-{
     internal static bool UninstallerThere(string command)
     {
         var text = command.TrimStart().TrimStart('"');

@@ -313,7 +313,7 @@ public sealed class FormalInvariantsTests
         {
             AntiCheatCheck.Answer.Clean,
             new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Found, "Easy Anti-Cheat", "files"),
-            new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Found, DlssSwapService.RiotVanguard, "files"),
+            new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Found, AntiCheatTree.RiotVanguard, "files"),
             new AntiCheatCheck.Answer(AntiCheatCheck.Kind.PossiblyVac, AntiCheatCheck.PossiblyVacName, "steam"),
             new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Unknown, [], AntiCheatCheck.Unreadable),
             new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Unknown, [], AntiCheatCheck.OutOfTime),
@@ -323,54 +323,12 @@ public sealed class FormalInvariantsTests
         {
             foreach (var change in allChanges)
             {
-                Assert.False(AntiCheatCheck.Allows(riotGame, ans, change, ans.Label));
-                if (ans.Kind == AntiCheatCheck.Kind.Unknown || ans.Names.Contains(DlssSwapService.RiotVanguard))
-                    Assert.False(AntiCheatCheck.Allows(cleanGame, ans, change, ans.Label));
+                Assert.False(AntiCheatCheck.Allows(riotGame, ans, change));
+                if (ans.Kind == AntiCheatCheck.Kind.Unknown || ans.Names.Contains(AntiCheatTree.RiotVanguard))
+                    Assert.False(AntiCheatCheck.Allows(cleanGame, ans, change));
                 if (AntiCheatCheck.CategoryOf(change) == AntiCheatCheck.Category.Placed)
-                    Assert.Equal(ans.Kind == AntiCheatCheck.Kind.None, AntiCheatCheck.Allows(cleanGame, ans, change, ans.Label));
+                    Assert.Equal(ans.Kind == AntiCheatCheck.Kind.None, AntiCheatCheck.Allows(cleanGame, ans, change));
             }
-        }
-    }
-    [Fact]
-    public void P11_StartupGuardTable_IsDeterministicLiveAndRespectsAntiCheatQuiescence()
-    {
-        var table = StartupGuard.Table;
-        var seen = new HashSet<(GuardState, GuardEvent)>();
-        var adj = new Dictionary<GuardState, HashSet<GuardState>>();
-
-        foreach (var row in table)
-        {
-            Assert.True(seen.Add((row.State, row.Event)));
-            if (!adj.TryGetValue(row.State, out var nexts))
-                adj[row.State] = nexts = [];
-            nexts.Add(row.Next);
-
-            if (row.State is GuardState.AntiCheat or GuardState.Marked or GuardState.Locked)
-            {
-                Assert.NotEqual(GuardAction.PutOffAgain, row.Action);
-                Assert.NotEqual(GuardAction.PutOffAndSwitch, row.Action);
-                Assert.NotEqual(GuardAction.ApplySwitch, row.Action);
-            }
-            if (row.State == GuardState.Locked)
-                Assert.Equal(GuardEvent.PutBack, row.Event);
-        }
-
-        foreach (var state in Enum.GetValues<GuardState>())
-        {
-            var visited = new HashSet<GuardState> { state };
-            var queue = new Queue<GuardState>();
-            queue.Enqueue(state);
-            while (queue.Count > 0)
-            {
-                var cur = queue.Dequeue();
-                if (cur == GuardState.Untracked) break;
-                if (adj.TryGetValue(cur, out var neighbors))
-                {
-                    foreach (var n in neighbors)
-                        if (visited.Add(n)) queue.Enqueue(n);
-                }
-            }
-            Assert.Contains(GuardState.Untracked, visited);
         }
     }
 }

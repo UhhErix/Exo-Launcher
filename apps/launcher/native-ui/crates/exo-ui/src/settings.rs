@@ -1378,7 +1378,6 @@ mod tests {
     fn every_settings_row_on_every_tab_is_indexed_and_searchable() {
         let make_state = |tab: SettingsSection| {
             let mut s = app_settings(tab);
-            s.settings.fps_counter = true;
             s.media.music_service = crate::media_state::MusicService::YouTube;
             s.wp4.stores = vec![
                 exo_rpc::StoreStatus {

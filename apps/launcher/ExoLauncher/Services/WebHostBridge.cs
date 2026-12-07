@@ -21,7 +21,6 @@ public sealed partial class WebHostBridge
     private readonly AppServices _services;
     private readonly DispatcherQueue _queue;
     private IHostTransport? _transport;
-    private readonly DlssSwapService _dlss = new();
     private readonly CancellationTokenSource _bridgeLifetime = new();
     private readonly BridgeRequestRegistry _rpcRequests = new();
     private readonly EarlyCancelTracker _earlyCancels = new();
@@ -109,7 +108,6 @@ public sealed partial class WebHostBridge
     {
         if (_detached || Interlocked.Exchange(ref _backgroundMonitorsStarted, 1) != 0) return;
         KeepSteamClientCurrent();
-        WatchVersions();
         _ = Task.Run(() => EpicQuietSettings.HandToExo(EpicQuietWanted()));
     }
 
@@ -155,8 +153,6 @@ public sealed partial class WebHostBridge
                 AppLog.Info($"Game running signal: no game process for {sessionOnlyFor.TotalSeconds:0} s; the open session no longer counts.");
             _runStateSessionOnly = running && !found;
             GameRunningSignal.Update(running, generation);
-            var playing = installed.Where(game => runningIds.Contains(game.Id)).ToArray();
-            FpsCounter.Follow(_services.Launcher, playing);
         }
         catch (Exception ex) { AppLog.Debug("Run-state poll failed: " + ex.GetType().Name); }
         finally
@@ -332,7 +328,6 @@ public sealed partial class WebHostBridge
             DiscordClient.DiscordSession.Event -= PostEvent;
             DiscordClient.DiscordSession.VideoFrame -= PostVideoFrame;
         }
-        Interlocked.Exchange(ref _versionWatch, null)?.Dispose();
         Interlocked.Exchange(ref _steamClientPoll, null)?.Dispose();
         Interlocked.Exchange(ref _steamOutagePoll, null)?.Dispose();
         StopPendingWriteCheck();
@@ -344,7 +339,6 @@ public sealed partial class WebHostBridge
         _services.Launcher.GameLaunching -= OnGameLaunchingAllowance;
         _services.Launcher.GameSessionCompleted -= OnGameSessionEndedScan;
         _services.Launcher.GameLaunchFailed -= OnGameSessionEndedScan;
-        FpsCounter.Stop();
     }
 
     // Store tools report a sample per output line; the UI repaints at 4 Hz.
@@ -1794,9 +1788,6 @@ public sealed partial class WebHostBridge
             Ok = true,
             AchievementsUnlocked = hasAchievements ? achievements!.Unlocked : null,
             AchievementsTotal = hasAchievements ? achievements!.Total : null,
-            DriveHeat = DriveHeat.Last(game.Id) is { } heat
-                ? new DriveHeatDto { Peak = heat.PeakC, Warn = heat.WarnC, SlowedSeconds = heat.SlowedSeconds }
-                : null,
         };
     }
 
@@ -2036,17 +2027,13 @@ public sealed partial class WebHostBridge
         return BuildSettingsResponse(
             s,
             _services.AppVersion,
-            musicService,
-            false,
-            ChipsetUpdate.ThisPc is { } update && update.Installed() is not null ? update.Vendor : null);
+            musicService);
     }
 
     internal static object BuildSettingsResponse(
         AppSettings s,
         string appVersion,
-        string musicService,
-        bool frameGenEverywhereCard,
-        string? chipset) =>
+        string musicService) =>
         new
         {
             appVersion,
@@ -2072,26 +2059,13 @@ public sealed partial class WebHostBridge
             showLibraryTools = s.ShowLibraryTools,
             achievementBanners = s.AchievementBanners,
             achievementVolume = s.AchievementVolume,
-            fpsCounter = s.FpsCounter,
-            fpsCounterPosition = NormalizePosition(s.FpsCounterPosition),
-            fpsCounterItems = s.FpsCounterItems,
-            fpsCounterHideOverBuiltIn = s.FpsCounterHideOverBuiltIn,
-            hdrForGames = s.HdrForGames,
-            frameGenEverywhere = s.FrameGenEverywhere,
-            frameGenEverywhereCard,
-            graphicsFeaturesBestSettings = s.GraphicsFeaturesBestSettings,
-            hdrSdrGamma = s.HdrSdrGamma,
             discordNoiseSuppression = true,
             discordQuietWhilePlaying = s.DiscordQuietWhilePlaying,
             pauseDownloadsWhilePlaying = s.PauseDownloadsWhilePlaying,
             downloadHoursStart = s.DownloadHoursStart,
             downloadHoursEnd = s.DownloadHoursEnd,
             autoUpdateGames = s.AutoUpdateGames,
-            autoUpdateChipset = s.AutoUpdateChipset,
-            autoUpdateUpscalers = s.AutoUpdateUpscalers,
-            upscalerAntiCheatEverywhere = s.UpscalerAntiCheatEverywhere,
             keepAwakeDownloads = s.KeepAwakeDownloads,
-            chipset,
             hiddenGames = s.HiddenGames,
         };
 
@@ -2152,27 +2126,10 @@ public sealed partial class WebHostBridge
         if (p.TryGetProperty("showLibraryTools", out var slt) &&
             (slt.ValueKind is JsonValueKind.True or JsonValueKind.False))
             showLibraryTools = slt.GetBoolean();
-        bool? hdrForGames = null;
-        if (p.TryGetProperty("hdrForGames", out var hdr) &&
-            (hdr.ValueKind is JsonValueKind.True or JsonValueKind.False))
-            hdrForGames = hdr.GetBoolean();
-        bool? frameGenEverywhere = null;
-        if (p.TryGetProperty("frameGenEverywhere", out var fge) &&
-            (fge.ValueKind is JsonValueKind.True or JsonValueKind.False))
-            frameGenEverywhere = fge.GetBoolean();
-        bool? graphicsFeaturesBestSettings = null;
-        if (p.TryGetProperty("graphicsFeaturesBestSettings", out var gfbs) &&
-            (gfbs.ValueKind is JsonValueKind.True or JsonValueKind.False))
-            graphicsFeaturesBestSettings = gfbs.GetBoolean();
         bool? discordQuietWhilePlaying = null;
         if (p.TryGetProperty("discordQuietWhilePlaying", out var dq) &&
             (dq.ValueKind is JsonValueKind.True or JsonValueKind.False))
             discordQuietWhilePlaying = dq.GetBoolean();
-        bool? hdrSdrGamma = null;
-        if (p.TryGetProperty("hdrSdrGamma", out var sdrGamma) &&
-            (sdrGamma.ValueKind is JsonValueKind.True or JsonValueKind.False))
-            hdrSdrGamma = sdrGamma.GetBoolean();
-
         if (p.TryGetProperty("textColour", out var tc) && tc.ValueKind == JsonValueKind.String)
             textColour = tc.GetString();
         if (p.TryGetProperty("textSize", out var tsz) && tsz.ValueKind == JsonValueKind.String)
@@ -2191,11 +2148,7 @@ public sealed partial class WebHostBridge
             framelessPinSide: framelessPinSide,
             showLibraryTools: showLibraryTools,
             preferredGameSources: preferredGameSources,
-            hdrForGames: hdrForGames,
-            hdrSdrGamma: hdrSdrGamma,
             discordQuietWhilePlaying: discordQuietWhilePlaying,
-            frameGenEverywhere: frameGenEverywhere,
-            graphicsFeaturesBestSettings: graphicsFeaturesBestSettings,
             sendUsageData: sendUsageData,
             sendCrashReports: sendCrashReports,
             sendDiagnosticLogs: sendDiagnosticLogs,
@@ -2206,7 +2159,6 @@ public sealed partial class WebHostBridge
         ApplyDownloadSettings(p);
         ApplyStartWithWindowsSetting(p);
         ApplyAchievementSettings(p);
-        ApplyFpsCounterSettings(p);
         string? requestedMusicService = p.TryGetProperty("musicService", out var musicServiceProp) && musicServiceProp.ValueKind == JsonValueKind.String
             ? musicServiceProp.GetString()
             : null;
@@ -2908,10 +2860,6 @@ public sealed partial class WebHostBridge
         }
         PostSerialized(ExoBridgeProtocol.SerializeResponse(id, ok, result, error));
     }
-
-    /// <summary>An event from the shader add-on's engine, for its page.</summary>
-    internal void PostShadersEvent(string name, System.Text.Json.Nodes.JsonNode? data) =>
-        PostEvent("shaders.event", new { name, data });
 
     /// <summary>capture.state and capture.saved: from Exo Capture, through MainWindow.Capture.</summary>
     internal void PostCaptureEvent(string name, object? data) => PostEvent(name, data);

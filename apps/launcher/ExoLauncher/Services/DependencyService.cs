@@ -22,7 +22,7 @@ public sealed partial class DependencyService
 
     internal static bool IsGameRunning()
     {
-        if (DriverKeep.AnyGameRunning() || LeanSignal.Active) return true;
+        if (LeanSignal.Active) return true;
         try { return MainWindow.RunningLibraryGames().Count > 0; }
         catch (Exception ex) when (ex is InvalidOperationException or NullReferenceException) { return false; }
     }

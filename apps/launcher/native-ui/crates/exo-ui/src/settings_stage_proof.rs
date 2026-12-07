@@ -129,8 +129,6 @@ fn host() -> AppState {
     s.settings.auto_update_games = true;
     s.settings.default_install_root = Some("D:\\Games".into());
     s.settings.onboarding_complete = Some(true);
-    s.settings.fps_counter = true;
-    s.settings.fps_counter_items = vec!["low".into(), "gpu".into()];
     s.pc.update_check = Some(from!(serde_json::json!({
         "ok": true, "alreadyLatest": true, "current": "4.2.0"
     })));

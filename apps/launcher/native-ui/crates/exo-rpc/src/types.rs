@@ -662,8 +662,6 @@ pub struct GameExtras {
     #[serde(default)]
     pub achievements_total: Option<u32>,
     #[serde(default)]
-    pub drive_heat: Option<crate::game_types::DriveHeat>,
-    #[serde(default)]
     pub message: Option<String>,
 }
 
@@ -1520,24 +1518,6 @@ pub struct LauncherSettings {
     #[serde(default)]
     pub achievement_volume: Option<i32>,
     #[serde(default)]
-    pub fps_counter: bool,
-    #[serde(default)]
-    pub fps_counter_position: Option<String>,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub fps_counter_items: Vec<String>,
-    #[serde(default)]
-    pub hdr_for_games: bool,
-    #[serde(default)]
-    pub frame_gen_everywhere: bool,
-    #[serde(default)]
-    pub frame_gen_everywhere_card: bool,
-    #[serde(default)]
-    pub auto_update_upscalers: bool,
-    #[serde(default)]
-    pub auto_update_chipset: bool,
-    #[serde(default)]
-    pub upscaler_anti_cheat_everywhere: bool,
-    #[serde(default)]
     pub default_install_root: Option<String>,
     #[serde(default)]
     pub download_hours_start: Option<i32>,
@@ -1689,7 +1669,7 @@ pub struct ActionResult {
 pub enum HostEvent {
     LibraryUpdated(LibraryPayload),
     InstallProgress(InstallProgress),
-    UpdateProgress(crate::pc_types::UpdateProgress),
+    UpdateProgress(crate::app_types::UpdateProgress),
     MusicPlayback(Option<crate::media_types::MusicPlayback>),
     DiscordState(crate::discord_types::DiscordStateEvent),
     DiscordSignIn(crate::discord_types::DiscordSignInStep),
@@ -1723,11 +1703,9 @@ pub enum HostEvent {
     DiscordTts(crate::discord_types::DiscordTtsEvent),
     DiscordUserSettings(Value),
     DiscordVideoKeyframe { source: String },
-    DevicesChanged,
     ControllerState(crate::device_types::ControllerStateEvent),
     HidChanged,
     HidInput(crate::device_types::HidInputEvent),
-    AppsChanged,
     MusicVolume(crate::events::MusicVolumeEvent),
     MusicStatus(crate::media_types::MusicStatusEvent),
     CaptureState(crate::media_types::CaptureLiveState),
@@ -1736,10 +1714,6 @@ pub enum HostEvent {
     GameRunState(crate::events::GameRunStateEvent),
     LaunchStatus(crate::events::LaunchStatusEvent),
     AppUpdateState(crate::events::AppUpdateStateEvent),
-    AutopilotReport(crate::events::AutopilotReportEvent),
-    AutopilotLive(Option<crate::pc_types::AutopilotLive>),
-    ShadersChanged,
-    ShadersEvent(crate::settings_types::ShadersEventPayload),
     AccountsProgress(crate::settings_types::AccountsProgressEvent),
     BackupStopped(crate::settings_types::BackupStoppedEvent),
     ComponentsFailed(crate::settings_types::ComponentsFailedEvent),
@@ -1750,17 +1724,6 @@ pub enum HostEvent {
     GameOptimizeHeld(crate::game_types::GameOptimizeEvent),
     CompressProgress(crate::game_types::CompressProgressEvent),
     StoreSale(crate::events::StoreSaleEvent),
-    GpuDriver(crate::pc_types::DriverProgress),
-    GpuDriverInstall(crate::events::GpuDriverInstallEvent),
-    GpuTuningChanged(crate::pc_types::GpuTuningChangedEvent),
-    GpuTuningTestProgress(Box<crate::pc_types::GpuStabilityProgress>),
-    HdrCalibrationProgress(crate::pc_types::HdrCalibrationProgress),
-    HdrWarning(crate::pc_types::HdrWarningEvent),
-    DriversStep(crate::pc_types::DriverStep),
-    BiosProgress { share: f64 },
-    RuntimesProgress(crate::pc_types::RuntimesProgress),
-    RuntimesDone(crate::pc_types::RuntimesInstallReply),
-    ShadersRebuild(crate::pc_types::ShaderRebuild),
     Raw { event: String, data: Value },
     Disconnected(String),
 }

@@ -37,10 +37,6 @@ pub enum NoticeActionKind {
         title: String,
         store: String,
     },
-    OpenPcPage {
-        notice_key: String,
-        page: String,
-    },
     InstallAppUpdate,
     OpenSteamDownloads,
 }
@@ -804,9 +800,6 @@ impl AppState {
                 );
                 #[cfg(not(windows))]
                 let _ = store;
-            }
-            NoticeActionKind::OpenPcPage { notice_key, .. } => {
-                self.dismiss_notice_by_key(&notice_key);
             }
             NoticeActionKind::InstallAppUpdate => {
                 self.start_app_update_install();

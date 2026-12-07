@@ -194,7 +194,7 @@ internal static class RecompInstallations
     // Windows' records of what this user ran, then what is running now.
     private static IEnumerable<string> Ran()
     {
-        var found = new LeftoverScan(LeftoverScan.ThisPc()).ProgramsRun();
+        var found = new List<string>();
         var names = ByExe.Keys.Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var row in ExoLauncher.Helpers.ProcessSnapshot.Read())
         {

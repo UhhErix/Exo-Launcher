@@ -1,5 +1,5 @@
 pub const HOST_CONTRACT_VERSION: u32 = 1;
-pub const SCHEMA_HASH: u64 = 0x852da656479e8321;
+pub const SCHEMA_HASH: u64 = 0x143a6d0bf8df338c;
 pub const METHOD_ID_UNKNOWN: u16 = 0;
 pub const EVENT_ID_UNKNOWN: u16 = 0;
 
@@ -10,7 +10,6 @@ pub const METHOD_ID_GAME_EXTRAS: u16 = 110;
 pub const METHOD_ID_SHELL_BOOTSTRAP: u16 = 140;
 pub const METHOD_ID_RPC_CANCEL: u16 = 65535;
 
-pub const EVENT_ID_AUTOPILOT_LIVE: u16 = 0;
 pub const EVENT_ID_INSTALL_PROGRESS: u16 = 44;
 pub const EVENT_ID_LIBRARY_UPDATED: u16 = 48;
 
@@ -250,7 +249,6 @@ pub const EVENTS: &[&str] = &[
     "music.volume",
     "shell.window",
     "stores.outage",
-    "versions.new",
 ];
 
 pub fn method_id(name: &str) -> u16 {

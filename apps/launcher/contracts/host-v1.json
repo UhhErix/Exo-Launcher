@@ -234,7 +234,6 @@
     "music.playback": "MusicPlayback",
     "music.volume": "{ level: number; source: 'app' }",
     "shell.window": "{ maximized: boolean; maximizeHover?: boolean }",
-    "stores.outage": "StoreOutage",
-    "versions.new": "{ id: string; name: string; version: string; installed?: string | null; page: 'drivers' }"
+    "stores.outage": "StoreOutage"
   }
 }

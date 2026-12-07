@@ -1,4 +1,5 @@
 pub mod anticheat;
+pub mod app_types;
 pub mod base64;
 pub mod device_types;
 pub mod discord_chat_types;
@@ -8,7 +9,6 @@ pub mod game_types;
 pub mod keyboard_layouts;
 pub mod local_time;
 pub mod media_types;
-pub mod pc_types;
 pub mod pipe;
 pub mod remote_art;
 pub mod settings_types;
@@ -17,6 +17,10 @@ pub mod wire_codec;
 pub use exo_wire;
 
 pub use anticheat::{AntiCheatClass, is_anti_cheat_process, normalize_process_name};
+pub use app_types::{
+    BackupDay, BackupNote, BackupOffer, BackupStatus, ClientsEpic, ClientsStatus, ClientsSteam,
+    UpdateCheckReply, UpdateProgress,
+};
 pub use device_types::{
     AudioEndpoint, AudioFormatInfo, AudioFormatOption, AudioFormatsReply, AudioReadReply,
     AudioVoiceInfo, ButtonBounce, ButtonCheck, ControllerCalibrateReply, ControllerCalibration,
@@ -81,19 +85,17 @@ pub use discord_types::{
     GoLiveSource,
 };
 pub use events::{
-    AchievementUnlockedEvent, AppUpdateStateEvent, AutopilotReportEvent, CaptureSavedEvent,
-    GameRunStateEvent, GpuDriverInstallEvent, InstallQueueEvent, LaunchStatusEvent,
-    MusicVolumeEvent, PausedDownloadItem, RequestId, ShellBootstrap, StoreChangedEvent,
-    StoreSaleEvent,
+    AchievementUnlockedEvent, AppUpdateStateEvent, CaptureSavedEvent, GameRunStateEvent,
+    InstallQueueEvent, LaunchStatusEvent, MusicVolumeEvent, PausedDownloadItem, RequestId,
+    ShellBootstrap, StoreChangedEvent, StoreSaleEvent,
 };
 pub use game_types::{
     AntiCheatLaunch, ArtworkMutationResponse, CompressProgressEvent, CompressState,
     CompressStateReply, DequeueReply, DlssFileOutcome, DlssNewerItem, DlssNewerReply,
-    DlssRunResult, DlssStatus, DlssStatusItem, DriveHeat, FrameGenMod, GameAchievementsEvent,
-    GameContent, GameGraphicsFeaturesState, GameOptimizeEvent, GameSettingsGroup,
-    GameSettingsState, GpuGame, GraphicsFeatureRow, HdrAutoHdr, HdrGame, InstallResponse,
-    KeepStatus, MovingProgress, OpenUrlReply, PropertyChoice, ShaderStatus, ShaderWarmed,
-    UninstallResponse,
+    DlssRunResult, DlssStatus, DlssStatusItem, FrameGenMod, GameAchievementsEvent, GameContent,
+    GameGraphicsFeaturesState, GameOptimizeEvent, GameSettingsGroup, GameSettingsState, GpuGame,
+    GraphicsFeatureRow, HdrAutoHdr, HdrGame, InstallResponse, KeepStatus, MovingProgress,
+    OpenUrlReply, PropertyChoice, ShaderStatus, ShaderWarmed, UninstallResponse,
 };
 pub use media_types::{
     CaptureHotkeys, CaptureLiveState, CaptureSettingsDto, CaptureStatusReply, LyricsLine,
@@ -104,36 +106,6 @@ pub use media_types::{
     PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply, SpotifyEq,
     SpotifyEqFilter, format_duration_ms,
 };
-pub use pc_types::{
-    Afmf3State, AppAutoCleared, AppCleanReply, AppConfirmReply, AppFind, AppLeftover, AppSkip,
-    AppUndoReply, AppsIconsReply, AppsListReply, AppsPackagesPlanReply, AppsPackagesRemoveReply,
-    AppsPackagesReply, AutoTuneState, AutopilotDownloadsPaused, AutopilotFinding,
-    AutopilotGameMode, AutopilotLive, AutopilotMemoryIntegrity, AutopilotMouseAccel, AutopilotNow,
-    AutopilotReport, AutopilotSetReply, AutopilotStandbyPurge, AutopilotState,
-    AutopilotTimerGlobal, BackupDay, BackupNote, BackupOffer, BackupStatus, BiosStaged,
-    BiosUpdateReply, ClientsEpic, ClientsStatus, ClientsSteam, ColorControl, CompressActReply,
-    CompressAllReply, CompressList, CompressListGame, CompressSettings, CompressSettingsReply,
-    DevicesImageReply, DevicesListReply, DisplayAdjust, DisplayBest, DisplayDdc, DisplayScreen,
-    DisplayState, DriveFix, DriveGameEntry, DriveHealth, DriveInfo, DriveLink, DriveSpaceBreakdown,
-    DriveTemp, DriveVendor, DriveVerdict, DriveVolume, DriverAdvised, DriverEntry,
-    DriverEntryAdvised, DriverLatest, DriverProgress, DriverSkipped, DriverState, DriverStep,
-    DriversState, DrivesReply, ExoAiFans, ExoAiGaming, ExoAiState, FpsCounterReply,
-    GpuFanChannelCurve, GpuFanPoint, GpuFeature, GpuManualProfile, GpuManualTuningState,
-    GpuProfile, GpuProfileItem, GpuProfileScreen, GpuStabilityProgress, GpuTuningCapabilities,
-    GpuTuningChangedEvent, GpuTuningLive, GpuTuningRange, GpuVfPoint, HdrCalibrateResult,
-    HdrCalibration, HdrCalibrationProgress, HdrDisplayInfo, HdrLaptopCheckItem, HdrLaptopChecks,
-    HdrPeakHealth, HdrState, HdrWarningEvent, InstalledAppItem, InstallerCacheCleanReply,
-    InstallerCacheReply, InterruptDevice, InterruptsState, KeyboardBackupResult,
-    KeyboardBackupSummary, KeyboardBackupsReply, KeyboardProfileSlot, KeyboardReadReply,
-    LatencyReport, LatencySample, NetCheck, NetSample, OutputColor, OverlayAdvisorItem,
-    OverlayAdvisorState, PcHealth, PcHealthItem, PeripheralCard, PeripheralPort, QosGame, QosState,
-    RestorePointReply, RuntimeItem, RuntimeResult, RuntimesInstallReply, RuntimesListReply,
-    RuntimesProgress, ShaderEstimate, ShaderPrepareGame, ShaderRebuild, ShaderSnapGame,
-    ShadersAddonStatus, ShadersEstimatesReply, ShadersPrepareGamesReply, ShadersSnapshot,
-    StartupItem, StartupListReply, StartupRemovedItem, SystemAbout, SystemTuningState, TuneMeasure,
-    TunePart, TuningItem, TuningMigration, UpdateCheckReply, UpdateProgress, WindowsApp,
-    WindowsAppLine, WindowsReleaseInfo,
-};
 pub use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -143,9 +115,9 @@ pub use settings_types::{
     ComponentsFailedEvent, EpicAccountsInfo, EpicAddedAccount, GogAccountInfo, JunkCleanReply,
     JunkItem, JunkScanReply, LeftoverSummary, NativeAuthProviderStatus, NativeAuthProvidersReply,
     PickFolderReply, ReplacedApp, ReplacedRemoveReply, ReplacedScanReply, ReportPreviewReply,
-    ReportSendReply, RiotAccountEntry, RiotAccountsInfo, ShadersEventPayload, SteamAccountEntry,
-    SteamAccountReply, SteamAccountsInfo, SteamSignInStep, StoreAccounts, StoreLocalCheck,
-    StoreStatus, StoresAuthReply, TelemetrySentReply, WebClientOptions,
+    ReportSendReply, RiotAccountEntry, RiotAccountsInfo, SteamAccountEntry, SteamAccountReply,
+    SteamAccountsInfo, SteamSignInStep, StoreAccounts, StoreLocalCheck, StoreStatus,
+    StoresAuthReply, TelemetrySentReply, WebClientOptions,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -1830,22 +1802,6 @@ fn parse_event(
         "app.updateState" => Ok(serde_json::from_str::<AppUpdateStateEvent>(data_raw)
             .map(HostEvent::AppUpdateState)
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "autopilot.report" => Ok(serde_json::from_str::<AutopilotReportEvent>(data_raw)
-            .map(HostEvent::AutopilotReport)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "autopilot.live" => {
-            if data_raw == "null" {
-                Ok(HostEvent::AutopilotLive(None))
-            } else {
-                Ok(serde_json::from_str::<AutopilotLive>(data_raw)
-                    .map(|live| HostEvent::AutopilotLive(Some(live)))
-                    .unwrap_or_else(|_| raw_fallback(name, data_raw)))
-            }
-        }
-        "shaders.changed" => Ok(HostEvent::ShadersChanged),
-        "shaders.event" => Ok(serde_json::from_str::<ShadersEventPayload>(data_raw)
-            .map(HostEvent::ShadersEvent)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
         "accounts.progress" => Ok(serde_json::from_str::<AccountsProgressEvent>(data_raw)
             .map(HostEvent::AccountsProgress)
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
@@ -2099,48 +2055,6 @@ fn parse_event(
                 Ok(raw_fallback(name, data_raw))
             }
         }
-        "devices.changed" => Ok(HostEvent::DevicesChanged),
-        "apps.changed" => Ok(HostEvent::AppsChanged),
-        "gpu.driver" => Ok(serde_json::from_str::<DriverProgress>(data_raw)
-            .map(HostEvent::GpuDriver)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "gpu.driverInstall" => Ok(serde_json::from_str::<GpuDriverInstallEvent>(data_raw)
-            .map(HostEvent::GpuDriverInstall)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "gpu.tuningChanged" => Ok(serde_json::from_str::<GpuTuningChangedEvent>(data_raw)
-            .map(HostEvent::GpuTuningChanged)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "gpu.tuningTestProgress" => Ok(serde_json::from_str::<GpuStabilityProgress>(data_raw)
-            .map(|p| HostEvent::GpuTuningTestProgress(Box::new(p)))
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "hdr.calibrationProgress" => Ok(serde_json::from_str::<HdrCalibrationProgress>(data_raw)
-            .map(HostEvent::HdrCalibrationProgress)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "hdr.warning" => Ok(serde_json::from_str::<HdrWarningEvent>(data_raw)
-            .map(HostEvent::HdrWarning)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "drivers.step" => Ok(serde_json::from_str::<DriverStep>(data_raw)
-            .map(HostEvent::DriversStep)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "bios.progress" => {
-            #[derive(Deserialize)]
-            struct BiosProgressWire {
-                #[serde(default)]
-                share: f64,
-            }
-            Ok(serde_json::from_str::<BiosProgressWire>(data_raw)
-                .map(|b| HostEvent::BiosProgress { share: b.share })
-                .unwrap_or_else(|_| raw_fallback(name, data_raw)))
-        }
-        "runtimes.progress" => Ok(serde_json::from_str::<RuntimesProgress>(data_raw)
-            .map(HostEvent::RuntimesProgress)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "runtimes.done" => Ok(serde_json::from_str::<RuntimesInstallReply>(data_raw)
-            .map(HostEvent::RuntimesDone)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "shaders.rebuild" => Ok(serde_json::from_str::<ShaderRebuild>(data_raw)
-            .map(HostEvent::ShadersRebuild)
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
         "shell.window" => Ok(raw_fallback(name, data_raw)),
         "app.open" => Ok(raw_fallback(name, data_raw)),
         "anticheat.missing" => Ok(raw_fallback(name, data_raw)),
@@ -2148,7 +2062,6 @@ fn parse_event(
         "app.notify" => Ok(raw_fallback(name, data_raw)),
         "app.notifyClear" => Ok(raw_fallback(name, data_raw)),
         "keys.found" => Ok(raw_fallback(name, data_raw)),
-        "versions.new" => Ok(raw_fallback(name, data_raw)),
         _ => Ok(raw_fallback(name, data_raw)),
     }
 }
@@ -2364,18 +2277,6 @@ mod tests {
             (
                 br#"{"event":"app.updateState","data":{"state":"downloading"}}"#,
                 |ev| matches!(ev, HostEvent::AppUpdateState(u) if u.state == "downloading"),
-            ),
-            (
-                br#"{"event":"autopilot.report","data":{"game":"steam:10","title":"Halo"}}"#,
-                |ev| matches!(ev, HostEvent::AutopilotReport(r) if r.game == "steam:10" && r.title == "Halo"),
-            ),
-            (
-                br#"{"event":"autopilot.live","data":null}"#,
-                |ev| matches!(ev, HostEvent::AutopilotLive(None)),
-            ),
-            (
-                br#"{"event":"shaders.changed","data":{}}"#,
-                |ev| matches!(ev, HostEvent::ShadersChanged),
             ),
             (
                 br#"{"event":"store.changed","data":{"what":"wishlist"}}"#,
@@ -2643,103 +2544,9 @@ mod tests {
     #[test]
     fn parses_all_wp9_push_events() {
         assert!(matches!(
-            parse_event("gpu.driver", r#"{"stage":"downloading","percent":42}"#, None),
-            Ok(HostEvent::GpuDriver(p)) if p.stage == "downloading" && (p.percent - 42.0).abs() < 0.01
-        ));
-        assert!(matches!(
-            parse_event("gpu.driverInstall", r#"{"phase":"restoring","version":"621.35","restored":["profile"]}"#, None),
-            Ok(HostEvent::GpuDriverInstall(ev)) if ev.phase == "restoring" && ev.version.as_deref() == Some("621.35") && ev.restored == vec!["profile"]
-        ));
-        assert!(matches!(
-            parse_event("drivers.step", r#"{"id":"drv1","working":"Installing"}"#, None),
-            Ok(HostEvent::DriversStep(s)) if s.id == "drv1"
-        ));
-        assert!(matches!(
-            parse_event("bios.progress", r#"{"share":0.75}"#, None),
-            Ok(HostEvent::BiosProgress { share }) if (share - 0.75).abs() < 0.01
-        ));
-        assert!(matches!(
             parse_event("compress.progress", r#"{"id":"steam:730","compress":{"state":"compressing","percent":0.5}}"#, None),
             Ok(HostEvent::CompressProgress(c)) if c.id == "steam:730" && c.compress.state == "compressing"
         ));
-        assert!(matches!(
-            parse_event("runtimes.progress", r#"{"phase":"download","name":"Visual C++"}"#, None),
-            Ok(HostEvent::RuntimesProgress(p)) if p.name.as_deref() == Some("Visual C++")
-        ));
-        assert!(matches!(
-            parse_event("runtimes.done", r#"{"ok":true,"results":[{"id":"vcredist","name":"Visual C++","outcome":"installed"}]}"#, None),
-            Ok(HostEvent::RuntimesDone(r)) if r.ok && r.results.len() == 1
-        ));
-        assert!(matches!(
-            parse_event("shaders.event", r#"{"name":"progress","data":{"rev":2}}"#, None),
-            Ok(HostEvent::ShadersEvent(s)) if s.name == "progress"
-        ));
-        assert!(matches!(
-            parse_event("shaders.rebuild", r#"{"state":"running","ready":3,"total":8}"#, None),
-            Ok(HostEvent::ShadersRebuild(r)) if r.ready == 3 && r.total == 8
-        ));
-    }
-
-    #[test]
-    fn parses_perf_tuning_and_hdr_events_and_dtos() {
-        assert!(matches!(
-            parse_event(
-                "gpu.tuningChanged",
-                r#"{"mode":"manual","statusLine":"Manual active · NVAPI","pausedAfterCrash":false,"queuedPending":false,"backend":"nvapi"}"#,
-                None
-            ),
-            Ok(HostEvent::GpuTuningChanged(ev)) if ev.mode == "manual" && ev.backend == "nvapi"
-        ));
-        assert!(matches!(
-            parse_event(
-                "gpu.tuningTestProgress",
-                r#"{"running":true,"kind":"stability","phase":"running","elapsedSec":15,"totalSec":60,"passes":30,"checksumOk":true,"currentStep":"Pass 30"}"#,
-                None
-            ),
-            Ok(HostEvent::GpuTuningTestProgress(p)) if p.running && p.elapsed_sec == 15 && p.total_sec == 60
-        ));
-        assert!(matches!(
-            parse_event(
-                "hdr.calibrationProgress",
-                r#"{"devicePath":"DISPLAY#1","step":3,"total":8,"slider":60,"measuredNits":612,"targetNits":600}"#,
-                None
-            ),
-            Ok(HostEvent::HdrCalibrationProgress(p)) if p.step == 3 && p.measured_nits == Some(612)
-        ));
-        assert!(matches!(
-            parse_event(
-                "hdr.warning",
-                r#"{"devicePath":"DISPLAY#1","kind":"brightness","message":"Brightness changed externally"}"#,
-                None
-            ),
-            Ok(HostEvent::HdrWarning(w)) if w.kind == "brightness"
-        ));
-
-        let range: GpuTuningRange = serde_json::from_str(
-            r#"{"min":-500,"max":500,"step":15,"default":0,"supported":true}"#,
-        )
-        .expect("range");
-        assert!(range.supported);
-        assert_eq!(range.min, -500);
-        assert_eq!(range.max, 500);
-        assert_eq!(range.step, 15);
-        assert_eq!(range.default_val, 0);
-
-        let hdr: HdrState = serde_json::from_str(
-            r#"{"supported":true,"internal":true,"edidPeakNits":600,"dxgiPeakNits":420,"peakHealth":{"status":"mismatch","edidNits":600,"dxgiNits":420,"gapPercent":30,"warning":"Reports 30% below EDID"}}"#,
-        )
-        .expect("hdr");
-        assert!(hdr.internal);
-        assert_eq!(
-            hdr.peak_health.as_ref().map(|h| h.status.as_str()),
-            Some("mismatch")
-        );
-
-        let dc: DiscordClientSettings =
-            serde_json::from_str(r#"{"evenVoices":true,"voiceTargetLufs":-18,"micAutoGain":true}"#)
-                .expect("discord settings");
-        assert_eq!(dc.voice_target_lufs, -18);
-        assert!(dc.mic_auto_gain);
     }
 
     #[test]
@@ -2759,7 +2566,6 @@ mod tests {
         ew.put_bool(true);
         ew.put_opt_u32(Some(9));
         ew.put_opt_u32(Some(25));
-        ew.put_bool(false);
         ew.put_opt_str(None);
         dispatch_wire_frame(
             exo_wire::FrameHeader {
@@ -3095,7 +2901,6 @@ mod tests {
             assert!(wire_codec::decode_library_payload(bomb).is_err());
             assert!(wire_codec::decode_game_extras(bomb).is_err());
             assert!(wire_codec::decode_shell_bootstrap(bomb).is_err());
-            assert!(wire_codec::decode_autopilot_live(bomb).is_err());
             assert!(wire_codec::decode_install_progress_frame(bomb).is_err());
         }
 
@@ -3119,7 +2924,6 @@ mod tests {
             let _ = wire_codec::decode_library_payload(&buf);
             let _ = wire_codec::decode_game_extras(&buf);
             let _ = wire_codec::decode_shell_bootstrap(&buf);
-            let _ = wire_codec::decode_autopilot_live(&buf);
             let _ = wire_codec::decode_install_progress_frame(&buf);
 
             let hdr = exo_wire::FrameHeader {

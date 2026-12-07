@@ -258,7 +258,6 @@ fn controls_column(s: &Gallery) -> El {
                 .child(discount_tag(40))
                 .child(was_price("$29.99"))
                 .child(el().w(18.0))
-                .child(status_text("Autopilot on".into(), Tone::Good))
                 .child(status_text("1 issue".into(), Tone::Warn)),
         )
         .child(label("Choices"))
@@ -438,7 +437,6 @@ fn page_column(s: &Gallery) -> El {
         .child(
             PageHeader::new("g-header", "PC")
                 .sticky(false)
-                .status(status_text("Exo AI · Autopilot on".into(), Tone::Good))
                 .action(row_ctl("g-h-sessions", "Sessions"))
                 .action(Btn::primary("g-h-storage", "Storage").build())
                 .build(),

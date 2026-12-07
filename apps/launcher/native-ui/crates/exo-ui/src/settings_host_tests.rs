@@ -93,7 +93,6 @@ pub(crate) fn library_with_stores() -> AppState {
 
 fn ingame_reading() -> AppState {
     let mut s = connected(SettingsSection::InGame);
-    s.settings.fps_counter = true;
     s.media.capture_status = Some(host_json!({"ok": true, "present": true}));
     s
 }
