@@ -984,8 +984,8 @@ fn privacy_and_stores(s: &AppState) -> El {
             .child(el().w_full().h(1.0).fill(hairline()));
     }
 
+    let wide = s.chrome.top_bar_width <= 0.0 || s.chrome.top_bar_width >= scaled(1040.0);
     let mut side = col()
-        .w(440.0)
         .h_full()
         .gap(14.0)
         .pb(20.0)
@@ -1011,6 +1011,8 @@ fn privacy_and_stores(s: &AppState) -> El {
                 .child(privacy_switch("set-setup-privacy-logs", "Diagnostic logs", s.settings.send_diagnostic_logs, "sendDiagnosticLogs")),
         );
 
+    side = if wide { side.w(scaled(440.0)) } else { side.w_full() };
+
     if let Some(restore) = setup_restore_card(s) {
         side = side.child(restore);
     }
@@ -1029,32 +1031,59 @@ fn privacy_and_stores(s: &AppState) -> El {
 
     side = side.child(setup_apps_card(s));
 
+    let gutter = if s.chrome.top_bar_width > 0.0 {
+        exo_kit::page_x(s.chrome.top_bar_width)
+    } else {
+        32.0
+    };
+    let content_w = if s.chrome.top_bar_width > 0.0 {
+        (s.chrome.top_bar_width - 2.0 * gutter).min(scaled(1240.0))
+    } else {
+        scaled(1240.0)
+    };
+    let head = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .gap(12.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
+        .child(text("Privacy and stores").font(type_page_title()).color(FG))
+        .child(
+            text("Exo reads each store’s library from this PC. Sign-ins happen only when you press their button.")
+                .font(type_body())
+                .color(fg_secondary())
+                .wrap(),
+        )
+        .child(list);
+    let frame = if wide {
+        row().w_full().h_full().gap(32.0).child(head).child(side)
+    } else {
+        col()
+            .w_full()
+            .gap(28.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
+            .child(head)
+            .child(side)
+    };
     row()
         .w_full()
         .h_full()
-        .px(32.0)
-        .pt(28.0)
-        .gap(32.0)
+        .justify_center()
         .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
+            el()
+                .w_full()
+                .max_w(content_w)
                 .h_full()
-                .gap(12.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
-                .child(text("Privacy and stores").font(type_page_title()).color(FG))
-                .child(
-                    text("Exo reads each store’s library from this PC. Sign-ins happen only when you press their button.")
-                        .font(type_body())
-                        .color(fg_secondary())
-                        .wrap(),
-                )
-                .child(list),
+                .pt(28.0)
+                .pb(20.0)
+                .child(frame),
         )
-        .child(side)
 }
 
 fn tour_stage(s: &AppState, scale: f32) -> El {

@@ -347,7 +347,7 @@ impl<'a> SearchField<'a> {
                 self.clear_label.clone(),
                 icon_close(16.0, self.ground.muted_ink()),
             )
-            .size_px(26.0)
+            .size_px(28.0)
         })
     }
 

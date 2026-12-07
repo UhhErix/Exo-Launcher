@@ -968,7 +968,7 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
 
     let mut card = toast
         .build()
-        .w(NOTICE_W)
+        .w(scaled(NOTICE_W))
         .max_h(scaled(220.0))
         .continuous_corners()
         .hit()
@@ -1030,11 +1030,20 @@ fn rubber_band_swipe_x(dx: f32) -> f32 {
 }
 
 pub fn view(s: &AppState, scale: f32) -> El {
-    let bottom_inset = if s.room == Room::Music { 112.0 } else { 20.0 };
+    let gutter = if s.chrome.top_bar_width > 0.0 {
+        exo_kit::page_x(s.chrome.top_bar_width)
+    } else {
+        20.0
+    };
+    let bottom_inset = if s.room == Room::Music {
+        scaled(112.0)
+    } else {
+        gutter
+    };
     col()
         .key("notice-stack")
-        .pin(None, None, Some(20.0), Some(bottom_inset))
-        .w(NOTICE_W)
+        .pin(None, None, Some(gutter), Some(bottom_inset))
+        .w(scaled(NOTICE_W))
         .gap(CONTROL_GAP)
         .motion(MOTION_IN)
         .children(s.notices.iter().map(|item| toast_card(s, item, scale)))

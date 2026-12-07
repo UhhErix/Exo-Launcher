@@ -11,11 +11,12 @@ use crate::settings_state::{
 use crate::settings_stores::stores_section;
 use crate::state::{AppState, InputMode, OpenDropdown};
 use exo_kit::{
-    Btn, ConfirmDialog, Ground, SETTINGS_SEARCH_H, SETTINGS_SLIDER_W, SelectMenuSpec, SelectOption,
-    SelectTrigger, fg_secondary, fg_tertiary, icon_camera, icon_camera_filled, icon_chevron_right,
-    icon_download, icon_download_filled, icon_info, icon_info_filled, icon_sliders,
-    icon_sliders_filled, progress_bar_fill, scaled, select_menu_layers, select_trigger,
-    slider_drag_fraction, slider_range, slider_track, type_detail,
+    Btn, CONTROL_GAP, Chip, ConfirmDialog, FG, Ground, SETTINGS_SEARCH_H, SETTINGS_SLIDER_W, STATUS_DOT,
+    STATUS_DOT_GAP, SelectMenuSpec, SelectOption, SelectTrigger, Tone, fg_secondary, fg_tertiary,
+    icon_camera, icon_camera_filled, icon_chevron_right, icon_download, icon_download_filled,
+    icon_info, icon_info_filled, icon_sliders, icon_sliders_filled, progress_bar_fill, scaled,
+    select_menu_layers, select_trigger, slider_drag_fraction, slider_range, slider_track,
+    type_detail,
 };
 use rune::{Align, Color, El, Key, KeyEvent, Phase, Tx, col, el, row, text};
 use std::rc::Rc;
@@ -386,18 +387,65 @@ fn update_status(s: &AppState) -> Option<&'static str> {
 
 fn version_footer(s: &AppState) -> Option<El> {
     let version = app_version(s)?;
-    let mut words = format!("Exo {}", crate::whats_new::version_label(version));
-    if let Some(status) = update_status(s) {
-        words = format!("{words} · {status}");
+    let label = format!("Exo {}", crate::whats_new::version_label(version));
+    let available = s
+        .pc
+        .update_check
+        .as_ref()
+        .is_some_and(|u| u.update_available);
+    let status = update_status(s);
+    let dot = if s.pc.checking_update {
+        Some(exo_kit::status_dot_color(fg_tertiary(), STATUS_DOT, None))
+    } else if available {
+        Some(exo_kit::status_dot(Tone::Warn, STATUS_DOT, None))
+    } else if status.is_some() {
+        Some(exo_kit::status_dot(Tone::Good, STATUS_DOT, None))
+    } else {
+        None
+    };
+    let mut foot = col()
+        .key("settings-version")
+        .w_full()
+        .px(12.0)
+        .py(6.0)
+        .gap(3.0)
+        .child(
+            row()
+                .w_full()
+                .gap(STATUS_DOT_GAP)
+                .center_y()
+                .children(dot)
+                .child(
+                    text(label.clone())
+                        .font(type_detail())
+                        .color(fg_secondary())
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                ),
+        );
+    if let Some(status) = status {
+        foot = foot.child(
+            text(status)
+                .font(type_detail())
+                .color(if available { FG } else { fg_tertiary() })
+                .w_full()
+                .truncate(),
+        );
+    }
+    if available {
+        foot = foot.child(
+            row().w_full().pt(6.0).child(
+                Btn::quiet("settings-version-update", "Update")
+                    .aria_label(format!("Install {label} update"))
+                    .compact()
+                    .on_press(|s: &mut AppState| s.install_app_update()),
+            ),
+        );
     }
     Some(
-        el().key("settings-version").w_full().px(12.0).child(
-            text(words)
-                .font(type_detail())
-                .color(fg_tertiary())
-                .w_full()
-                .wrap(),
-        ),
+        foot.role("status")
+            .label(format!("{label}, {}", status.unwrap_or("version"))),
     )
 }
 
@@ -784,6 +832,27 @@ fn search_results(s: &AppState, query: &str) -> El {
         .child(group(&title, rows).into_el())
 }
 
+fn compact_nav(tab: &SettingsSection, query: &str) -> El {
+    let tab = *tab;
+    let query = query.to_string();
+    row()
+        .w_full()
+        .gap(CONTROL_GAP)
+        .flex_wrap()
+        .children(SettingsSection::TABS.into_iter().map(move |sec| {
+            let active = tab == sec && query.is_empty();
+            let label = nav_label(sec);
+            Chip::new(format!("{}-compact", sec.key()), label, active)
+                .role("tab")
+                .on_press(move |s: &mut AppState| {
+                    s.pc.settings_section = sec;
+                    s.wp4.reveal = None;
+                    s.pc.settings_query.text.clear();
+                    s.pc.settings_query.sync_invariants();
+                })
+        }))
+}
+
 pub fn view(s: &AppState) -> El {
     let _ground = exo_kit::GroundScope::enter(Ground::Raised);
     let at = s.pc.settings_section;
@@ -841,6 +910,7 @@ pub fn view(s: &AppState) -> El {
             title: "Settings",
             search: settings_search_field(s),
             nav,
+            compact_nav: Some(compact_nav(&tab, &q)),
             page: Page {
                 pane,
                 title,
@@ -1056,10 +1126,14 @@ mod tests {
     fn settings_is_one_column_in_one_fixed_sheet() {
         let rt = settled(app_settings(SettingsSection::General), (1920.0, 1080.0));
         let sheet = rect(&rt, "settings-modal");
+        let want = exo_kit::settings_sheet_size(1920.0, 1080.0);
         assert!(
-            (sheet[2] - exo_kit::SETTINGS_SHEET_W).abs() <= 0.5
-                && (sheet[3] - exo_kit::SETTINGS_SHEET_H).abs() <= 0.5,
-            "{sheet:?}"
+            (sheet[2] - want.0).abs() <= 0.5 && (sheet[3] - want.1).abs() <= 0.5,
+            "{sheet:?} wants {want:?}"
+        );
+        assert!(
+            sheet[2] >= exo_kit::SETTINGS_SHEET_W - 0.5,
+            "a wide window never gets a narrower sheet than 1280: {sheet:?}"
         );
         assert!(rt.presented("settings-col-left").is_none());
         let a = rect(&rt, "set-label-Text size");

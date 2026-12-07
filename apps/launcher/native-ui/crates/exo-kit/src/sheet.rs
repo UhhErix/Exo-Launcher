@@ -4,7 +4,8 @@ use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
     BG, MOTION_IN, MOTION_OUT, SETTINGS_COLUMN_MAX_W, SETTINGS_CONTENT_PAD_END,
     SETTINGS_CONTENT_PAD_X, SETTINGS_HEAD_H, SETTINGS_SHEET_BOTTOM, SETTINGS_SHEET_GROWTH,
-    SETTINGS_SHEET_H_MAX, SETTINGS_SHEET_SIDE, SETTINGS_SHEET_TOP, SETTINGS_SHEET_W,
+    SETTINGS_SHEET_COMPACT_W, SETTINGS_SHEET_H_MAX, SETTINGS_SHEET_SIDE, SETTINGS_SHEET_TOP,
+    SETTINGS_SHEET_W,
     SETTINGS_SHEET_W_MAX, SETTINGS_SIDEBAR_GAP, SETTINGS_SIDEBAR_PAD_BOTTOM,
     SETTINGS_SIDEBAR_PAD_LEFT, SETTINGS_SIDEBAR_PAD_RIGHT, SETTINGS_SIDEBAR_PAD_TOP,
     SETTINGS_SIDEBAR_W, TOP_BAR_H, scaled, scrim_fill, type_page_title,
@@ -93,12 +94,17 @@ pub struct SettingsSheet<S: 'static> {
     pub head: El,
     pub search: El,
     pub nav: El,
+    pub compact_nav: Option<El>,
     pub foot: Option<El>,
     pub page: SettingsPage,
     pub close: El,
     pub pad: SettingsSheetPad,
     pub on_scrim: Rc<dyn Fn(&mut S)>,
     pub on_escape: Rc<dyn Fn(&mut S)>,
+}
+
+pub fn settings_sheet_is_compact(width: f32) -> bool {
+    width < scaled(SETTINGS_SHEET_COMPACT_W)
 }
 
 fn sidebar<S: 'static>(prefix: &'static str, spec: &SettingsSheet<S>) -> El {
@@ -125,7 +131,7 @@ fn sidebar<S: 'static>(prefix: &'static str, spec: &SettingsSheet<S>) -> El {
         )
 }
 
-fn pane<S: 'static>(prefix: &'static str, spec: &SettingsSheet<S>) -> El {
+fn pane<S: 'static>(prefix: &'static str, spec: &SettingsSheet<S>, compact: bool) -> El {
     let header = row()
         .key(format!("{prefix}-page-title"))
         .w_full()
@@ -154,6 +160,16 @@ fn pane<S: 'static>(prefix: &'static str, spec: &SettingsSheet<S>) -> El {
         .w_full()
         .max_w(scaled(spec.pad.column_max_w))
         .child(spec.page.body.clone());
+    let column = if compact {
+        col()
+            .w_full()
+            .gap(16.0)
+            .child(spec.search.clone())
+            .children(spec.compact_nav.clone())
+            .child(column)
+    } else {
+        column
+    };
     let content = if spec.pad.centered {
         row().w_full().justify_center().child(column)
     } else {
@@ -184,7 +200,12 @@ fn pane<S: 'static>(prefix: &'static str, spec: &SettingsSheet<S>) -> El {
         .min_w(0.0)
         .h_full()
         .min_h(0.0)
-        .child(el().w_full().pt(spec.pad.sidebar_pad_top).child(header))
+        .child(
+            el()
+                .w_full()
+                .pt(if compact { 16.0 } else { spec.pad.sidebar_pad_top })
+                .child(header),
+        )
         .children(
             spec.pad
                 .divider_below_head
@@ -208,6 +229,7 @@ fn pane<S: 'static>(prefix: &'static str, spec: &SettingsSheet<S>) -> El {
 pub fn settings_sheet<S: 'static>(spec: SettingsSheet<S>) -> El {
     let prefix = spec.prefix;
     let (w, h) = spec.size;
+    let compact = spec.compact_nav.is_some() && settings_sheet_is_compact(w);
     let body = row()
         .key(spec.key.clone())
         .role("dialog")
@@ -219,8 +241,8 @@ pub fn settings_sheet<S: 'static>(spec: SettingsSheet<S>) -> El {
         .hit()
         .on_press(|_: &mut S| {})
         .cursor(Cursor::Default)
-        .child(sidebar(prefix, &spec))
-        .child(pane(prefix, &spec));
+        .children((!compact).then(|| sidebar(prefix, &spec)))
+        .child(pane(prefix, &spec, compact));
     let on_scrim = spec.on_scrim.clone();
     let on_escape = spec.on_escape.clone();
     el().key(format!("{prefix}-layer"))
