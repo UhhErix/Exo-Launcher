@@ -1831,6 +1831,7 @@ pub struct DiscordChatState {
     pub inbox: InboxState,
     pub profile_dialog: Option<ProfileDialogState>,
     pub dm_profile_cache: HashMap<String, DiscordProfileReply>,
+    pub dm_profile_hidden: bool,
     pub create_dm: Option<CreateDmState>,
     pub invite_dialog: Option<InviteDialogState>,
     pub forward_dialog: Option<ForwardDialogState>,
@@ -1891,6 +1892,7 @@ impl DiscordChatState {
             inbox: InboxState::default(),
             profile_dialog: None,
             dm_profile_cache: HashMap::new(),
+            dm_profile_hidden: false,
             create_dm: None,
             invite_dialog: None,
             forward_dialog: None,
@@ -2034,7 +2036,7 @@ impl DiscordChatState {
                         color: Some(0x3dd68c),
                         author: Some(DiscordEmbedAuthor {
                             name: Some("Match Bot".into()),
-                            url: None,
+                            ..Default::default()
                         }),
                         fields: vec![
                             DiscordEmbedField {
