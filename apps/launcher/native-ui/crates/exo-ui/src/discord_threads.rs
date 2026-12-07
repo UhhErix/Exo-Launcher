@@ -6,10 +6,10 @@ use crate::discord_state::DiscordSettingsPage;
 use crate::state::AppState;
 use exo_kit::{
     BG, Btn, Chip, DISABLED_ALPHA, FG, INSET_X, INSET_Y, IconBtn, MOTION_IN, MOTION_OUT, Material,
-    PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_X, PRESS_SCALE, RADIUS_PILL, RADIUS_SMALL,
-    ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT, bad, chip_row, divider, fg_secondary, good, hex,
-    hover_fill, icon_check, icon_close, icon_external, icon_hash, icon_plus, icon_search,
-    icon_trash, icon_user_plus, icon_users, modal_host, on_art_fill, placeholder_fill,
+    PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_X, PRESS_SCALE, RADIUS_PILL, RADIUS_RAISED,
+    RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT, bad, chip_row, divider, fg_secondary,
+    good, hex, hover_fill, icon_check, icon_close, icon_external, icon_hash, icon_plus,
+    icon_search, icon_trash, icon_user_plus, icon_users, modal_host, on_art_fill, placeholder_fill,
     pressed_fill, scaled, selected_fill, switch_pill, type_body, type_control, type_detail,
     type_label, type_section, type_title,
 };
@@ -50,7 +50,7 @@ const INVITE_USES: &[(u32, &str)] = &[
     (100, "100 uses"),
 ];
 
-const DC_POPOUT_W: f32 = 300.0;
+const DC_POPOUT_W: f32 = 340.0;
 const DC_POPOUT_BANNER_H: f32 = 60.0;
 const DC_POPOUT_AVATAR: f32 = 80.0;
 const DC_POPOUT_BTN_H: f32 = 32.0;
@@ -84,12 +84,12 @@ fn dc_accent_button(
         .h(DC_POPOUT_BTN_H)
         .center()
         .radius(dc_popout_btn_radius())
-        .fill(crate::discord_look::accent())
-        .hover(hex(0x4752c4, 1.0))
-        .press(hex(0x3c45a5, 1.0))
+        .fill(FG)
+        .hover(exo_kit::primary_hover_fill())
+        .press(exo_kit::primary_press_fill())
         .hover_motion(MOTION_IN, MOTION_OUT)
         .on_press(on_press)
-        .child(text(label).font(type_control()).color(FG))
+        .child(text(label).font(type_control()).color(exo_kit::PRIMARY_FG))
 }
 
 const REPORT_REASONS: &[&str] = &[
@@ -1759,6 +1759,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 .and_then(|u| u.accent_color)
                 .or(p.user.accent_color)
         })
+        .filter(|&c| c != 0)
         .map(|c| hex(c, 1.0))
         .unwrap_or_else(placeholder_fill);
 
@@ -1776,7 +1777,13 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     let banner_h = if dlg.full { 112.0 } else { DC_POPOUT_BANNER_H };
     let av_size = DC_POPOUT_AVATAR;
 
-    let mut banner = el().w_full().h(banner_h).fill(banner_color);
+    let mut banner = el()
+        .key("dc-pf-banner")
+        .w_full()
+        .h(banner_h)
+        .radius(RADIUS_RAISED)
+        .clip_rounded(RADIUS_RAISED)
+        .fill(banner_color);
     if let Some(ref prof) = dlg.profile
         && let Some(ref hash) = prof.user.banner
     {
@@ -1803,7 +1810,13 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         .as_ref()
         .and_then(|e| e.relationship)
         .unwrap_or(0);
-    let mut actions = row().gap(6.0).center_y().flex_wrap();
+    let mut actions = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .justify_end()
+        .gap(6.0)
+        .center_y()
+        .flex_wrap();
     if !is_me {
         if rel == 0 {
             actions = actions.child(
@@ -2730,6 +2743,95 @@ mod tests {
         });
         rt.frame(3.0 / 60.0);
         assert!(rt.state.discord.chat.profile_dialog.is_none());
+    }
+
+    #[test]
+    fn the_profile_popout_fits_its_actions_and_never_paints_a_black_banner() {
+        let mut s = demo_discord_base();
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        s.discord.chat.profile_dialog = Some(ProfileDialogState {
+            user_id: "u-kira".into(),
+            guild_id: Some("g-demo".into()),
+            full: false,
+            tab: ProfileTab::About,
+            fallback_name: "Kira".into(),
+            fallback_username: "kira".into(),
+            fallback_avatar: None,
+            profile: Some(exo_rpc::DiscordProfile {
+                user: exo_rpc::DiscordProfileUser {
+                    id: "u-kira".into(),
+                    username: "kira".into(),
+                    global_name: Some("Kira".into()),
+                    accent_color: Some(0),
+                    ..Default::default()
+                },
+                user_profile: Some(exo_rpc::DiscordProfileBio {
+                    accent_color: Some(0),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            extras: None,
+            note: TextEdit::default(),
+            saved_note: String::new(),
+            note_error: None,
+            mutual_friends: None,
+            role_person: None,
+            role_picker_open: false,
+            role_query: TextEdit::default(),
+            role_busy: false,
+            role_error: None,
+            loading: false,
+            error: None,
+        });
+
+        let mut rt = rune::Runtime::new(
+            *s,
+            |st: &AppState, _cx| {
+                el().w_full()
+                    .h_full()
+                    .children(profile_dialog_overlay(st, 1.0))
+            },
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (card, _) = rt.presented("dc-profile-card").expect("profile card");
+        assert!(
+            card[2] >= DC_POPOUT_W - 0.5,
+            "the popout keeps room for its actions: {} wide",
+            card[2]
+        );
+        let right = card[0] + card[2] - 16.0;
+        for key in ["dc-pf-add-btn", "dc-pf-full-btn"] {
+            let (r, _) = rt.presented(key).unwrap_or_else(|| panic!("{key}"));
+            assert!(
+                r[0] >= card[0] + 15.5 && r[0] + r[2] <= right + 0.5,
+                "{key} runs past the card edge: {r:?} card {card:?}"
+            );
+        }
+        let (banner, _) = rt.presented("dc-pf-banner").expect("banner");
+        let fill = rt
+            .instances
+            .iter()
+            .filter(|inst| {
+                inst.params[1] == 0.0
+                    && (inst.rect[0] - banner[0]).abs() < 1.0
+                    && (inst.rect[1] - banner[1]).abs() < 1.0
+                    && (inst.rect[2] - banner[2]).abs() < 1.0
+                    && (inst.rect[3] - banner[3]).abs() < 1.0
+            })
+            .map(|inst| inst.fill)
+            .next_back()
+            .expect("the banner paints");
+        assert!(
+            fill[0] + fill[1] + fill[2] > 0.02,
+            "an accent of 0 must not paint the banner black: {fill:?}"
+        );
     }
 
     fn demo_discord_base() -> Box<AppState> {
