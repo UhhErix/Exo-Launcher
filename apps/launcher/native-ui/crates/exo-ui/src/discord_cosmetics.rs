@@ -1,10 +1,12 @@
 use crate::state::AppState;
-use exo_kit::{BG, FG, hex, icon_check, placeholder_fill, srgb, type_count, type_label};
+use exo_kit::{FG, hex, icon_check, placeholder_fill, srgb, type_count, type_label};
 use exo_rpc::discord_types::{DiscordGuildTag, DiscordLook, DiscordNameplate};
 use rune::{Color, El, el, row, text};
 use std::f32::consts::FRAC_PI_2;
 
-pub(crate) const NAMEPLATE_ALPHA: f32 = 0.6;
+pub(crate) const NAMEPLATE_ALPHA: f32 = 1.0;
+const NAMEPLATE_ASPECT: f32 = 672.0 / 126.0;
+const NAMEPLATE_FADE: f32 = 96.0;
 const TAG_H: f32 = 18.0;
 const APP_TAG_H: f32 = 16.0;
 const APP_TAG_CHECK: f32 = 12.0;
@@ -125,24 +127,17 @@ pub(crate) fn backdrop(s: &AppState, look: Option<&DiscordLook>, scale: f32) -> 
     if let Some(url) = art
         && let Some(img) = s.discord_remote_image(&url, scale)
     {
-        layer = layer
-            .child(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .opacity(0.30)
-                    .clip_fade_linear(160.0, 0.0, 0.0, 0.0)
-                    .pixels_fit(img.pixels(), rune::SurfaceFit::Fill),
-            )
-            .child(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .linear_gradient(
-                        FRAC_PI_2,
-                        [
-                            (0.0, BG.alpha(0.64)),
-                            (0.65, BG.alpha(0.32)),
-                            (1.0, BG.alpha(0.12)),
-                        ],
-                    ),
-            );
+        layer = layer.child(
+            row()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .child(el().grow(1.0).min_w(0.0))
+                .child(
+                    el().h_full()
+                        .aspect_ratio(NAMEPLATE_ASPECT)
+                        .clip_fade_linear(NAMEPLATE_FADE, 0.0, 0.0, 0.0)
+                        .pixels_fit(img.pixels(), rune::SurfaceFit::Fill),
+                ),
+        );
     }
     Some(layer)
 }
@@ -174,12 +169,10 @@ pub(crate) fn decoration_url_for_motion(
 }
 
 pub(crate) fn nameplate_static_url(plate: &DiscordNameplate) -> Option<String> {
-    if plate.sku_id.is_empty() {
-        return None;
-    }
+    let asset = plate.asset.as_deref().filter(|a| !a.is_empty())?;
+    let asset = asset.trim_matches('/');
     Some(format!(
-        "https://cdn.discordapp.com/media/v1/collectibles-shop/{}/static",
-        plate.sku_id
+        "https://cdn.discordapp.com/assets/collectibles/{asset}/static.png"
     ))
 }
 
