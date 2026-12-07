@@ -729,6 +729,12 @@ pub(crate) mod tests {
         }
     }
 
+    fn selected_row(rt: &Runtime<AppState>, key: &str) -> bool {
+        rt.elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some(key) && e.item_selected && e.fill.a > 0.0 && !e.inert)
+    }
+
     #[test]
     fn settings_surfaces_keep_their_own_frame() {
         for size in SIZES {
@@ -785,7 +791,10 @@ pub(crate) mod tests {
                 (nav[3] - 36.0).abs() <= 0.5 && (next[1] - (nav[1] + nav[3]) - 4.0).abs() <= 0.5,
                 "nav rows {nav:?} {next:?}"
             );
-            same(rect(&dc, "dc-set-nav-pill"), nav, "nav pill");
+            assert!(
+                selected_row(&dc, "dc-set-nav-voice"),
+                "the selected page fills its own nav row"
+            );
             let d_close = rel(rect(&dc, "dc-set-close"), d_sheet);
             assert!(
                 d_close[2] <= 34.0 && d_close[2] >= 30.0,
@@ -809,7 +818,10 @@ pub(crate) mod tests {
                 "dropdown {select:?} in {d_column:?}"
             );
             assert!(app.presented("settings-nav-pill").is_some());
-            assert!(dc.presented("dc-set-nav-pill").is_some());
+            assert!(
+                selected_row(&dc, "dc-set-nav-voice"),
+                "the selected page fills its own nav row"
+            );
         }
     }
 
@@ -840,10 +852,9 @@ pub(crate) mod tests {
                     dc_first,
                     &format!("{page:?}"),
                 );
-                same(
-                    rect(&rt, "dc-set-nav-pill"),
-                    rect(&rt, page.key()),
-                    &format!("{page:?} nav pill"),
+                assert!(
+                    selected_row(&rt, page.key()),
+                    "{page:?} must mark its own nav row"
                 );
             }
         }

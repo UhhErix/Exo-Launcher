@@ -7,13 +7,13 @@ use crate::discord_md;
 use crate::discord_threads::{dc_drawer_transition, dc_scroll_fade, dc_window_bounds};
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, Chip, FG, IconBtn, MOTION_IN, MOTION_OUT, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL,
-    RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, bad, chip_row, fg_secondary, good, hover_fill,
-    icon_bookmark, icon_check, icon_close, icon_filter, icon_hash, icon_pin, icon_search,
-    placeholder_fill, pressed_fill, type_detail, type_label, type_section,
+    BG, Btn, Chip, FG, Ground, IconBtn, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, RADIUS_COVER,
+    RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, bad, chip_row, fg_secondary, good,
+    hover_fill, icon_bookmark, icon_check, icon_close, icon_filter, icon_hash, icon_pin,
+    icon_search, material, placeholder_fill, pressed_fill, type_detail, type_label, type_section,
 };
 use exo_rpc::{DiscordMessage, DiscordPlaceRef};
-use rune::{Cursor, El, Key, ScrollSpec, col, edit_access, el, row, text, text_input};
+use rune::{Cursor, El, Key, ScrollSpec, col, el, row, text};
 
 fn tiny_btn(key: String, label: &'static str, danger: bool, icon: El) -> IconBtn {
     if danger {
@@ -25,6 +25,104 @@ fn tiny_btn(key: String, label: &'static str, danger: bool, icon: El) -> IconBtn
 
 fn seg_tab(key: &str, label: &str, active: bool) -> Chip {
     Chip::new(key, label, active)
+}
+
+const DRAWER_MIN_W: f32 = 260.0;
+const DRAWER_MAX_W: f32 = 340.0;
+const DRAWER_CHAT_SHARE: f32 = 0.4;
+const DRAWER_EDGE: f32 = 12.0;
+const DRAWER_PAD: f32 = 12.0;
+
+fn drawer_width(s: &AppState, scale: f32) -> f32 {
+    let win_w = if s.chrome.top_bar_width > 0.0 {
+        s.chrome.top_bar_width
+    } else {
+        1280.0
+    };
+    let chat_w =
+        (win_w - crate::discord::RAIL_W - crate::discord::LIST_W - crate::discord::MEMBERS_W)
+            .max(1.0);
+    (chat_w * DRAWER_CHAT_SHARE * scale).clamp(DRAWER_MIN_W, DRAWER_MAX_W)
+}
+
+fn drawer_card(key: &'static str, label: &'static str, width: f32) -> El {
+    material(
+        col()
+            .key(key)
+            .role("region")
+            .label(label)
+            .w(width)
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(10.0)
+            .padding(DRAWER_PAD),
+        Material::Smoke,
+        Ground::Void,
+    )
+}
+
+fn drawer_edge(card: El, width: f32) -> El {
+    col()
+        .w(width + DRAWER_EDGE)
+        .h_full()
+        .pt(DRAWER_EDGE)
+        .pr(DRAWER_EDGE)
+        .pb(DRAWER_EDGE)
+        .child(card)
+}
+
+fn search_chip_words(chip: &SearchChip) -> String {
+    let words = match chip.key {
+        SearchFilterKey::Pinned if chip.value != "true" => "Unpinned".to_string(),
+        SearchFilterKey::Pinned => "Pinned".to_string(),
+        SearchFilterKey::Before => format!("Before {}", chip.label),
+        SearchFilterKey::During if chip.label == "today" => "Today".to_string(),
+        SearchFilterKey::During => format!("On {}", chip.label),
+        SearchFilterKey::After => format!("After {}", chip.label),
+        SearchFilterKey::From => format!("From {}", chip.label),
+        SearchFilterKey::In => format!("In {}", chip.label),
+        SearchFilterKey::Mentions => format!("Mentions {}", chip.label),
+        SearchFilterKey::Has | SearchFilterKey::AuthorType => chip.label.clone(),
+    };
+    if chip.negated {
+        format!("Not {words}")
+    } else {
+        words
+    }
+}
+
+fn add_plain_chip(s: &mut AppState, chip: SearchChip) {
+    s.add_search_chip(chip);
+    s.discord.chat.search.show_filters = true;
+}
+
+fn today_chip(s: &mut AppState, key: SearchFilterKey) {
+    let now = crate::state::now_unix_ms();
+    let Some(range) = crate::discord_chat_state::parse_date_range_ms("today", now) else {
+        return;
+    };
+    add_plain_chip(
+        s,
+        SearchChip {
+            key,
+            label: "today".into(),
+            value: "today".into(),
+            negated: false,
+            range_ms: Some(range),
+        },
+    );
+}
+
+fn drawer_list(list: El) -> El {
+    col()
+        .grow(1.0)
+        .w_full()
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(dc_scroll_fade())
+        .child(list)
 }
 
 type RemoveAction = (&'static str, Box<dyn Fn(&mut AppState) + 'static>);
@@ -173,20 +271,9 @@ pub fn pins_drawer(s: &AppState, scale: f32) -> El {
         }
     }
 
-    let (avail_w, _) = dc_window_bounds(s);
-    let drawer_w = (320.0 * scale).min(avail_w * 0.45).max(260.0);
+    let drawer_w = drawer_width(s, scale);
 
-    col()
-        .key("dc-pins-drawer")
-        .role("region")
-        .label("Pinned messages")
-        .w(drawer_w)
-        .h_full()
-        .px(10.0)
-        .py(10.0)
-        .gap(10.0)
-        .radius(RADIUS_RAISED)
-        .fill(BG)
+    let card = drawer_card("dc-pins-drawer", "Pinned messages", drawer_w)
         .transition(dc_drawer_transition())
         .on_visible(|_: &mut AppState, vis, tx| {
             if vis {
@@ -215,17 +302,8 @@ pub fn pins_drawer(s: &AppState, scale: f32) -> El {
                     .on_press(|s: &mut AppState| s.discord.chat.drawer = ChatDrawer::None),
                 ),
         )
-        .child(
-            col()
-                .grow(1.0)
-                .w_full()
-                .min_h(0.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .scroll_fade(dc_scroll_fade())
-                .child(list),
-        )
+        .child(drawer_list(list));
+    drawer_edge(card, drawer_w)
 }
 
 pub fn search_drawer(s: &AppState, scale: f32) -> El {
@@ -277,46 +355,32 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
     );
 
     header_bar = header_bar.child(
-        row()
-            .w_full()
-            .h(exo_kit::CONTROL_H)
-            .px(14.0)
-            .gap(9.0)
-            .center_y()
-            .radius(RADIUS_PILL)
-            .fill(exo_kit::control_fill())
-            .child(exo_kit::icon_search(16.0, exo_kit::fg_tertiary()))
-            .child(
-                text_input(&s.discord.chat.search_input, exo_kit::type_control())
-                    .key("dc-chat-search-input")
-                    .label("Search messages")
-                    .grow(1.0)
-                    .single_line()
-                    .color(FG)
-                    .placeholder(
-                        "Search or use has:, pinned:, before:…",
-                        exo_kit::fg_tertiary(),
-                    )
-                    .on_edit(edit_access(|s: &mut AppState| {
-                        &mut s.discord.chat.search_input
-                    }))
-                    .on_input_key(|s: &mut AppState, ev, _| {
-                        ev.key == Key::Escape && s.dismiss_discord_search_escape()
-                    })
-                    .on_submit(|s: &mut AppState, _| {
-                        s.discord.chat.search.offset = 0;
-                        s.run_discord_search();
-                    }),
-            ),
+        exo_kit::search_field(
+            "dc-chat-search-input",
+            &s.discord.chat.search_input,
+            "Search messages",
+        )
+        .placeholder("Search messages")
+        .on_edit_with_key(
+            |s: &mut AppState| &mut s.discord.chat.search_input,
+            |s: &mut AppState, ev, _| match ev.key {
+                Key::Escape => s.dismiss_discord_search_escape(),
+                Key::Enter => {
+                    s.discord.chat.search.offset = 0;
+                    s.run_discord_search();
+                    true
+                }
+                _ => false,
+            },
+        ),
     );
 
     if !s.discord.chat.search.chips.is_empty() {
         let mut active_chips = row().w_full().gap(4.0).flex_wrap();
         for (idx, chip) in s.discord.chat.search.chips.iter().enumerate() {
-            let neg = if chip.negated { "-" } else { "" };
             active_chips = active_chips.child(
                 row()
-                    .key(format!("dc-schip-{idx}"))
+                    .key(format!("dc-schip-{}-{idx}", chip.key.as_str()))
                     .h(28.0)
                     .pl(8.0)
                     .pr(2.0)
@@ -324,13 +388,9 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                     .center_y()
                     .radius(RADIUS_PILL)
                     .fill(placeholder_fill())
+                    .child(text(search_chip_words(chip)).font(type_label()).color(FG))
                     .child(
-                        text(format!("{neg}{}: {}", chip.key.as_str(), chip.label))
-                            .font(type_label())
-                            .color(FG),
-                    )
-                    .child(
-                        el().key(format!("dc-schip-rm-{idx}"))
+                        el().key(format!("dc-schip-rm-{}-{idx}", chip.key.as_str()))
                             .role("button")
                             .label_static("Remove filter")
                             .focusable(true)
@@ -355,83 +415,74 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
     }
 
     if s.discord.chat.search.show_filters {
-        let mut quick = col()
-            .w_full()
-            .padding(8.0)
-            .gap(6.0)
-            .radius(RADIUS_COVER)
-            .fill(BG)
-            .child(
-                text("Quick filters")
-                    .font(type_label())
-                    .color(fg_secondary()),
-            );
-
-        let has_row = row().w_full().gap(4.0).flex_wrap().children(
-            ["link", "image", "file", "video", "embed", "poll", "sticker"].map(|kind| {
-                let k_s = kind.to_string();
-                seg_tab(&format!("dc-sf-has-{kind}"), &format!("has:{kind}"), false)
+        let mut has_chips: Vec<El> = Vec::new();
+        for (kind, words) in [
+            ("link", "Links"),
+            ("image", "Images"),
+            ("file", "Files"),
+            ("video", "Videos"),
+            ("embed", "Embeds"),
+            ("poll", "Polls"),
+            ("sticker", "Stickers"),
+        ] {
+            let value = kind.to_string();
+            has_chips.push(
+                seg_tab(&format!("dc-sf-has-{kind}"), words, false)
                     .role("button")
                     .on_press(move |s: &mut AppState| {
-                        s.add_search_chip(SearchChip {
-                            key: SearchFilterKey::Has,
-                            label: k_s.clone(),
-                            value: k_s.clone(),
+                        add_plain_chip(
+                            s,
+                            SearchChip {
+                                key: SearchFilterKey::Has,
+                                label: words.into(),
+                                value: value.clone(),
+                                negated: false,
+                                range_ms: None,
+                            },
+                        );
+                    }),
+            );
+        }
+        header_bar = header_bar.child(chip_row(has_chips)).child(chip_row([
+            seg_tab("dc-sf-pinned", "Pinned", false)
+                .role("button")
+                .on_press(|s: &mut AppState| {
+                    add_plain_chip(
+                        s,
+                        SearchChip {
+                            key: SearchFilterKey::Pinned,
+                            label: "Pinned".into(),
+                            value: "true".into(),
                             negated: false,
                             range_ms: None,
-                        });
-                    })
-            }),
-        );
-        quick = quick.child(has_row).child(
-            row()
-                .w_full()
-                .gap(4.0)
-                .flex_wrap()
-                .child(
-                    seg_tab("dc-sf-pinned", "pinned:true", false)
-                        .role("button")
-                        .on_press(|s: &mut AppState| {
-                            s.add_search_chip(SearchChip {
-                                key: SearchFilterKey::Pinned,
-                                label: "true".into(),
-                                value: "true".into(),
-                                negated: false,
-                                range_ms: None,
-                            });
-                        }),
-                )
-                .child(
-                    seg_tab("dc-sf-bot", "authorType:bot", false)
-                        .role("button")
-                        .on_press(|s: &mut AppState| {
-                            s.add_search_chip(SearchChip {
-                                key: SearchFilterKey::AuthorType,
-                                label: "bot".into(),
-                                value: "bot".into(),
-                                negated: false,
-                                range_ms: None,
-                            });
-                        }),
-                )
-                .child(
-                    seg_tab("dc-sf-before", "before:today", false)
-                        .role("button")
-                        .on_press(|s: &mut AppState| {
-                            s.discord.chat.search_input.text.push_str(" before:today");
-                            s.run_discord_search();
-                        }),
-                )
-                .child(
-                    seg_tab("dc-sf-during", "during:today", false)
-                        .role("button")
-                        .on_press(|s: &mut AppState| {
-                            s.discord.chat.search_input.text.push_str(" during:today");
-                            s.run_discord_search();
-                        }),
-                ),
-        );
-        header_bar = header_bar.child(quick);
+                        },
+                    );
+                }),
+            seg_tab("dc-sf-bot", "From bots", false)
+                .role("button")
+                .on_press(|s: &mut AppState| {
+                    add_plain_chip(
+                        s,
+                        SearchChip {
+                            key: SearchFilterKey::AuthorType,
+                            label: "From bots".into(),
+                            value: "bot".into(),
+                            negated: false,
+                            range_ms: None,
+                        },
+                    );
+                }),
+            seg_tab("dc-sf-before", "Before today", false)
+                .role("button")
+                .on_press(|s: &mut AppState| {
+                    today_chip(s, SearchFilterKey::Before);
+                }),
+            seg_tab("dc-sf-during", "Today", false)
+                .role("button")
+                .on_press(|s: &mut AppState| {
+                    today_chip(s, SearchFilterKey::During);
+                }),
+        ]));
     }
 
     header_bar = header_bar.child(chip_row([
@@ -468,20 +519,17 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
     if s.discord.chat.search_loading {
         list = list.child(text("Searching…").font(type_detail()).color(fg_secondary()));
     } else if s.discord.chat.search_results.is_empty() {
-        let msg = if s.discord.chat.search_input.text.trim().is_empty()
-            && s.discord.chat.search.chips.is_empty()
-        {
-            "Type words or filters (has:, pinned:, authorType:, before:, during:, after:) and press Enter."
-        } else {
-            "No matching messages found."
-        };
-        list = list.child(
-            text(msg)
-                .font(type_detail())
-                .color(fg_secondary())
-                .w_full()
-                .wrap(),
-        );
+        let idle = s.discord.chat.search_input.text.trim().is_empty()
+            && s.discord.chat.search.chips.is_empty();
+        if !idle {
+            list = list.child(
+                text("No matching messages found.")
+                    .font(type_detail())
+                    .color(fg_secondary())
+                    .w_full()
+                    .wrap(),
+            );
+        }
     } else {
         let total = s.discord.chat.search_total;
         list = list.child(
@@ -542,20 +590,9 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
         }
     }
 
-    let (avail_w, _) = dc_window_bounds(s);
-    let drawer_w = (340.0 * scale).min(avail_w * 0.45).max(260.0);
+    let drawer_w = drawer_width(s, scale);
 
-    col()
-        .key("dc-search-drawer")
-        .role("region")
-        .label("Search messages")
-        .w(drawer_w)
-        .h_full()
-        .px(10.0)
-        .py(10.0)
-        .gap(10.0)
-        .radius(RADIUS_RAISED)
-        .fill(BG)
+    let card = drawer_card("dc-search-drawer", "Search messages", drawer_w)
         .transition(dc_drawer_transition())
         .on_visible(|_: &mut AppState, vis, tx| {
             if vis {
@@ -573,7 +610,8 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                 })
                 .scroll_fade(dc_scroll_fade())
                 .child(list),
-        )
+        );
+    drawer_edge(card, drawer_w)
 }
 
 pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
@@ -1139,6 +1177,264 @@ fn inbox_saved_list(s: &AppState, reminders: bool, scale: f32) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn room_scene(drawer: ChatDrawer, w: f32, h: f32) -> AppState {
+        let mut s = AppState::with_demo_games();
+        s.discord = crate::discord_state::DiscordState::demo();
+        s.switch_room(crate::state::Room::Discord);
+        s.open_discord_guild("g-exo");
+        s.open_discord_channel("ch-general");
+        s.discord.chat.drawer = drawer;
+        s.discord.chat.search.show_filters = true;
+        s.settings.reduce_motion = true;
+        s.chrome.top_bar_width = w;
+        s.chrome.window_height = h;
+        s
+    }
+
+    fn text_of(rt: &rune::Runtime<AppState>) -> String {
+        rt.elements()
+            .iter()
+            .flat_map(|e| e.text.clone().into_iter().chain(e.label.clone()))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    #[ignore = "writes GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_discord_drawers_proof() {
+        std::thread::Builder::new()
+            .name("discord-drawers-proof".into())
+            .stack_size(256 * 1024 * 1024)
+            .spawn(render_discord_drawers_proof_inner)
+            .expect("spawn proof thread")
+            .join()
+            .expect("proof thread panicked");
+    }
+
+    fn render_discord_drawers_proof_inner() {
+        use rune::render::{Gpu, Offscreen};
+        use rune::{Env, Runtime};
+
+        let Ok(out_dir) = std::env::var("EXO_PROOF_DIR") else {
+            return;
+        };
+        let out_dir = std::path::PathBuf::from(out_dir);
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let gpu = Gpu::headless();
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
+
+        for (w, h, tag) in [
+            (1280u32, 800u32, "1280x800"),
+            (1920u32, 1080u32, "1920x1080"),
+        ] {
+            for (drawer, name) in [(ChatDrawer::Pins, "pins"), (ChatDrawer::Search, "search")] {
+                let mut rt = Runtime::new(
+                    room_scene(drawer, w as f32, h as f32),
+                    crate::shell::view,
+                    (w as f32, h as f32),
+                    Env::new(true, 1.0),
+                );
+                rt.set_system_reduced_motion(true);
+                exo_kit::proof::as_window(&mut rt);
+                for step in 0..4 {
+                    rt.frame(step as f64 / 60.0);
+                    rt.settle_all();
+                }
+                renderer.set_srgb_blend(rt.srgb_blend());
+                renderer.set_fade_stops(rt.fade_stops());
+                renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+                renderer.set_liquid_glass(rt.liquid_glass_frame());
+                renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+                renderer.prepare(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut rt.text.atlas,
+                    &rt.instances,
+                    (w, h),
+                );
+                let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+                let mut enc = gpu.device.create_command_encoder(&Default::default());
+                renderer.draw(&mut enc, &target.view, rt.clear_color());
+                target.copy(&mut enc);
+                gpu.queue.submit([enc.finish()]);
+                let pixels = target.read(&gpu.device);
+                image::save_buffer(
+                    out_dir.join(format!("discord-{name}-drawer-{tag}.png")),
+                    &pixels,
+                    w,
+                    h,
+                    image::ColorType::Rgba8,
+                )
+                .expect("save discord drawer proof png");
+            }
+        }
+    }
+
+    #[test]
+    fn the_drawers_float_on_smoke_sized_from_the_chat_column() {
+        for drawer in [ChatDrawer::Pins, ChatDrawer::Search] {
+            for (w, want) in [(1280.0f32, 260.0f32), (1920.0, 340.0)] {
+                let mut rt = rune::Runtime::new(
+                    room_scene(drawer, w, 800.0),
+                    crate::shell::view,
+                    (w, 800.0),
+                    rune::Env::new(true, 1.0),
+                );
+                rt.frame(0.0);
+                rt.settle_all();
+                rt.frame(1.0 / 60.0);
+                rt.settle_all();
+                rt.frame(2.0 / 60.0);
+                let key = match drawer {
+                    ChatDrawer::Pins => "dc-pins-drawer",
+                    _ => "dc-search-drawer",
+                };
+                let (rect, _) = rt.presented(key).unwrap_or_else(|| panic!("{key}"));
+                assert!(
+                    (rect[2] - want).abs() <= 0.5,
+                    "{key} at {w} is {} wide, the chat column gives it {want}",
+                    rect[2]
+                );
+                assert!(
+                    (rect[0] + rect[2] - (w - DRAWER_EDGE)).abs() <= 0.5,
+                    "{key} must float {DRAWER_EDGE} px inside the window edge, right edge {}",
+                    rect[0] + rect[2]
+                );
+                let glass: Vec<[f32; 4]> = rt
+                    .instances
+                    .iter()
+                    .filter(|i| i.params[1] == rune::render::KIND_LIQUID_GLASS)
+                    .map(|i| i.rect)
+                    .collect();
+                let covers = glass.iter().any(|g| {
+                    (g[0] - rect[0]).abs() <= 3.0
+                        && (g[1] - rect[1]).abs() <= 3.0
+                        && (g[2] - rect[2]).abs() <= 4.0
+                        && (g[3] - rect[3]).abs() <= 4.0
+                });
+                assert!(
+                    covers,
+                    "{key} must be the floating Smoke surface: drawer {rect:?}, glass {glass:?}"
+                );
+                let (main, _) = rt.presented("dc-main").expect("the chat column");
+                assert!(
+                    main[2] > 400.0,
+                    "{key} leaves the chat column {} wide",
+                    main[2]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_search_drawer_speaks_plain_words() {
+        let mut rt = rune::Runtime::new(
+            room_scene(ChatDrawer::Search, 1280.0, 800.0),
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let words = text_of(&rt);
+        for jargon in [
+            "has:link",
+            "has:image",
+            "has:file",
+            "authorType",
+            "before:today",
+            "during:today",
+            "pinned:true",
+            "press Enter",
+            "Search or use has:",
+            "Quick filters",
+        ] {
+            assert!(
+                !words.contains(jargon),
+                "the search drawer must not show {jargon:?}: {words}"
+            );
+        }
+        for plain in [
+            "Links",
+            "Images",
+            "Files",
+            "Videos",
+            "From bots",
+            "Before today",
+            "Pinned",
+        ] {
+            assert!(
+                words.contains(plain),
+                "the search drawer must offer {plain:?}: {words}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_search_chips_keep_the_discord_filters_behind_plain_words() {
+        let mut rt = rune::Runtime::new(
+            room_scene(ChatDrawer::Search, 1280.0, 800.0),
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let (x, y) = rt.find("dc-sf-has-link").expect("the Links chip");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+
+        let chips = rt.state.discord.chat.search.chips.clone();
+        let has = chips
+            .iter()
+            .find(|c| c.key == SearchFilterKey::Has)
+            .expect("pressing Links adds the has filter");
+        assert_eq!(has.value, "link");
+        assert_eq!(
+            format!("{}:{}", has.key.as_str(), has.value),
+            "has:link",
+            "the plain word still sends Discord's own filter"
+        );
+        assert_eq!(search_chip_words(has), "Links");
+        let words = text_of(&rt);
+        assert!(words.contains("Links"), "{words}");
+        assert!(!words.contains("has:"), "{words}");
+
+        let (x, y) = rt
+            .find("dc-sf-during")
+            .expect("the filter row stays open while filters are picked");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+
+        let today = rt
+            .state
+            .discord
+            .chat
+            .search
+            .chips
+            .iter()
+            .find(|c| c.key == SearchFilterKey::During)
+            .expect("pressing Today adds the during filter");
+        assert!(
+            today.range_ms.is_some(),
+            "the plain word still carries the day range"
+        );
+        assert_eq!(search_chip_words(today), "Today");
+        assert!(
+            rt.state.discord.chat.search_input.text.is_empty(),
+            "no filter syntax is typed into the search field: {:?}",
+            rt.state.discord.chat.search_input.text
+        );
+    }
 
     #[test]
     fn search_drawer_and_inbox_panel_mount_cleanly() {
