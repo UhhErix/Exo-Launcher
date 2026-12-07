@@ -3601,7 +3601,7 @@ fn rail_button(id: &str, glyph: El, label: &str, active: bool) -> El {
         .child(glyph)
 }
 
-fn emoji_rail(s: &AppState) -> El {
+fn emoji_rail(s: &AppState, scale: f32) -> El {
     let mut rail = col().w(EMOJI_RAIL_W).gap(4.0).items_center();
     let selected = s.discord.chat.picker.emoji_rail.clone();
     rail = rail.child(rail_button(
@@ -3622,15 +3622,18 @@ fn emoji_rail(s: &AppState) -> El {
                 continue;
             }
             let id = format!("g-{gi}");
-            let initial: String = guild
-                .name
-                .chars()
-                .next()
-                .map(|c| c.to_uppercase().collect())
-                .unwrap_or_default();
             rail = rail.child(rail_button(
                 &id,
-                text(initial).font(type_label()).color(fg_secondary()),
+                avatar_box(
+                    s,
+                    guild.icon.as_deref(),
+                    &guild.name,
+                    24.0,
+                    7.0,
+                    None,
+                    false,
+                    scale,
+                ),
                 &guild.name,
                 selected.as_deref() == Some(id.as_str()),
             ));
@@ -3679,7 +3682,7 @@ fn emoji_tab_body(
             .grow(1.0)
             .w_full()
             .min_h(0.0)
-            .child(emoji_rail(s))
+            .child(emoji_rail(s, scale))
             .child(
                 el().grow(1.0).min_h(0.0).py(24.0).center().child(
                     text("No emoji match.")
@@ -3700,7 +3703,7 @@ fn emoji_tab_body(
         .grow(1.0)
         .w_full()
         .min_h(0.0)
-        .child(emoji_rail(s))
+        .child(emoji_rail(s, scale))
         .child(
             col()
                 .key("dc-exp-grid")
