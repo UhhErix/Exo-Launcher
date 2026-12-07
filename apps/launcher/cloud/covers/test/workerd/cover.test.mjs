@@ -72,6 +72,10 @@ const flagBecomes = async (name, value) => {
   }
   return false
 }
+const startOfAMinuteWithRoom = async () => {
+  const left = 60_000 - (realNow() % 60_000)
+  if (left < 10_000) await new Promise((resolve) => setTimeout(resolve, left + 50))
+}
 const kvKeys = async () => (await env.COVERS.list()).keys.map((k) => k.name)
 
 const STEAM = 'https://store.steampowered.com'
@@ -150,7 +154,8 @@ describe('input', () => {
     expect(response.status).toBe(404)
   })
 
-  it("rate-limits per address: the 121st request in a minute is refused, with the wait", async () => {
+  it("rate-limits per address: the 121st request in a minute is refused, with the wait", { timeout: 30_000 }, async () => {
+    await startOfAMinuteWithRoom()
     posterAt('1145360')
     expect((await ask('store=steam&id=1145360', '198.51.100.9')).status).toBe(200)
     expect(await kvHas('cover:v1:steam:1145360')).toBe(true)
@@ -160,7 +165,8 @@ describe('input', () => {
     expect(refused.headers.get('Retry-After')).toBe('60')
   })
 
-  it('uncached asks have a lower limit per address, and cached ones do not count against it', async () => {
+  it('uncached asks have a lower limit per address, and cached ones do not count against it', { timeout: 30_000 }, async () => {
+    await startOfAMinuteWithRoom()
     everyStoreSaysNo('nothing-here')
     posterAt('1145360')
     expect((await ask('store=steam&id=1145360', '198.51.100.20')).status).toBe(200)
