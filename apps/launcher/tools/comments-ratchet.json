@@ -676,7 +676,7 @@
     "ExoLauncher/Services/WebHostBridge.Telemetry.cs": 6,
     "ExoLauncher/Services/WebHostBridge.ThroughSteam.cs": 38,
     "ExoLauncher/Services/WebHostBridge.Updates.cs": 10,
-    "ExoLauncher/Services/WebHostBridge.cs": 227,
+    "ExoLauncher/Services/WebHostBridge.cs": 226,
     "ExoLauncher/Services/WindowsRegistry.cs": 25,
     "ExoLauncher/Shell/Scene/Tokens.cs": 9,
     "ExoLauncher/Ui/ExoUrlLaunch.cs": 8,

@@ -3234,10 +3234,6 @@ public sealed partial class WebHostBridge
         PostSerialized(ExoBridgeProtocol.SerializeResponse(id, ok, result, error));
     }
 
-    /// <summary>An event from the shader add-on's engine, for its page.</summary>
-    internal void PostShadersEvent(string name, System.Text.Json.Nodes.JsonNode? data) =>
-        PostEvent("shaders.event", new { name, data });
-
     /// <summary>capture.state and capture.saved: from Exo Capture, through MainWindow.Capture.</summary>
     internal void PostCaptureEvent(string name, object? data) => PostEvent(name, data);
 
