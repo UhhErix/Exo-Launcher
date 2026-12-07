@@ -116,7 +116,7 @@ internal sealed class LocalFileHost
     /// </summary>
     private static string Kept(string cache, string? origin) =>
         $"Cache-Control: {cache}\r\nX-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-site\r\nVary: Origin\r\n" +
-        // The shell's own CORS reads (the snip editor's canvas, a profile video's still, Liquid Glass) name it as their Origin.
+        // The shell's own CORS reads (a profile video's still, Liquid Glass) name it as their Origin.
         (origin is null ? "" : $"Access-Control-Allow-Origin: {origin}\r\n");
 
     private static (int Status, string Reason, string Headers, Stream? Body) Answer(Site site, string absolutePath, string? origin, string? range, bool head)
