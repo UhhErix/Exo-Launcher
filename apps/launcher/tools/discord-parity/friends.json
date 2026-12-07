@@ -2,10 +2,12 @@
   "surface": "friends",
   "scene": "discord",
   "phoenix": "01-friends-online",
-  "phoenixOffsetY": 28,
+  "phoenixOffsetY": 27,
   "notes": [
+    "Phoenix draws a 32 px title row and a 1 px divider at y 32, so content that begins at Phoenix y 33 lands at Exo y 60: the offset is 27, not the 28 of the SPEC frame formula (which measures from y 32). Elements that start at Phoenix y 32 itself carry a dy allowance instead.",
     "The reference capture is the Online tab; Exo's fixture has four online friends where Phoenix shows twenty-one, so only the first friend row and its action buttons are mapped.",
-    "Phoenix's search control is the whole 38 px field keyed as Edit; Exo keys the 16 px text line inside the field, so the field is compared through its container only."
+    "Phoenix's search control is the whole 38 px field keyed as Edit; Exo keys the 16 px text line inside the field, so the field is compared through its container only.",
+    "Friends' header now spans the whole main column like Phoenix's (2184 wide, right tools at 2520); the Active now column starts under it at x 2140."
   ],
   "allowed": [
     {
@@ -15,6 +17,14 @@
         "dh"
       ],
       "reason": "Exo keeps Katagami Sans/Mono, so a text box is not Phoenix's gg sans box; control boxes, positions and colours stay enforced"
+    },
+    {
+      "id": "tab-flow",
+      "axes": [
+        "dx",
+        "dw"
+      ],
+      "reason": "Tab pills are sized by their Katagami label and follow the Friends title, whose Katagami width differs from gg sans; the fixture also has pending and blocked entries, so Exo draws a Pending tab Phoenix's capture lacks and Add Friend sits one pill further right. Their x and width carry that; the row's y, 32 px height and the title, header, tools and colours stay enforced"
     }
   ],
   "elements": [
@@ -58,7 +68,10 @@
           65,
           32
         ]
-      }
+      },
+      "allowed": [
+        "tab-flow"
+      ]
     },
     {
       "key": "dc-friends-tab-all",
@@ -71,7 +84,10 @@
           42,
           32
         ]
-      }
+      },
+      "allowed": [
+        "tab-flow"
+      ]
     },
     {
       "key": "dc-add-friend-toggle",
@@ -84,7 +100,10 @@
           95,
           32
         ]
-      }
+      },
+      "allowed": [
+        "tab-flow"
+      ]
     },
     {
       "key": "dc-new-group-dm",
