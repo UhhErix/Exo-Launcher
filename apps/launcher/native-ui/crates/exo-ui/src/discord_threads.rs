@@ -3201,6 +3201,134 @@ mod tests {
         s
     }
 
+    /// The owner's rule: it works at any resolution. The whole Discord window at every shape,
+    /// with a watched stream, first without and then with the channel chat open: nothing leaves
+    /// the window, no text is cut without its own ellipsis, panes do not sit on each other, and
+    /// the picture is most of the stage it is given.
+    #[test]
+    fn the_discord_window_holds_at_every_resolution() {
+        for &(label, w, h, dpi) in crate::discord_voice::STAGE_SHAPES {
+            for chat_open in [false, true] {
+                let mut state = demo_discord_base();
+                state.discord.active_channel_id = Some("ch-voice".into());
+                state.discord.voice.state = "connected".into();
+                state.discord.voice.guild_id = Some("g-demo".into());
+                state.discord.voice.channel_id = Some("ch-voice".into());
+                state.discord.voice_ui.show_voice_chat = chat_open;
+                state.discord.voice_ui.watching_stream = Some("u-kira".into());
+                state.discord.voice_ui.stream_phase =
+                    crate::discord_voice_state::StreamPhase::Playing;
+                state.chrome.top_bar_width = w;
+                state.chrome.window_height = h;
+                let mut rt = rune::Runtime::new(
+                    *state,
+                    crate::shell::view,
+                    (w, h),
+                    rune::Env::new(true, dpi),
+                );
+                rt.frame(0.0);
+                rt.settle_all();
+                rt.frame(1.0 / 60.0);
+                rt.settle_all();
+                rt.frame(2.0 / 60.0);
+                rt.settle_all();
+                let label = format!("{label} chat={chat_open}");
+                let window = [0.0, 0.0, w, h];
+                let named = |key: &str| {
+                    rt.elements()
+                        .into_iter()
+                        .find(|e| e.key.as_deref() == Some(key))
+                        .map(|e| e.rect)
+                };
+
+                for e in rt.elements() {
+                    if e.exiting || e.scrolling || e.virtual_extent {
+                        continue;
+                    }
+                    let [x, y, ew, eh] = e.rect;
+                    assert!(
+                        x >= -0.5
+                            && y >= -0.5
+                            && x + ew <= window[2] + 0.5
+                            && y + eh <= window[3] + 0.5,
+                        "{label}: {} '{}' leaves the {window:?} window: {:?}",
+                        e.role,
+                        e.key.as_deref().unwrap_or(&e.path),
+                        e.rect
+                    );
+                    // An ellipsis is a horizontal cut; a line box may sit a pixel inside a
+                    // padded row without a glyph being lost.
+                    if e.role == "text"
+                        && ((e.visible[0] - e.rect[0]).abs() >= 1.0
+                            || (e.visible[2] - e.rect[2]).abs() >= 1.0)
+                    {
+                        panic!(
+                            "{label}: text {:?} is clipped without an ellipsis: visible {:?} of {:?}",
+                            e.text.as_deref().unwrap_or(""),
+                            e.visible,
+                            e.rect
+                        );
+                    }
+                }
+
+                let pane = named("dc-voice-stage").unwrap_or_else(|| panic!("{label}: pane"));
+                let theatre =
+                    named("dc-stream-theater").unwrap_or_else(|| panic!("{label}: theatre"));
+                let picture =
+                    named("dc-stream-surface").unwrap_or_else(|| panic!("{label}: picture"));
+                let limiting = theatre[3].min(theatre[2] * 9.0 / 16.0);
+                let overlay = crate::discord_voice::voice_chat_is_overlay(&rt.state);
+                if chat_open {
+                    let chat =
+                        named("dc-voice-chat-pane").unwrap_or_else(|| panic!("{label}: chat"));
+                    if overlay {
+                        let sheet = named("dc-voice-chat-sheet")
+                            .unwrap_or_else(|| panic!("{label}: sheet"));
+                        if sheet[2] >= pane[2] - 1.0 {
+                            assert!(
+                                sheet[2] >= pane[2] - 1.0 && sheet[3] >= pane[3] - 1.0,
+                                "{label}: with no room beside it the chat is the pane: {sheet:?} of {pane:?}"
+                            );
+                        } else {
+                            assert!(
+                                sheet[0] >= pane[0] - 0.5
+                                    && sheet[0] + sheet[2] <= pane[0] + pane[2] + 0.5,
+                                "{label}: the chat lies over the stage, inside the pane: {sheet:?} of {pane:?}"
+                            );
+                        }
+                    } else {
+                        assert!(
+                            chat[0] >= pane[0] + pane[2] - 0.5,
+                            "{label}: the chat sits beside the stage, never on it: {chat:?} of {pane:?}"
+                        );
+                        assert!(
+                            theatre[0] + theatre[2] <= chat[0] + 0.5,
+                            "{label}: the picture ends where the chat begins: {theatre:?} {chat:?}"
+                        );
+                        assert!(
+                            picture[3] >= 0.80 * limiting - 1.0,
+                            "{label}: the picture is most of the stage the chat leaves: {picture:?} of {theatre:?}"
+                        );
+                    }
+                } else {
+                    assert!(
+                        picture[3] >= 0.80 * limiting - 1.0,
+                        "{label}: the picture is the largest 16:9 rect the stage takes: {picture:?} of {theatre:?}"
+                    );
+                }
+                if picture != [0.0, 0.0, 0.0, 0.0] {
+                    assert!(
+                        (picture[2] / picture[3] - 16.0 / 9.0).abs() < 0.02,
+                        "{label}: the picture keeps the stream's shape: {picture:?}"
+                    );
+                    assert!(
+                        picture[2] <= theatre[2] + 1.0 && picture[3] <= theatre[3] + 1.0,
+                        "{label}: the picture stays inside its theatre: {picture:?} of {theatre:?}"
+                    );
+                }
+            }
+        }
+    }
     #[test]
     #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
     fn render_discord_phase_b_proof() {
@@ -3213,16 +3341,18 @@ mod tests {
         let gpu = Gpu::headless();
         let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
+        let dpi = std::cell::Cell::new(1.0_f32);
         let mut capture = |name: String, (w, h): (u32, u32), setup: &dyn Fn(&mut AppState)| {
             let mut state = demo_discord_base();
             setup(&mut state);
-            state.chrome.top_bar_width = w as f32;
-            state.chrome.window_height = h as f32;
+            let logical = (w as f32 / dpi.get(), h as f32 / dpi.get());
+            state.chrome.top_bar_width = logical.0;
+            state.chrome.window_height = logical.1;
             let mut rt = rune::Runtime::with_text(
                 *state,
                 crate::shell::view,
-                (w as f32, h as f32),
-                rune::Env::new(true, 1.0),
+                logical,
+                rune::Env::new(true, dpi.get()),
                 rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES),
             );
             exo_kit::proof::as_window(&mut rt);
@@ -3264,6 +3394,21 @@ mod tests {
             s.discord.voice.channel_id = Some("ch-voice".into());
             s.discord.speaking.insert("u-kira".into());
             s.discord.voice_ui.show_voice_chat = true;
+            s.discord.voice_ui.watching_stream = None;
+            s.discord.voice_ui.stream_phase = crate::discord_voice_state::StreamPhase::Off;
+        };
+        // The watched stream's states, for the stage's own proof shots.
+        let watch_stream = |s: &mut AppState, phase: crate::discord_voice_state::StreamPhase| {
+            s.discord.active_channel_id = Some("ch-voice".into());
+            s.discord.voice.state = "connected".into();
+            s.discord.voice.guild_id = Some("g-demo".into());
+            s.discord.voice.channel_id = Some("ch-voice".into());
+            s.discord.speaking.insert("u-kira".into());
+            s.discord.voice_ui.show_voice_chat = false;
+            s.discord.voice_ui.watching_stream = Some("u-kira".into());
+            s.discord.voice_ui.stream_phase = phase;
+            s.discord.voice_ui.fullscreen_stream = false;
+            s.discord.voice_ui.stream_overlay = false;
         };
 
         for size in [(1920u32, 1080u32), (1280u32, 800u32), (2560u32, 1440u32)] {
@@ -3281,6 +3426,66 @@ mod tests {
                 format!("profile-image-full-{}x{}.png", size.0, size.1),
                 size,
                 &|prof| fill_banner_profile_image(prof, true, (600, 338), [255, 0, 255]),
+            );
+            capture(
+                format!("voice-stage-call-{}x{}.png", size.0, size.1),
+                size,
+                &|call| {
+                    setup_voice(call);
+                    call.discord.voice_ui.show_voice_chat = false;
+                },
+            );
+            capture(
+                format!("voice-stage-connecting-{}x{}.png", size.0, size.1),
+                size,
+                &|connecting| {
+                    watch_stream(
+                        connecting,
+                        crate::discord_voice_state::StreamPhase::Connecting,
+                    )
+                },
+            );
+            capture(
+                format!("voice-stage-playing-{}x{}.png", size.0, size.1),
+                size,
+                &|playing| watch_stream(playing, crate::discord_voice_state::StreamPhase::Playing),
+            );
+            capture(
+                format!("voice-stage-overlay-{}x{}.png", size.0, size.1),
+                size,
+                &|overlay| {
+                    watch_stream(overlay, crate::discord_voice_state::StreamPhase::Playing);
+                    overlay.discord.voice_ui.stream_overlay = true;
+                },
+            );
+            capture(
+                format!("voice-stage-stopped-{}x{}.png", size.0, size.1),
+                size,
+                &|stopped| {
+                    watch_stream(
+                        stopped,
+                        crate::discord_voice_state::StreamPhase::Failed(
+                            "Discord closed this stream. Try again.".into(),
+                        ),
+                    )
+                },
+            );
+            capture(
+                format!("voice-stage-chat-{}x{}.png", size.0, size.1),
+                size,
+                &|chat| {
+                    watch_stream(chat, crate::discord_voice_state::StreamPhase::Playing);
+                    chat.discord.voice_ui.show_voice_chat = true;
+                },
+            );
+            capture(
+                format!("voice-stage-fullscreen-{}x{}.png", size.0, size.1),
+                size,
+                &|full| {
+                    watch_stream(full, crate::discord_voice_state::StreamPhase::Playing);
+                    full.discord.voice_ui.fullscreen_stream = true;
+                    full.discord.voice_ui.stream_overlay = true;
+                },
             );
             capture(
                 format!("profile-popout-banner-{}x{}.png", size.0, size.1),
@@ -3328,6 +3533,45 @@ mod tests {
                 },
             );
         }
+
+        // "It needs to work at any resolution": the stage at every window the owner named, and
+        // at 125% and 150% on a 1920x1080 screen.
+        let stage_shapes: &[(&str, u32, u32, f32)] = &[
+            ("min-640x400", 640, 400, 1.0),
+            ("1280x720", 1280, 720, 1.0),
+            ("1366x768", 1366, 768, 1.0),
+            ("1600x900", 1600, 900, 1.0),
+            ("1920x1080", 1920, 1080, 1.0),
+            ("2560x1440", 2560, 1440, 1.0),
+            ("3440x1440", 3440, 1440, 1.0),
+            ("3840x2160", 3840, 2160, 1.0),
+            ("900x1400", 900, 1400, 1.0),
+            ("1536x864-at-125", 1536, 864, 1.25),
+            ("1280x720-at-150", 1280, 720, 1.5),
+        ];
+        for &(tag, w, h, sc) in stage_shapes {
+            dpi.set(sc);
+            capture(
+                format!("voice-stage-res-playing-{tag}.png"),
+                (w, h),
+                &|playing| watch_stream(playing, crate::discord_voice_state::StreamPhase::Playing),
+            );
+            capture(
+                format!("voice-stage-res-connecting-{tag}.png"),
+                (w, h),
+                &|connecting| {
+                    watch_stream(
+                        connecting,
+                        crate::discord_voice_state::StreamPhase::Connecting,
+                    )
+                },
+            );
+            capture(format!("voice-stage-res-chat-{tag}.png"), (w, h), &|chat| {
+                watch_stream(chat, crate::discord_voice_state::StreamPhase::Playing);
+                chat.discord.voice_ui.show_voice_chat = true;
+            });
+        }
+        dpi.set(1.0);
 
         let sz = (1280u32, 800u32);
 

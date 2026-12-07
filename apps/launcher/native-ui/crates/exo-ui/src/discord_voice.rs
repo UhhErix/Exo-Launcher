@@ -5,7 +5,7 @@ use crate::discord_state::DiscordSettingsPage;
 use crate::discord_threads::{
     dc_drawer_transition, dc_finish_modal, dc_modal_size, dc_scroll_fade, dc_window_bounds,
 };
-use crate::discord_voice_state::{GoLiveTab, VoicePanel};
+use crate::discord_voice_state::{GoLiveTab, StreamPhase, VoicePanel};
 use crate::state::{AppState, ContextMenuTarget};
 use exo_kit::IdlePlaceholder;
 use exo_kit::{
@@ -14,7 +14,7 @@ use exo_kit::{
     RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, bad, chip_row, control_fill, divider,
     fg_secondary, good, hairline, hover_fill, icon_app_window, icon_chat, icon_chevron_left,
     icon_close, icon_hand, icon_headphones, icon_headphones_off, icon_lock, icon_maximize,
-    icon_mic, icon_mic_off, icon_monitor, icon_music, icon_phone, icon_phone_off,
+    icon_mic, icon_mic_off, icon_monitor, icon_music, icon_phone, icon_phone_off, icon_refresh,
     icon_screen_share, icon_search, icon_settings, icon_video, icon_volume, icon_volume_off,
     material, modal_card_transition, modal_host, pressed_fill, switch_pill, type_body,
     type_control, type_detail, type_label, type_section, type_title, warn,
@@ -40,6 +40,42 @@ pub fn fit_tiles(width: f32, height: f32, count: usize, gap: f32) -> f32 {
         best = best.max(cw.min(ch));
     }
     best.min(1280.0).floor().max(120.0)
+}
+
+fn stream_tile_metrics(avail_h: f32) -> (f32, f32) {
+    let tile_h = (avail_h * 0.08).clamp(28.0, 112.0);
+    let gap = if avail_h < 520.0 { 8.0 } else { 14.0 };
+    (tile_h, gap)
+}
+
+fn stage_tile_width(stage_w: f32, stage_h: f32, count: usize, gap: f32) -> f32 {
+    if count == 0 {
+        return 420.0;
+    }
+    let n = count as f32;
+    let row = if stage_w > 0.0 {
+        ((stage_w - gap * (n - 1.0) - 2.0).max(0.0) / n).floor()
+    } else {
+        0.0
+    };
+    if row >= 240.0 {
+        return row.min(560.0);
+    }
+    if stage_w > 0.0 && stage_h > 0.0 {
+        return fit_tiles(stage_w, stage_h, count, gap).min(480.0);
+    }
+    if count == 1 { 420.0 } else { 280.0 }
+}
+
+fn note_stage_size(s: &mut AppState, r: [f32; 4]) {
+    if r[2] > 0.0 && r[3] > 0.0 {
+        let next = (r[2], r[3]);
+        if (s.discord.voice_ui.stage_size.0 - next.0).abs() > 2.0
+            || (s.discord.voice_ui.stage_size.1 - next.1).abs() > 2.0
+        {
+            s.discord.voice_ui.stage_size = next;
+        }
+    }
 }
 
 fn format_golive_stats(st: &DiscordGoLiveStatsEvent) -> String {
@@ -84,6 +120,8 @@ fn screen_meta(src: &GoLiveSource) -> Option<String> {
 }
 
 const CALL_BAR_FULL_MIN_STAGE_W: f32 = 760.0;
+const VOICE_CHAT_W: f32 = 420.0;
+const VOICE_CHAT_SIDE_MIN: f32 = 480.0;
 
 pub(crate) fn call_bar_should_be_compact(stage_width: f32) -> bool {
     stage_width < CALL_BAR_FULL_MIN_STAGE_W
@@ -95,11 +133,24 @@ fn estimated_stage_width(s: &AppState, chat_open: bool) -> f32 {
     }
     let (avail_w, _) = dc_window_bounds(s);
     let content_w = (avail_w - 312.0).max(280.0);
-    if chat_open {
-        ((content_w - 12.0) * 0.5).max(260.0)
+    if chat_open && !voice_chat_is_overlay(s) {
+        (content_w - 12.0 - VOICE_CHAT_W).max(260.0)
     } else {
         content_w
     }
+}
+
+fn stage_inner_width(s: &AppState) -> f32 {
+    if s.discord.voice_ui.stage_size.0 > 0.0 {
+        return s.discord.voice_ui.stage_size.0;
+    }
+    estimated_stage_width(s, false)
+}
+
+pub(crate) fn voice_chat_is_overlay(s: &AppState) -> bool {
+    let (avail_w, _) = dc_window_bounds(s);
+    let content_w = (avail_w - 312.0).max(280.0);
+    (content_w - 12.0 - VOICE_CHAT_W) < VOICE_CHAT_SIDE_MIN
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -163,6 +214,7 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
         .map(|m| m.name.clone())
         .unwrap_or_else(|| "Stream".into());
 
+    let phase = s.discord.voice_ui.stream_phase.clone();
     let feed = s.discord.voice_ui.stream_pixels_for(user_id);
     let mix = s
         .discord
@@ -172,15 +224,25 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
         .cloned()
         .unwrap_or_default();
     let uid_mute = user_id.to_string();
-
+    let uid_retry = user_id.to_string();
     let fs = s.discord.voice_ui.fullscreen_stream;
-    let (_, avail_h) = dc_window_bounds(s);
-    let stage_h = if fs {
-        (avail_h - 170.0).clamp(260.0, 520.0)
-    } else {
-        (avail_h * 0.40).clamp(200.0, 360.0)
-    };
-    let (surface, telemetry) = if let Some((pixels, stats)) = feed {
+    let playing = matches!(phase, StreamPhase::Playing) && feed.is_some();
+
+    let mut telemetry = String::new();
+    let mut surface = el()
+        .key("dc-stream-surface")
+        .aspect_fit(16.0 / 9.0)
+        .radius(RADIUS_RAISED)
+        .clip_rounded(RADIUS_RAISED)
+        .fill(BG)
+        .center()
+        .on_hover_change(|s: &mut AppState, inside, _| {
+            if s.discord.voice_ui.stream_overlay != inside {
+                s.discord.voice_ui.stream_overlay = inside;
+            }
+        });
+
+    if let (StreamPhase::Playing, Some((pixels, stats))) = (&phase, feed) {
         let codec_label = if stats.codec.eq_ignore_ascii_case("h265") {
             "H.265 hardware"
         } else if stats.hardware {
@@ -188,7 +250,7 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
         } else {
             "H.264"
         };
-        let meta = if stats.width > 0 && stats.height > 0 {
+        telemetry = if stats.width > 0 && stats.height > 0 {
             format!(
                 "{}×{} · {:.0} fps · {codec_label}",
                 stats.width,
@@ -198,22 +260,36 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
         } else {
             format!("Decoding {codec_label}…")
         };
-        (
-            el().w_full()
-                .h(stage_h)
-                .radius(RADIUS_RAISED)
-                .clip_rounded(RADIUS_RAISED)
-                .fill(BG)
-                .pixels_fit(&pixels, SurfaceFit::Fit),
-            meta,
-        )
-    } else {
-        (
-            col()
+        surface = surface.child(
+            el().key("dc-stream-video")
                 .w_full()
-                .h(stage_h)
-                .radius(RADIUS_RAISED)
-                .fill(BG)
+                .h_full()
+                .pixels_fit(&pixels, SurfaceFit::Fit),
+        );
+    } else if let StreamPhase::Failed(why) = &phase {
+        surface = surface.child(
+            col()
+                .key("dc-stream-stopped")
+                .center()
+                .gap(10.0)
+                .px(24.0)
+                .child(
+                    el().size(52.0, 52.0)
+                        .radius(26.0)
+                        .center()
+                        .child(icon_close(20.0, bad())),
+                )
+                .child(text(why.clone()).font(type_body()).color(fg_secondary()))
+                .child(
+                    Btn::quiet("dc-stream-retry", "Try again")
+                        .icon(icon_refresh(16.0, FG))
+                        .on_press(move |s: &mut AppState| s.watch_discord_stream(&uid_retry)),
+                ),
+        );
+    } else {
+        surface = surface.child(
+            col()
+                .key("dc-stream-waiting")
                 .center()
                 .gap(10.0)
                 .child(
@@ -223,88 +299,97 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                         .child(icon_screen_share(20.0, fg_secondary())),
                 )
                 .child(
-                    text(format!("Waiting for {streamer_name}’s stream…"))
+                    text(format!("Connecting to {streamer_name}’s stream…"))
                         .font(type_body())
                         .color(fg_secondary()),
                 ),
-            "Connecting stream…".into(),
-        )
-    };
+        );
+    }
 
-    let overlay_top = row()
-        .w_full()
-        .px(14.0)
-        .py(10.0)
-        .justify_between()
-        .center_y()
+    let mut title = row()
         .gap(8.0)
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
+        .center_y()
+        .grow(1.0)
+        .min_w(0.0)
+        .child(exo_kit::live_tag())
+        .child(text(streamer_name).font(type_section()).color(FG));
+    if !telemetry.is_empty() {
+        title = title.child(
+            text(telemetry)
+                .font(type_label())
+                .color(fg_secondary())
                 .grow(1.0)
                 .min_w(0.0)
-                .child(exo_kit::live_tag())
-                .child(text(streamer_name).font(type_section()).color(FG))
-                .child(
-                    text(telemetry)
-                        .font(type_label())
-                        .color(fg_secondary())
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .truncate(),
-                ),
+                .truncate(),
+        );
+    }
+
+    let tools = row()
+        .gap(6.0)
+        .center_y()
+        .child(
+            IconBtn::quiet(
+                "dc-stream-mute",
+                if mix.stream_muted {
+                    "Unmute stream"
+                } else {
+                    "Mute stream"
+                },
+                icon_volume(16.0, FG),
+            )
+            .checked_icon(icon_volume_off(16.0, FG))
+            .checked(mix.stream_muted)
+            .on_press(move |s: &mut AppState| {
+                s.set_discord_user_mix(&uid_mute, None, None, Some(!mix.stream_muted));
+            }),
         )
         .child(
-            row()
-                .gap(6.0)
-                .center_y()
-                .child(
-                    IconBtn::quiet(
-                        "dc-stream-mute",
-                        if mix.stream_muted {
-                            "Unmute stream"
-                        } else {
-                            "Mute stream"
-                        },
-                        icon_volume(16.0, FG),
-                    )
-                    .checked_icon(icon_volume_off(16.0, FG))
-                    .checked(mix.stream_muted)
-                    .on_press(move |s: &mut AppState| {
-                        s.set_discord_user_mix(&uid_mute, None, None, Some(!mix.stream_muted));
-                    }),
-                )
-                .child(
-                    IconBtn::quiet(
-                        "dc-stream-fs",
-                        if fs {
-                            "Compact stream"
-                        } else {
-                            "Expand stream"
-                        },
-                        icon_maximize(16.0, FG),
-                    )
-                    .checked(fs)
-                    .on_press(|s: &mut AppState| {
-                        s.discord.voice_ui.fullscreen_stream =
-                            !s.discord.voice_ui.fullscreen_stream;
-                    }),
-                )
-                .child(
-                    IconBtn::quiet("dc-stream-stop", "Stop watching", icon_close(16.0, FG))
-                        .on_press(|s: &mut AppState| s.stop_watching_discord_stream()),
-                ),
+            IconBtn::quiet(
+                "dc-stream-fs",
+                if fs {
+                    "Compact stream"
+                } else {
+                    "Expand stream"
+                },
+                icon_maximize(16.0, FG),
+            )
+            .checked(fs)
+            .on_press(|s: &mut AppState| {
+                s.discord.voice_ui.fullscreen_stream = !s.discord.voice_ui.fullscreen_stream;
+            }),
+        )
+        .child(
+            IconBtn::quiet("dc-stream-stop", "Stop watching", icon_close(16.0, FG))
+                .on_press(|s: &mut AppState| s.stop_watching_discord_stream()),
         );
+
+    // Over the picture the strip spans it; over black it hugs its words.
+    let overlay = row()
+        .key("dc-stream-overlay")
+        .pin(Some(10.0), Some(10.0), playing.then_some(10.0), None)
+        .px(10.0)
+        .py(6.0)
+        .gap(8.0)
+        .center_y()
+        .justify_between()
+        .child(title)
+        .child(tools);
+    let show_overlay = s.discord.voice_ui.stream_overlay || !playing;
+    if show_overlay {
+        surface = surface.child(material(
+            overlay,
+            Material::Bar,
+            Ground::from_media(playing),
+        ));
+    }
 
     col()
         .key("dc-stream-theater")
         .w_full()
-        .radius(RADIUS_RAISED)
-        .fill(BG)
-        .child(overlay_top)
-        .child(el().w_full().h(1.0).fill(hairline()))
-        .child(el().w_full().padding(10.0).child(surface))
+        .grow(1.0)
+        .min_h(0.0)
+        .center()
+        .child(surface)
 }
 
 fn participant_tile(
@@ -333,13 +418,12 @@ fn participant_tile(
         in_voice: true,
     };
 
-    let (w, h) = if compact {
-        let cw = tile_w.clamp(112.0, 200.0);
-        (cw, (cw * 9.0 / 16.0).round().clamp(110.0, 124.0))
-    } else {
-        (tile_w, (tile_w * 9.0 / 16.0).round())
-    };
-    let av_size = if compact {
+    let (w, h) = (tile_w, (tile_w * 9.0 / 16.0).round());
+    // A short tile becomes a name chip: one row of initial and name, so nothing is cut off.
+    let tight = compact && h < 96.0;
+    let av_size = if tight {
+        (h * 0.44).clamp(16.0, 32.0)
+    } else if compact {
         if w < 144.0 { 30.0 } else { 36.0 }
     } else if w >= 600.0 {
         112.0
@@ -379,25 +463,44 @@ fn participant_tile(
             );
     }
 
-    let mut center_col = col()
-        .w_full()
-        .h_full()
-        .pb(if compact { 20.0 } else { 0.0 })
-        .center()
-        .gap(if compact { 6.0 } else { 10.0 })
-        .child(avatar_box(
-            s,
-            m.avatar.as_deref(),
-            &m.name,
-            av_size,
-            av_size * 0.5,
-            None,
-            speaking,
-            scale,
-        ));
+    let mut center_col = if tight {
+        row().w_full().h_full().px(8.0).gap(6.0).center_y()
+    } else {
+        col()
+            .w_full()
+            .h_full()
+            .pb(if compact { 20.0 } else { 0.0 })
+            .center()
+            .gap(if compact { 6.0 } else { 10.0 })
+    }
+    .child(avatar_box(
+        s,
+        m.avatar.as_deref(),
+        &m.name,
+        av_size,
+        av_size * 0.5,
+        None,
+        speaking,
+        scale,
+    ));
+
+    if tight {
+        let mut line = row().min_w(0.0).grow(1.0).gap(4.0).center_y().child(
+            text(m.name.clone())
+                .font(type_detail())
+                .color(FG)
+                .truncate(),
+        );
+        if m.deaf || m.server_deaf {
+            line = line.child(icon_headphones_off(12.0, bad()));
+        } else if m.mute || m.server_mute || muted_by_you {
+            line = line.child(icon_mic_off(12.0, warn()));
+        }
+        center_col = center_col.child(line);
+    }
 
     let is_me = s.discord.home.me.as_ref().is_some_and(|me| me.id == m.id);
-    if m.stream && !is_me {
+    if m.stream && !is_me && !tight {
         center_col = center_col.child(
             row()
                 .key(format!("dc-watch-{}", m.id))
@@ -464,7 +567,7 @@ fn participant_tile(
 
     tile = tile.child(center_col);
 
-    if m.stream {
+    if m.stream && !tight {
         tile = tile.child(
             el().pin(None, Some(10.0), Some(10.0), None)
                 .child(exo_kit::live_tag()),
@@ -492,7 +595,9 @@ fn participant_tile(
         badge = badge.child(icon_mic_off(12.0, warn()));
     }
 
-    tile = tile.child(badge);
+    if !tight {
+        tile = tile.child(badge);
+    }
 
     tile = tile.child(
         el().key(format!("dc-stage-ring-{}", m.id))
@@ -1618,6 +1723,21 @@ pub fn voice_stage_view(
         );
     }
     let members = roster.as_slice();
+    if s.discord.voice_ui.fullscreen_stream
+        && let Some(ref watching) = s.discord.voice_ui.watching_stream
+    {
+        return el()
+            .key("dc-voice-stage")
+            .grow(1.0)
+            .w_full()
+            .h_full()
+            .min_w(0.0)
+            .min_h(0.0)
+            .radius(RADIUS_RAISED)
+            .fill(BG)
+            .padding(12.0)
+            .child(stream_theater(s, watching, members));
+    }
     let is_stage = ch.channel_type == 13 || ch.kind == "stage" || ch.stage_topic.is_some();
     let is_golive = matches!(
         s.discord.voice_ui.golive_state.as_str(),
@@ -1670,13 +1790,15 @@ pub fn voice_stage_view(
         .child(head_left)
         .child(head_right);
 
+    let watching_any = s.discord.voice_ui.watching_stream.is_some();
+    let stream_gap = stream_tile_metrics(dc_window_bounds(s).1).1;
     let mut stage_inner = col()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .px(18.0)
         .pb(84.0)
-        .gap(14.0);
+        .gap(if watching_any { stream_gap } else { 14.0 });
 
     let speakers: Vec<&DiscordVoiceMember> = if is_stage {
         members.iter().filter(|m| !m.suppress).collect()
@@ -1998,7 +2120,6 @@ pub fn voice_stage_view(
         stage_inner = stage_inner.child(stream_theater(s, watch_uid, members));
     }
 
-    let watching_any = s.discord.voice_ui.watching_stream.is_some();
     let show_my_stream = is_golive && in_this_voice && s.discord.voice_ui.golive_preview_shown;
     let total_tiles = speakers.len() + usize::from(show_my_stream);
     if total_tiles == 0 && !watching_any {
@@ -2028,21 +2149,18 @@ pub fn voice_stage_view(
         );
     } else if !s.discord.voice_ui.fullscreen_stream {
         let (sw, sh) = s.discord.voice_ui.stage_size;
+        let count = total_tiles.max(1);
         let dyn_w = if watching_any {
-            let cols = total_tiles.clamp(1, 4) as f32;
-            if sw > 0.0 {
-                ((sw - 12.0 * (cols - 1.0)) / cols)
-                    .floor()
-                    .clamp(112.0, 200.0)
+            let room = count as f32;
+            let by_h = stream_tile_metrics(dc_window_bounds(s).1).0 * (16.0 / 9.0);
+            let by_w = if sw > 0.0 {
+                ((sw - 12.0 * (room - 1.0) - 2.0).max(0.0) / room).floor()
             } else {
-                152.0
-            }
-        } else if sw > 0.0 && sh > 0.0 {
-            fit_tiles(sw, sh, total_tiles.max(1), 12.0)
-        } else if total_tiles == 1 {
-            420.0
+                by_h
+            };
+            by_w.min(by_h).floor().clamp(96.0, 320.0)
         } else {
-            280.0
+            stage_tile_width(sw, sh, count, 12.0)
         };
         let mut tiles = row().w_full().gap(12.0).flex_wrap().justify_center();
         for m in &speakers {
@@ -2064,33 +2182,33 @@ pub fn voice_stage_view(
         if show_my_stream {
             tiles = tiles.child(my_stream_tile(s, members, dyn_w, scale));
         }
-        stage_inner = stage_inner.child(
-            col()
-                .key("dc-stage-tiles-wrap")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .on_layout(|s: &mut AppState, r| {
-                    if r[2] > 0.0 && r[3] > 0.0 {
-                        let next = (r[2], r[3]);
-                        if (s.discord.voice_ui.stage_size.0 - next.0).abs() > 2.0
-                            || (s.discord.voice_ui.stage_size.1 - next.1).abs() > 2.0
-                        {
-                            s.discord.voice_ui.stage_size = next;
-                        }
-                    }
-                })
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .scroll_fade(dc_scroll_fade())
-                .child(if watching_any {
-                    col().w_full().child(tiles)
-                } else {
-                    col().w_full().grow(1.0).min_h(320.0).center().child(tiles)
-                })
-                .exo_scroll_bar(),
-        );
+        if watching_any {
+            let tile_h = (dyn_w * 9.0 / 16.0).round();
+            stage_inner = stage_inner.child(
+                col()
+                    .key("dc-stage-tiles-wrap")
+                    .w_full()
+                    .h(tile_h)
+                    .min_h(0.0)
+                    .on_layout(note_stage_size)
+                    .child(tiles),
+            );
+        } else {
+            stage_inner = stage_inner.child(
+                col()
+                    .key("dc-stage-tiles-wrap")
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .on_layout(note_stage_size)
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .scroll_fade(dc_scroll_fade())
+                    .child(col().w_full().grow(1.0).min_h(320.0).center().child(tiles))
+                    .exo_scroll_bar(),
+            );
+        }
     }
 
     if is_stage && !audience.is_empty() {
@@ -2188,8 +2306,19 @@ pub fn voice_stage_view(
     let cam = s.discord.voice_ui.camera_on;
     let gid_btn = guild_id.map(str::to_string);
     let cid_btn = ch.id.clone();
+    let chat_overlay = chat_open && voice_chat_is_overlay(s);
+    let sheet_w = ((stage_inner_width(s) * 0.92).clamp(240.0, VOICE_CHAT_W)).floor();
     let stage_w = estimated_stage_width(s, chat_open);
-    let compact_bar = call_bar_should_be_compact(stage_w);
+    // The bar sits in the strip of stage the chat leaves it; with no room it is not drawn.
+    let bar_room = if chat_overlay {
+        stage_w - sheet_w
+    } else {
+        stage_w
+    };
+    let bar_ok = !chat_overlay || bar_room >= 200.0;
+    let compact_bar = call_bar_should_be_compact(bar_room);
+    // A narrow stage keeps the controls that matter: microphone, deafen, leave.
+    let tiny_bar = bar_room < 460.0;
 
     let mut voice_bar = if !in_this_voice {
         row()
@@ -2225,7 +2354,7 @@ pub fn voice_stage_view(
         row()
             .key("dc-voice-bar")
             .h(56.0)
-            .max_w((stage_w - 24.0).max(240.0))
+            .max_w((bar_room - 24.0).max(140.0))
             .px(8.0)
             .gap(if compact_bar { 6.0 } else { 8.0 })
             .center_y()
@@ -2282,73 +2411,73 @@ pub fn voice_stage_view(
                     );
                 }),
             )
-            .child(
-                bar_word_btn(
-                    "dc-voice-cam",
-                    "Camera",
-                    if cam {
-                        "Turn off camera"
-                    } else {
-                        "Turn on camera"
-                    },
-                    BarState::when(cam, BarState::Broadcasting),
-                    compact_bar,
-                    if cam {
-                        exo_kit::icon_video_filled(20.0, FG)
-                    } else {
-                        icon_video(20.0, FG)
-                    },
-                )
-                .on_press(|s: &mut AppState| s.toggle_discord_camera()),
-            )
-            .child(bar_divider())
-            .child(
-                bar_word_btn(
-                    "dc-voice-share",
-                    if is_golive { "Live" } else { "Share screen" },
-                    if is_golive {
-                        "Open stream options"
-                    } else {
-                        "Share screen"
-                    },
-                    BarState::when(is_golive, BarState::Broadcasting),
-                    compact_bar,
-                    if is_golive {
-                        exo_kit::icon_screen_share_filled(20.0, FG)
-                    } else {
-                        icon_screen_share(20.0, FG)
-                    },
-                )
-                .on_press(move |s: &mut AppState| {
-                    if is_golive {
-                        s.open_context_menu(ContextMenuTarget::DiscordGoLiveMenu, 0.0, 0.0);
-                    } else {
-                        s.open_voice_panel(VoicePanel::GoLive);
-                    }
-                })
-                .on_secondary_press(|s: &mut AppState, p, _| {
-                    s.open_context_menu(ContextMenuTarget::DiscordGoLiveMenu, p.x, p.y);
-                }),
-            )
-            .child(
-                bar_word_btn(
-                    "dc-voice-sb",
-                    "Open soundboard",
-                    "Open soundboard",
-                    BarState::when(
-                        s.discord.voice_ui.panel == VoicePanel::Soundboard,
-                        BarState::On,
-                    ),
-                    compact_bar,
-                    if s.discord.voice_ui.panel == VoicePanel::Soundboard {
-                        exo_kit::icon_music_filled(20.0, FG)
-                    } else {
-                        icon_music(20.0, FG)
-                    },
-                )
-                .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Soundboard)),
-            )
-            .child(bar_divider())
+            .children(if tiny_bar {
+                Vec::new()
+            } else {
+                vec![
+                    bar_word_btn(
+                        "dc-voice-cam",
+                        "Camera",
+                        if cam {
+                            "Turn off camera"
+                        } else {
+                            "Turn on camera"
+                        },
+                        BarState::when(cam, BarState::Broadcasting),
+                        compact_bar,
+                        if cam {
+                            exo_kit::icon_video_filled(20.0, FG)
+                        } else {
+                            icon_video(20.0, FG)
+                        },
+                    )
+                    .on_press(|s: &mut AppState| s.toggle_discord_camera()),
+                    bar_divider(),
+                    bar_word_btn(
+                        "dc-voice-share",
+                        if is_golive { "Live" } else { "Share screen" },
+                        if is_golive {
+                            "Open stream options"
+                        } else {
+                            "Share screen"
+                        },
+                        BarState::when(is_golive, BarState::Broadcasting),
+                        compact_bar,
+                        if is_golive {
+                            exo_kit::icon_screen_share_filled(20.0, FG)
+                        } else {
+                            icon_screen_share(20.0, FG)
+                        },
+                    )
+                    .on_press(move |s: &mut AppState| {
+                        if is_golive {
+                            s.open_context_menu(ContextMenuTarget::DiscordGoLiveMenu, 0.0, 0.0);
+                        } else {
+                            s.open_voice_panel(VoicePanel::GoLive);
+                        }
+                    })
+                    .on_secondary_press(|s: &mut AppState, p, _| {
+                        s.open_context_menu(ContextMenuTarget::DiscordGoLiveMenu, p.x, p.y);
+                    }),
+                    bar_word_btn(
+                        "dc-voice-sb",
+                        "Open soundboard",
+                        "Open soundboard",
+                        BarState::when(
+                            s.discord.voice_ui.panel == VoicePanel::Soundboard,
+                            BarState::On,
+                        ),
+                        compact_bar,
+                        if s.discord.voice_ui.panel == VoicePanel::Soundboard {
+                            exo_kit::icon_music_filled(20.0, FG)
+                        } else {
+                            icon_music(20.0, FG)
+                        },
+                    )
+                    .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::Soundboard)),
+                    bar_divider(),
+                ]
+            })
             .child(leave_btn)
     };
 
@@ -2360,7 +2489,27 @@ pub fn voice_stage_view(
         Ground::from_media(voice_has_video),
     );
 
-    let voice_pane = el()
+    let chat_pane = col()
+        .key("dc-voice-chat-pane")
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .radius(RADIUS_RAISED)
+        .fill(BG)
+        .transition(dc_drawer_transition())
+        .child(discord_chat::timeline_and_composer(
+            s,
+            &ch.id,
+            format!("Message #{}", ch.name),
+            format!("Welcome to #{}", ch.name),
+            ch.topic
+                .clone()
+                .unwrap_or_else(|| format!("Voice channel chat for {}.", ch.name)),
+            ch.can_send != Some(false),
+            scale,
+        ));
+
+    let mut voice_pane = el()
         .key("dc-voice-stage")
         .grow(1.0)
         .h_full()
@@ -2375,68 +2524,66 @@ pub fn voice_stage_view(
                 .min_h(0.0)
                 .child(voice_head)
                 .child(stage_inner),
-        )
-        .child(
+        );
+
+    if chat_overlay && !bar_ok {
+        // No room for the bar and the chat: the chat is the pane, and the header's toggle brings
+        // the stage back.
+        return voice_pane.child(
+            el().key("dc-voice-chat-scrim")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(BG)
+                .hit()
+                .on_press(|s: &mut AppState| s.toggle_voice_chat())
+                .child(
+                    row()
+                        .key("dc-voice-chat-sheet")
+                        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .hit()
+                        .child(chat_pane.w_full().h_full()),
+                ),
+        );
+    }
+
+    if chat_overlay {
+        voice_pane = voice_pane.child(
+            el().key("dc-voice-chat-scrim")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(BG.alpha(0.55))
+                .hit()
+                .on_press(|s: &mut AppState| s.toggle_voice_chat())
+                .child(
+                    row()
+                        .key("dc-voice-chat-sheet")
+                        .pin(None, Some(0.0), Some(0.0), Some(72.0))
+                        .w(sheet_w)
+                        .hit()
+                        .child(chat_pane.w(sheet_w).h_full()),
+                ),
+        );
+        if bar_ok {
+            voice_pane = voice_pane.child(
+                row()
+                    .pin(Some(0.0), None, Some(sheet_w), Some(18.0))
+                    .justify_center()
+                    .child(voice_bar),
+            );
+        }
+        return voice_pane;
+    }
+
+    if bar_ok {
+        voice_pane = voice_pane.child(
             row()
                 .pin(Some(0.0), None, Some(0.0), Some(18.0))
                 .justify_center()
                 .child(voice_bar),
         );
+    }
 
     if !chat_open {
         return voice_pane;
     }
-
-    let chat_head = row()
-        .w_full()
-        .h(54.0)
-        .px(16.0)
-        .justify_between()
-        .center_y()
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(icon_volume(16.0, fg_secondary()))
-                .child(
-                    text(ch.name.clone())
-                        .font(type_section())
-                        .color(FG)
-                        .truncate(),
-                ),
-        )
-        .child(
-            IconBtn::plain(
-                "dc-voice-chat-close",
-                "Close channel chat",
-                icon_close(16.0, fg_secondary()),
-            )
-            .compact()
-            .on_press(|s: &mut AppState| s.toggle_voice_chat()),
-        );
-
-    let chat_pane = col()
-        .key("dc-voice-chat-pane")
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .min_h(0.0)
-        .radius(RADIUS_RAISED)
-        .fill(BG)
-        .transition(dc_drawer_transition())
-        .child(chat_head)
-        .child(discord_chat::timeline_and_composer(
-            s,
-            &ch.id,
-            format!("Message #{}", ch.name),
-            format!("Welcome to #{}", ch.name),
-            ch.topic
-                .clone()
-                .unwrap_or_else(|| format!("Voice channel chat for {}.", ch.name)),
-            ch.can_send != Some(false),
-            scale,
-        ));
-
     row()
         .grow(1.0)
         .h_full()
@@ -2444,7 +2591,7 @@ pub fn voice_stage_view(
         .min_h(0.0)
         .gap(12.0)
         .child(voice_pane)
-        .child(chat_pane)
+        .child(chat_pane.w(VOICE_CHAT_W))
 }
 
 pub fn incoming_call_overlay(s: &AppState) -> Option<El> {
@@ -2578,6 +2725,23 @@ pub fn incoming_call_overlay(s: &AppState) -> Option<El> {
     Some(card)
 }
 
+/// Every window the app runs at, and its 125% and 150% scales. The minimum is the shell's own
+/// floor (StoreWindowRules.ShellMinWidth / ShellMinHeight: 640x400).
+#[cfg(test)]
+pub(crate) const STAGE_SHAPES: &[(&str, f32, f32, f32)] = &[
+    ("minimum 640x400", 640.0, 400.0, 1.0),
+    ("1280x720", 1280.0, 720.0, 1.0),
+    ("1366x768", 1366.0, 768.0, 1.0),
+    ("1600x900", 1600.0, 900.0, 1.0),
+    ("1920x1080", 1920.0, 1080.0, 1.0),
+    ("2560x1440", 2560.0, 1440.0, 1.0),
+    ("3440x1440", 3440.0, 1440.0, 1.0),
+    ("3840x2160", 3840.0, 2160.0, 1.0),
+    ("900x1400 tall", 900.0, 1400.0, 1.0),
+    ("1536x864 at 125% (1920x1080 screen)", 1536.0, 864.0, 1.25),
+    ("1280x720 at 150% (1920x1080 screen)", 1280.0, 720.0, 1.5),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2590,6 +2754,18 @@ mod tests {
         assert!((550.0..=600.0).contains(&quad), "quad={quad}");
         let tiny = fit_tiles(100.0, 60.0, 9, 12.0);
         assert_eq!(tiny, 120.0);
+    }
+
+    #[test]
+    fn stage_tiles_keep_one_row_until_they_would_be_too_small() {
+        assert_eq!(stage_tile_width(1572.0, 890.0, 3, 12.0), 515.0);
+        assert_eq!(stage_tile_width(1200.0, 700.0, 1, 12.0), 560.0);
+        let many = stage_tile_width(1572.0, 890.0, 8, 12.0);
+        assert!(
+            many * 8.0 + 12.0 * 7.0 > 1572.0,
+            "eight tiles are too wide for one row, so they reflow to equal cells: {many}"
+        );
+        assert!(many >= 240.0, "the reflowed tiles stay usable: {many}");
     }
 
     #[test]
@@ -2727,6 +2903,262 @@ mod tests {
         assert!(
             bar[0] >= stage[0] - 1.0 && bar[0] + bar[2] <= stage[0] + stage[2] + 1.0,
             "voice call bar overflows stage in split view: bar={bar:?}, stage={stage:?}"
+        );
+    }
+
+    fn voice_channel_state((w, h): (f32, f32)) -> AppState {
+        let mut s = AppState::default();
+        s.chrome.top_bar_width = w;
+        s.chrome.window_height = h;
+        s.discord.voice.state = "connected".into();
+        s.discord.voice.guild_id = Some("g1".into());
+        s.discord.voice.channel_id = Some("v1".into());
+        s.discord.channels_by_guild.insert(
+            "g1".into(),
+            exo_rpc::DiscordChannels {
+                channels: vec![DiscordChannel {
+                    id: "v1".into(),
+                    name: "Squad Voice".into(),
+                    kind: "voice".into(),
+                    channel_type: 2,
+                    members: Some(vec![
+                        DiscordVoiceMember {
+                            id: "me".into(),
+                            name: "Alex".into(),
+                            ..Default::default()
+                        },
+                        DiscordVoiceMember {
+                            id: "u1".into(),
+                            name: "Kira".into(),
+                            stream: true,
+                            ..Default::default()
+                        },
+                        DiscordVoiceMember {
+                            id: "u2".into(),
+                            name: "Soren".into(),
+                            ..Default::default()
+                        },
+                    ]),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        );
+        s
+    }
+
+    fn watched_stream_state(phase: StreamPhase, size: (f32, f32)) -> AppState {
+        let mut s = voice_channel_state(size);
+        let demo = crate::discord_voice_state::DiscordVoiceUiState::demo();
+        s.discord.voice_ui.demo_stream_pixels = demo.demo_stream_pixels;
+        s.discord.voice_ui.watching_stream = Some("u1".into());
+        s.discord.voice_ui.stream_phase = phase;
+        s
+    }
+
+    fn draw_voice_stage(s: AppState, size: (f32, f32)) -> rune::Runtime<AppState> {
+        draw_voice_stage_at(s, size, 1.0)
+    }
+
+    fn draw_voice_stage_at(s: AppState, (w, h): (f32, f32), dpi: f32) -> rune::Runtime<AppState> {
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| {
+                let ch = &st.discord.channels_by_guild["g1"].channels[0];
+                el().w_full()
+                    .h_full()
+                    .child(voice_stage_view(st, Some("g1"), ch, 1.0))
+            },
+            (w, h),
+            rune::Env::new(true, dpi),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt
+    }
+
+    #[test]
+    fn a_watched_stream_fills_the_stage_from_the_press_to_the_first_frame() {
+        for size in [(1920.0, 1080.0), (2560.0, 1440.0)] {
+            let opening =
+                draw_voice_stage(watched_stream_state(StreamPhase::Connecting, size), size);
+            let (card, _) = opening
+                .presented("dc-stream-waiting")
+                .expect("the connecting card");
+            let (held, _) = opening
+                .presented("dc-stream-surface")
+                .expect("the stream box");
+            assert!(
+                card[2] <= held[2] + 1.0,
+                "the card sits inside the picture's box at {size:?}: {card:?} {held:?}"
+            );
+
+            let playing = draw_voice_stage(watched_stream_state(StreamPhase::Playing, size), size);
+            let (surface, _) = playing
+                .presented("dc-stream-surface")
+                .expect("the stream box");
+            assert!(
+                (surface[0] - held[0]).abs() < 1.0
+                    && (surface[1] - held[1]).abs() < 1.0
+                    && (surface[2] - held[2]).abs() < 1.0
+                    && (surface[3] - held[3]).abs() < 1.0,
+                "the picture lands in the box the card held at {size:?}: card {held:?} picture {surface:?}"
+            );
+            let (room, _) = playing.presented("dc-stream-theater").expect("the theatre");
+            let fit_h = room[3].min(room[2] * 9.0 / 16.0);
+            assert!(
+                surface[3] >= 0.80 * fit_h - 1.0,
+                "the picture covers the room at {size:?}: {surface:?} of {room:?}"
+            );
+            let (pane, _) = playing.presented("dc-voice-stage").expect("the stage");
+            let (bar, _) = playing.presented("dc-voice-bar").expect("the call bar");
+            let stage_room = bar[1] - (pane[1] + 54.0);
+            assert!(
+                surface[3] >= 0.80 * stage_room - 1.0,
+                "the picture is most of the stage between header and bar at {size:?}: {surface:?} of {stage_room}"
+            );
+            assert!(
+                (surface[2] / surface[3] - 16.0 / 9.0).abs() < 0.02,
+                "the picture is 16:9 at {size:?}: {surface:?}"
+            );
+            assert!(
+                surface[2] <= room[2] + 1.0 && surface[3] <= room[3] + 1.0,
+                "the picture stays inside the stage at {size:?}: {surface:?} of {room:?}"
+            );
+            assert!(
+                surface[3] >= 0.80 * room[3] - 1.0,
+                "the picture fills the stage's short side at {size:?}: {surface:?} of {room:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_stream_stage_holds_at_every_window_and_scale() {
+        for &(label, w, h, dpi) in STAGE_SHAPES {
+            let mut s = watched_stream_state(StreamPhase::Playing, (w, h));
+            s.discord.voice_ui.show_voice_chat = false;
+            let rt = draw_voice_stage_at(s, (w, h), dpi);
+            let window = [0.0, 0.0, w, h];
+
+            for e in rt.elements() {
+                if e.exiting || e.scrolling || e.virtual_extent {
+                    continue;
+                }
+                let [x, y, ew, eh] = e.rect;
+                assert!(
+                    x >= -0.5
+                        && y >= -0.5
+                        && x + ew <= window[2] + 0.5
+                        && y + eh <= window[3] + 0.5,
+                    "{label}: {} '{}' leaves the {window:?} window: {:?}",
+                    e.role,
+                    e.key.as_deref().unwrap_or(&e.path),
+                    e.rect
+                );
+                // An ellipsis is a horizontal cut; a line box may sit a pixel inside a padded row.
+                if e.role == "text"
+                    && ((e.visible[0] - e.rect[0]).abs() >= 1.0
+                        || (e.visible[2] - e.rect[2]).abs() >= 1.0)
+                {
+                    panic!(
+                        "{label}: text {:?} is clipped without an ellipsis: visible {:?} of {:?}",
+                        e.text.as_deref().unwrap_or(""),
+                        e.visible,
+                        e.rect
+                    );
+                }
+            }
+
+            let (theater, _) = rt.presented("dc-stream-theater").expect("the theatre");
+            let (surface, _) = rt.presented("dc-stream-surface").expect("the picture");
+            let limiting = theater[3].min(theater[2] * 9.0 / 16.0);
+            assert!(
+                (surface[2] / surface[3] - 16.0 / 9.0).abs() < 0.02,
+                "{label}: the picture keeps the stream's shape: {surface:?}"
+            );
+            assert!(
+                surface[3] >= 0.80 * limiting - 1.0,
+                "{label}: the picture is the largest 16:9 rect the stage takes: {surface:?} of {theater:?}"
+            );
+            assert!(
+                surface[2] <= theater[2] + 1.0 && surface[3] <= theater[3] + 1.0,
+                "{label}: the picture stays inside its theatre: {surface:?} of {theater:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stream_that_stopped_keeps_its_box_and_offers_try_again() {
+        let size = (1920.0, 1080.0);
+        let rt = draw_voice_stage(
+            watched_stream_state(
+                StreamPhase::Failed("Discord closed this stream. Try again.".into()),
+                size,
+            ),
+            size,
+        );
+        let (surface, _) = rt.presented("dc-stream-surface").expect("the stream box");
+        let (stopped, _) = rt.presented("dc-stream-stopped").expect("the reason");
+        assert!(
+            stopped[1] >= surface[1] - 1.0
+                && stopped[1] + stopped[3] <= surface[1] + surface[3] + 1.0,
+            "the reason sits in the picture's box: {stopped:?} {surface:?}"
+        );
+        let (retry, _) = rt.find("dc-stream-retry").expect("Try again on the stage");
+        assert!(
+            retry >= surface[0] && retry <= surface[0] + surface[2],
+            "Try again is on the picture: {retry:?} {surface:?}"
+        );
+    }
+
+    #[test]
+    fn the_channel_chat_beside_the_stage_is_a_420_panel() {
+        let size = (1920.0, 1080.0);
+        let mut s = watched_stream_state(StreamPhase::Playing, size);
+        s.discord.voice_ui.show_voice_chat = true;
+        let rt = draw_voice_stage(s, size);
+        let (chat, _) = rt.presented("dc-voice-chat-pane").expect("the chat pane");
+        let (stage, _) = rt.presented("dc-voice-stage").expect("the stage");
+        assert!(
+            (chat[2] - 420.0).abs() < 1.0,
+            "the chat is a 420 wide panel: {chat:?}"
+        );
+        assert!(
+            (stage[2] - (size.0 - chat[2] - 12.0)).abs() < 2.0,
+            "the stage keeps the rest: {stage:?} beside {chat:?}"
+        );
+    }
+
+    #[test]
+    fn the_fullscreen_stream_is_the_picture_and_its_overlay_only() {
+        let size = (1920.0, 1080.0);
+        let mut s = watched_stream_state(StreamPhase::Playing, size);
+        s.discord.voice_ui.fullscreen_stream = true;
+        let mut rt = draw_voice_stage(s, size);
+        assert!(
+            rt.presented("dc-voice-bar").is_none(),
+            "the call bar is gone over the picture"
+        );
+        let (surface, _) = rt.presented("dc-stream-surface").expect("the stream box");
+        rt.pointer_move(surface[0] + surface[2] * 0.5, surface[1] + surface[3] * 0.5);
+        rt.frame(3.0 / 60.0);
+        rt.settle_all();
+        rt.frame(4.0 / 60.0);
+        assert!(
+            rt.state.discord.voice_ui.stream_overlay,
+            "hovering the picture shows its overlay"
+        );
+        assert!(
+            rt.presented("dc-stream-overlay").is_some(),
+            "the overlay is there on hover"
+        );
+        assert!(
+            surface[3] >= 0.80 * (size.1 - 24.0),
+            "the picture fills the window: {surface:?}"
         );
     }
 }

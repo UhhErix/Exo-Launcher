@@ -49,11 +49,50 @@ impl Default for UserAudioMix {
     }
 }
 
+/// One watched stream on screen: asked for, opening, playing, or why it stopped.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum StreamPhase {
+    #[default]
+    Off,
+    Asking,
+    Connecting,
+    Playing,
+    Failed(String),
+}
+
+/// What reached the client about the stream on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamChange<'a> {
+    Asked,
+    Connecting,
+    Connected,
+    Frame,
+    Failed(&'a str),
+    Stopped,
+}
+
+/// The stream on screen after one change. A watch already stopped ignores what arrives late for it,
+/// and a drop between attempts stays connecting rather than blanking the stage.
+pub fn stream_phase_after(phase: &StreamPhase, change: StreamChange<'_>) -> StreamPhase {
+    if matches!(phase, StreamPhase::Off) && !matches!(change, StreamChange::Asked) {
+        return StreamPhase::Off;
+    }
+    match change {
+        StreamChange::Asked => StreamPhase::Asking,
+        StreamChange::Connecting => StreamPhase::Connecting,
+        StreamChange::Connected | StreamChange::Frame => StreamPhase::Playing,
+        StreamChange::Failed(why) => StreamPhase::Failed(why.to_string()),
+        StreamChange::Stopped => StreamPhase::Off,
+    }
+}
+
 pub struct DiscordVoiceUiState {
     pub panel: VoicePanel,
     pub show_voice_chat: bool,
     pub watching_stream: Option<String>,
     pub fullscreen_stream: bool,
+    pub stream_phase: StreamPhase,
+    pub stream_overlay: bool,
     pub active_video_feeds: HashSet<(String, String)>,
     pub decoders: HashMap<(String, String), VideoStreamHandle>,
     pub demo_stream_pixels: Option<Pixels>,
@@ -103,6 +142,8 @@ impl DiscordVoiceUiState {
             show_voice_chat: false,
             watching_stream: None,
             fullscreen_stream: false,
+            stream_phase: StreamPhase::Off,
+            stream_overlay: false,
             active_video_feeds: HashSet::new(),
             decoders: HashMap::new(),
             demo_stream_pixels: None,
@@ -149,6 +190,7 @@ impl DiscordVoiceUiState {
     pub fn demo() -> Self {
         let mut s = Self::empty();
         s.watching_stream = Some("200002".into());
+        s.stream_phase = StreamPhase::Playing;
         s.demo_stream_pixels = Some(make_demo_stream_pixels(640, 360));
         s.golive_sources = vec![
             GoLiveSource {
@@ -298,9 +340,18 @@ impl AppState {
         );
     }
 
+    /// One press asks the host once. Pressing again while that stream is asked for, opening or playing
+    /// changes nothing; only a stream that ended is asked for again.
     pub fn watch_discord_stream(&mut self, user_id: &str) {
+        let already = self.discord.voice_ui.watching_stream.as_deref() == Some(user_id)
+            && !matches!(self.discord.voice_ui.stream_phase, StreamPhase::Failed(_));
+        if already {
+            return;
+        }
         let uid = user_id.to_string();
         self.discord.voice_ui.watching_stream = Some(uid.clone());
+        self.discord.voice_ui.stream_phase =
+            stream_phase_after(&self.discord.voice_ui.stream_phase, StreamChange::Asked);
         if self.status != HostStatus::Connected {
             return;
         }
@@ -319,7 +370,7 @@ impl AppState {
                         && !rep.ok
                         && let Some(msg) = rep.message
                     {
-                        s.notice = Some(msg);
+                        s.discord.voice_ui.stream_phase = StreamPhase::Failed(msg);
                     }
                 },
             );
@@ -350,6 +401,9 @@ impl AppState {
 
     pub fn stop_watching_discord_stream(&mut self) {
         let prev = self.discord.voice_ui.watching_stream.take();
+        self.discord.voice_ui.stream_phase =
+            stream_phase_after(&self.discord.voice_ui.stream_phase, StreamChange::Stopped);
+        self.discord.voice_ui.stream_overlay = false;
         self.discord.voice_ui.fullscreen_stream = false;
         if let Some(ref uid) = prev {
             let key = ("stream".to_string(), uid.clone());
@@ -727,19 +781,31 @@ impl AppState {
 
     pub fn handle_discord_video_event(&mut self, ev: DiscordVideoEvent) {
         let key = (ev.source.clone(), ev.user_id.clone());
+        let watched = ev.source == "stream"
+            && self.discord.voice_ui.watching_stream.as_deref() == Some(ev.user_id.as_str());
         if ev.active {
-            self.discord.voice_ui.active_video_feeds.insert(key.clone());
-        } else {
-            self.discord.voice_ui.active_video_feeds.remove(&key);
+            self.discord.voice_ui.active_video_feeds.insert(key);
+            if watched {
+                let phase = stream_phase_after(
+                    &self.discord.voice_ui.stream_phase,
+                    StreamChange::Connected,
+                );
+                self.discord.voice_ui.stream_phase = phase;
+            }
+            return;
+        }
+        self.discord.voice_ui.active_video_feeds.remove(&key);
+        if !watched {
             self.discord.voice_ui.decoders.remove(&key);
             self.video_router.remove(&key);
-            if ev.source == "stream"
-                && self.discord.voice_ui.watching_stream.as_deref() == Some(ev.user_id.as_str())
-            {
-                self.discord.voice_ui.watching_stream = None;
-                self.discord.voice_ui.fullscreen_stream = false;
-            }
+            return;
         }
+        let change = match ev.message.as_deref() {
+            Some(why) => StreamChange::Failed(why),
+            None => StreamChange::Connecting,
+        };
+        let phase = stream_phase_after(&self.discord.voice_ui.stream_phase, change);
+        self.discord.voice_ui.stream_phase = phase;
     }
 
     pub fn handle_discord_video_frame(&mut self, frame: DiscordVideoFrame) {
@@ -765,7 +831,14 @@ impl AppState {
                 next
             }
         };
-        self.video_router.register(key, handle.clone());
+        self.video_router.register(key.clone(), handle.clone());
+        if frame.source == "stream"
+            && self.discord.voice_ui.watching_stream.as_deref() == Some(frame.user_id.as_str())
+        {
+            let phase =
+                stream_phase_after(&self.discord.voice_ui.stream_phase, StreamChange::Frame);
+            self.discord.voice_ui.stream_phase = phase;
+        }
         handle.push(VideoPacket {
             data: frame.data,
             timestamp_ms: frame.timestamp,
@@ -1041,6 +1114,88 @@ mod tests {
     use super::*;
     use crate::state::Room;
     use exo_rpc::{DiscordChannel, DiscordChannels, DiscordVoiceMember};
+
+    #[test]
+    fn a_watch_asked_for_shows_one_stage_from_the_press_to_the_first_frame() {
+        let asked = stream_phase_after(&StreamPhase::Off, StreamChange::Asked);
+        assert_eq!(asked, StreamPhase::Asking);
+        let opening = stream_phase_after(&asked, StreamChange::Connecting);
+        assert_eq!(opening, StreamPhase::Connecting);
+        let connected = stream_phase_after(&opening, StreamChange::Connected);
+        assert_eq!(connected, StreamPhase::Playing);
+        assert_eq!(
+            stream_phase_after(&opening, StreamChange::Frame),
+            StreamPhase::Playing
+        );
+    }
+
+    #[test]
+    fn a_drop_between_watch_attempts_keeps_the_stage_connecting() {
+        assert_eq!(
+            stream_phase_after(&StreamPhase::Playing, StreamChange::Connecting),
+            StreamPhase::Connecting
+        );
+        assert_eq!(
+            stream_phase_after(&StreamPhase::Connecting, StreamChange::Connecting),
+            StreamPhase::Connecting
+        );
+    }
+
+    #[test]
+    fn a_stream_discord_closed_leaves_its_reason_and_try_again_asks_again() {
+        let why = "Discord closed this stream. Try again.";
+        let failed = stream_phase_after(&StreamPhase::Playing, StreamChange::Failed(why));
+        assert_eq!(failed, StreamPhase::Failed(why.into()));
+        assert_eq!(
+            stream_phase_after(&failed, StreamChange::Asked),
+            StreamPhase::Asking
+        );
+    }
+
+    #[test]
+    fn what_arrives_after_a_stop_changes_nothing() {
+        assert_eq!(
+            stream_phase_after(&StreamPhase::Off, StreamChange::Frame),
+            StreamPhase::Off
+        );
+        assert_eq!(
+            stream_phase_after(&StreamPhase::Off, StreamChange::Connected),
+            StreamPhase::Off
+        );
+        assert_eq!(
+            stream_phase_after(&StreamPhase::Playing, StreamChange::Stopped),
+            StreamPhase::Off
+        );
+    }
+
+    #[test]
+    fn the_watched_streams_events_walk_one_stage_and_a_stop_clears_it() {
+        let mut s = AppState::default();
+        s.discord.voice_ui.watching_stream = Some("u1".into());
+        s.discord.voice_ui.stream_phase = StreamPhase::Asking;
+        let event = |active: bool, message: Option<&str>| DiscordVideoEvent {
+            source: "stream".into(),
+            user_id: "u1".into(),
+            active,
+            state: None,
+            message: message.map(str::to_string),
+        };
+        s.handle_discord_video_event(event(true, None));
+        assert_eq!(s.discord.voice_ui.stream_phase, StreamPhase::Playing);
+        s.handle_discord_video_event(event(false, None));
+        assert_eq!(s.discord.voice_ui.stream_phase, StreamPhase::Connecting);
+        assert_eq!(s.discord.voice_ui.watching_stream.as_deref(), Some("u1"));
+        s.handle_discord_video_event(event(false, Some("Discord closed this stream. Try again.")));
+        assert_eq!(
+            s.discord.voice_ui.stream_phase,
+            StreamPhase::Failed("Discord closed this stream. Try again.".into())
+        );
+        s.stop_watching_discord_stream();
+        assert_eq!(s.discord.voice_ui.stream_phase, StreamPhase::Off);
+        assert!(s.discord.voice_ui.watching_stream.is_none());
+        s.handle_discord_video_event(event(true, None));
+        assert_eq!(s.discord.voice_ui.stream_phase, StreamPhase::Off);
+    }
 
     #[test]
     fn joining_a_voice_channel_opens_the_call_not_its_text_chat() {

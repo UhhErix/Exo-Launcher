@@ -1465,6 +1465,8 @@ pub struct DiscordVideoEvent {
     pub active: bool,
     #[serde(default)]
     pub state: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
