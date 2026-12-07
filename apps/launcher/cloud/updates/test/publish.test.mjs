@@ -78,7 +78,7 @@ async function standIn(t, bucket, { tamper = false, frozen = null } = {}) {
 
 function publish(fx, base, tag = 'v9.9.9', extra = ['-Publish', '-TestRun'], env = {}) {
   return new Promise((resolve) => {
-    const child = spawn('pwsh', ['-NoProfile', '-File', script, '-App', 'launcher', '-Tag', tag, '-Dir', fx.dir, '-NoAnnounce',
+    const child = spawn('pwsh', ['-NoProfile', '-File', script, '-App', 'launcher', '-Tag', tag, '-Dir', fx.dir,
       '-Tries', '2', '-RetrySeconds', '0', ...extra], {
       env: { ...process.env, EXO_TEST_WRANGLER: wrangler, EXO_TEST_UPDATES_BASE: base, FAKE_R2_DIR: fx.bucket, FAKE_R2_LOG: fx.log, ...env },
     })
