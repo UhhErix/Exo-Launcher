@@ -5743,11 +5743,10 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .min_h(0.0)
         .child(server_rail(s, sc, scale));
 
-    let side = if s.discord.inbox_open {
-        Some(crate::discord_search::inbox_panel(s, sc, scale))
-    } else {
-        None
-    };
+    let inbox_overlay = s
+        .discord
+        .inbox_open
+        .then(|| crate::discord_search::inbox_panel(s, sc, scale));
     if s.discord.place == DiscordPlace::Servers
         && let Some(guild) = s.discord.active_guild()
     {
@@ -5756,31 +5755,25 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .active_channel()
             .is_some_and(|c| matches!(c.kind.as_str(), "voice" | "stage"));
         let (header, pane) = channel_or_dm_stage(s, sc, scale);
-        let side = match side {
-            Some(panel) => Some((panel, true)),
-            None => chat_side(
-                s,
-                sc,
-                scale,
-                !(on_voice && s.discord.voice_ui.show_voice_chat),
-            ),
-        };
+        let side = chat_side(
+            s,
+            sc,
+            scale,
+            !(on_voice && s.discord.voice_ui.show_voice_chat),
+        );
         body = body
             .child(server_left_rail(s, guild, sc, scale))
             .child(main_frame(Some(header), pane, framed_side(side, 0.0)))
             .children(compact_members_overlay(s, sc, scale));
     } else if s.discord.place == DiscordPlace::Messages {
         let (header, pane) = channel_or_dm_stage(s, sc, scale);
-        let side = match side {
-            Some(panel) => Some((panel, true)),
-            None => chat_side(s, sc, scale, true),
-        };
+        let side = chat_side(s, sc, scale, true);
         body = body
             .child(dm_sidebar(s, sc, scale))
             .child(main_frame(Some(header), pane, framed_side(side, 0.0)))
             .children(compact_members_overlay(s, sc, scale));
     } else {
-        let side = side.or_else(|| (!compact_window(s, sc)).then(|| active_now_column(s, scale)));
+        let side = (!compact_window(s, sc)).then(|| active_now_column(s, scale));
         let (head, pane) = friends_panel(s, sc, scale);
         body = body.child(dm_sidebar(s, sc, scale)).child(main_frame(
             Some(head),
@@ -5839,7 +5832,14 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 ),
         );
     }
-    room_col.child(body)
+    room_col.child(
+        col()
+            .grow(1.0)
+            .w_full()
+            .min_h(0.0)
+            .child(body)
+            .children(inbox_overlay),
+    )
 }
 
 fn server_hover_voice_channel_block(
@@ -6833,11 +6833,12 @@ mod tests {
                 "{tag}: the channel header spans chat and member list like Phoenix's: {header:?}"
             );
             for key in [
+                "dc-hdr-threads",
                 "dc-hdr-notify",
                 "dc-hdr-pins",
                 "dc-hdr-members",
-                "dc-hdr-inbox",
                 "dc-hdr-search",
+                "dc-hdr-inbox",
             ] {
                 let (r, _) = rt
                     .presented(key)
@@ -7824,7 +7825,7 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         let keys: Vec<String> = rt.elements().iter().filter_map(|e| e.key.clone()).collect();
-        for gone in ["dc-band-inbox", "dc-hdr-threads", "dc-composer-gift"] {
+        for gone in ["dc-band-inbox", "dc-hdr-hide-profile", "dc-composer-gift"] {
             assert!(
                 !keys.iter().any(|k| k == gone),
                 "{gone} has no feature behind it and must not be drawn"
@@ -7853,6 +7854,23 @@ mod tests {
         rt.frame(5.0 / 60.0);
         rt.settle_all();
         assert!(rt.state.discord.inbox_open, "the inbox button opens it");
+
+        rt.update(|s, _| s.discord.inbox_open = false);
+        for step in 0..8 {
+            rt.frame(5.0 + f64::from(step) / 60.0);
+            rt.settle_all();
+        }
+        Run::tap(&mut rt, "dc-hdr-threads");
+        rt.frame(6.0 / 60.0);
+        rt.settle_all();
+        assert!(
+            rt.state.discord.threads_open,
+            "the Threads button opens the threads popover"
+        );
+        assert!(
+            rt.presented("dc-threads-popover").is_some(),
+            "the threads popover presents under its button"
+        );
     }
 
     fn glass_draws(rt: &Runtime<AppState>) -> usize {

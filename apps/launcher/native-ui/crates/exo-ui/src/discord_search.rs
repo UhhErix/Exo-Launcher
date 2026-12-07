@@ -1,19 +1,18 @@
 use crate::discord::DcFocus;
 use crate::discord::avatar_box;
-use crate::discord_chat_state::{
-    ChatDrawer, InboxTab, SearchChip, SearchFilterKey, SearchSort, discord_deeplink_target,
-};
+use crate::discord_chat_state::{ChatDrawer, InboxTab, SearchChip, SearchFilterKey, SearchSort};
 use crate::discord_md;
 use crate::discord_threads::{dc_drawer_transition, dc_scroll_fade, dc_window_bounds};
 use crate::state::AppState;
 use exo_kit::{
     BG, Btn, Chip, FG, Ground, IconBtn, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, RADIUS_COVER,
-    RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, bad, chip_row, fg_secondary, good,
-    hover_fill, icon_bookmark, icon_check, icon_close, icon_filter, icon_hash, icon_pin,
-    icon_search, material, placeholder_fill, pressed_fill, type_detail, type_label, type_section,
+    RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, Tabs, bad, chip_row, fg_secondary, fg_tertiary,
+    good, hover_fill, icon_bell, icon_bookmark, icon_check, icon_close, icon_filter, icon_hash,
+    icon_inbox, icon_link, icon_notes, icon_pin, icon_search, icon_thread, icon_user, material,
+    placeholder_fill, pressed_fill, type_detail, type_label, type_section,
 };
 use exo_rpc::{DiscordMessage, DiscordPlaceRef};
-use rune::{Cursor, El, Key, ScrollSpec, col, el, row, text};
+use rune::{Align, Cursor, El, ScrollSpec, Side, col, el, row, text};
 
 fn tiny_btn(key: String, label: &'static str, danger: bool, icon: El) -> IconBtn {
     if danger {
@@ -355,27 +354,6 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
             ),
     );
 
-    header_bar = header_bar.child(
-        exo_kit::search_field(
-            "dc-chat-search-input",
-            &s.discord.chat.search_input,
-            "Search messages",
-        )
-        .placeholder("Search messages")
-        .on_edit_with_key(
-            |s: &mut AppState| &mut s.discord.chat.search_input,
-            |s: &mut AppState, ev, _| match ev.key {
-                Key::Escape => s.dismiss_discord_search_escape(),
-                Key::Enter => {
-                    s.discord.chat.search.offset = 0;
-                    s.run_discord_search();
-                    true
-                }
-                _ => false,
-            },
-        ),
-    );
-
     if !s.discord.chat.search.chips.is_empty() {
         let mut active_chips = row().w_full().gap(4.0).flex_wrap();
         for (idx, chip) in s.discord.chat.search.chips.iter().enumerate() {
@@ -615,355 +593,539 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
     drawer_edge(card, drawer_w)
 }
 
+const FILTER_ROW_H: f32 = 52.0;
+const THREADS_W: f32 = 600.0;
+const INBOX_W: f32 = 560.0;
+
+fn search_filter_row(key: &str, icon: El, title: &str, detail: &str, prefix: &'static str) -> El {
+    let input_prefix = prefix.to_string();
+    row()
+        .key(key.to_string())
+        .role("button")
+        .label(format!("{title}: {detail}"))
+        .focusable(true)
+        .dc_focus(RADIUS_SMALL)
+        .w_full()
+        .min_h(FILTER_ROW_H)
+        .px(10.0)
+        .py(6.0)
+        .gap(10.0)
+        .center_y()
+        .radius(RADIUS_SMALL)
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
+        .cursor(Cursor::Pointer)
+        .hit()
+        .press_on_down()
+        .press_scale(ROW_PRESS_SCALE)
+        .on_press(move |s: &mut AppState| {
+            let edit = &mut s.discord.chat.search_input;
+            if !edit.text.is_empty() && !edit.text.ends_with(' ') {
+                edit.text.push(' ');
+            }
+            edit.text.push_str(&input_prefix);
+            edit.sync_invariants();
+            s.discord.chat.search.header_filters_open = false;
+            s.discord.chat.drawer = ChatDrawer::Search;
+        })
+        .child(el().size(18.0, 18.0).center().child(icon))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(text(title.to_string()).font(type_label()).color(FG))
+                .child(
+                    text(detail.to_string())
+                        .font(type_detail())
+                        .color(fg_tertiary())
+                        .truncate(),
+                ),
+        )
+}
+
+pub fn search_filters_popover(s: &AppState, _scale: f32) -> Option<El> {
+    if !s.discord.chat.search.header_filters_open || s.discord.chat.drawer == ChatDrawer::Pins {
+        return None;
+    }
+    let mut list = col().w_full().gap(2.0).child(search_filter_row(
+        "dc-sf-pop-from",
+        icon_user(18.0, fg_secondary()),
+        "From a specific user",
+        "from: user",
+        "from:",
+    ));
+    list = list.child(search_filter_row(
+        "dc-sf-pop-in",
+        icon_hash(18.0, fg_secondary()),
+        "Sent in a specific channel",
+        "in: channel",
+        "in:",
+    ));
+    list = list.child(search_filter_row(
+        "dc-sf-pop-has",
+        icon_notes(18.0, fg_secondary()),
+        "Includes a specific type of data",
+        "has: link, embed or file",
+        "has: link",
+    ));
+    list = list.child(search_filter_row(
+        "dc-sf-pop-mentions",
+        icon_link(18.0, fg_secondary()),
+        "Mentions a specific user",
+        "mentions: user",
+        "mentions:",
+    ));
+    let more = row()
+        .key("dc-sf-pop-more")
+        .role("button")
+        .label("More filters: dates, author type, and more")
+        .focusable(true)
+        .dc_focus(RADIUS_SMALL)
+        .w_full()
+        .min_h(FILTER_ROW_H)
+        .px(10.0)
+        .py(6.0)
+        .gap(10.0)
+        .center_y()
+        .radius(RADIUS_SMALL)
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
+        .cursor(Cursor::Pointer)
+        .hit()
+        .press_on_down()
+        .press_scale(ROW_PRESS_SCALE)
+        .on_press(|s: &mut AppState| {
+            s.discord.chat.search.header_filters_open = false;
+            s.discord.chat.search.show_filters = true;
+            s.discord.chat.drawer = ChatDrawer::Search;
+        })
+        .child(
+            el().size(18.0, 18.0)
+                .center()
+                .child(icon_filter(18.0, fg_secondary())),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(text("More filters").font(type_label()).color(FG))
+                .child(
+                    text("dates, author type, and more")
+                        .font(type_detail())
+                        .color(fg_tertiary())
+                        .truncate(),
+                ),
+        );
+    list = list.child(more);
+
+    Some(
+        el()
+            .key("dc-search-filters-layer")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .hit()
+            .on_press(|s: &mut AppState| {
+                s.discord.chat.search.header_filters_open = false;
+            })
+            .child(
+                material(
+                    col()
+                        .key("dc-search-filters")
+                        .role("dialog")
+                        .label("Search filters")
+                        .w(420.0)
+                        .padding(8.0)
+                        .gap(2.0)
+                        .hit()
+                        .cursor(Cursor::Default),
+                    Material::Smoke,
+                    Ground::Void,
+                )
+                .anchored_fit("dc-hdr-search", Side::Bottom, Align::End, 6.0)
+                .raise()
+                .child(list),
+            ),
+    )
+}
+
+impl AppState {
+    pub fn open_discord_search_filters(&mut self) {
+        self.discord.chat.search.header_filters_open = true;
+        self.discord.chat.drawer = ChatDrawer::None;
+    }
+
+    pub fn toggle_discord_threads(&mut self, guild_id: &str) {
+        if self.discord.threads_open {
+            self.discord.threads_open = false;
+            return;
+        }
+        self.discord.threads_open = true;
+        if self.discord.active_guild_id.as_deref() != Some(guild_id) {
+            self.open_discord_guild(guild_id);
+        }
+        self.load_discord_threads();
+    }
+
+    pub fn load_discord_threads(&mut self) {
+        if self.status != crate::state::HostStatus::Connected || self.discord.threads_loading {
+            return;
+        }
+        let Some(cid) = self.active_chat_channel_id() else {
+            return;
+        };
+        self.discord.threads_loading = true;
+        #[cfg(windows)]
+        self.call_host_async(
+            exo_rpc::METHOD_DISCORD_THREADS,
+            serde_json::json!({ "channelId": cid }),
+            |s, res: Result<exo_rpc::DiscordThreadsReply, String>| {
+                s.discord.threads_loading = false;
+                if let Ok(rep) = res
+                    && rep.ok
+                {
+                    s.discord.threads = rep.threads;
+                }
+            },
+        );
+    }
+}
+
 pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
-    let tab = s.discord.chat.inbox.tab;
-    let tabs_row = chip_row([
-        seg_tab("dc-inb-fy", "For you", tab == InboxTab::ForYou)
-            .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::ForYou))
-            .autofocus(),
-        seg_tab("dc-inb-un", "Unreads", tab == InboxTab::Unreads)
-            .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::Unreads)),
-        seg_tab("dc-inb-mn", "Mentions", tab == InboxTab::Mentions)
-            .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::Mentions)),
-        seg_tab("dc-inb-bm", "Bookmarks", tab == InboxTab::Bookmarks)
-            .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::Bookmarks)),
-        seg_tab("dc-inb-rm", "Reminders", tab == InboxTab::Reminders)
-            .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::Reminders)),
-    ]);
+    let tab = match s.discord.chat.inbox.tab {
+        InboxTab::ForYou => InboxTab::Unreads,
+        other => other,
+    };
+    let tab_label = match tab {
+        InboxTab::Unreads => "unreads",
+        InboxTab::Mentions => "mentions",
+        InboxTab::Bookmarks => "bookmarks",
+        InboxTab::Reminders => "reminders",
+        InboxTab::ForYou => "unreads",
+    };
+    let tabs = Tabs::new(
+        "dc-inb",
+        "Inbox sections",
+        tab_label,
+        |s: &mut AppState, value: &str, _| {
+            s.select_inbox_tab(match value {
+                "mentions" => InboxTab::Mentions,
+                "bookmarks" => InboxTab::Bookmarks,
+                "reminders" => InboxTab::Reminders,
+                _ => InboxTab::Unreads,
+            })
+        },
+    )
+    .height(38.0)
+    .tab("unreads", "Unreads")
+    .tab("mentions", "Mentions")
+    .tab("bookmarks", "Bookmarks")
+    .tab("reminders", "Reminders")
+    .build();
 
     let body = match tab {
-        InboxTab::ForYou => inbox_for_you_list(s, scale),
-        InboxTab::Unreads => inbox_unreads_list(s, scale),
+        InboxTab::ForYou | InboxTab::Unreads => inbox_unreads_list(s, scale),
         InboxTab::Mentions => inbox_mentions_list(s, scale),
         InboxTab::Bookmarks => inbox_saved_list(s, false, scale),
         InboxTab::Reminders => inbox_saved_list(s, true, scale),
     };
 
-    let (avail_w, _) = dc_window_bounds(s);
-    let panel_w = (360.0 * sc).min(avail_w * 0.48).max(280.0);
+    let (avail_w, avail_h) = dc_window_bounds(s);
+    let panel_w = (INBOX_W * sc).min((avail_w - 2.0 * 24.0).max(320.0));
+    let panel_h = ((avail_h - 2.0 * 24.0).max(320.0)).min(720.0);
 
-    col()
-        .key("dc-inbox-panel")
-        .role("dialog")
-        .label("Inbox")
-        .w(panel_w)
-        .h_full()
-        .px(12.0)
-        .py(12.0)
-        .gap(10.0)
-        .radius(RADIUS_RAISED)
-        .fill(BG)
-        .transition(dc_drawer_transition())
-        .modal(true, |s: &mut AppState| s.discord.inbox_open = false)
-        .modal_live(["top-bar", "dc-hdr-inbox"])
-        .on_visible(|_: &mut AppState, vis, tx| {
-            if vis {
-                tx.focus("dc-inb-fy", false);
-            }
-        })
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(text("Inbox").font(type_section()).color(FG))
-                .child(
-                    tiny_btn(
-                        "dc-inbox-close".into(),
-                        "Close inbox",
-                        false,
-                        icon_close(16.0, fg_secondary()),
-                    )
-                    .on_press(|s: &mut AppState| s.discord.inbox_open = false),
-                ),
-        )
-        .child(tabs_row)
-        .child(body)
-}
-
-fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
-    let mut list = col().w_full().gap(8.0).pb(76.0);
-    if let Some(ref err) = s.discord.chat.inbox.for_you_error {
-        list = list.child(
-            text(err.clone())
-                .font(type_detail())
-                .color(bad())
-                .w_full()
-                .wrap(),
-        );
-    }
-    if s.discord.chat.inbox.for_you_loading && s.discord.chat.inbox.for_you.is_empty() {
-        list = list.child(
-            text("Loading updates…")
-                .font(type_detail())
-                .color(fg_secondary()),
-        );
-    } else if s.discord.chat.inbox.for_you.is_empty() {
-        list = list.child(
-            text("No updates here. Check again later.")
-                .font(type_detail())
-                .color(fg_secondary()),
-        );
-    } else {
-        for item in &s.discord.chat.inbox.for_you {
-            let pic = item
-                .icon_url
-                .clone()
-                .or_else(|| item.other_user.as_ref().and_then(|u| u.avatar_url()));
-            let name = item
-                .other_user
-                .as_ref()
-                .map(|u| u.global_name.as_deref().unwrap_or(&u.username))
-                .unwrap_or("Discord");
-            let deeplink = item.deeplink.clone();
-            let mut card = row()
-                .key(format!("dc-fy-{}", item.id))
-                .w_full()
-                .padding(10.0)
-                .gap(10.0)
-                .radius(RADIUS_COVER)
-                .fill(BG)
-                .child(avatar_box(
-                    s,
-                    pic.as_deref(),
-                    name,
-                    30.0,
-                    15.0,
-                    None,
-                    false,
-                    scale,
-                ))
-                .child(col().grow(1.0).min_w(0.0).gap(4.0).child({
-                    let no_ch = |_: &str| None;
-                    let no_role = |_: &str| None;
-                    let sc_lookup =
-                        |name: &str| crate::discord_pickers::lookup_guild_emoji_by_name(s, name);
-                    let em_res = |eid: &str, animated: bool, px: f32| {
-                        crate::discord_pickers::emoji_inline_pixels(
-                            s, eid, animated, false, px, scale,
-                        )
-                    };
-                    discord_md::render_markdown_full(
-                        item.body.as_deref().unwrap_or("Notification"),
-                        &[],
-                        &no_ch,
-                        &no_role,
-                        &sc_lookup,
-                        &em_res,
-                        &item.id,
-                        true,
-                    )
-                }));
-            if item.acked == Some(false) {
-                card = card.child(el().size(8.0, 8.0).radius(4.0).fill(good()));
-            }
-            if let Some(link) = deeplink
-                && let Some((gid, cid, mid)) = discord_deeplink_target(&link)
-            {
-                card = card
-                    .role("button")
-                    .label(item.body.clone().unwrap_or_else(|| "Notification".into()))
-                    .focusable(true)
-                    .dc_focus(RADIUS_COVER)
-                    .hover(hover_fill())
-                    .press(pressed_fill())
-                    .hover_motion(MOTION_IN, MOTION_OUT)
-                    .motion(MOTION_OUT)
-                    .cursor(Cursor::Pointer)
-                    .hit()
-                    .press_on_down()
-                    .press_scale(ROW_PRESS_SCALE)
-                    .on_press(move |s: &mut AppState| {
-                        s.discord.inbox_open = false;
-                        if let Some(ref m) = mid {
-                            s.jump_to_discord_message(gid.as_deref(), &cid, m);
-                        } else if let Some(ref g) = gid {
-                            s.open_discord_guild(g);
-                            s.open_discord_channel(&cid);
-                        } else {
-                            s.open_discord_dm(&cid);
-                        }
-                    });
-            }
-            list = list.child(card);
-        }
-        if s.discord.chat.inbox.for_you_has_more
-            && let Some(last_id) = s.discord.chat.inbox.for_you.last().map(|i| i.id.clone())
-        {
-            list = list.child(
-                Btn::quiet("dc-fy-more", "Load more")
-                    .compact()
-                    .busy(s.discord.chat.inbox.for_you_loading)
-                    .on_press(move |s: &mut AppState| s.load_discord_for_you(Some(&last_id))),
-            );
-        }
-    }
-    col()
-        .grow(1.0)
-        .w_full()
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .scroll_fade(dc_scroll_fade())
-        .child(list)
-}
-
-fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
-    let mut list = col().w_full().gap(10.0).pb(76.0);
-    if s.discord.unreads.is_empty() {
-        list = list.child(
-            text("All caught up.")
-                .font(type_detail())
-                .color(fg_secondary()),
-        );
-    } else {
-        let mut grouped: Vec<(String, String, Vec<&exo_rpc::DiscordUnreadChannel>)> = Vec::new();
-        for ch in &s.discord.unreads {
-            if let Some(g) = grouped.iter_mut().find(|(gid, _, _)| gid == &ch.guild_id) {
-                g.2.push(ch);
-            } else {
-                grouped.push((ch.guild_id.clone(), ch.guild.clone(), vec![ch]));
-            }
-        }
-        for (gid, gname, channels) in grouped {
-            let gid_read = gid.clone();
-            let mut sec = col().w_full().gap(6.0).child(
+    material(
+        col()
+            .key("dc-inbox-panel")
+            .role("dialog")
+            .label("Inbox")
+            .w(panel_w)
+            .h(panel_h)
+            .px(14.0)
+            .py(12.0)
+            .gap(8.0)
+            .transition(dc_drawer_transition())
+            .modal(true, |s: &mut AppState| s.discord.inbox_open = false)
+            .modal_live(["top-bar", "dc-hdr-inbox"])
+            .anchored_fit("dc-hdr-inbox", Side::Bottom, Align::End, 6.0)
+            .on_visible(|_: &mut AppState, vis, tx| {
+                if vis {
+                    tx.focus("dc-inb-unreads", false);
+                }
+            })
+            .child(
                 row()
                     .w_full()
                     .justify_between()
                     .center_y()
-                    .child(text(gname).font(type_detail()).color(FG))
-                    .child(
-                        tiny_btn(
-                            format!("dc-un-gread-{gid}"),
-                            "Mark server read",
-                            false,
-                            icon_check(16.0, fg_secondary()),
-                        )
-                        .on_press(move |s: &mut AppState| s.mark_unread_server_read(&gid_read)),
-                    ),
-            );
-            for ch in channels {
-                let cid_open = ch.channel_id.clone();
-                let gid_open = ch.guild_id.clone();
-                let cid_read = ch.channel_id.clone();
-                let mut card = col()
-                    .key(format!("dc-un-ch-{}", ch.channel_id))
-                    .w_full()
-                    .padding(8.0)
-                    .gap(6.0)
-                    .radius(RADIUS_COVER)
-                    .fill(BG)
                     .child(
                         row()
-                            .w_full()
-                            .justify_between()
+                            .gap(8.0)
                             .center_y()
+                            .child(icon_inbox(18.0, FG))
+                            .child(text("Inbox").font(type_section()).color(FG)),
+                    )
+                    .child(
+                        row()
+                            .gap(4.0)
                             .child(
-                                row()
-                                    .key(format!("dc-un-chopen-{}", ch.channel_id))
-                                    .role("button")
-                                    .label(ch.name.clone())
-                                    .focusable(true)
-                                    .dc_focus(RADIUS_SMALL)
-                                    .min_h(28.0)
-                                    .px(6.0)
-                                    .gap(5.0)
-                                    .center_y()
-                                    .radius(RADIUS_SMALL)
-                                    .hover(hover_fill())
-                                    .press(pressed_fill())
-                                    .hover_motion(MOTION_IN, MOTION_OUT)
-                                    .motion(MOTION_OUT)
-                                    .cursor(Cursor::Pointer)
-                                    .hit()
-                                    .press_on_down()
-                                    .press_scale(ROW_PRESS_SCALE)
-                                    .on_press(move |s: &mut AppState| {
-                                        s.discord.inbox_open = false;
-                                        s.open_discord_guild(&gid_open);
-                                        s.open_discord_channel(&cid_open);
-                                    })
-                                    .child(icon_hash(16.0, fg_secondary()))
-                                    .child(text(ch.name.clone()).font(type_detail()).color(FG)),
+                                tiny_btn(
+                                    "dc-inb-markall".into(),
+                                    "Mark all read",
+                                    false,
+                                    icon_check(16.0, fg_secondary()),
+                                )
+                                .on_press(|s: &mut AppState| s.mark_all_discord_unreads_read()),
                             )
                             .child(
                                 tiny_btn(
-                                    format!("dc-un-cread-{}", ch.channel_id),
-                                    "Mark channel read",
+                                    "dc-inb-close".into(),
+                                    "Close inbox",
                                     false,
-                                    icon_check(12.0, fg_secondary()),
+                                    icon_close(16.0, fg_secondary()),
                                 )
-                                .on_press(
-                                    move |s: &mut AppState| s.mark_unread_channel_read(&cid_read),
+                                .on_press(|s: &mut AppState| s.discord.inbox_open = false),
+                            ),
+                    ),
+            )
+            .child(tabs)
+            .child(body),
+        Material::Dialog,
+        Ground::Void,
+    )
+    .raise()
+}
+
+fn unread_category_name(s: &AppState, ch: &exo_rpc::DiscordUnreadChannel) -> Option<String> {
+    let parent = ch.parent_id.as_deref()?;
+    s.discord
+        .channels_by_guild
+        .get(&ch.guild_id)?
+        .channels
+        .iter()
+        .find(|c| c.id == parent)
+        .map(|c| c.name.clone())
+}
+
+fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
+    let mut list = col().w_full().gap(8.0).pb(24.0);
+    if s.discord.unreads.is_empty() {
+        list = list.child(
+            text("Nothing unread. Channels that have messages you have not read show up here.")
+                .font(type_detail())
+                .color(fg_secondary())
+                .w_full()
+                .wrap(),
+        );
+    } else {
+        for ch in &s.discord.unreads {
+            let cid_open = ch.channel_id.clone();
+            let gid_open = ch.guild_id.clone();
+            let cid_read = ch.channel_id.clone();
+            let gid_read = ch.guild_id.clone();
+            let notify_key = format!("dc-un-notify-{}", ch.channel_id);
+            let notify_key_hit = notify_key.clone();
+            let notify_cid = ch.channel_id.clone();
+            let notify_gid = ch.guild_id.clone();
+            let notify_name = ch.name.clone();
+            let notify_unread = ch.mentions > 0;
+            let category = unread_category_name(s, ch);
+            let place_line = match category {
+                Some(ref cat) => format!("{} > {}", ch.guild, cat),
+                None => ch.guild.clone(),
+            };
+            let mut head = row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .child(
+                    row()
+                        .key(format!("dc-un-chopen-{}", ch.channel_id))
+                        .role("button")
+                        .label(format!("#{} in {}", ch.name, place_line))
+                        .focusable(true)
+                        .dc_focus(RADIUS_SMALL)
+                        .min_h(34.0)
+                        .px(6.0)
+                        .gap(8.0)
+                        .center_y()
+                        .radius(RADIUS_SMALL)
+                        .hover(hover_fill())
+                        .press(pressed_fill())
+                        .hover_motion(MOTION_IN, MOTION_OUT)
+                        .motion(MOTION_OUT)
+                        .cursor(Cursor::Pointer)
+                        .hit()
+                        .press_on_down()
+                        .press_scale(ROW_PRESS_SCALE)
+                        .on_press(move |s: &mut AppState| {
+                            s.discord.inbox_open = false;
+                            s.open_discord_guild(&gid_open);
+                            s.open_discord_channel(&cid_open);
+                        })
+                        .child(avatar_box(
+                            s,
+                            ch.icon.as_deref(),
+                            &ch.guild,
+                            22.0,
+                            11.0,
+                            None,
+                            false,
+                            scale,
+                        ))
+                        .child(
+                            col()
+                                .min_w(0.0)
+                                .gap(0.0)
+                                .child(
+                                    row()
+                                        .gap(4.0)
+                                        .center_y()
+                                        .child(icon_hash(14.0, fg_secondary()))
+                                        .child(
+                                            text(ch.name.clone())
+                                                .font(type_label())
+                                                .color(FG)
+                                                .truncate(),
+                                        )
+                                        .child(if ch.mentions > 0 {
+                                            text(format!("{} new", ch.mentions))
+                                                .font(type_detail())
+                                                .color(good())
+                                        } else {
+                                            text("")
+                                        }),
+                                )
+                                .child(
+                                    text(place_line.clone())
+                                        .font(type_detail())
+                                        .color(fg_tertiary())
+                                        .truncate(),
                                 ),
+                        ),
+                )
+                .child(
+                    row()
+                        .gap(2.0)
+                        .child(
+                            tiny_btn(
+                                notify_key,
+                                "Notification settings",
+                                false,
+                                icon_bell(16.0, fg_secondary()),
+                            )
+                            .on_press(move |s: &mut AppState| {
+                                s.open_context_menu_at_element(
+                                    crate::state::ContextMenuTarget::DiscordChannel {
+                                        guild_id: notify_gid.clone(),
+                                        channel_id: notify_cid.clone(),
+                                        name: notify_name.clone(),
+                                        kind: "text".into(),
+                                        unread: notify_unread,
+                                        muted: false,
+                                        can_edit: false,
+                                        can_manage: false,
+                                    },
+                                    &notify_key_hit,
+                                );
+                            }),
+                        )
+                        .child(
+                            tiny_btn(
+                                format!("dc-un-gread-{gid_read}-{}", ch.channel_id),
+                                "Mark server read",
+                                false,
+                                icon_check(16.0, fg_secondary()),
+                            )
+                            .on_press(move |s: &mut AppState| s.mark_unread_server_read(&gid_read)),
+                        )
+                        .child(
+                            tiny_btn(
+                                format!("dc-un-cread-{}", ch.channel_id),
+                                "Mark channel read",
+                                false,
+                                icon_bookmark(16.0, fg_secondary()),
+                            )
+                            .on_press(move |s: &mut AppState| {
+                                s.mark_unread_channel_read(&cid_read)
+                            }),
+                        ),
+                );
+            let _ = &mut head;
+            let mut card = col()
+                .key(format!("dc-un-ch-{}", ch.channel_id))
+                .w_full()
+                .padding(8.0)
+                .gap(4.0)
+                .radius(RADIUS_COVER)
+                .fill(BG)
+                .child(head);
+            if let Some(msgs) = s.discord.chat.inbox.unread_previews.get(&ch.channel_id) {
+                for m in msgs {
+                    let av = m.author.avatar_url();
+                    let jg = ch.guild_id.clone();
+                    let jc = ch.channel_id.clone();
+                    let jm = m.id.clone();
+                    card = card.child(
+                        row()
+                            .key(format!("dc-un-m-{}", m.id))
+                            .role("button")
+                            .label(m.display_name().to_string())
+                            .focusable(true)
+                            .dc_focus(RADIUS_SMALL)
+                            .w_full()
+                            .min_h(28.0)
+                            .gap(6.0)
+                            .center_y()
+                            .px(6.0)
+                            .py(4.0)
+                            .radius(RADIUS_SMALL)
+                            .hover(hover_fill())
+                            .press(pressed_fill())
+                            .hover_motion(MOTION_IN, MOTION_OUT)
+                            .motion(MOTION_OUT)
+                            .cursor(Cursor::Pointer)
+                            .hit()
+                            .press_on_down()
+                            .press_scale(ROW_PRESS_SCALE)
+                            .on_press(move |s: &mut AppState| {
+                                s.discord.inbox_open = false;
+                                s.jump_to_discord_message(Some(&jg), &jc, &jm);
+                            })
+                            .child(avatar_box(
+                                s,
+                                av.as_deref(),
+                                m.display_name(),
+                                20.0,
+                                10.0,
+                                None,
+                                false,
+                                scale,
+                            ))
+                            .child(
+                                text(format!(
+                                    "{}: {}",
+                                    m.display_name(),
+                                    if m.content.is_empty() {
+                                        "Attachment"
+                                    } else {
+                                        m.content.as_str()
+                                    }
+                                ))
+                                .font(type_label())
+                                .color(fg_secondary())
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .truncate(),
                             ),
                     );
-                if let Some(msgs) = s.discord.chat.inbox.unread_previews.get(&ch.channel_id) {
-                    for m in msgs {
-                        let av = m.author.avatar_url();
-                        let jg = ch.guild_id.clone();
-                        let jc = ch.channel_id.clone();
-                        let jm = m.id.clone();
-                        card = card.child(
-                            row()
-                                .key(format!("dc-un-m-{}", m.id))
-                                .role("button")
-                                .label(m.display_name().to_string())
-                                .focusable(true)
-                                .dc_focus(RADIUS_SMALL)
-                                .w_full()
-                                .min_h(28.0)
-                                .gap(6.0)
-                                .center_y()
-                                .px(6.0)
-                                .py(4.0)
-                                .radius(RADIUS_SMALL)
-                                .hover(hover_fill())
-                                .press(pressed_fill())
-                                .hover_motion(MOTION_IN, MOTION_OUT)
-                                .motion(MOTION_OUT)
-                                .cursor(Cursor::Pointer)
-                                .hit()
-                                .press_on_down()
-                                .press_scale(ROW_PRESS_SCALE)
-                                .on_press(move |s: &mut AppState| {
-                                    s.discord.inbox_open = false;
-                                    s.jump_to_discord_message(Some(&jg), &jc, &jm);
-                                })
-                                .child(avatar_box(
-                                    s,
-                                    av.as_deref(),
-                                    m.display_name(),
-                                    20.0,
-                                    10.0,
-                                    None,
-                                    false,
-                                    scale,
-                                ))
-                                .child(
-                                    text(format!(
-                                        "{}: {}",
-                                        m.display_name(),
-                                        if m.content.is_empty() {
-                                            "Attachment"
-                                        } else {
-                                            m.content.as_str()
-                                        }
-                                    ))
-                                    .font(type_label())
-                                    .color(fg_secondary())
-                                    .grow(1.0)
-                                    .min_w(0.0)
-                                    .truncate(),
-                                ),
-                        );
-                    }
                 }
-                sec = sec.child(card);
             }
-            list = list.child(sec);
+            list = list.child(card);
         }
     }
     col()
@@ -1173,6 +1335,204 @@ fn inbox_saved_list(s: &AppState, reminders: bool, scale: f32) -> El {
         })
         .scroll_fade(dc_scroll_fade())
         .child(list)
+}
+
+impl AppState {
+    pub fn mark_all_discord_unreads_read(&mut self) {
+        let ids: Vec<String> = self
+            .discord
+            .unreads
+            .iter()
+            .map(|c| c.channel_id.clone())
+            .collect();
+        for cid in ids {
+            self.mark_unread_channel_read(&cid);
+        }
+    }
+
+    pub fn start_thread_from_channel(&mut self) {
+        let Some(cid) = self.active_chat_channel_id() else {
+            return;
+        };
+        let mid = self
+            .discord
+            .chat
+            .messages_by_channel
+            .get(&cid)
+            .and_then(|list| list.last())
+            .map(|m| m.id.clone())
+            .unwrap_or_default();
+        self.discord.threads_open = false;
+        self.open_new_thread_dialog(&cid, &mid, "");
+    }
+
+    pub fn close_discord_threads(&mut self) {
+        self.discord.threads_open = false;
+        self.discord.threads_query.text.clear();
+        self.discord.threads_query.sync_invariants();
+    }
+}
+
+pub fn threads_popover(s: &AppState, _scale: f32) -> Option<El> {
+    if !s.discord.threads_open {
+        return None;
+    }
+    let query = s.discord.threads_query.text.trim().to_lowercase();
+    let mut body = col().w_full().gap(2.0);
+    let rows: Vec<&exo_rpc::DiscordThread> = s
+        .discord
+        .threads
+        .iter()
+        .filter(|t| query.is_empty() || t.name.to_lowercase().contains(&query))
+        .collect();
+    if s.discord.threads_loading && rows.is_empty() {
+        body = body.child(
+            text("Loading threads…")
+                .font(type_detail())
+                .color(fg_secondary()),
+        );
+    } else if rows.is_empty() {
+        let searching = !query.is_empty();
+        body = body
+            .child(
+                text(if searching {
+                    "No thread matches that name."
+                } else {
+                    "There are no threads."
+                })
+                .font(type_detail())
+                .color(fg_secondary())
+                .w_full()
+                .wrap(),
+            )
+            .child(
+                Btn::quiet("dc-thr-empty-create", "Create thread")
+                    .on_press(|s: &mut AppState| s.start_thread_from_channel()),
+            );
+    } else {
+        for th in rows {
+            let tid = th.id.clone();
+            let tname = th.name.clone();
+            let count = th.message_count.unwrap_or(0);
+            let archived = th.thread_metadata.as_ref().is_some_and(|m| m.archived);
+            body = body.child(
+                row()
+                    .key(format!("dc-thr-{}", th.id))
+                    .role("button")
+                    .label(format!("Open thread {}", th.name))
+                    .focusable(true)
+                    .dc_focus(RADIUS_SMALL)
+                    .w_full()
+                    .min_h(40.0)
+                    .px(8.0)
+                    .gap(8.0)
+                    .center_y()
+                    .radius(RADIUS_SMALL)
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
+                    .cursor(Cursor::Pointer)
+                    .hit()
+                    .press_on_down()
+                    .press_scale(ROW_PRESS_SCALE)
+                    .on_press(move |s: &mut AppState| {
+                        s.discord.threads_open = false;
+                        s.open_discord_channel(&tid);
+                    })
+                    .child(icon_thread(16.0, fg_secondary()))
+                    .child(
+                        text(tname)
+                            .font(type_label())
+                            .color(FG)
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .truncate(),
+                    )
+                    .child(if archived {
+                        text("Archived".to_string())
+                            .font(type_detail())
+                            .color(fg_tertiary())
+                    } else {
+                        text(format!("{count}"))
+                            .font(type_detail())
+                            .color(fg_tertiary())
+                    }),
+            );
+        }
+    }
+
+    let create = |s: &mut AppState| s.start_thread_from_channel();
+
+    Some(
+        material(
+            col()
+                .key("dc-threads-popover")
+                .role("dialog")
+                .label("Threads")
+                .w(THREADS_W)
+                .max_h(520.0)
+                .padding(12.0)
+                .gap(10.0)
+                .transition(dc_drawer_transition())
+                .hit()
+                .cursor(Cursor::Default)
+                .modal(true, |s: &mut AppState| {
+                    s.discord.threads_open = false;
+                })
+                .modal_live(["top-bar", "dc-hdr-threads"])
+                .anchored_fit("dc-hdr-threads", Side::Bottom, Align::End, 6.0)
+                .child(
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .center_y()
+                        .child(
+                            row()
+                                .gap(8.0)
+                                .center_y()
+                                .child(icon_thread(16.0, FG))
+                                .child(text("Threads").font(type_section()).color(FG)),
+                        )
+                        .child(
+                            tiny_btn(
+                                "dc-threads-close".to_string(),
+                                "Close threads",
+                                false,
+                                icon_close(16.0, fg_secondary()),
+                            )
+                            .on_press(|s: &mut AppState| s.close_discord_threads()),
+                        ),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .child(
+                            exo_kit::search_field(
+                                "dc-threads-search",
+                                &s.discord.threads_query,
+                                "Search for thread name",
+                            )
+                            .placeholder("Search for thread name")
+                            .width(420.0)
+                            .on_edit(|s: &mut AppState| &mut s.discord.threads_query),
+                        )
+                        .child(Btn::primary("dc-threads-create", "Create").on_press(create)),
+                )
+                .child(
+                    body.max_h(420.0)
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .scroll_fade(dc_scroll_fade()),
+                ),
+            Material::Smoke,
+            Ground::Void,
+        )
+        .raise(),
+    )
 }
 
 #[cfg(test)]
@@ -1521,7 +1881,10 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(rt.find("dc-search-drawer").is_some());
-        assert!(rt.find("dc-chat-search-input").is_some());
+        assert!(
+            rt.find("dc-chat-search-input").is_none(),
+            "the drawer no longer duplicates the header search field"
+        );
         assert!(rt.find("dc-sf-during").is_some());
         assert!(rt.find("dc-sf-from").is_none());
 
@@ -1568,19 +1931,15 @@ mod tests {
             (1280.0, 800.0),
             rune::Env::new(true, 1.0),
         );
+        rt.on_key = Some(crate::on_key);
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        let (ix, iy) = rt
-            .find("dc-chat-search-input")
-            .expect("dc-chat-search-input");
-        rt.pointer_down(ix, iy);
-        rt.pointer_up(ix, iy);
         rt.frame(2.0 / 60.0);
 
         rt.key(rune::KeyEvent {
-            key: Key::Escape,
+            key: rune::Key::Escape,
             mods: rune::Mods::default(),
         });
         rt.frame(3.0 / 60.0);
@@ -1589,7 +1948,7 @@ mod tests {
         assert_eq!(rt.state.discord.chat.drawer, ChatDrawer::Search);
 
         rt.key(rune::KeyEvent {
-            key: Key::Escape,
+            key: rune::Key::Escape,
             mods: rune::Mods::default(),
         });
         rt.frame(4.0 / 60.0);
@@ -1597,10 +1956,303 @@ mod tests {
         assert_eq!(rt.state.discord.chat.drawer, ChatDrawer::Search);
 
         rt.key(rune::KeyEvent {
-            key: Key::Escape,
+            key: rune::Key::Escape,
             mods: rune::Mods::default(),
         });
         rt.frame(5.0 / 60.0);
         assert_eq!(rt.state.discord.chat.drawer, ChatDrawer::None);
+    }
+
+    fn discord_scene(w: f32, h: f32) -> AppState {
+        let mut s = AppState::with_demo_games();
+        s.discord = crate::discord_state::DiscordState::demo();
+        s.switch_room(crate::state::Room::Discord);
+        s.open_discord_guild("g-exo");
+        s.open_discord_channel("ch-general");
+        s.settings.reduce_motion = true;
+        s.chrome.top_bar_width = w;
+        s.chrome.window_height = h;
+        s
+    }
+
+    fn scene_rt(s: AppState, w: f32, h: f32) -> rune::Runtime<AppState> {
+        let mut rt = rune::Runtime::new(s, crate::shell::view, (w, h), rune::Env::new(true, 1.0));
+        rt.set_system_reduced_motion(true);
+        for step in 0..4 {
+            rt.frame(f64::from(step) / 60.0);
+            rt.settle_all();
+        }
+        rt
+    }
+
+    fn seed_unread(s: &mut AppState) -> String {
+        let preview = s
+            .discord
+            .chat
+            .messages_by_channel
+            .get("ch-general")
+            .and_then(|l| l.first())
+            .cloned()
+            .expect("a demo message");
+        let id = preview.id.clone();
+        s.discord.unreads = vec![exo_rpc::DiscordUnreadChannel {
+            channel_id: "ch-general".into(),
+            name: "general".into(),
+            guild_id: "g-exo".into(),
+            guild: "Exo HQ".into(),
+            mentions: 2,
+            ..Default::default()
+        }];
+        s.discord
+            .chat
+            .inbox
+            .unread_previews
+            .insert("ch-general".into(), vec![preview]);
+        id
+    }
+
+    #[test]
+    fn the_inbox_is_phoenix_s_560_panel_with_its_four_tabs_and_channel_cards() {
+        for (w, h) in [(1920.0f32, 1080.0f32), (2560.0, 1440.0)] {
+            let tag = format!("{w}x{h}");
+            let mut s = discord_scene(w, h);
+            let msg_id = seed_unread(&mut s);
+            s.discord.inbox_open = true;
+            let rt = scene_rt(s, w, h);
+
+            let (panel, _) = rt
+                .presented("dc-inbox-panel")
+                .unwrap_or_else(|| panic!("{tag}: the inbox panel is missing"));
+            assert!(
+                (panel[2] - 560.0).abs() <= 1.0,
+                "{tag}: the inbox is {} wide, not Phoenix's 560 px window",
+                panel[2]
+            );
+            assert!(
+                panel[0] + panel[2] <= w + 0.5 && panel[0] > w * 0.5,
+                "{tag}: the inbox does not hang off the header's right edge: {panel:?}"
+            );
+
+            for key in [
+                "dc-inb-unreads",
+                "dc-inb-mentions",
+                "dc-inb-bookmarks",
+                "dc-inb-reminders",
+            ] {
+                assert!(
+                    rt.presented(key).is_some(),
+                    "{tag}: the inbox is missing its {key} tab"
+                );
+            }
+            for key in ["dc-inb-scheduled", "dc-inb-for-you"] {
+                assert!(
+                    rt.presented(key).is_none(),
+                    "{tag}: Exo has no scheduled messages, so {key} must not be drawn"
+                );
+            }
+
+            let (card, _) = rt
+                .presented("dc-un-ch-ch-general")
+                .unwrap_or_else(|| panic!("{tag}: a channel card is missing"));
+            assert!(
+                card[2] >= 500.0,
+                "{tag}: the channel card is {} wide in a {} panel",
+                card[2],
+                panel[2]
+            );
+            assert!(
+                rt.presented("dc-un-chopen-ch-general").is_some(),
+                "{tag}: the channel title is not pressable"
+            );
+            let (preview, _) = rt
+                .presented(&format!("dc-un-m-{msg_id}"))
+                .unwrap_or_else(|| panic!("{tag}: the unread preview row is missing"));
+            assert!(
+                preview[1] >= card[1] && preview[1] + preview[3] <= card[1] + card[3] + 0.5,
+                "{tag}: the preview sits outside its card: {preview:?} card {card:?}"
+            );
+            assert!(
+                rt.presented("dc-inb-markall").is_some(),
+                "{tag}: Mark all read is missing"
+            );
+        }
+    }
+
+    #[test]
+    fn the_inbox_threads_button_and_its_popover_match_phoenix_s_window() {
+        for (w, h) in [(1920.0f32, 1080.0f32), (2560.0, 1440.0)] {
+            let tag = format!("{w}x{h}");
+            let mut s = discord_scene(w, h);
+            s.discord.threads_open = true;
+            let rt = scene_rt(s, w, h);
+
+            let (button, _) = rt
+                .presented("dc-hdr-threads")
+                .unwrap_or_else(|| panic!("{tag}: the header has no Threads button"));
+            let (search, _) = rt
+                .presented("dc-hdr-search")
+                .unwrap_or_else(|| panic!("{tag}: the header has no search field"));
+            assert!(
+                button[0] < search[0],
+                "{tag}: Threads ({}) must sit left of search ({})",
+                button[0],
+                search[0]
+            );
+
+            let (popover, _) = rt
+                .presented("dc-threads-popover")
+                .unwrap_or_else(|| panic!("{tag}: the threads popover is missing"));
+            assert!(
+                (popover[2] - 600.0).abs() <= 1.0,
+                "{tag}: the threads popover is {} wide, not Phoenix's 600",
+                popover[2]
+            );
+            assert!(
+                popover[1] >= button[1] + button[3] - 1.0,
+                "{tag}: the popover does not hang under its button: {popover:?} button {button:?}"
+            );
+            assert!(
+                rt.presented("dc-threads-search").is_some(),
+                "{tag}: the thread search field is missing"
+            );
+            assert!(
+                rt.presented("dc-threads-create").is_some(),
+                "{tag}: the Create button is missing"
+            );
+            let words = text_of(&rt);
+            assert!(
+                words.contains("There are no threads."),
+                "{tag}: the empty state is missing: {words}"
+            );
+            assert!(
+                rt.presented("dc-thr-empty-create").is_some(),
+                "{tag}: the empty state offers no Create thread button"
+            );
+        }
+    }
+
+    #[test]
+    fn search_filters_land_in_the_header_field_and_open_the_drawer() {
+        let mut s = discord_scene(2560.0, 1440.0);
+        s.discord.chat.search.header_filters_open = true;
+        s.discord.chat.drawer = ChatDrawer::None;
+        let mut rt = scene_rt(s, 2560.0, 1440.0);
+
+        let (popover, _) = rt
+            .presented("dc-search-filters")
+            .expect("the header search filter menu");
+        assert!(
+            (popover[2] - 420.0).abs() <= 1.0,
+            "the filter menu is {} wide",
+            popover[2]
+        );
+        for key in [
+            "dc-sf-pop-from",
+            "dc-sf-pop-in",
+            "dc-sf-pop-has",
+            "dc-sf-pop-mentions",
+            "dc-sf-pop-more",
+        ] {
+            let (row_rect, _) = rt
+                .presented(key)
+                .unwrap_or_else(|| panic!("{key} is missing"));
+            assert!(
+                row_rect[2] >= 380.0,
+                "{key} is {} wide inside a {} menu",
+                row_rect[2],
+                popover[2]
+            );
+        }
+
+        let (from, _) = rt.presented("dc-sf-pop-from").expect("the from row");
+        let point = (from[0] + 40.0, from[1] + from[3] * 0.5);
+        rt.pointer_move(point.0, point.1);
+        rt.pointer_down(point.0, point.1);
+        rt.pointer_up(point.0, point.1);
+        for step in 0..3 {
+            rt.frame(f64::from(step) / 60.0);
+            rt.settle_all();
+        }
+        assert_eq!(
+            rt.state.discord.chat.search_input.text, "from:",
+            "the from row must type its filter prefix into the header search"
+        );
+        assert_eq!(rt.state.discord.chat.drawer, ChatDrawer::Search);
+        assert!(!rt.state.discord.chat.search.header_filters_open);
+    }
+
+    #[test]
+    #[ignore = "writes GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_discord_surfaces_proof() {
+        std::thread::Builder::new()
+            .name("discord-surfaces-proof".into())
+            .stack_size(256 * 1024 * 1024)
+            .spawn(render_discord_surfaces_proof_inner)
+            .expect("spawn proof thread")
+            .join()
+            .expect("proof thread panicked");
+    }
+
+    fn render_discord_surfaces_proof_inner() {
+        let Ok(out_dir) = std::env::var("EXO_PROOF_DIR") else {
+            return;
+        };
+        let out_dir = std::path::PathBuf::from(out_dir);
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let mut proof = exo_kit::proof::Proof::new();
+        for (w, h, tag) in [
+            (1920u32, 1080u32, "1920x1080"),
+            (2560u32, 1440u32, "2560x1440"),
+        ] {
+            let mut s = discord_scene(w as f32, h as f32);
+            seed_unread(&mut s);
+            s.discord.inbox_open = true;
+            let mut rt = exo_kit::proof::Proof::runtime(
+                s,
+                crate::shell::view,
+                (w as f32, h as f32),
+                1.0,
+            );
+            rt.set_system_reduced_motion(true);
+            for step in 0..4 {
+                rt.frame(f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            proof.save(
+                &mut rt,
+                (w, h),
+                &out_dir.join(format!("discord-inbox-{tag}.png")),
+            );
+
+            let mut s = discord_scene(w as f32, h as f32);
+            s.discord.threads_open = true;
+            let mut rt =
+                exo_kit::proof::Proof::runtime(s, crate::shell::view, (w as f32, h as f32), 1.0);
+            rt.set_system_reduced_motion(true);
+            for step in 0..4 {
+                rt.frame(f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            proof.save(
+                &mut rt,
+                (w, h),
+                &out_dir.join(format!("discord-threads-{tag}.png")),
+            );
+
+            let mut s = discord_scene(w as f32, h as f32);
+            s.discord.chat.search.header_filters_open = true;
+            let mut rt =
+                exo_kit::proof::Proof::runtime(s, crate::shell::view, (w as f32, h as f32), 1.0);
+            rt.set_system_reduced_motion(true);
+            for step in 0..4 {
+                rt.frame(f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            proof.save(
+                &mut rt,
+                (w, h),
+                &out_dir.join(format!("discord-search-filters-{tag}.png")),
+            );
+        }
     }
 }

@@ -1354,6 +1354,7 @@ pub struct ExpressionPickerState {
     pub emoji_favorites: Vec<String>,
     pub emoji_frequent: Vec<String>,
     pub emoji_reactions: Vec<String>,
+    pub emoji_rail: Option<String>,
     pub emojis_favorites_loaded: bool,
     pub gifs: Vec<DiscordGif>,
     pub gifs_loading: bool,
@@ -1384,6 +1385,7 @@ impl Default for ExpressionPickerState {
             emojis_guild_id: None,
             emojis_loading: false,
             emoji_favorites: Vec::new(),
+            emoji_rail: None,
             emoji_frequent: Vec::new(),
             emoji_reactions: Vec::new(),
             emojis_favorites_loaded: false,
@@ -1507,6 +1509,7 @@ pub struct SearchState {
     pub places: HashMap<String, Option<DiscordPlaceRef>>,
     pub error: Option<String>,
     pub show_filters: bool,
+    pub header_filters_open: bool,
 }
 
 impl Default for SearchState {
@@ -1518,6 +1521,7 @@ impl Default for SearchState {
             places: HashMap::new(),
             error: None,
             show_filters: false,
+            header_filters_open: false,
         }
     }
 }
@@ -2577,6 +2581,7 @@ pub fn expand_mentions(content: &str, mentions_map: &HashMap<String, String>) ->
     out
 }
 
+#[allow(dead_code)]
 pub fn discord_deeplink_target(deeplink: &str) -> Option<(Option<String>, String, Option<String>)> {
     let idx = deeplink.find("/channels/")?;
     let rest = &deeplink[idx + "/channels/".len()..];

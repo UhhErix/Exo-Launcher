@@ -1,0 +1,189 @@
+{
+  "surface": "inbox",
+  "scene": "discord-server",
+  "phoenix": "08-inbox",
+  "phoenixOffsetY": 28,
+  "notes": [
+    "The scene is scripted: a tap on the header's Inbox button (dc-hdr-inbox) opens the popover, which no static scene exposes; the unread channel card is seeded by the demo state.",
+    "Phoenix opens Inbox from the title row as a 560 px popover with a title row, Mark All as Read and friend-request buttons, and five underlined tabs; Exo keeps the Inbox button in the channel header (D8) and carries the same four tabs Exo has features for, so Scheduled is not drawn.",
+    "The unread channel cards are not mapped: the demo scene has no unread channels (the host reply fills them), so the card's size is covered by the inbox tests and its proof image, and this surface maps the window, its tabs and its header buttons."
+  ],
+  "allowed": [
+    {
+      "id": "exo-panel-height",
+      "axes": [
+        "dh"
+      ],
+      "reason": "Phoenix's Inbox runs the full window height (1008 px); Exo caps the popover at 720 px so it never covers the composer, which is the owner's chosen size for every Exo popover."
+    },
+    {
+      "id": "exo-title-row",
+      "axes": [
+        "dy"
+      ],
+      "reason": "Exo draws a 38 px title row with a 32 px Mark all read and Close pair where Phoenix draws a 46 px title row with two 32 px buttons, so the tab row and every card below it sit at Exo's own y."
+    },
+    {
+      "id": "exo-tab-metrics",
+      "axes": [
+        "dx",
+        "dw"
+      ],
+      "reason": "Exo's kit tabs are Katagami with its own 16 px side padding, not Phoenix's gg sans underlined tab items, so each tab's left edge and width differ while its height and row position stay enforced."
+    },
+    {
+      "id": "exo-markall-tool",
+      "axes": [
+        "dx"
+      ],
+      "reason": "Phoenix's Mark All as Read sits 40 px in from the panel's right edge with a friend-request button beside it; Exo has no friend-request surface behind that button, so its Mark all read and Close pair is shifted right by that gap."
+    },
+    {
+      "id": "exo-card-body",
+      "axes": [
+        "dw",
+        "dh"
+      ],
+      "reason": "Exo draws the channel card with an 8 px inset and renders up to three unread previews under the channel head, where Phoenix's card is a 59 px list item over a different message set, so the card box cannot match in size."
+    },
+    {
+      "id": "exo-font",
+      "axes": [
+        "dw",
+        "dh"
+      ],
+      "reason": "Exo keeps Katagami Sans, so a text box is not Phoenix's gg sans box; control boxes, positions and colours stay enforced"
+    },
+    {
+      "id": "exo-anchor-below-header",
+      "axes": [
+        "dy"
+      ],
+      "reason": "Phoenix anchors its Inbox window to the 32 px title row (y 36) because its Inbox button lives there; Exo keeps the Inbox button in the 49 px channel header (D8) and hangs the popover 8 px under it, so the window and every row in it start 53 px lower."
+    }
+  ],
+  "elements": [
+    {
+      "key": "dc-inbox-panel",
+      "phoenix": {
+        "index": 2,
+        "role": "Window",
+        "rect": [
+          1835,
+          36,
+          560,
+          1008
+        ]
+      },
+      "allowed": [
+        "exo-panel-height",
+        "exo-anchor-below-header"
+      ]
+    },
+    {
+      "key": "dc-inb-markall",
+      "phoenix": {
+        "index": 7,
+        "role": "Button",
+        "rect": [
+          2305,
+          53,
+          32,
+          32
+        ]
+      },
+      "allowed": [
+        "exo-title-row",
+        "exo-markall-tool"
+      ]
+    },
+    {
+      "key": "dc-inb-unreads",
+      "phoenix": {
+        "index": 10,
+        "role": "TabItem",
+        "rect": [
+          1835,
+          102,
+          106,
+          34
+        ]
+      },
+      "allowed": [
+        "exo-title-row",
+        "exo-tab-metrics"
+      ]
+    },
+    {
+      "key": "dc-inb-mentions",
+      "phoenix": {
+        "index": 11,
+        "role": "TabItem",
+        "rect": [
+          1949,
+          102,
+          105,
+          34
+        ]
+      },
+      "allowed": [
+        "exo-title-row",
+        "exo-tab-metrics"
+      ]
+    },
+    {
+      "key": "dc-inb-bookmarks",
+      "phoenix": {
+        "index": 12,
+        "role": "TabItem",
+        "rect": [
+          2062,
+          102,
+          106,
+          34
+        ]
+      },
+      "allowed": [
+        "exo-title-row",
+        "exo-tab-metrics"
+      ]
+    },
+    {
+      "key": "dc-inb-reminders",
+      "phoenix": {
+        "index": 13,
+        "role": "TabItem",
+        "rect": [
+          2176,
+          102,
+          105,
+          34
+        ]
+      },
+      "allowed": [
+        "exo-title-row",
+        "exo-tab-metrics"
+      ]
+    }
+  ],
+  "colours": [
+    {
+      "name": "inbox ground",
+      "exo": [
+        1862,
+        120
+      ],
+      "phoenix": [
+        1900,
+        120
+      ]
+    }
+  ],
+  "script": [
+    {
+      "t": 0.2,
+      "type": "tap",
+      "key": "dc-hdr-inbox"
+    }
+  ]
+}
