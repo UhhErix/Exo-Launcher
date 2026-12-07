@@ -1,39 +1,45 @@
 use crate::game_actions::{format_played_opt, format_relative_last_played};
-use crate::library_state::{GameHold, format_bytes_short, is_installing_game};
+use crate::library_state::{
+    GameHold, LibraryFilter, format_bytes_short, is_installing_game,
+};
 use crate::state::{AppState, ContextMenuTarget, InputMode, OpenDropdown, Room};
 use exo_kit::IdlePlaceholder;
 use exo_kit::{
-    Ambient, AmbientHero, BG, Btn, CONTROL_GAP, CONTROL_H, CONTROL_H_HERO, CoverTile, EmptyTone,
-    FG, GRID_GAP_X, GRID_GAP_Y, Ground, HeroHeight, IconBtn, LABEL_VALUE_GAP, Lift, MOTION_FLIGHT,
-    MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
-    RADIUS_RAISED, Reading, SHELF_GAP, SHELF_MAX_COVER_H, SelectTrigger, ToolPill, control_fill,
-    empty_state, fg_on_art, fg_secondary, fg_tertiary, focus_within_rings, good, header_glass_tint,
-    icon_check, icon_chevron_left, icon_chevron_right, icon_close, icon_download, icon_grid,
-    icon_more_horiz, icon_play, icon_plus, icon_search, material, meta_spans, page_frame,
-    scrim_fill, search_field, select_trigger, shelf_room, spinner, type_body, type_control,
-    type_detail, type_display, type_row_title, type_section, warn,
+    Ambient, AmbientHero, BG, Btn, CONTROL_GAP, CONTROL_H, CONTROL_H_HERO, Chip, CoverRail,
+    CoverTile, EmptyTone, FG, GRID_GAP_X, GRID_GAP_Y, Ground, HeroHeight, IconBtn, LABEL_VALUE_GAP,
+    Lift, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG,
+    ExoScrollBar, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, Reading, SHELF_GAP, SHELF_HEAD_GAP,
+    SHELF_MAX_COVER_H, SelectTrigger, ShelfHead, ToolPill, chip_row, empty_state, fg_on_art,
+    fg_secondary, fg_tertiary, focus_within_rings, good, header_glass_tint, icon_check,
+    icon_chevron_left, icon_close, icon_download, icon_grid, icon_more_horiz, icon_play,
+    icon_plus, icon_search, material, meta_spans, missing_art_face, page_frame, scrim_fill,
+    search_field, select_trigger, spinner, type_body, type_control, type_detail, type_display,
+    type_row_title, type_section, type_title, warn,
 };
 use exo_rpc::{Game, InstallProgress};
 use rune::{
-    Align, Cursor, El, SpringPair, SurfaceFit, Transition, col, edit_access, el, row, text,
-    text_input,
+    Cursor, El, ScrollFade, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx, col, edit_access, el,
+    row, text, text_input,
 };
 use std::borrow::Cow;
 use std::rc::Rc;
 
 const COVER_OVERSCAN: f32 = 0.0175;
-const GRID_TILE: (f32, f32, f32) = (150.0, 0.10, 210.0);
+const GRID_TILE: (f32, f32, f32) = (150.0, 0.02, 178.0);
+const GRID_COLS_MAX: usize = 24;
 const DECK_COVER_H: (f32, f32, f32) = (204.0, 0.27, SHELF_MAX_COVER_H);
+const HOME_HERO_H: (f32, f32, f32) = (360.0, 0.58, 720.0);
+const HERO_LOCKUP_BOTTOM: f32 = 46.0;
+const SHELF_OVERLAP: f32 = 84.0;
+const SHELF_TO_SHELF: f32 = 22.0;
+const GRID_HEAD_GAP: f32 = 44.0;
 const HOME_LOGO_W: (f32, f32, f32) = (320.0, 0.28, 540.0);
 const HOME_LOGO_H: (f32, f32, f32) = (112.0, 0.15, 180.0);
-const DECK_HEAD_GAP: (f32, f32, f32) = (40.0, 0.06, 64.0);
 const SEARCH_W: (f32, f32, f32) = (200.0, 0.18, 300.0);
-const HOME_BOTTOM: f32 = 34.0;
 const HOME_META_GAP: f32 = 20.0;
 const HOME_ACTION_GAP: f32 = 22.0;
 const TITLE_MAX_W: f32 = 760.0;
 const META_DOT_ROOM: f32 = 18.0;
-const DECK_HEAD_TO_COVERS: f32 = 30.0;
 const DECK_LIFT_ROOM: f32 = 8.0;
 const GRID_HOVER_LIFT: f32 = 4.0;
 const BADGE_H: f32 = 22.0;
@@ -58,9 +64,7 @@ fn viewport(s: &AppState) -> (f32, f32) {
 }
 
 pub(crate) fn owns_scroll(s: &AppState) -> bool {
-    s.room == Room::Library
-        && s.open_game_id.is_none()
-        && (s.library_all_games || s.library_show_hidden)
+    s.room == Room::Library && s.open_game_id.is_none()
 }
 
 pub(crate) fn deck_cover_h(window_h: f32) -> f32 {
@@ -82,7 +86,10 @@ pub fn all_grid_metrics(viewport_w: f32) -> (usize, f32, f32) {
     let vw = if viewport_w > 0.0 { viewport_w } else { 1920.0 };
     let usable = (vw - PAGE_X * 2.0).max(160.0);
     let min_tile_w = clamp_by(GRID_TILE, vw);
-    let cols = (((usable + GRID_GAP_X) / (min_tile_w + GRID_GAP_X)).floor() as usize).clamp(1, 12);
+    // Round, not floor: a viewport sitting just under a column boundary would
+    // otherwise drop a whole column and stretch every tile ~40 px past the target.
+    let cols = (((usable + GRID_GAP_X) / (min_tile_w + GRID_GAP_X)).round() as usize)
+        .clamp(1, GRID_COLS_MAX);
     let raw_w = ((usable - (cols.saturating_sub(1) as f32) * GRID_GAP_X) / cols as f32).max(120.0);
     let tile_w = (raw_w * 100.0).floor() / 100.0;
     let tile_h = tile_w * 1.5;
@@ -204,6 +211,7 @@ pub(crate) fn cover_surface(
         load_cover,
         inactive_scrim,
         false,
+        "grid",
     )
 }
 
@@ -217,6 +225,7 @@ fn cover_surface_inner(
     load_cover: bool,
     inactive_scrim: bool,
     fade_caption_on_hover: bool,
+    prefix: &str,
 ) -> El {
     let [w, h] = size;
     let preloaded = is_preloaded(game);
@@ -242,25 +251,13 @@ fn cover_surface_inner(
         }
         art = art.child(picture);
     } else {
-        let mut caption = col()
-            .key(format!("tile-caption-{}", game.id))
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .px(14.0)
-            .center()
-            .inert()
-            .child(
-                text(game.title.clone())
-                    .key(format!("tile-caption-text-{}", game.id))
-                    .font(type_row_title())
-                    .color(if dim { fg_secondary() } else { FG })
-                    .align(Align::Center)
-                    .w_full()
-                    .wrap(),
-            );
+        let store = game.store_display();
+        let mut face = missing_art_face(&game.title, (!store.is_empty()).then_some(store), dim)
+            .key(format!("{prefix}-missing-art-{}", game.id));
         if fade_caption_on_hover {
-            caption = caption.group_opacity(1.0, 0.0);
+            face = face.group_opacity(1.0, 0.0);
         }
-        art = art.fill(control_fill()).child(caption);
+        art = art.child(face);
     }
     if inactive_scrim {
         art = art.child(
@@ -366,7 +363,7 @@ fn deck_card(game: &Game, active: bool, cover_h: f32, shift: f32, s: &AppState, 
     );
     let scroll_key = key.clone();
     let scroll_key_ctx = key.clone();
-    let art = cover_surface(game, s, scale, [cover_w, cover_h], false, true, false)
+    let art = cover_surface_inner(game, s, scale, [cover_w, cover_h], false, true, false, false, "deck")
         .matched(flight_id.clone())
         .motion(MOTION_FLIGHT);
     CoverTile::new(key, game.title.clone(), art)
@@ -476,6 +473,7 @@ fn grid_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, scale: f32) ->
         true,
         false,
         !selecting,
+        "grid",
     )
     .matched(flight_id.clone())
     .motion(MOTION_FLIGHT);
@@ -917,7 +915,462 @@ fn home_lockup(
         })
 }
 
-fn view_home_deck(s: &AppState, scale: f32) -> El {
+fn store_shelf_label(game: &Game) -> &'static str {
+    match game.store_display() {
+        "Local" => "Added here",
+        other => other,
+    }
+}
+
+fn recent_id_list(s: &AppState) -> &[String] {
+    if !s.recent_ids.is_empty() {
+        &s.recent_ids
+    } else {
+        &s.settings.recent
+    }
+}
+
+fn indices_for_ids(s: &AppState, allowed: &[usize], ids: &[String]) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    for id in ids {
+        let Some(idx) = s.games.iter().position(|g| g.id.eq_ignore_ascii_case(id)) else {
+            continue;
+        };
+        if allowed.contains(&idx) && !out.contains(&idx) {
+            out.push(idx);
+        }
+    }
+    out
+}
+
+fn playing_now(friend: &exo_rpc::DiscordFriend) -> Option<String> {
+    if friend.kind != "friend" || friend.status == "offline" {
+        return None;
+    }
+    let words = friend.activity.as_deref()?.trim();
+    if words.is_empty() {
+        return None;
+    }
+    let kind = friend
+        .activity_type
+        .or(friend.rich.as_ref().map(|rich| rich.activity_type));
+    matches!(kind, Some(0) | None).then(|| words.to_string())
+}
+
+fn game_for_activity(s: &AppState, words: &str) -> Option<usize> {
+    let words = words.trim();
+    s.games.iter().position(|g| {
+        g.title.eq_ignore_ascii_case(words)
+            || (g.title.len() > 3
+                && words.len() > 3
+                && (words.to_lowercase().contains(&g.title.to_lowercase())
+                    || g.title.to_lowercase().contains(&words.to_lowercase())))
+    })
+}
+
+fn see_all(key: String, ground: Ground, store: Option<&'static str>) -> El {
+    let store_name = store.map(str::to_string);
+    let target = store.map(str::to_string);
+    Btn::plain(key, "See all")
+        .compact()
+        .ground(ground)
+        .aria_label(match &store_name {
+            Some(name) => format!("See all {name} games"),
+            None => "See all games".to_string(),
+        })
+        .on_press(move |s: &mut AppState| {
+            s.library_show_hidden = false;
+            s.library_all_games = true;
+            s.set_store_filter(target.clone());
+        })
+}
+
+fn shelf_card(game: &Game, prefix: &str, cover_h: f32, s: &AppState, scale: f32) -> El {
+    let cover_w = (cover_h / exo_kit::COVER_RATIO).round();
+    let id_open = game.id.clone();
+    let id_ctx = game.id.clone();
+    let flight = format!("shelf:{prefix}:{}", game.id);
+    let flight_press = flight.clone();
+    let art = cover_surface_inner(
+        game, s, scale, [cover_w, cover_h], true, true, false, false, prefix,
+    )
+    .matched(flight)
+    .motion(MOTION_FLIGHT);
+    CoverTile::new(
+        format!("tile-{prefix}-{}", game.id),
+        game.title.clone(),
+        art,
+    )
+    .width(cover_w)
+    .ratio(cover_h / cover_w)
+    .lift(Lift::Grid)
+    .hover_ring(true)
+    .veil(false)
+    .label(format!("Open {}", game.title))
+    .build_with(move |art| {
+        art.press_on_down()
+            .press_scale(PRESS_SCALE)
+            .on_press_tx(move |s: &mut AppState, tx| {
+                s.input_mode = InputMode::Pointer;
+                s.open_game_page_from(&id_open, Some(flight_press.clone()), tx);
+            })
+            .on_secondary_press(move |s: &mut AppState, p, _| {
+                s.input_mode = InputMode::Pointer;
+                s.open_context_menu(ContextMenuTarget::GameCard(id_ctx.clone()), p.x, p.y);
+            })
+    })
+}
+
+struct ShelfSpec {
+    key: String,
+    title: String,
+    tiles: Vec<usize>,
+    aside: Option<String>,
+    store: Option<&'static str>,
+}
+
+fn game_shelf(s: &AppState, scale: f32, cover_h: f32, ground: Ground, spec: ShelfSpec) -> El {
+    let (can_prev, can_next) = s.shelf_can_page(&spec.key);
+    let cell = s.shelf_scroll(&spec.key);
+    let page_key = spec.key.clone();
+    let count = spec.tiles.len();
+    let items: Vec<El> = spec
+        .tiles
+        .iter()
+        .map(|&idx| shelf_card(&s.games[idx], &spec.key, cover_h, s, scale))
+        .collect();
+    let rail = CoverRail::new(spec.key.clone(), cover_h, ground)
+        .edges(can_prev, can_next)
+        .on_scroll(move |pos| cell.set(pos))
+        .on_page(move |s: &mut AppState, dir: f32, tx: &mut Tx| {
+            s.page_shelf(&page_key, dir, tx);
+        })
+        .strip(row().gap(SHELF_GAP).items_end().children(items))
+        .build();
+    let aside = spec.aside.unwrap_or_else(|| count.to_string());
+    let head = ShelfHead::new(spec.title)
+        .key(format!("{}-head", spec.key))
+        .aside(aside)
+        .action(see_all(
+            format!("{}-see-all", spec.key),
+            ground,
+            spec.store,
+        ))
+        .build();
+    col()
+        .key(spec.key)
+        .w_full()
+        .child(el().w_full().px(PAGE_X).child(head))
+        .child(rail)
+}
+
+fn friend_shelf(s: &AppState, scale: f32, cover_h: f32, ground: Ground) -> Option<El> {
+    let playing: Vec<(&exo_rpc::DiscordFriend, String)> = s
+        .discord
+        .friends
+        .iter()
+        .filter_map(|f| playing_now(f).map(|words| (f, words)))
+        .collect();
+    if playing.is_empty() {
+        return None;
+    }
+    let key = "home-friends";
+    let (can_prev, can_next) = s.shelf_can_page(key);
+    let cell = s.shelf_scroll(key);
+    let mut cards: Vec<El> = Vec::new();
+    for (friend, words) in &playing {
+        cards.push(friend_card(s, scale, cover_h, friend, words));
+    }
+    let rail = CoverRail::new(key, cover_h, ground)
+        .edges(can_prev, can_next)
+        .on_scroll(move |pos| cell.set(pos))
+        .on_page(move |s: &mut AppState, dir: f32, tx: &mut Tx| s.page_shelf(key, dir, tx))
+        .strip(row().gap(SHELF_GAP).items_end().children(cards))
+        .build();
+    let head = ShelfHead::new("Friends are playing")
+        .key(format!("{key}-head"))
+        .count(playing.len())
+        .build();
+    Some(
+        col()
+            .key(key)
+            .w_full()
+            .child(el().w_full().px(PAGE_X).child(head))
+            .child(rail),
+    )
+}
+
+fn friend_card(
+    s: &AppState,
+    scale: f32,
+    cover_h: f32,
+    friend: &exo_rpc::DiscordFriend,
+    words: &str,
+) -> El {
+    let cap_h = 38.0;
+    let art_h = (cover_h - cap_h).max(96.0);
+    let cover_w = (art_h / exo_kit::COVER_RATIO).round();
+    let fqid = friend.id.clone();
+    let game = game_for_activity(s, words);
+    let mut art = match game {
+        Some(idx) => {
+            let g = &s.games[idx];
+            cover_surface_inner(
+                g,
+                s,
+                scale,
+                [cover_w, art_h],
+                false,
+                true,
+                false,
+                false,
+                "friend",
+            )
+        }
+        None => el().size(cover_w, art_h).child(missing_art_face(
+            words,
+            Some("Not in your library"),
+            false,
+        )),
+    }
+    .radius(RADIUS_COVER)
+    .clip_rounded(RADIUS_COVER);
+    if let Some(idx) = game {
+        art = art.matched(format!("shelf:friend:{}", s.games[idx].id));
+    }
+    let label = format!("{}, playing {}", friend.name, words);
+    col()
+        .key(format!("tile-friend-{}", friend.id))
+        .w(cover_w)
+        .gap(8.0)
+        .child(
+            CoverTile::new(
+                format!("tile-friend-cover-{}", friend.id),
+                words.to_string(),
+                art,
+            )
+            .width(cover_w)
+            .ratio(art_h / cover_w)
+            .lift(Lift::Grid)
+            .hover_ring(true)
+            .veil(false)
+            .label(label.clone())
+            .build_with(move |art| {
+                let game = game;
+                let fqid = fqid.clone();
+                art.press_on_down()
+                    .press_scale(PRESS_SCALE)
+                    .on_press_tx(move |s: &mut AppState, tx| {
+                        s.input_mode = InputMode::Pointer;
+                        if let Some(idx) = game
+                            && let Some(g) = s.games.get(idx)
+                        {
+                            let id = g.id.clone();
+                            s.open_game_page_from(&id, Some(format!("shelf:friend:{id}")), tx);
+                            return;
+                        }
+                        let _ = &fqid;
+                        s.switch_room(Room::Discord);
+                    })
+            }),
+        )
+        .child(
+            text(friend.name.clone())
+                .font(type_row_title())
+                .color(FG)
+                .w_full()
+                .truncate(),
+        )
+        .child(
+            text(words.to_string())
+                .font(type_detail())
+                .color(fg_tertiary())
+                .w_full()
+                .truncate(),
+        )
+}
+
+fn store_groups(s: &AppState, snap: &crate::state::LibrarySnapshot) -> Vec<(&'static str, Vec<usize>)> {
+    let mut groups: Vec<(&'static str, Vec<usize>)> = Vec::new();
+    for &idx in &snap.library_indices {
+        let label = store_shelf_label(&s.games[idx]);
+        match groups.iter_mut().find(|(name, _)| *name == label) {
+            Some((_, tiles)) => tiles.push(idx),
+            None => groups.push((label, vec![idx])),
+        }
+    }
+    groups.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(b.0)));
+    groups
+}
+
+fn apply_view_filters(s: &AppState, tiles: &[usize]) -> Vec<usize> {
+    tiles
+        .iter()
+        .copied()
+        .filter(|&idx| {
+            let Some(game) = s.games.get(idx) else {
+                return false;
+            };
+            s.lib.filter.matches(game)
+                && s.lib
+                    .store_filter
+                    .as_deref()
+                    .is_none_or(|store| store_shelf_label(game) == store)
+        })
+        .collect()
+}
+
+fn filter_chip(key: String, label: &'static str, on: bool) -> El {
+    Chip::new(key, label, on).on_press(move |s: &mut AppState| {
+        let filter = match label {
+            "Installed" => LibraryFilter::Installed,
+            "Played" => LibraryFilter::Played,
+            "Unplayed" => LibraryFilter::Unplayed,
+            _ => LibraryFilter::All,
+        };
+        s.set_library_filter(filter);
+    })
+}
+
+fn store_filter_chip(s: &AppState) -> Option<El> {
+    let store = s.lib.store_filter.clone()?;
+    Some(
+        Chip::new("library-store-chip", store.clone(), true)
+            .aria_label(format!("{store}, clear store filter"))
+            .on_press(|s: &mut AppState| s.set_store_filter(None)),
+    )
+}
+
+fn library_filter_row(s: &AppState) -> El {
+    let mut chips: Vec<El> = Vec::new();
+    for filter in LibraryFilter::ALL {
+        chips.push(filter_chip(
+            format!("library-filter-{}", filter.label().to_lowercase()),
+            filter.label(),
+            s.lib.filter == filter,
+        ));
+    }
+    chips.extend(store_filter_chip(s));
+    chip_row(chips).key("library-filters")
+}
+
+fn library_sort_control(s: &AppState, key: &str) -> El {
+    select_trigger(
+        SelectTrigger::new(
+            format!("{key}-sort"),
+            format!("Sort, {}", s.sort.label()),
+            s.sort.label(),
+        )
+        .leading(Some(
+            text("Sort")
+                .font(rune::TextStyle {
+                    weight: 500.0,
+                    ..type_control()
+                })
+                .color(fg_secondary()),
+        ))
+        .open(s.open_dropdown == Some(OpenDropdown::LibrarySort)),
+        |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::LibrarySort),
+    )
+}
+
+fn library_grid_head(s: &AppState, title: &str, count: usize, key: &str) -> El {
+    row()
+        .key(format!("{key}-head"))
+        .w_full()
+        .gap(16.0)
+        .center_y()
+        .justify_between()
+        .flex_wrap()
+        .child(
+            row()
+                .gap(SHELF_HEAD_GAP)
+                .center_y()
+                .min_w(0.0)
+                .child(
+                    text(title.to_string())
+                        .font(type_title())
+                        .color(FG)
+                        .min_w(0.0)
+                        .truncate(),
+                )
+                .child(
+                    text(count.to_string())
+                        .font(type_section())
+                        .color(fg_tertiary()),
+                ),
+        )
+        .child(
+            row()
+                .gap(CONTROL_GAP)
+                .center_y()
+                .flex_wrap()
+                .child(library_sort_control(s, key))
+                .child(library_filter_row(s)),
+        )
+}
+
+fn library_grid(s: &AppState, scale: f32, tiles: &[usize], vw: f32, key: &str) -> El {
+    let visible_len = tiles.len().min(s.visible_limit);
+    if visible_len == 0 {
+        return col().key(format!("{key}-empty")).w_full().py(40.0).center().child(
+            empty_state(
+                "No games match these filters",
+                None,
+                None,
+                EmptyTone::Neutral,
+                vec![
+                    Btn::quiet(format!("{key}-clear-filters"), "Show all games")
+                        .on_press(|s: &mut AppState| {
+                            s.set_library_filter(LibraryFilter::All);
+                            s.set_store_filter(None);
+                        }),
+                ],
+            ),
+        );
+    }
+    let grid_vp = if s.lib.grid_width > 0.0 {
+        s.lib.grid_width
+    } else {
+        (vw - PAGE_X * 2.0).max(160.0)
+    };
+    let (grid_cols, card_w, _) = all_grid_metrics(grid_vp);
+    let (card_w, card_h) = whole_px_tile(card_w, scale);
+    let row_count = visible_len.div_ceil(grid_cols);
+    let tile_indices: Rc<Vec<usize>> = Rc::new(tiles.iter().copied().take(visible_len).collect());
+    let snap_key = Rc::clone(&tile_indices);
+    let snap_build = Rc::clone(&tile_indices);
+    let key_owned = key.to_string();
+    col()
+        .key(format!("{key}-grid"))
+        .w_full()
+        .gap(GRID_GAP_Y)
+        .growth(rune::GrowthSpec::default())
+        .virtual_rows(
+            row_count,
+            card_h,
+            move |_s: &AppState, r| {
+                let start = r * grid_cols;
+                match snap_key.get(start) {
+                    Some(gi) => Cow::Owned(format!("{key_owned}-r{r}-g-{gi}")),
+                    None => Cow::Owned(format!("{key_owned}-r{r}")),
+                }
+            },
+            move |s: &AppState, r| {
+                let start = r * grid_cols;
+                let end = (start + grid_cols).min(visible_len);
+                let mut children = Vec::with_capacity(end.saturating_sub(start));
+                for &gi in &snap_build[start..end] {
+                    if let Some(g) = s.games.get(gi) {
+                        children.push(grid_tile(g, card_w, card_h, s, scale));
+                    }
+                }
+                row().w_full().gap(GRID_GAP_X).children(children)
+            },
+        )
+}
+
+fn view_home(s: &AppState, scale: f32) -> El {
     let snap = s.library_snapshot();
     let library_empty = snap.library_indices.is_empty() && snap.hidden_indices.is_empty();
     if library_empty {
@@ -926,7 +1379,8 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
     let (vw, vh) = viewport(s);
     let ground = Ground::from_media(crate::shell::top_bar_over_media(s));
     let cover_h = deck_cover_h(vh);
-    let cover_w = (cover_h / exo_kit::COVER_RATIO).round();
+    let hero_h = clamp_by(HOME_HERO_H, vh).round();
+    let trimmed_query = s.library_search.text.trim().to_string();
 
     let active_game = s
         .selected_game_id
@@ -944,156 +1398,131 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                 .and_then(|id| s.games.iter().find(|g| g.id == id))
         });
     let active_id = active_game.map(|g| g.id.clone());
-
     let hero_art = active_game.and_then(|g| {
         s.hero_image(g, scale)
             .filter(|img| img.is_ready() && img.error().is_none())
     });
-    let (top_room, ring_room) = shelf_room(cover_h);
-    let head_to_track = (DECK_HEAD_TO_COVERS - top_room).max(0.0);
-    let deck_top = vh
-        - (HOME_BOTTOM - ring_room)
-        - (cover_h + top_room + ring_room)
-        - head_to_track
-        - CONTROL_H;
-    let lockup_bottom = deck_top - clamp_by(DECK_HEAD_GAP, vh).round();
+    let lockup_bottom = hero_h - HERO_LOCKUP_BOTTOM;
     let ambient = Ambient::new(
         format!("home-{}", active_id.as_deref().unwrap_or("none")),
         hero_art.as_ref().map(|img| img.pixels()),
     )
-    .hero(HeroHeight::Fraction(0.86))
+    .hero(HeroHeight::Fraction(0.92))
     .focus(0.5, 0.28)
-    .fade_from(0.52)
+    .fade_from(0.5)
     .left_shade(0.62)
-    .bottom_shade(0.45)
-    .legible(vw, Reading::text([0.0, deck_top, vw, vh - deck_top]));
+    .bottom_shade(0.3)
+    .legible(vw, Reading::text([0.0, hero_h * 0.34, vw, hero_h * 0.66]));
     let lockup_shade = active_game.map_or(0.0, |g| {
-        ambient.shade_under(vh, &home_readings(s, g, scale, lockup_bottom))
+        ambient.shade_under(hero_h, &home_readings(s, g, scale, lockup_bottom))
     });
-    let ambient = ambient.build(vh);
+    let ambient = ambient.build(hero_h);
+    let lockup = active_game.map(|g| home_lockup(s, g, scale, (vw, vh), ground, lockup_shade));
 
-    let deck_total = snap.home_deck_indices.len();
-    let trimmed_query = s.library_search.text.trim();
-    let heading = if trimmed_query.is_empty() {
-        "Recently played".to_string()
-    } else {
-        format!("Matching “{trimmed_query}”")
-    };
-    let head = row()
-        .key("home-deck-head")
-        .w_full()
-        .pl(PAGE_X)
-        .pr(PAGE_X)
-        .mt(clamp_by(DECK_HEAD_GAP, vh).round())
-        .gap(16.0)
-        .center_y()
-        .justify_between()
-        .child(
-            text(heading)
-                .font(type_section())
-                .color(fg_on_art())
-                .role("heading")
-                .min_w(0.0)
-                .truncate(),
+    // The first shelf rides up over the hero, so the hero's own content stops clear of
+    // that band and the art hands over to the page ground underneath it.
+    let shelf_band = SHELF_OVERLAP + 100.0;
+    let shelf_shade = el()
+        .key("home-hero-shelf-shade")
+        .pin(None, None, Some(0.0), Some(0.0))
+        .h(shelf_band)
+        .linear_gradient(
+            std::f32::consts::PI,
+            [
+                (0.0, BG.alpha(0.0)),
+                (0.42, BG.alpha(0.62)),
+                (1.0, BG.alpha(0.94)),
+            ],
         )
-        .child(home_tools(s, snap.library_indices.len(), ground));
-
-    let lower = if deck_total > 0 {
-        let deck_ids_rc: Rc<Vec<String>> = Rc::new(
-            snap.home_deck_indices
-                .iter()
-                .map(|&idx| s.games[idx].id.clone())
-                .collect(),
+        .inert()
+        .a11y_hidden();
+    let hero = el()
+        .key("home-hero")
+        .w_full()
+        .h(hero_h)
+        .child(ambient)
+        .child(shelf_shade)
+        .child(
+            col()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .pt(exo_kit::TOP_BAR_H)
+                .pb(HERO_LOCKUP_BOTTOM + SHELF_OVERLAP)
+                .justify_end()
+                .children(
+                    library_refresh_notice(s, false, true)
+                        .map(|n| el().w_full().px(PAGE_X).mb(24.0).child(n)),
+                )
+                .children(lockup),
+        )
+        .child(
+            row()
+                .pin(None, Some(exo_kit::TOP_BAR_H + 6.0), Some(PAGE_X), None)
+                .center_y()
+                .child(home_tools(s, snap.library_indices.len(), ground)),
         );
-        let deck_version = deck_ids_rc.as_ref().clone();
-        let deck_keys = Rc::clone(&deck_ids_rc);
-        let snap_build = Rc::clone(&snap);
-        let active_for_build = active_id.clone();
-        let active_idx = active_id
-            .as_deref()
-            .and_then(|id| deck_ids_rc.iter().position(|d| d == id));
-        let (can_prev, can_next) = s.deck_can_page(deck_total);
-        let deck_scroll = s.deck_scroll.clone();
 
-        let strip = row()
-            .key("home-deck-virtual-cols")
-            .h_full()
-            .gap(SHELF_GAP)
-            .items_end()
-            .virtual_cols(
-                deck_total,
-                cover_w,
-                move |_s: &AppState, i| Cow::Owned(format!("tile-{}-tile", deck_keys[i])),
-                move |s: &AppState, i| {
-                    let g = &s.games[snap_build.home_deck_indices[i]];
-                    let active = active_for_build.as_deref() == Some(g.id.as_str());
-                    let shift = if active_idx.is_some_and(|a| i > a) {
-                        DECK_LIFT_ROOM
-                    } else {
-                        0.0
-                    };
-                    deck_card(g, active, cover_h, shift, s, scale)
-                },
-            )
-            .virtual_cols_version(deck_version);
-
-        let track = row()
-            .key("home-deck-track")
-            .w_full()
-            .h(cover_h + top_room + ring_room)
-            .pt(top_room)
-            .pb(ring_room)
-            .px(PAGE_X)
-            .items_end()
-            .scroll_x()
-            .on_scroll_offset(move |pos| deck_scroll.set(pos))
-            .clip_fade_linear(
-                if can_prev { 44.0 } else { 0.0 },
-                0.0,
-                if can_next { 44.0 } else { 0.0 },
-                0.0,
-            )
-            .child(strip);
-
-        let pager_y = top_room + cover_h * 0.5 - CONTROL_H * 0.5;
-        let mut rail = el().key("home-deck").w_full().child(track);
-        if can_prev {
-            rail = rail.child(
-                el().pin(Some(12.0), Some(pager_y), None, None).child(
-                    IconBtn::quiet(
-                        "deck-prev",
-                        "Show previous games",
-                        icon_chevron_left(16.0, FG),
-                    )
-                    .ground(ground)
-                    .on_press_tx(move |s: &mut AppState, tx| {
-                        s.input_mode = InputMode::Pointer;
-                        s.page_deck(-1.0, deck_total, tx);
-                    }),
-                ),
-            );
-        }
-        if can_next {
-            rail = rail.child(
-                el().pin(None, Some(pager_y), Some(12.0), None).child(
-                    IconBtn::quiet("deck-next", "Show next games", icon_chevron_right(16.0, FG))
-                        .ground(ground)
-                        .on_press_tx(move |s: &mut AppState, tx| {
-                            s.input_mode = InputMode::Pointer;
-                            s.page_deck(1.0, deck_total, tx);
-                        }),
-                ),
-            );
-        }
-        rail
-    } else if s.refreshing && trimmed_query.is_empty() {
-        el().w_full().h(cover_h + top_room + ring_room)
+    let mut shelves: Vec<El> = Vec::new();
+    let deck_total = snap.home_deck_indices.len();
+    let deck_ids_rc: Rc<Vec<String>> = Rc::new(
+        snap.home_deck_indices
+            .iter()
+            .map(|&idx| s.games[idx].id.clone())
+            .collect(),
+    );
+    let deck_version = deck_ids_rc.as_ref().clone();
+    let deck_keys = Rc::clone(&deck_ids_rc);
+    let snap_build = Rc::clone(&snap);
+    let active_for_build = active_id.clone();
+    let active_idx = active_id
+        .as_deref()
+        .and_then(|id| deck_ids_rc.iter().position(|d| d == id));
+    let (deck_prev, deck_next) = s.deck_can_page(deck_total);
+    let deck_scroll = s.deck_scroll.clone();
+    let deck_strip = row()
+        .key("home-deck-virtual-cols")
+        .h_full()
+        .gap(SHELF_GAP)
+        .items_end()
+        .virtual_cols(
+            deck_total,
+            (cover_h / exo_kit::COVER_RATIO).round(),
+            move |_s: &AppState, i| Cow::Owned(format!("tile-{}-tile", deck_keys[i])),
+            move |s: &AppState, i| {
+                let g = &s.games[snap_build.home_deck_indices[i]];
+                let active = active_for_build.as_deref() == Some(g.id.as_str());
+                let shift = if active_idx.is_some_and(|a| i > a) {
+                    DECK_LIFT_ROOM
+                } else {
+                    0.0
+                };
+                deck_card(g, active, cover_h, shift, s, scale)
+            },
+        )
+        .virtual_cols_version(deck_version);
+    let deck_rail = CoverRail::new("home-deck", cover_h, ground)
+        .edges(deck_prev, deck_next)
+        .on_scroll(move |pos| deck_scroll.set(pos))
+        .on_page(move |s: &mut AppState, dir: f32, tx: &mut Tx| {
+            s.page_deck(dir, deck_total, tx);
+        })
+        .strip(deck_strip);
+    let deck_rail = deck_rail.build();
+    let deck_title = if trimmed_query.is_empty() {
+        "Continue playing".to_string()
     } else {
-        let empty_msg = if !trimmed_query.is_empty() {
-            format!("No games match “{trimmed_query}”")
-        } else {
-            "No games in Library".to_string()
-        };
+        format!("“{trimmed_query}”")
+    };
+    let deck_aside = if deck_total == 0 && s.refreshing && trimmed_query.is_empty() {
+        Some("Loading games…".to_string())
+    } else {
+        Some(deck_total.to_string())
+    };
+    let deck_head = ShelfHead::new(deck_title)
+        .key("home-deck-head")
+        .aside(deck_aside.unwrap_or_default())
+        .action(see_all("home-deck-see-all".into(), ground, None))
+        .build();
+    let deck_empty = (deck_total == 0).then(|| {
         let mut actions = Vec::new();
         if !trimmed_query.is_empty() {
             actions.push(
@@ -1106,45 +1535,139 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                     }),
             );
         }
-        col()
-            .key("home-deck-empty")
-            .w_full()
-            .h(cover_h + top_room + ring_room)
-            .center()
-            .child(empty_state(
-                empty_msg,
-                None,
-                None,
-                EmptyTone::Neutral,
-                actions,
-            ))
-    };
-
-    let lockup = active_game.map(|g| home_lockup(s, g, scale, (vw, vh), ground, lockup_shade));
-    let stage = col()
-        .key("home-stage")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .pt(exo_kit::TOP_BAR_H)
-        .pb(HOME_BOTTOM - ring_room)
-        .justify_end()
-        .children(
-            library_refresh_notice(s, false, true)
-                .map(|n| el().w_full().px(PAGE_X).pb(24.0).child(n)),
+        let empty_msg = if !trimmed_query.is_empty() {
+            format!("No games match “{trimmed_query}”")
+        } else {
+            "No games in Library".to_string()
+        };
+        col().key("home-deck-empty").w_full().h(cover_h).center().child(
+            empty_state(empty_msg, None, None, EmptyTone::Neutral, actions),
         )
-        .children(lockup)
-        .child(head.mb(head_to_track))
-        .child(lower);
-
-    attach_portable_file_drop(
-        el().key("library-home-deck")
+    });
+    shelves.push(
+        col()
+            .key("home-shelf-continue")
             .w_full()
-            .h_full()
-            .fill(BG)
-            .child(ambient)
-            .child(stage),
-        s,
-    )
+            .child(el().w_full().px(PAGE_X).child(deck_head))
+            .child(deck_empty.unwrap_or(deck_rail)),
+    );
+
+    let recent = indices_for_ids(s, &snap.library_indices, recent_id_list(s));
+    if !recent.is_empty() {
+        shelves.push(game_shelf(
+            s,
+            scale,
+            cover_h,
+            ground,
+            ShelfSpec {
+                key: "home-recent".into(),
+                title: "Recently played".into(),
+                tiles: recent,
+                aside: None,
+                store: None,
+            },
+        ));
+    }
+
+    let added = indices_for_ids(s, &snap.library_indices, &s.recently_added_ids());
+    if !added.is_empty() {
+        shelves.push(game_shelf(
+            s,
+            scale,
+            cover_h,
+            ground,
+            ShelfSpec {
+                key: "home-added".into(),
+                title: "Recently added".into(),
+                tiles: added,
+                aside: None,
+                store: None,
+            },
+        ));
+    }
+
+    if let Some(friends) = friend_shelf(s, scale, cover_h, ground) {
+        shelves.push(friends);
+    }
+
+    for (label, tiles) in store_groups(s, &snap) {
+        if tiles.len() < 2 {
+            continue;
+        }
+        shelves.push(game_shelf(
+            s,
+            scale,
+            cover_h,
+            ground,
+            ShelfSpec {
+                key: format!("home-store-{}", label.to_lowercase().replace(' ', "-")),
+                title: label.to_string(),
+                tiles,
+                aside: None,
+                store: Some(label),
+            },
+        ));
+    }
+
+    let grid_tiles = apply_view_filters(s, &snap.library_indices);
+    let remaining = grid_tiles.len().saturating_sub(s.visible_limit);
+    let grid = el()
+        .w_full()
+        .px(PAGE_X)
+        .child(library_grid(s, scale, &grid_tiles, vw, "home"))
+        .children(remaining.gt(&0).then(|| {
+            row().w_full().mt(GRID_GAP_Y).justify_center().child(
+                Btn::quiet("home-load-more", format!("Show more ({remaining} remaining)"))
+                    .aria_label("Show more games")
+                    .on_press(|s: &mut AppState| s.visible_limit += 96),
+            )
+        }))
+        .on_layout(|s: &mut AppState, rect| {
+            if (s.lib.grid_width - rect[2]).abs() > 1.0 {
+                s.lib.grid_width = rect[2];
+            }
+        });
+    let content = col()
+        .w_full()
+        .child(hero)
+        .child(
+            col()
+                .w_full()
+                .mt(-SHELF_OVERLAP)
+                .gap(SHELF_TO_SHELF)
+                .children(shelves),
+        )
+        .child(
+            el()
+                .w_full()
+                .mt(GRID_HEAD_GAP)
+                .child(
+                    el()
+                        .w_full()
+                        .px(PAGE_X)
+                        .child(library_grid_head(
+                            s,
+                            "Your library",
+                            grid_tiles.len(),
+                            "home-grid",
+                        )),
+                )
+                .child(grid),
+        )
+        .pb(exo_kit::PAGE_BOTTOM);
+    let page = col()
+        .key("library-home")
+        .role("main")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll_fade(ScrollFade::strength(0.0).with_end(ScrollFade::strength(28.0)))
+        .child(content)
+        .exo_page_scroll_bar();
+    attach_portable_file_drop(el().w_full().h_full().fill(BG).child(page), s)
 }
+
 
 fn view_all_games(s: &AppState, scale: f32) -> El {
     let snap = s.library_snapshot();
@@ -1157,7 +1680,9 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
     let total_library = snap.library_indices.len();
     let found_count = snap.view_found_count;
     let parsed = &snap.parsed_query;
-    let total_tiles = snap.view_tiles.len();
+
+    let tiles = apply_view_filters(s, &snap.view_tiles);
+    let total_tiles = tiles.len();
 
     let back = IconBtn::quiet(
         "all-games-back",
@@ -1193,25 +1718,6 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
     )
     .key("all-games-search");
 
-    let sort = select_trigger(
-        SelectTrigger::new(
-            "sort-cycle",
-            format!("Sort, {}", s.sort.label()),
-            s.sort.label(),
-        )
-        .leading(Some(
-            text("Sort")
-                .font(rune::TextStyle {
-                    weight: 500.0,
-                    ..type_control()
-                })
-                .color(fg_secondary()),
-        ))
-        .open(s.open_dropdown == Some(OpenDropdown::LibrarySort))
-        .gamepad_focus(s.input_mode == InputMode::Gamepad),
-        |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::LibrarySort),
-    );
-
     let more = IconBtn::quiet("all-games-more-btn", "More", icon_more_horiz(16.0, FG))
         .expanded(s.library_more_open)
         .on_press(|s: &mut AppState| {
@@ -1225,6 +1731,23 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         .on_press(|s: &mut AppState| s.toggle_library_add());
 
     let mut notes: Vec<El> = Vec::new();
+    notes.push(
+        row()
+            .key("all-games-controls")
+            .w_full()
+            .gap(16.0)
+            .center_y()
+            .justify_between()
+            .flex_wrap()
+            .child(
+                row()
+                    .gap(CONTROL_GAP)
+                    .center_y()
+                    .flex_wrap()
+                    .child(library_sort_control(s, "all-games"))
+                    .child(library_filter_row(s)),
+            ),
+    );
     if let Some(found) = found_count {
         let mut line = row()
             .key("all-games-found")
@@ -1259,17 +1782,18 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         notes.push(n);
     }
 
-    let visible_len = total_tiles.min(s.visible_limit);
-    let grid = if visible_len == 0 {
+    let grid = if total_tiles == 0 {
         let note_text = shelf_note.unwrap_or("No games match").to_string();
         let mut actions = Vec::new();
-        if found_count.is_some() || s.library_show_hidden {
+        if found_count.is_some() || s.library_show_hidden || s.lib.filter.active() || s.lib.store_filter.is_some()
+        {
             actions.push(Btn::quiet("reset-filters", "Show all games").on_press(
                 |s: &mut AppState| {
                     s.library_show_hidden = false;
                     s.library_search.text.clear();
                     s.library_search.sync_invariants();
-                    s.bump_library_revision();
+                    s.set_library_filter(LibraryFilter::All);
+                    s.set_store_filter(None);
                 },
             ));
         }
@@ -1281,43 +1805,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
             actions,
         ))
     } else {
-        let grid_vp = if s.lib.grid_width > 0.0 {
-            s.lib.grid_width
-        } else {
-            vw
-        };
-        let (grid_cols, card_w, _) = all_grid_metrics(grid_vp);
-        let (card_w, card_h) = whole_px_tile(card_w, scale);
-        let row_count = visible_len.div_ceil(grid_cols);
-        let snap_k = Rc::clone(&snap);
-        let snap_b = Rc::clone(&snap);
-        col()
-            .key("all-games-virtual-grid")
-            .w_full()
-            .gap(GRID_GAP_Y)
-            .growth(rune::GrowthSpec::default())
-            .virtual_rows(
-                row_count,
-                card_h,
-                move |_s: &AppState, r| {
-                    let start = r * grid_cols;
-                    match snap_k.view_tiles.get(start) {
-                        Some(gi) => Cow::Owned(format!("ag-r{r}-g-{gi}")),
-                        None => Cow::Owned(format!("ag-r{r}")),
-                    }
-                },
-                move |s: &AppState, r| {
-                    let start = r * grid_cols;
-                    let end = (start + grid_cols).min(visible_len);
-                    let mut children = Vec::with_capacity(end.saturating_sub(start));
-                    for &gi in &snap_b.view_tiles[start..end] {
-                        if let Some(g) = s.games.get(gi) {
-                            children.push(grid_tile(g, card_w, card_h, s, scale));
-                        }
-                    }
-                    row().w_full().gap(GRID_GAP_X).children(children)
-                },
-            )
+        library_grid(s, scale, &tiles, vw, "all-games")
     };
 
     let more_tiles = (total_tiles > s.visible_limit).then(|| {
@@ -1344,7 +1832,6 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         .gap(GRID_GAP_Y)
         .leading(back)
         .action(search)
-        .action(sort)
         .action(more)
         .action(add)
         .children(notes)
@@ -1365,11 +1852,12 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
     attach_portable_file_drop(page, s)
 }
 
+
 pub fn view(s: &AppState, scale: f32) -> El {
     if s.library_all_games || s.library_show_hidden {
         view_all_games(s, scale)
     } else {
-        view_home_deck(s, scale)
+        view_home(s, scale)
     }
 }
 
@@ -1901,25 +2389,63 @@ mod tests {
         }
     }
 
+    fn grid_row_w(cols: usize, w: f32) -> f32 {
+        cols as f32 * w + (cols - 1) as f32 * exo_kit::GRID_GAP_X + exo_kit::PAGE_X * 2.0
+    }
+
     #[test]
     fn all_grid_metrics_scales_across_viewports_without_overflow() {
-        for (vp, min_cols, max_cols) in [
-            (1280.0, 7, 7),
-            (1440.0, 8, 8),
-            (1920.0, 8, 8),
-            (2560.0, 10, 10),
-            (3840.0, 12, 12),
+        for (vp, cols) in [
+            (900.0, 5),
+            (1280.0, 7),
+            (1366.0, 8),
+            (1600.0, 9),
+            (1920.0, 11),
+            (2560.0, 15),
+            (3440.0, 20),
+            (3840.0, 22),
         ] {
-            let (cols, w, h) = super::all_grid_metrics(vp);
-            assert!(cols >= min_cols && cols <= max_cols, "vp={vp} cols={cols}");
-            let row_w =
-                cols as f32 * w + (cols - 1) as f32 * exo_kit::GRID_GAP_X + exo_kit::PAGE_X * 2.0;
+            let (got, w, h) = super::all_grid_metrics(vp);
+            assert_eq!(got, cols, "vp={vp}");
+            let row_w = grid_row_w(got, w);
             assert!(
                 row_w <= vp + 0.5,
                 "vp={vp} row_w={row_w} overflows viewport"
             );
+            assert!(
+                row_w >= vp - exo_kit::GRID_GAP_X - 2.0,
+                "vp={vp} row_w={row_w} leaves a whole tile of slack"
+            );
             assert!((h - w * 1.5).abs() < 0.01);
+            let min_tile = super::clamp_by(super::GRID_TILE, vp);
+            assert!(
+                (w - min_tile).abs() <= exo_kit::GRID_GAP_X,
+                "vp={vp} tile {w} drifts more than a gap from min {min_tile}"
+            );
         }
+    }
+
+    #[test]
+    fn grid_columns_grow_with_viewport_and_step_every_80px() {
+        let mut last = 0usize;
+        let mut vp = 900.0_f32;
+        while vp <= 3840.0 {
+            let (cols, w, _) = super::all_grid_metrics(vp);
+            assert!(cols >= last, "columns shrink at {vp}: {cols} after {last}");
+            assert!(cols >= 1 && cols <= super::GRID_COLS_MAX, "{vp}: {cols}");
+            let row_w = grid_row_w(cols, w);
+            assert!(row_w <= vp + 0.5, "{vp}: row {row_w} overflows");
+            assert!(
+                row_w >= vp - exo_kit::GRID_GAP_X - 2.0,
+                "{vp}: row {row_w} leaves more than a gap of slack"
+            );
+            last = cols;
+            vp += 80.0;
+        }
+        assert!(
+            last > super::all_grid_metrics(900.0).0 + 4,
+            "the grid should add columns as the window widens"
+        );
     }
 
     #[test]
@@ -3583,7 +4109,7 @@ mod tests {
         rt.frame(2.0 / 60.0);
 
         let visible_captions = |rt: &Runtime<AppState>, gid: &str| -> Vec<String> {
-            let cap = format!("tile-caption-{gid}");
+            let cap = format!("grid-missing-art-{gid}");
             let plate = format!("tile-{gid}-veil");
             let elems = rt.elements();
             [cap, plate]
@@ -3610,7 +4136,7 @@ mod tests {
         );
         assert_eq!(
             visible_captions(&rt, &nocover_uninstalled_id),
-            vec![format!("tile-caption-{nocover_uninstalled_id}")],
+            vec![format!("grid-missing-art-{nocover_uninstalled_id}")],
             "a tile without cover art shows its title on the neutral placeholder at rest"
         );
         let with_art: Vec<String> = rt
@@ -3626,15 +4152,18 @@ mod tests {
                 "{gid}: covers with art never caption at rest, installed or not"
             );
         }
-        let (cap_rect, _) = rt
-            .presented(&format!("tile-caption-text-{nocover_uninstalled_id}"))
-            .expect("placeholder title");
+        let (face_rect, _) = rt
+            .presented(&format!("grid-missing-art-{nocover_uninstalled_id}"))
+            .expect("placeholder face");
         let (tile_rect, _) = rt
             .presented(&format!("tile-{nocover_uninstalled_id}"))
             .expect("placeholder tile");
         assert!(
-            ((cap_rect[1] + cap_rect[3] * 0.5) - (tile_rect[1] + tile_rect[3] * 0.5)).abs() < 1.0,
-            "the placeholder title is centred: caption {cap_rect:?} tile {tile_rect:?}"
+            face_rect[0] >= tile_rect[0] - 0.5
+                && face_rect[1] >= tile_rect[1] - 0.5
+                && face_rect[0] + face_rect[2] <= tile_rect[0] + tile_rect[2] + 0.5
+                && face_rect[1] + face_rect[3] <= tile_rect[1] + tile_rect[3] + 0.5,
+            "the placeholder face fills its tile and never spills: face {face_rect:?} tile {tile_rect:?}"
         );
 
         let mut t = 3.0_f64;

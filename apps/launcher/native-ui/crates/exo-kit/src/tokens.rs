@@ -763,6 +763,9 @@ pub const SHELF_EDGE_FADE: f32 = 8.0;
 pub const SHELF_PAGE_FADE: f32 = 36.0;
 pub const SHELF_ROOM_TOP: f32 = 20.0;
 pub const SHELF_ROOM_BOTTOM: f32 = 40.0;
+pub const SHELF_HEAD_PAD: f32 = 18.0;
+pub const SHELF_HEAD_GAP: f32 = 10.0;
+pub const SHELF_ARROW_INSET: f32 = 10.0;
 
 pub const SCROLLBAR_W: f32 = 4.0;
 pub const SCROLLBAR_HOVER_W: f32 = 6.0;
