@@ -1786,12 +1786,12 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     let banner_h = if dlg.full { 112.0 } else { DC_POPOUT_BANNER_H };
     let av_size = DC_POPOUT_AVATAR;
 
+    let banner_corner = RADIUS_RAISED + 1.0;
     let mut banner = el()
         .key("dc-pf-banner")
         .w_full()
         .h(banner_h)
-        .radius(RADIUS_RAISED)
-        .clip_rounded(RADIUS_RAISED)
+        .clip_corners([banner_corner, banner_corner, 0.0, 0.0])
         .fill(banner_color);
     if let Some(ref prof) = dlg.profile
         && let Some(ref hash) = prof.user.banner
@@ -2854,6 +2854,10 @@ mod tests {
     }
 
     fn fill_banner_profile(s: &mut AppState, full: bool) {
+        fill_banner_profile_image(s, full, (64, 64), [255, 0, 0]);
+    }
+
+    fn fill_banner_profile_image(s: &mut AppState, full: bool, (bw, bh): (u32, u32), rgb: [u8; 3]) {
         s.discord.chat.profile_dialog = Some(ProfileDialogState {
             user_id: "u-kira".into(),
             guild_id: Some("g-demo".into()),
@@ -2888,12 +2892,14 @@ mod tests {
         });
         let url = "https://cdn.discordapp.com/banners/u-kira/ban1.webp?size=600";
         let cache = rune::ImageCache::with_budget(std::sync::Arc::new(|| {}), 64 << 20);
-        let mut red = vec![0u8; 64 * 64 * 4];
-        for px in red.as_chunks_mut::<4>().0.iter_mut() {
-            px[0] = 255;
+        let mut art = vec![0u8; (bw * bh * 4) as usize];
+        for px in art.as_chunks_mut::<4>().0.iter_mut() {
+            px[0] = rgb[0];
+            px[1] = rgb[1];
+            px[2] = rgb[2];
             px[3] = 255;
         }
-        let img = cache.rgba(64, 64, red);
+        let img = cache.rgba(bw, bh, art);
         let _ = img.wait();
         for dim in [384.0f32, 480.0, 720.0] {
             let key = format!(
@@ -2958,6 +2964,112 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn profile_banner_image_state(full: bool, dims: (u32, u32)) -> Box<AppState> {
+        let mut s = demo_discord_base();
+        fill_banner_profile_image(&mut s, full, dims, [255, 0, 255]);
+        s
+    }
+
+    #[test]
+    fn a_real_banner_image_stays_inside_the_card_and_above_the_body() {
+        let mut problems: Vec<String> = Vec::new();
+        for full in [false, true] {
+            for dims in [(600u32, 200u32), (600, 338), (300, 150)] {
+                for size in [(1280u32, 800u32), (1920, 1080), (2560, 1440)] {
+                    let mut rt = rune::Runtime::new(
+                        *profile_banner_image_state(full, dims),
+                        |st: &AppState, _cx| {
+                            el().w_full()
+                                .h_full()
+                                .children(profile_dialog_overlay(st, 1.0))
+                        },
+                        (size.0 as f32, size.1 as f32),
+                        rune::Env::new(true, 1.0),
+                    );
+                    exo_kit::proof::as_window(&mut rt);
+                    rt.frame(0.0);
+                    rt.settle_all();
+                    rt.frame(1.0 / 60.0);
+                    rt.settle_all();
+                    rt.frame(2.0 / 60.0);
+                    rt.settle_all();
+                    let (card, _) = rt.presented("dc-profile-card").expect("the profile card");
+                    let (banner, _) = rt.presented("dc-pf-banner").expect("the banner");
+                    let mut proof = exo_kit::proof::Proof::new();
+                    let px = proof.render(&mut rt, size);
+                    let at =
+                        |x: f32, y: f32| exo_kit::proof::pixel(&px, size.0, x as u32, y as u32);
+                    let magenta = |c: [u8; 4]| c[0] > 180 && c[2] > 180 && c[1] < 80;
+                    if (banner[1] - card[1]).abs() > 1.0 {
+                        problems.push(format!(
+                            "banner not flush with the card top at {size:?} full={full}: banner {banner:?} card {card:?}"
+                        ));
+                    }
+                    let r = RADIUS_RAISED.min(card[2].min(card[3]) * 0.5);
+                    let near_edge = |x: f32, y: f32| {
+                        let e = 0.0;
+                        let (l, t) = (card[0] - e, card[1] - e);
+                        let (right, b) = (card[0] + card[2] + e, card[1] + card[3] + e);
+                        if x < l || x > right || y < t || y > b {
+                            return false;
+                        }
+                        let cr = (r + e).min((right - l).min(b - t) * 0.5);
+                        let qx = x - x.clamp(l + cr, right - cr);
+                        let qy = y - y.clamp(t + cr, b - cr);
+                        qx * qx + qy * qy <= cr * cr + 0.001
+                    };
+                    let mut bleed = Vec::new();
+                    let mut y = (card[1] - 4.0) as u32;
+                    while y <= (card[1] + card[3] + 4.0) as u32 {
+                        let mut x = (card[0] - 4.0).max(0.0) as u32;
+                        while x <= (card[0] + card[2] + 4.0) as u32 && x < size.0 {
+                            if !near_edge(x as f32 + 0.5, y as f32 + 0.5)
+                                && magenta(at(x as f32, y as f32))
+                            {
+                                bleed.push((x, y));
+                                if bleed.len() > 8 {
+                                    break;
+                                }
+                            }
+                            x += 1;
+                        }
+                        y += 1;
+                    }
+                    if !bleed.is_empty() {
+                        problems.push(format!(
+                            "banner art outside the card at {size:?} {dims:?} full={full}: {bleed:?} card={card:?} banner={banner:?}"
+                        ));
+                    }
+                    let bottom = banner[1] + banner[3];
+                    for x in [
+                        card[0] + 3.0,
+                        card[0] + card[2] * 0.5,
+                        card[0] + card[2] - 3.0,
+                    ] {
+                        if !magenta(at(x, bottom - 3.0)) {
+                            problems.push(format!(
+                                "banner bottom edge not square at {size:?} {dims:?} full={full}: ({x}, {}) = {:?}",
+                                bottom - 3.0,
+                                at(x, bottom - 3.0)
+                            ));
+                        }
+                        if magenta(at(x, bottom + 3.0)) {
+                            problems.push(format!(
+                                "banner art paints over the body at {size:?} {dims:?} full={full}: ({x}, {}) = {:?}",
+                                bottom + 3.0,
+                                at(x, bottom + 3.0)
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            problems.is_empty(),
+            "the banner image must stay inside the card: {problems:#?}"
+        );
     }
 
     fn demo_discord_base() -> Box<AppState> {
@@ -3159,6 +3271,16 @@ mod tests {
                 format!("voice-stage-split-{}x{}.png", size.0, size.1),
                 size,
                 &setup_voice,
+            );
+            capture(
+                format!("profile-image-popout-{}x{}.png", size.0, size.1),
+                size,
+                &|prof| fill_banner_profile_image(prof, false, (600, 338), [255, 0, 255]),
+            );
+            capture(
+                format!("profile-image-full-{}x{}.png", size.0, size.1),
+                size,
+                &|prof| fill_banner_profile_image(prof, true, (600, 338), [255, 0, 255]),
             );
             capture(
                 format!("profile-popout-banner-{}x{}.png", size.0, size.1),

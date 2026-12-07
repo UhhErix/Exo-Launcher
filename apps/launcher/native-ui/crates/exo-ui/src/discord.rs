@@ -5425,18 +5425,19 @@ fn members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                     .as_ref()
                     .and_then(|burl| s.discord_remote_image_sized(burl, 600.0, scale));
                 let has_banner = banner_img.is_some() || accent_color.is_some();
+                let banner_corner = RADIUS_COVER + 1.0;
+                let banner_shape = [banner_corner, banner_corner, 0.0, 0.0];
                 let banner_el = match banner_img {
                     Some(img) => el()
                         .w_full()
                         .h(PROFILE_BANNER_H)
-                        .radius(RADIUS_COVER)
-                        .clip_rounded(RADIUS_COVER)
+                        .clip_corners(banner_shape)
                         .pixels_fit(img.pixels(), SurfaceFit::Fill),
                     None => match accent_color {
                         Some(c) => el()
                             .w_full()
                             .h(PROFILE_BANNER_H)
-                            .radius(RADIUS_COVER)
+                            .clip_corners(banner_shape)
                             .fill(c),
                         None => el(),
                     },
@@ -10165,6 +10166,154 @@ mod tests {
         assert!(
             list[1] + list[3] <= panel[1] + 0.5,
             "the channel list must end above the user panel: {list:?} panel {panel:?}"
+        );
+    }
+
+    #[test]
+    fn the_dm_sidebar_banner_image_stays_inside_the_panel_and_square() {
+        let mut problems: Vec<String> = Vec::new();
+        for size in [(1280u32, 800u32), (1920, 1080), (2560, 1440)] {
+            let mut s = demo_discord_state(true);
+            s.open_discord_dm("dm-ada");
+            let url = "https://cdn.discordapp.com/banners/200001/ban1.png?size=600";
+            s.discord.profiles_by_user.insert(
+                "200001".into(),
+                exo_rpc::DiscordProfileReply {
+                    ok: true,
+                    profile: Some(exo_rpc::DiscordProfile {
+                        user: exo_rpc::DiscordProfileUser {
+                            id: "200001".into(),
+                            username: "ada".into(),
+                            global_name: Some("Ada".into()),
+                            banner: Some("ban1".into()),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            );
+            let cache = rune::ImageCache::with_budget(std::sync::Arc::new(|| {}), 64 << 20);
+            let (bw, bh) = (600u32, 338u32);
+            let mut art = vec![0u8; (bw * bh * 4) as usize];
+            for px in art.as_chunks_mut::<4>().0.iter_mut() {
+                px[0] = 255;
+                px[2] = 255;
+                px[3] = 255;
+            }
+            let img = cache.rgba(bw, bh, art);
+            let _ = img.wait();
+            for dim in [600.0f32, 720.0, 1080.0, 1440.0].map(crate::image_cache::bucket_dim) {
+                s.images.borrow_mut().insert(
+                    format!(
+                        "rem:{}@{dim:.0}",
+                        exo_rpc::remote_art::canonical_cache_key(url)
+                    ),
+                    Some(img.clone()),
+                    crate::image_cache::CacheRoom::Discord,
+                    dim,
+                    1.0,
+                );
+            }
+            s.image_cache = Some(cache);
+            let mut rt = rune::Runtime::new(
+                s,
+                crate::shell::view,
+                (size.0 as f32, size.1 as f32),
+                rune::Env::new(true, 1.0),
+            );
+            exo_kit::proof::as_window(&mut rt);
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
+            let (panel, _) = rt.presented("dc-dm-info").expect("the DM profile panel");
+            let mut proof = exo_kit::proof::Proof::new();
+            let px = proof.render(&mut rt, size);
+            let at = |x: u32, y: u32| exo_kit::proof::pixel(&px, size.0, x, y);
+            let magenta = |c: [u8; 4]| c[0] > 180 && c[2] > 180 && c[1] < 80;
+            let r = (super::RADIUS_COVER).min(panel[2].min(panel[3]) * 0.5);
+            let inside = |x: f32, y: f32| {
+                let (l, t) = (panel[0], panel[1]);
+                let (right, b) = (panel[0] + panel[2], panel[1] + panel[3]);
+                if x < l || x > right || y < t || y > b {
+                    return false;
+                }
+                let qx = x - x.clamp(l + r, right - r);
+                let qy = y - y.clamp(t + r, b - r);
+                qx * qx + qy * qy <= r * r + 0.001
+            };
+            let mut bleed = Vec::new();
+            let mut outside = 0;
+            let (mut min_x, mut max_x, mut min_y, mut max_y) = (u32::MAX, 0, u32::MAX, 0);
+            let mut y = (panel[1] - 4.0).max(0.0) as u32;
+            while y <= (panel[1] + 140.0) as u32 && y < size.1 {
+                let mut x = (panel[0] - 4.0).max(0.0) as u32;
+                while x <= (panel[0] + panel[2] + 4.0) as u32 && x < size.0 {
+                    let c = at(x, y);
+                    if magenta(c) {
+                        min_x = min_x.min(x);
+                        max_x = max_x.max(x);
+                        min_y = min_y.min(y);
+                        max_y = max_y.max(y);
+                        if !inside(x as f32 + 0.5, y as f32 + 0.5) {
+                            outside += 1;
+                            if bleed.len() < 6 {
+                                bleed.push((x, y));
+                            }
+                        }
+                    }
+                    x += 1;
+                }
+                y += 1;
+            }
+            if min_x == u32::MAX {
+                problems.push(format!(
+                    "{size:?}: the DM sidebar drew no banner image at all"
+                ));
+                continue;
+            }
+            if outside > 0 {
+                problems.push(format!(
+                    "{size:?}: banner art outside the panel: {bleed:?} panel={panel:?}"
+                ));
+            }
+            if min_x > panel[0] as u32 + 2 || (max_x as f32) < panel[0] + panel[2] - 3.0 {
+                problems.push(format!(
+                    "{size:?}: the banner does not span the panel: x {min_x}..{max_x} panel {panel:?}"
+                ));
+            }
+            if (min_y as f32 - panel[1]).abs() > 2.0 {
+                problems.push(format!(
+                    "{size:?}: the banner is not flush with the panel top: y {min_y} panel {panel:?}"
+                ));
+            }
+            for x in [
+                panel[0] + 3.0,
+                panel[0] + panel[2] * 0.5,
+                panel[0] + panel[2] - 3.0,
+            ] {
+                if !magenta(at(x as u32, max_y.saturating_sub(3u32))) {
+                    problems.push(format!(
+                        "{size:?}: the banner bottom corner at x={x} is rounded, not square"
+                    ));
+                }
+            }
+            if magenta(at(
+                (panel[0] + panel[2] * 0.5) as u32,
+                (max_y + 4).min(size.1 - 1),
+            )) {
+                problems.push(format!(
+                    "{size:?}: banner art paints below its bottom edge over the panel body"
+                ));
+            }
+            let _ = at;
+        }
+        assert!(
+            problems.is_empty(),
+            "the DM sidebar banner must stay inside its panel: {problems:#?}"
         );
     }
 
