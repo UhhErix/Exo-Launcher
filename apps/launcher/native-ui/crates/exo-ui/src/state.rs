@@ -18,8 +18,8 @@ use exo_kit::MOTION_IN;
 use exo_rpc::types::COVER_CACHE_ORIGIN;
 use exo_rpc::{
     ActionResult, AppUpdateStateEvent, ArtBase, CaptureLiveState, CaptureSavedEvent,
-    CaptureStatusReply, DiscordFriend, Game, GameExtras, GameProperties, GameRunStateEvent,
-    HostEvent, InstallProgress, InstallQueueEvent, KeyPreview, LaunchStatusEvent, LauncherSettings,
+    CaptureStatusReply, Game, GameExtras, GameProperties, GameRunStateEvent, HostEvent,
+    InstallProgress, InstallQueueEvent, KeyPreview, LaunchStatusEvent, LauncherSettings,
     LibraryPayload, METHOD_GAME_CANCEL_INSTALL, METHOD_GAME_INSTALL, METHOD_GAME_LAUNCH,
     METHOD_GAME_OPEN_FOLDER, METHOD_GAME_PAUSE_INSTALL, METHOD_GAME_UPDATE, METHOD_LIBRARY_REFRESH,
     METHOD_SETTINGS_SET, METHOD_SHELL_BOOTSTRAP, MusicPlayback, MusicVolumeEvent, ShellBootstrap,
@@ -29,7 +29,6 @@ use rune::{Image, ImageCache, ScrollPos, TextEdit, Tx, Waker};
 use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -107,360 +106,11 @@ impl Room {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LibraryChip {
-    Installed,
-    NotInstalled,
-    Update,
-    PlayedLately,
-    NotPlayed,
-    FamilyShared,
-    Store(String),
-    Friends,
-    Tag(String),
-}
-
-const PLAYED_LATELY_MS: i64 = 14 * 86_400_000;
-
 pub fn now_unix_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
-}
-
-fn has_played(g: &Game) -> bool {
-    g.playtime_minutes > 0 || g.last_played_utc.is_some()
-}
-
-impl LibraryChip {
-    pub fn section(&self) -> &'static str {
-        match self {
-            Self::Store(_) => "Store",
-            Self::Tag(tag) if is_genre(tag) => "Genre",
-            Self::Tag(_) => "Mode",
-            _ => "Show",
-        }
-    }
-
-    /// Chips in one group stand in for each other; every group must match. Each genre or mode is its own group.
-    fn group(&self) -> String {
-        match self {
-            Self::Installed | Self::NotInstalled => "install".into(),
-            Self::PlayedLately => "recent".into(),
-            Self::NotPlayed => "played".into(),
-            Self::Update => "update".into(),
-            Self::FamilyShared => "family".into(),
-            Self::Store(_) => "store".into(),
-            Self::Friends => "friends".into(),
-            Self::Tag(tag) => format!("tag:{tag}"),
-        }
-    }
-
-    pub fn key(&self) -> String {
-        match self {
-            Self::Installed => "installed".into(),
-            Self::NotInstalled => "not-installed".into(),
-            Self::Update => "update".into(),
-            Self::PlayedLately => "played-lately".into(),
-            Self::NotPlayed => "not-played".into(),
-            Self::FamilyShared => "family-shared".into(),
-            Self::Store(store) => format!("store-{store}"),
-            Self::Friends => "friends".into(),
-            Self::Tag(tag) => format!("tag-{tag}"),
-        }
-    }
-
-    pub fn label(&self) -> String {
-        match self {
-            Self::Installed => "Installed".into(),
-            Self::NotInstalled => "Not installed".into(),
-            Self::Update => "Update ready".into(),
-            Self::PlayedLately => "Played lately".into(),
-            Self::NotPlayed => "Not played".into(),
-            Self::FamilyShared => "Family shared".into(),
-            Self::Store(store) => store_chip_label(store),
-            Self::Friends => "Friends playing".into(),
-            Self::Tag(tag) => tag_label(tag),
-        }
-    }
-
-    fn matches(&self, g: &Game, now_ms: i64, playing: &HashSet<String>) -> bool {
-        match self {
-            Self::Friends => playing.contains(&g.id),
-            Self::Tag(tag) => g.tags.iter().any(|t| t == tag),
-            Self::Installed => g.installed,
-            Self::NotInstalled => !g.installed,
-            Self::Update => g.update_available,
-            Self::PlayedLately => g
-                .last_played_utc
-                .as_deref()
-                .and_then(parse_iso_utc_ms)
-                .is_some_and(|t| now_ms - t < PLAYED_LATELY_MS),
-            Self::NotPlayed => !has_played(g),
-            Self::FamilyShared => g.family_shared,
-            Self::Store(store) => g.store == *store,
-        }
-    }
-}
-
-fn store_chip_label(store: &str) -> String {
-    match store {
-        "steam" => "Steam".into(),
-        "epic" => "Epic".into(),
-        "gog" => "GOG".into(),
-        "riot" => "Riot".into(),
-        "xbox" => "Xbox".into(),
-        "ea" => "EA".into(),
-        "ubisoft" => "Ubisoft".into(),
-        "battlenet" => "Battle.net".into(),
-        "local" => "Local".into(),
-        other => {
-            let mut chars = other.chars();
-            chars
-                .next()
-                .map(|c| c.to_uppercase().chain(chars).collect())
-                .unwrap_or_default()
-        }
-    }
-}
-
-pub fn chips_match(
-    chips: &[LibraryChip],
-    g: &Game,
-    now_ms: i64,
-    playing: &HashSet<String>,
-) -> bool {
-    chips.iter().all(|c| {
-        chips
-            .iter()
-            .any(|o| o.group() == c.group() && o.matches(g, now_ms, playing))
-    })
-}
-
-/// The genre and mode words Steam's tags reach the page as (ui/src/lib/librarySearch.ts LIBRARY_TAGS), in the Filter menu's order.
-const LIBRARY_TAGS: [&str; 17] = [
-    "action",
-    "adventure",
-    "rpg",
-    "strategy",
-    "simulation",
-    "racing",
-    "sports",
-    "casual",
-    "indie",
-    "mmo",
-    "free to play",
-    "early access",
-    "single-player",
-    "multiplayer",
-    "co-op",
-    "local co-op",
-    "controller",
-];
-
-/// Genres come before the first mode word; the Filter menu splits its Genre and Mode sections there.
-fn is_genre(tag: &str) -> bool {
-    LIBRARY_TAGS
-        .iter()
-        .take_while(|t| **t != "single-player")
-        .any(|t| *t == tag)
-}
-
-fn tag_label(tag: &str) -> String {
-    match tag {
-        "rpg" => "RPG".into(),
-        "mmo" => "MMO".into(),
-        "co-op" => "Co-op".into(),
-        "local co-op" => "Local co-op".into(),
-        "single-player" => "Single-player".into(),
-        "free to play" => "Free to play".into(),
-        "early access" => "Early access".into(),
-        other => {
-            let mut chars = other.chars();
-            chars
-                .next()
-                .map(|c| c.to_uppercase().chain(chars).collect())
-                .unwrap_or_default()
-        }
-    }
-}
-
-/// The key a title folds on (ui/src/lib/utils.ts titleIdentity): lower case, letters and digits only.
-fn title_identity(value: &str) -> String {
-    value
-        .to_lowercase()
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .collect()
-}
-
-/// A game a library search can name (ui/src/lib/library.ts isSearchableLibraryGame).
-fn is_searchable(g: &Game) -> bool {
-    !(g.is_add_portable || g.id == "local:add") && (g.installed || g.owned || g.can_install)
-}
-
-/// The library games a Discord friend is playing now (ui/src/lib/friendsPlaying.ts gamesFriendsPlay): an online
-/// friend whose activity is Playing or Competing, matched to a game by its title or a part's.
-#[allow(dead_code)]
-pub fn friends_playing(games: &[Game], friends: &[DiscordFriend]) -> HashSet<String> {
-    let mut ids = HashSet::new();
-    for friend in friends {
-        if friend.kind != "friend" || friend.status == "offline" {
-            continue;
-        }
-        let (kind, name) = match &friend.rich {
-            Some(rich) => (Some(rich.activity_type), rich.name.as_str()),
-            None => (
-                friend.activity_type,
-                friend.activity.as_deref().unwrap_or(""),
-            ),
-        };
-        if !matches!(kind, Some(0 | 5)) {
-            continue;
-        }
-        let key = title_identity(name);
-        if key.is_empty() {
-            continue;
-        }
-        let found = games.iter().find(|g| {
-            is_searchable(g)
-                && (title_identity(&g.title) == key
-                    || g.includes.iter().any(|p| {
-                        p.title.as_deref().map(title_identity).as_deref() == Some(key.as_str())
-                    }))
-        });
-        if let Some(game) = found {
-            ids.insert(game.id.clone());
-        }
-    }
-    ids
-}
-
-#[allow(dead_code)]
-pub fn library_chip_options(games: &[Game], now_ms: i64) -> Vec<LibraryChip> {
-    let show = [
-        LibraryChip::Installed,
-        LibraryChip::NotInstalled,
-        LibraryChip::Update,
-        LibraryChip::PlayedLately,
-        LibraryChip::NotPlayed,
-        LibraryChip::FamilyShared,
-    ];
-    let mut out: Vec<LibraryChip> = show
-        .into_iter()
-        .filter(|chip| {
-            games
-                .iter()
-                .any(|g| chip.matches(g, now_ms, &HashSet::new()))
-        })
-        .collect();
-    out.push(LibraryChip::Friends);
-    let mut stores: Vec<String> = games
-        .iter()
-        .map(|g| g.store.clone())
-        .filter(|s| !s.is_empty())
-        .collect();
-    stores.sort();
-    stores.dedup();
-    if stores.len() > 1 {
-        out.extend(stores.into_iter().map(LibraryChip::Store));
-    }
-    out.extend(
-        LIBRARY_TAGS
-            .iter()
-            .filter(|tag| games.iter().any(|g| g.tags.iter().any(|t| t == *tag)))
-            .map(|tag| LibraryChip::Tag(tag.to_string())),
-    );
-    out
-}
-
-pub fn friends_playing_indices(
-    games: &[Game],
-    indices: &[usize],
-    friends: &[DiscordFriend],
-) -> HashSet<String> {
-    let mut ids = HashSet::new();
-    for friend in friends {
-        if friend.kind != "friend" || friend.status == "offline" {
-            continue;
-        }
-        let (kind, name) = match &friend.rich {
-            Some(rich) => (Some(rich.activity_type), rich.name.as_str()),
-            None => (
-                friend.activity_type,
-                friend.activity.as_deref().unwrap_or(""),
-            ),
-        };
-        if !matches!(kind, Some(0 | 5)) {
-            continue;
-        }
-        let key = title_identity(name);
-        if key.is_empty() {
-            continue;
-        }
-        let found = indices.iter().find_map(|&idx| {
-            let g = &games[idx];
-            (is_searchable(g)
-                && (title_identity(&g.title) == key
-                    || g.includes.iter().any(|p| {
-                        p.title.as_deref().map(title_identity).as_deref() == Some(key.as_str())
-                    })))
-            .then_some(g)
-        });
-        if let Some(game) = found {
-            ids.insert(game.id.clone());
-        }
-    }
-    ids
-}
-
-fn library_chip_options_indices(
-    games: &[Game],
-    indices: &[usize],
-    now_ms: i64,
-) -> Vec<LibraryChip> {
-    let show = [
-        LibraryChip::Installed,
-        LibraryChip::NotInstalled,
-        LibraryChip::Update,
-        LibraryChip::PlayedLately,
-        LibraryChip::NotPlayed,
-        LibraryChip::FamilyShared,
-    ];
-    let empty = HashSet::new();
-    let mut out: Vec<LibraryChip> = show
-        .into_iter()
-        .filter(|chip| {
-            indices
-                .iter()
-                .any(|&idx| chip.matches(&games[idx], now_ms, &empty))
-        })
-        .collect();
-    out.push(LibraryChip::Friends);
-    let mut stores: Vec<String> = Vec::new();
-    for &idx in indices {
-        let g = &games[idx];
-        if !g.store.is_empty() {
-            stores.push(g.store.clone());
-        }
-    }
-    stores.sort();
-    stores.dedup();
-    if stores.len() > 1 {
-        out.extend(stores.into_iter().map(LibraryChip::Store));
-    }
-    out.extend(
-        LIBRARY_TAGS
-            .iter()
-            .filter(|tag| {
-                indices
-                    .iter()
-                    .any(|&idx| games[idx].tags.iter().any(|t| t == *tag))
-            })
-            .map(|tag| LibraryChip::Tag(tag.to_string())),
-    );
-    out
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -525,7 +175,6 @@ pub enum ContextMenuTarget {
     CaptureButton,
     SettingsButton,
     GameCard(String),
-    FolderCard(String),
     DiscordStatusMenu,
     DiscordAudioQuick {
         input: bool,
@@ -722,22 +371,6 @@ const MAX_PERSON_CACHE: usize = 128;
 const MAX_DISCORD_CHANNELS_CACHED: usize = 12;
 const MAX_DISCORD_MESSAGES_PER_CHANNEL: usize = 200;
 
-#[derive(Clone, Debug)]
-pub struct SnapshotFolderView {
-    pub id: String,
-    pub name: String,
-    pub color: &'static str,
-    pub sort: String,
-    pub art: Option<String>,
-    pub game_indices: Vec<usize>,
-}
-
-#[derive(Clone, Debug)]
-pub enum SnapshotTile {
-    Folder(SnapshotFolderView),
-    Game(usize),
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct LibrarySnapshotKey {
     revision: u64,
@@ -750,10 +383,7 @@ struct LibrarySnapshotKey {
     transfer_id: Option<String>,
     hidden_hash: u64,
     recent_hash: u64,
-    folders_hash: u64,
     search_hash: u64,
-    filters_hash: u64,
-    friends_hash: u64,
     now_minute: i64,
 }
 
@@ -761,19 +391,16 @@ struct LibrarySnapshotKey {
 pub struct LibrarySnapshot {
     key: LibrarySnapshotKey,
     pub library_indices: Vec<usize>,
-    pub playing_indices: Vec<usize>,
     pub hidden_indices: Vec<usize>,
-    pub all_tiles: Vec<SnapshotTile>,
     pub home_deck_indices: Vec<usize>,
     pub view_heading: &'static str,
-    pub view_tiles: Vec<SnapshotTile>,
+    pub view_tiles: Vec<usize>,
     pub view_note: Option<&'static str>,
     pub view_found_count: Option<usize>,
     pub parsed_query: crate::library_state::ParsedLibraryQuery,
     pub title_lower: Vec<String>,
     pub filtered_indices: Vec<usize>,
     pub title_sorted_indices: Vec<usize>,
-    pub chip_options: Vec<LibraryChip>,
 }
 
 fn fnv1a_new() -> u64 {
@@ -825,54 +452,6 @@ fn hash_str_slice(items: &[String]) -> u64 {
         h = fnv1a_str(h, s);
     }
     h
-}
-
-fn hash_folders(folders: &[exo_rpc::LibraryFolder]) -> u64 {
-    let mut h = fnv1a_u64(fnv1a_new(), folders.len() as u64);
-    for f in folders {
-        h = fnv1a_str(h, &f.id);
-        h = fnv1a_str(h, &f.name);
-        if let Some(ref c) = f.color {
-            h = fnv1a_str(h, c);
-        }
-        if let Some(ref s) = f.sort {
-            h = fnv1a_str(h, s);
-        }
-        if let Some(ref a) = f.art {
-            h = fnv1a_str(h, a);
-        }
-        h = fnv1a_u64(h, f.games.len() as u64);
-        for gid in &f.games {
-            h = fnv1a_str(h, gid);
-        }
-    }
-    h
-}
-
-fn hash_chips(chips: &[LibraryChip]) -> u64 {
-    let mut h = fnv1a_u64(fnv1a_new(), chips.len() as u64);
-    for chip in chips {
-        h = fnv1a_str(h, &chip.key());
-    }
-    h
-}
-
-fn hash_friends_playing(friends: &[DiscordFriend]) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    friends.len().hash(&mut hasher);
-    for f in friends {
-        if f.kind != "friend" || f.status == "offline" {
-            continue;
-        }
-        f.id.hash(&mut hasher);
-        f.activity_type.hash(&mut hasher);
-        f.activity.hash(&mut hasher);
-        if let Some(ref rich) = f.rich {
-            rich.activity_type.hash(&mut hasher);
-            rich.name.hash(&mut hasher);
-        }
-    }
-    hasher.finish()
 }
 
 fn remote_url_fail_key(canonical: &str) -> String {
@@ -927,13 +506,10 @@ pub struct AppState {
     pub library_more_open: bool,
     pub library_add_open: bool,
     pub library_show_hidden: bool,
-    pub capture_menu_open: bool,
     pub context_menu: Option<ContextMenuState>,
     pub open_dropdown: Option<OpenDropdown>,
     pub deck_scroll: Rc<Cell<ScrollPos>>,
     pub deck_scroll_x: f32,
-    pub filters: Vec<LibraryChip>,
-    pub library_filter_open: bool,
     pub lib: crate::library_state::LibraryExtraState,
     pub sort: LibrarySort,
     pub status: HostStatus,
@@ -942,7 +518,6 @@ pub struct AppState {
     pub selected_game_id: Option<String>,
     pub open_game_id: Option<String>,
     pub cover_flight_id: Option<String>,
-    pub hovered_cover_key: Option<String>,
     pub game_extras: Option<GameExtras>,
     pub game_props: Option<GameProperties>,
     pub game_page: crate::game_actions::GamePageState,
@@ -1014,7 +589,6 @@ pub struct AppState {
     pub notice_runtime: NoticeRuntimeState,
     pub palette_extras: PaletteExtrasState,
     pub ui_discard_edit: TextEdit,
-    pub ui_discard_canvas: rune::ImageCanvasState,
     pub web_host: Box<crate::web_host::LazyWebHostState>,
     #[cfg(windows)]
     pub rpc: Option<Arc<RpcClient>>,
@@ -1047,13 +621,10 @@ impl AppState {
             library_more_open: false,
             library_add_open: false,
             library_show_hidden: false,
-            capture_menu_open: false,
             context_menu: None,
             open_dropdown: None,
             deck_scroll: Rc::new(Cell::new(ScrollPos::default())),
             deck_scroll_x: 0.0,
-            filters: Vec::new(),
-            library_filter_open: false,
             lib: crate::library_state::LibraryExtraState::default(),
             sort: LibrarySort::LastLaunched,
             status: HostStatus::Standalone,
@@ -1066,7 +637,6 @@ impl AppState {
             selected_game_id,
             open_game_id: None,
             cover_flight_id: None,
-            hovered_cover_key: None,
             game_extras: Some(GameExtras {
                 ok: true,
                 achievements_unlocked: Some(34),
@@ -1151,7 +721,6 @@ impl AppState {
             notice_runtime: NoticeRuntimeState::default(),
             palette_extras: PaletteExtrasState::default(),
             ui_discard_edit: TextEdit::default(),
-            ui_discard_canvas: rune::ImageCanvasState::new(1, 1),
             web_host: Box::default(),
             #[cfg(windows)]
             rpc: None,
@@ -1181,13 +750,10 @@ impl AppState {
             library_more_open: false,
             library_add_open: false,
             library_show_hidden: false,
-            capture_menu_open: false,
             context_menu: None,
             open_dropdown: None,
             deck_scroll: Rc::new(Cell::new(ScrollPos::default())),
             deck_scroll_x: 0.0,
-            filters: Vec::new(),
-            library_filter_open: false,
             lib: crate::library_state::LibraryExtraState::default(),
             sort: LibrarySort::LastLaunched,
             status: HostStatus::Connecting,
@@ -1196,7 +762,6 @@ impl AppState {
             selected_game_id: None,
             open_game_id: None,
             cover_flight_id: None,
-            hovered_cover_key: None,
             game_extras: None,
             game_props: None,
             game_page: crate::game_actions::GamePageState::new(),
@@ -1268,7 +833,6 @@ impl AppState {
             notice_runtime: NoticeRuntimeState::default(),
             palette_extras: PaletteExtrasState::default(),
             ui_discard_edit: TextEdit::default(),
-            ui_discard_canvas: rune::ImageCanvasState::new(1, 1),
             web_host: Box::default(),
             #[cfg(windows)]
             rpc: None,
@@ -1369,18 +933,6 @@ impl AppState {
                 }
                 if seen.insert(g.id.as_str()) {
                     preload_ids.push(g);
-                }
-            }
-            for folder in &self.settings.library_folders {
-                for gid in folder.games.iter().take(4) {
-                    if preload_ids.len() >= PRELOAD_COVER_CAP {
-                        break;
-                    }
-                    if let Some(g) = self.games.iter().find(|g| g.id == *gid)
-                        && seen.insert(g.id.as_str())
-                    {
-                        preload_ids.push(g);
-                    }
                 }
             }
             if let Some(sel) = self.open_game().or_else(|| self.selected_game()) {
@@ -1500,11 +1052,6 @@ impl AppState {
         self.clock_secs
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_clock_secs(&mut self, now: f64) {
-        self.clock_secs = now;
-    }
-
     pub fn alloc_notice_id(&mut self) -> u64 {
         let id = self.next_notice_id;
         self.next_notice_id = self.next_notice_id.saturating_add(1);
@@ -1569,22 +1116,15 @@ impl AppState {
         self.open_game_id = None;
         self.props_open = false;
         self.disarm_confirm();
-        self.capture_menu_open = false;
         self.library_more_open = false;
         self.library_add_open = false;
         if room != Room::Library {
             self.exit_select_mode();
-            self.close_folder_panel();
-            self.lib.folder_sheet = None;
-            self.lib.folder_cropper = None;
         }
         self.context_menu = None;
         self.open_dropdown = None;
         self.chrome.mini_volume_open = false;
         self.island.person_menu = None;
-        if self.media.captures_open {
-            self.close_captures();
-        }
         match room {
             Room::Library => self.on_library_room_enter(),
             Room::Discord => {
@@ -1615,7 +1155,6 @@ impl AppState {
         y: f32,
         anchor_key: Option<String>,
     ) {
-        self.capture_menu_open = false;
         self.library_more_open = false;
         self.library_add_open = false;
         self.open_dropdown = None;
@@ -1654,7 +1193,6 @@ impl AppState {
 
     pub fn toggle_library_add(&mut self) {
         let next = !self.library_add_open;
-        self.capture_menu_open = false;
         self.library_more_open = false;
         self.context_menu = None;
         self.open_dropdown = None;
@@ -1696,7 +1234,6 @@ impl AppState {
     }
 
     pub fn toggle_dropdown(&mut self, which: OpenDropdown) {
-        self.capture_menu_open = false;
         self.library_more_open = false;
         self.library_add_open = false;
         self.context_menu = None;
@@ -1781,10 +1318,8 @@ impl AppState {
         }
         self.context_menu = None;
         self.open_dropdown = None;
-        self.capture_menu_open = false;
         self.library_more_open = false;
         self.library_add_open = false;
-        self.library_filter_open = false;
         self.chrome.mini_volume_open = false;
         self.island.person_menu = None;
         self.settings_open = true;
@@ -2002,13 +1537,6 @@ impl AppState {
             &self.settings.recent
         };
         let search_text = self.library_search.text.as_str();
-        let need_friends_hint = self.filters.contains(&LibraryChip::Friends)
-            || search_text.to_ascii_lowercase().contains("friend");
-        let friends_hash = if need_friends_hint {
-            hash_friends_playing(&self.discord.friends)
-        } else {
-            0
-        };
         let now_ms = now_unix_ms();
         let key = LibrarySnapshotKey {
             revision: self.library_revision,
@@ -2021,10 +1549,7 @@ impl AppState {
             transfer_id: transfer_id.map(str::to_string),
             hidden_hash: hash_str_slice(&self.settings.hidden_games),
             recent_hash: hash_str_slice(recent),
-            folders_hash: hash_folders(&self.settings.library_folders),
             search_hash: fnv1a_str(fnv1a_new(), search_text),
-            filters_hash: hash_chips(&self.filters),
-            friends_hash,
             now_minute: now_ms / 60_000,
         };
         if let Some(ref cached) = *self.library_snapshot.borrow()
@@ -2161,55 +1686,6 @@ impl AppState {
         }
         playing_indices.sort_by(cmp_continue);
 
-        let all_tiles: Vec<SnapshotTile> = if self.settings.library_folders.is_empty() {
-            library_indices
-                .iter()
-                .copied()
-                .map(SnapshotTile::Game)
-                .collect()
-        } else {
-            let by_id: HashMap<&str, usize> = library_indices
-                .iter()
-                .copied()
-                .map(|i| (self.games[i].id.as_str(), i))
-                .collect();
-            let mut filed = vec![false; self.games.len()];
-            let mut out =
-                Vec::with_capacity(self.settings.library_folders.len() + library_indices.len());
-            for folder in &self.settings.library_folders {
-                let mut inside: Vec<usize> = folder
-                    .games
-                    .iter()
-                    .filter_map(|id| by_id.get(id.as_str()).copied())
-                    .collect();
-                for &idx in &inside {
-                    filed[idx] = true;
-                }
-                if inside.is_empty() {
-                    continue;
-                }
-                let sort_key = folder.sort.clone().unwrap_or_else(|| "folder".into());
-                if sort_key != "folder" {
-                    let fsort = LibrarySort::from_id(&sort_key);
-                    inside.sort_by(|&a, &b| cmp_by_sort(a, b, fsort, false));
-                }
-                out.push(SnapshotTile::Folder(SnapshotFolderView {
-                    id: folder.id.clone(),
-                    name: folder.name.clone(),
-                    color: exo_kit::normalize_folder_color(folder.color.as_deref()),
-                    sort: sort_key,
-                    art: folder.art.clone(),
-                    game_indices: inside,
-                }));
-            }
-            for &idx in &library_indices {
-                if !filed[idx] {
-                    out.push(SnapshotTile::Game(idx));
-                }
-            }
-            out
-        };
-
         let mut title_sorted_indices: Vec<usize> = library_indices
             .iter()
             .chain(hidden_indices.iter())
@@ -2219,26 +1695,11 @@ impl AppState {
         title_sorted_indices.sort_by(|&a, &b| title_lower[a].cmp(&title_lower[b]));
 
         let parsed = crate::library_state::parse_library_query(search_text);
-        let need_friends = self.filters.contains(&LibraryChip::Friends)
-            || parsed.filters.contains(&LibraryChip::Friends);
-        let playing_friends = if need_friends {
-            friends_playing_indices(&self.games, &library_indices, &self.discord.friends)
-        } else {
-            HashSet::new()
-        };
-
         let home_deck_indices: Vec<usize> = if !search_text.trim().is_empty() {
             library_indices
                 .iter()
                 .copied()
-                .filter(|&i| {
-                    crate::library_state::matches_parsed_query(
-                        &self.games[i],
-                        &parsed,
-                        now_ms,
-                        &playing_friends,
-                    )
-                })
+                .filter(|&i| crate::library_state::matches_parsed_query(&self.games[i], &parsed))
                 .collect()
         } else if !playing_indices.is_empty() {
             playing_indices.clone()
@@ -2250,56 +1711,40 @@ impl AppState {
                 .collect()
         };
 
-        let (view_heading, view_tiles, view_note, view_found_count, parsed_query) =
-            if self.library_show_hidden {
-                let note = hidden_indices.is_empty().then_some("No hidden games");
-                let tiles = hidden_indices
-                    .iter()
-                    .copied()
-                    .map(SnapshotTile::Game)
-                    .collect();
-                (
-                    "Hidden games",
-                    tiles,
-                    note,
-                    None,
-                    crate::library_state::ParsedLibraryQuery::default(),
-                )
-            } else if !self.filters.is_empty() || !parsed.is_empty() {
-                let tiles: Vec<SnapshotTile> = library_indices
-                    .iter()
-                    .copied()
-                    .filter(|&i| {
-                        let g = &self.games[i];
-                        chips_match(&self.filters, g, now_ms, &playing_friends)
-                            && crate::library_state::matches_parsed_query(
-                                g,
-                                &parsed,
-                                now_ms,
-                                &playing_friends,
-                            )
-                    })
-                    .map(SnapshotTile::Game)
-                    .collect();
-                let count = tiles.len();
-                let note = (count == 0).then_some("No games match");
-                ("Results", tiles, note, Some(count), parsed)
-            } else {
-                let note = (all_tiles.is_empty() && !hidden_indices.is_empty())
-                    .then_some("All your games are hidden");
-                (
-                    "All games",
-                    all_tiles.clone(),
-                    note,
-                    None,
-                    crate::library_state::ParsedLibraryQuery::default(),
-                )
-            };
-
-        let chip_options = library_chip_options_indices(&self.games, &library_indices, now_ms);
+        let (view_heading, view_tiles, view_note, view_found_count, parsed_query) = if self
+            .library_show_hidden
+        {
+            let note = hidden_indices.is_empty().then_some("No hidden games");
+            (
+                "Hidden games",
+                hidden_indices.clone(),
+                note,
+                None,
+                crate::library_state::ParsedLibraryQuery::default(),
+            )
+        } else if !parsed.is_empty() {
+            let tiles: Vec<usize> = library_indices
+                .iter()
+                .copied()
+                .filter(|&i| crate::library_state::matches_parsed_query(&self.games[i], &parsed))
+                .collect();
+            let count = tiles.len();
+            let note = (count == 0).then_some("No games match");
+            ("Results", tiles, note, Some(count), parsed)
+        } else {
+            let note = (library_indices.is_empty() && !hidden_indices.is_empty())
+                .then_some("All your games are hidden");
+            (
+                "All games",
+                library_indices.clone(),
+                note,
+                None,
+                crate::library_state::ParsedLibraryQuery::default(),
+            )
+        };
 
         let query_lower = search_text.trim().to_lowercase();
-        let filtered_indices: Vec<usize> = if self.filters.is_empty() && query_lower.is_empty() {
+        let filtered_indices: Vec<usize> = if query_lower.is_empty() {
             if self.library_show_hidden {
                 hidden_indices.clone()
             } else {
@@ -2311,28 +1756,16 @@ impl AppState {
             } else {
                 &library_indices
             };
-            let has_filters = !self.filters.is_empty();
-            let playing = if has_filters && self.filters.contains(&LibraryChip::Friends) {
-                friends_playing_indices(&self.games, base, &self.discord.friends)
-            } else {
-                HashSet::new()
-            };
             base.iter()
                 .copied()
-                .filter(|&idx| {
-                    let g = &self.games[idx];
-                    (!has_filters || chips_match(&self.filters, g, now_ms, &playing))
-                        && (query_lower.is_empty() || title_lower[idx].contains(&query_lower))
-                })
+                .filter(|&idx| title_lower[idx].contains(&query_lower))
                 .collect()
         };
 
         let snap = Rc::new(LibrarySnapshot {
             key,
             library_indices,
-            playing_indices,
             hidden_indices,
-            all_tiles,
             home_deck_indices,
             view_heading,
             view_tiles,
@@ -2342,7 +1775,6 @@ impl AppState {
             title_lower,
             filtered_indices,
             title_sorted_indices,
-            chip_options,
         });
         *self.library_snapshot.borrow_mut() = Some(Rc::clone(&snap));
         snap
@@ -2711,38 +2143,6 @@ impl AppState {
         }
         #[cfg(not(windows))]
         let _ = (url, canonical, scale, room);
-    }
-
-    pub fn capture_thumb_image(&self, url: &str, scale: f32) -> Option<Image> {
-        self.image_cache.as_ref()?;
-        self.sync_budget_for_scale(scale);
-        let dim = bucket_dim(320.0);
-        self.local_file_image(
-            format!("cap:{url}"),
-            &self.art_base.capture_thumb_paths(url),
-            dim,
-            scale,
-            CacheRoom::Global,
-        )
-    }
-
-    pub fn capture_full_image(&self, url: &str, scale: f32) -> Option<Image> {
-        self.image_cache.as_ref()?;
-        self.sync_budget_for_scale(scale);
-        let dim = bucket_dim(1280.0);
-        let mut paths = self.art_base.capture_file_paths(url);
-        for thumb in self.art_base.capture_thumb_paths(url) {
-            if !paths.contains(&thumb) {
-                paths.push(thumb);
-            }
-        }
-        self.local_file_image(
-            format!("cap-full:{url}"),
-            &paths,
-            dim,
-            scale,
-            CacheRoom::Global,
-        )
     }
 
     pub fn remote_image_sized(&self, url: &str, max_dim: f32, scale: f32) -> Option<Image> {
@@ -3274,11 +2674,6 @@ impl AppState {
     }
 
     #[cfg(test)]
-    pub fn wait_pending_art(&self) {
-        self.images.borrow().wait_pending();
-    }
-
-    #[cfg(test)]
     pub fn art_is_settled(&self) -> bool {
         self.test_remote_completions.borrow().is_empty()
             && self.images.borrow().pending_len() == 0
@@ -3650,9 +3045,7 @@ impl AppState {
             self.chrome.gamepad_paused = false;
             return true;
         }
-        if !(self.lib.folder_sheet.is_some() && self.is_confirm_armed("folder-sheet-discard"))
-            && self.disarm_confirm()
-        {
+        if self.disarm_confirm() {
             return true;
         }
         if self.island.person_menu.is_some() {
@@ -3675,38 +3068,12 @@ impl AppState {
             self.wp4.account_menu_confirm_id = None;
             return true;
         }
-        if self.capture_menu_open {
-            self.capture_menu_open = false;
-            return true;
-        }
         if self.library_more_open {
             self.library_more_open = false;
             return true;
         }
         if self.library_add_open {
             self.library_add_open = false;
-            return true;
-        }
-        if self.library_filter_open {
-            self.library_filter_open = false;
-            return true;
-        }
-        if let Some(ref crop) = self.lib.folder_cropper {
-            if !crop.busy {
-                self.lib.folder_cropper = None;
-            }
-            return true;
-        }
-        if self.lib.folder_sheet.is_some() {
-            self.request_close_folder_sheet(tx);
-            return true;
-        }
-        if self.lib.open_folder_id.is_some() {
-            self.close_folder_panel();
-            return true;
-        }
-        if self.lib.select_folder_menu_open {
-            self.lib.select_folder_menu_open = false;
             return true;
         }
         if self.lib.selecting {
@@ -3797,35 +3164,6 @@ impl AppState {
             && self.discord.voice_ui.panel != crate::discord_voice_state::VoicePanel::None
         {
             self.discord.voice_ui.panel = crate::discord_voice_state::VoicePanel::None;
-            return true;
-        }
-        if self.media.lightbox.is_open() {
-            self.media.lightbox.close();
-            return true;
-        }
-        if self.media.captures_ui.send_dialog.open {
-            self.media.captures_ui.send_dialog.open = false;
-            return true;
-        }
-        if self.media.snip_editor.is_some() {
-            self.close_snip_editor();
-            return true;
-        }
-        if self.media.clip_editor_open {
-            self.media.clip_editor_open = false;
-            return true;
-        }
-        if self.media.captures_ui.viewer_more_open || self.media.captures_ui.viewer_share_open {
-            self.media.captures_ui.viewer_more_open = false;
-            self.media.captures_ui.viewer_share_open = false;
-            return true;
-        }
-        if self.media.open_capture_id.is_some() {
-            self.close_capture_item();
-            return true;
-        }
-        if self.media.captures_open {
-            self.close_captures();
             return true;
         }
         if let Some(cid) = self.discord.voice_ui.ringing_channel_id.clone() {
@@ -4564,17 +3902,8 @@ impl AppState {
     }
 
     pub fn apply_capture_saved(&mut self, ev: CaptureSavedEvent) {
-        let id = ev.item.id.clone();
-        let name = ev.item.name.clone();
-        let edit = ev.edit || ev.item.kind == "image";
-        self.media.capture_items.retain(|it| it.id != id);
-        self.media.capture_items.insert(0, ev.item);
-        if edit {
-            self.open_captures(None);
-            self.open_capture_item(&id);
-            self.open_snip_editor(&id);
-        } else if !name.is_empty() {
-            self.notice = Some(format!("Saved {name}."));
+        if !ev.name.is_empty() {
+            self.notice = Some(format!("Saved {}.", ev.name));
         }
     }
 
@@ -4766,7 +4095,7 @@ fn demo_games() -> Vec<Game> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use exo_rpc::{CaptureItem, DiscordStatus, MusicPlayback, MusicPlaybackReply};
+    use exo_rpc::{DiscordStatus, MusicPlayback, MusicPlaybackReply};
 
     #[test]
     fn achievement_unlocked_pushes_a_banner_only_when_enabled() {
@@ -4869,15 +4198,11 @@ mod tests {
                 .is_some_and(|st| st.recording)
         );
 
+        s.notice = None;
         s.apply_capture_saved(CaptureSavedEvent {
-            item: CaptureItem {
-                id: "cap-new".into(),
-                name: "Clutch Clip".into(),
-                ..Default::default()
-            },
-            edit: false,
+            name: "Clutch Clip".into(),
         });
-        assert_eq!(s.media.capture_items[0].id, "cap-new");
+        assert_eq!(s.notice.as_deref(), Some("Saved Clutch Clip."));
 
         s.apply_game_run_state(GameRunStateEvent {
             id: "demo:cs2".into(),
@@ -5147,7 +4472,6 @@ mod library_sort_and_confirm_tests {
         s.settings.hidden_games = vec!["steam:hidden".into()];
         s.recent_ids = vec!["steam:tie-first".into(), "steam:tie-second".into()];
         s.sort = LibrarySort::LastLaunched;
-        s.filters.clear();
         s.games = vec![
             mk_game(
                 "steam:older-z",
@@ -5708,14 +5032,6 @@ mod library_sort_and_confirm_tests {
             })
             .collect();
         s.settings.hidden_games = vec!["steam:5".into(), "steam:15".into()];
-        s.settings.library_folders = vec![exo_rpc::LibraryFolder {
-            id: "f1".into(),
-            name: "Favorites".into(),
-            color: Some("blue".into()),
-            sort: None,
-            art: None,
-            games: vec!["steam:1".into(), "steam:2".into()],
-        }];
         s.bump_library_revision();
         s.library_snapshot_builds.set(0);
 
@@ -5737,25 +5053,16 @@ mod library_sort_and_confirm_tests {
         }
         assert_eq!(s.library_snapshot_builds.get(), 2);
 
-        s.filters.push(LibraryChip::Installed);
-        s.bump_library_revision();
-        let _ = crate::library::view(&s, 1.0);
-        assert_eq!(s.library_snapshot_builds.get(), 3);
-
         s.toggle_hide_game("steam:10");
         let _ = crate::library::view(&s, 1.0);
-        assert_eq!(s.library_snapshot_builds.get(), 4);
-
-        s.save_library_folders(Vec::new());
-        let _ = crate::library::view(&s, 1.0);
-        assert_eq!(s.library_snapshot_builds.get(), 5);
+        assert_eq!(s.library_snapshot_builds.get(), 3);
 
         s.apply_library(LibraryPayload {
             games: vec![mk_game("steam:999", "Fresh", true, true, None)],
             ..Default::default()
         });
         let _ = crate::library::view(&s, 1.0);
-        assert_eq!(s.library_snapshot_builds.get(), 6);
+        assert_eq!(s.library_snapshot_builds.get(), 4);
     }
 
     #[test]
@@ -5791,7 +5098,6 @@ mod library_sort_and_confirm_tests {
         rt_grid.frame(0.016);
         assert_eq!(rune::commit_generation() - before_grid, 0);
         assert!(rt_grid.live_only_events() > skips_before);
-        assert!(rt_grid.state.hovered_cover_key.is_none());
 
         let mut s_deck = AppState::with_demo_games();
         s_deck.room = Room::Library;
@@ -6062,22 +5368,9 @@ mod library_sort_and_confirm_tests {
         assert!(!s.settings_open);
 
         s.enter_select_mode();
-        s.lib.select_folder_menu_open = true;
-        assert!(s.dismiss_top_layer_tx(&mut tx));
-        assert!(!s.lib.select_folder_menu_open);
         assert!(s.lib.selecting);
         assert!(s.dismiss_top_layer_tx(&mut tx));
         assert!(!s.lib.selecting);
-
-        s.open_new_folder_sheet(vec!["demo:cyberpunk".into()]);
-        if let Some(ref mut sheet) = s.lib.folder_sheet {
-            sheet.name.text = "Renamed".into();
-        }
-        assert!(s.dismiss_top_layer_tx(&mut tx));
-        assert!(s.lib.folder_sheet.is_some());
-        assert!(s.is_confirm_armed("folder-sheet-discard"));
-        assert!(s.dismiss_top_layer_tx(&mut tx));
-        assert!(s.lib.folder_sheet.is_none());
 
         s.room = Room::Discord;
         s.discord.inbox_open = true;
@@ -6089,15 +5382,6 @@ mod library_sort_and_confirm_tests {
         assert!(s.dismiss_top_layer_tx(&mut tx));
         assert!(!s.discord.dm_search_open);
         assert!(s.discord.dm_search_query.text.is_empty());
-
-        s.media.captures_open = true;
-        s.media.open_capture_id = Some("cap-1".into());
-        s.media.lightbox.open(0);
-        let ev = rune::KeyEvent {
-            key: rune::Key::Right,
-            mods: rune::Mods::default(),
-        };
-        assert!(!s.handle_captures_key(&ev, &mut tx));
     }
 
     #[test]

@@ -741,18 +741,18 @@ public sealed class NamedPipeHostTransportTests
     }
 
     [Fact]
-    public void HeadlessCaptureForwardsStateAndReelEventsWhenAttachedAndSuppressesAfterDetach()
+    public void HeadlessCaptureForwardsStateAndSavedEventsWhenAttachedAndSuppressesAfterDetach()
     {
         using var capture = new HeadlessCaptureService(null!);
         var events = new List<(string Name, object? Data)>();
         capture.Attach((name, data) => events.Add((name, data)));
 
         capture.HandleAddonEvent("state", System.Text.Json.Nodes.JsonNode.Parse("""{"replay":true,"buffering":true,"recording":false}"""));
-        capture.HandleAddonEvent("concat", System.Text.Json.Nodes.JsonNode.Parse("""{"state":"working","percent":42,"wait":false}"""));
+        capture.HandleAddonEvent("saved", System.Text.Json.Nodes.JsonNode.Parse("""{"path":"Exo Captures/clip.mp4"}"""));
 
         Assert.Equal(2, events.Count);
         Assert.Equal("capture.state", events[0].Name);
-        Assert.Equal("capture.reel", events[1].Name);
+        Assert.Equal("capture.saved", events[1].Name);
 
         capture.Detach();
         capture.HandleAddonEvent("state", System.Text.Json.Nodes.JsonNode.Parse("""{"replay":false,"buffering":false,"recording":false}"""));

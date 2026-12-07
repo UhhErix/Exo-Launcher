@@ -151,7 +151,6 @@ public sealed class PlayerDataTests : IDisposable
     [InlineData("game-settings/cs2.original.cfg", "game-settings/*")]
     [InlineData("startup-removed/task-0f.xml", "startup-removed/*")]
     [InlineData("startup-removed/20261110/Discord.lnk", "startup-removed/*/*")]
-    [InlineData("covers/folder-art-f1-0123456789abcdef.jpg", "covers/folder-art-*")]
     public void A_name_belongs_to_the_first_entry_it_fits(string name, string path) =>
         Assert.Equal(path, PlayerData.Of(name)?.Path);
 
@@ -160,7 +159,6 @@ public sealed class PlayerDataTests : IDisposable
     [InlineData("game-settings/../identity.json")]
     [InlineData("startup-removed/change.reg")]
     [InlineData("startup-removed/20261110/run.exe")]
-    [InlineData("covers/folder-art-f1.webp")]
     [InlineData("discord-client.bin")]
     [InlineData("account-session.bin")]
     [InlineData(@"game-settings\kept.json")]
@@ -206,14 +204,13 @@ public sealed class PlayerDataTests : IDisposable
     }
 
     private static readonly string CoverFile = "custom-cover-" + new string('b', 64) + ".jpg";
-    private const string FolderArt = "folder-art-f1-0123456789abcdef.jpg";
     private const string Shortcut = "startup-removed/20261110/Discord.lnk";
     private static readonly ShellLinkFile.Link DiscordLink = new(ProfileA + @"\AppData\Local\Discord\Update.exe", "--processStart Discord.exe", ProfileA + @"\AppData\Local\Discord", "", 0, "Discord");
 
     /// <summary>A player's profile with one file of every kind the registry names (paths under PC A's user), and the sign-in files a backup must never hold.</summary>
     private static Dictionary<string, byte[]> Profile() => new(StringComparer.Ordinal)
     {
-        ["settings.json"] = Utf8($$$$"""{"textSize":"large","customCoverImages":{"steam:1":"{{{{CoverFile}}}}"},"libraryFolders":[{"id":"f1","name":"Co-op","art":"{{{{FolderArt}}}}","games":["steam:1"]}],"uiPrefs":{"discord":{"streamerMode":true}}}"""),
+        ["settings.json"] = Utf8($$$$"""{"textSize":"large","customCoverImages":{"steam:1":"{{{{CoverFile}}}}"},"uiPrefs":{"discord":{"streamerMode":true}}}"""),
         ["playtime.json"] = Utf8("""{"exoMinutes":{"steam:1":120}}"""),
         ["reported-hours.json"] = Utf8("""{"xbox":[]}"""),
         ["riot-ledger/" + "012345" + "6789ab" + "cdef01" + "23" + ".jsonl"] = Utf8("""{"schema":1,"kind":"play","game":"riot:valorant","key":"a","minutes":5}""" + "\n"),
@@ -224,7 +221,6 @@ public sealed class PlayerDataTests : IDisposable
         ["window-placement.json"] = Utf8("""{"x":10,"y":20}"""),
         ["notes/notes.json"] = Utf8("""{"notes":[{"id":"n1","text":"boss at 3"}]}"""),
         ["covers/" + CoverFile] = Jpeg(1),
-        ["covers/" + FolderArt] = Jpeg(2),
         ["installed-games.json"] = Utf8("""{"games":[{"id":"local:abc","title":"Celeste","path":"C:\\Users\\Player One\\Games\\Celeste\\Celeste.exe"}]}"""),
         ["store/wishlist-v2.json"] = Utf8("""[{"appId":"620","name":"Portal 2","addedAt":"2026-11-01T00:00:00+00:00"}]"""),
         ["web-client-preferences.json"] = Utf8("""{"musicService":"youtube","microphone":"allow"}"""),
@@ -532,7 +528,7 @@ public sealed class PlayerDataTests : IDisposable
         var restored = LauncherBackup.Restore(Data, read.Files, Path.Combine(_root, "before"), Now, Version, PcA, read.Machine, read.MissingPictures);
 
         Assert.True(restored.Ok);
-        Assert.Equal("Restored. One cover or folder picture was not in the backups folder, so it shows the store's art.", restored.Message);
+        Assert.Equal("Restored. One cover was not in the backups folder, so it shows the store's art.", restored.Message);
     }
 
     [Theory]

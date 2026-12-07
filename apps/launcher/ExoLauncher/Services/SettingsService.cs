@@ -177,7 +177,6 @@ public sealed class SettingsService
         loaded.SdrGammaBefore = CopyStrings(loaded.SdrGammaBefore);
         loaded.HdrGameScreens = CopyStrings(loaded.HdrGameScreens);
         loaded.DiscordVoiceTunes = CopyStrings(loaded.DiscordVoiceTunes);
-        loaded.LibraryFolders = NormalizeLibraryFolders(loaded.LibraryFolders);
         loaded.HiddenGames = NormalizeHiddenGames(loaded.HiddenGames);
         loaded.FrameGenKeptOff = NormalizeHiddenGames(loaded.FrameGenKeptOff);
         loaded.SteamWithoutAntiCheat = NormalizeHiddenGames(loaded.SteamWithoutAntiCheat);
@@ -655,14 +654,6 @@ public sealed class SettingsService
             return _current.HdrCursorFixGames.Contains(gameId, StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>Library > folders: the whole list, as the Library has it now. Returns what was kept.</summary>
-    public IReadOnlyList<LibraryFolder> SetLibraryFolders(IEnumerable<LibraryFolder> folders)
-    {
-        var clean = NormalizeLibraryFolders(folders);
-        CommitMutation(settings => settings.LibraryFolders = clean);
-        return clean;
-    }
-
     /// <summary>Library > Hide and Unhide: every hidden game, as the Library has them now.</summary>
     public void SetHiddenGames(IEnumerable<string?> gameIds)
     {
@@ -670,39 +661,7 @@ public sealed class SettingsService
         CommitMutation(settings => settings.HiddenGames = clean);
     }
 
-    internal static readonly string[] FolderColors = ["gray", "red", "orange", "yellow", "green", "teal", "blue", "pink"];
-
     private static bool ValidId(string? text, int max) => !string.IsNullOrWhiteSpace(text) && text.Length <= max && !text.Any(char.IsControl);
-
-    /// <summary>
-    /// A copy that holds: up to 200 folders with an id each (64 characters at most, once), a name (40 characters,
-    /// "Folder" when blank), one of <see cref="FolderColors"/> (gray otherwise), its order ("folder" or one of the
-    /// Library's sorts; "folder" otherwise), its own picture or none, and up to 2,000 game ids, each once in it. A game
-    /// may be in any number of folders.
-    /// </summary>
-    internal static List<LibraryFolder> NormalizeLibraryFolders(IEnumerable<LibraryFolder?>? folders)
-    {
-        var clean = new List<LibraryFolder>();
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var folder in folders ?? [])
-        {
-            if (folder is null || !ValidId(folder.Id, 64) || !ids.Add(folder.Id)) continue;
-            var name = new string((folder.Name ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
-            if (name.Length > 40) name = name[..40].TrimEnd();
-            var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            clean.Add(new LibraryFolder
-            {
-                Id = folder.Id,
-                Name = name.Length > 0 ? name : "Folder",
-                Color = FolderColors.Contains(folder.Color) ? folder.Color : "gray",
-                Sort = folder.Sort == "folder" || IsLibrarySortMode(folder.Sort) ? folder.Sort : "folder",
-                Art = FolderArtStore.FileNameFor(folder.Id, folder.Art),
-                Games = (folder.Games ?? []).Where(game => ValidId(game, 512) && placed.Add(game)).Take(2_000).ToList(),
-            });
-            if (clean.Count == 200) break;
-        }
-        return clean;
-    }
 
     /// <summary>Whether the player turned Exo's frame generation off in this game, so Best settings leaves it out.</summary>
     public bool FrameGenKeptOff(string gameId)
@@ -1118,7 +1077,6 @@ public sealed class SettingsService
         MouseBridgeAppAutostart = source.MouseBridgeAppAutostart,
         MouseBridgeAppPath = source.MouseBridgeAppPath,
         StartLucidWithExo = source.StartLucidWithExo,
-        LibraryFolders = NormalizeLibraryFolders(source.LibraryFolders),
         HiddenGames = NormalizeHiddenGames(source.HiddenGames),
         FrameGenEverywhere = source.FrameGenEverywhere,
         FrameGenKeptOff = NormalizeHiddenGames(source.FrameGenKeptOff),

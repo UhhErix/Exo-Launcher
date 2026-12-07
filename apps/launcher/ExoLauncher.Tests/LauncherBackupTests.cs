@@ -19,7 +19,7 @@ public sealed class LauncherBackupTests : IDisposable
     private const string Hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string Version = "3.25.0";
     private const string SettingsJson = """
-        {"defaultInstallRoot":"D:\\Games","libraryFolders":[{"id":"f1","name":"Favourites","games":["steam:1"]}],
+        {"defaultInstallRoot":"D:\\Games",
          "customCoverImages":{"steam:1":"custom-cover-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"},
          "onboardingComplete":true,"textSize":"large","discordGamesShared":["a"]}
         """;

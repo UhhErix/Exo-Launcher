@@ -5,70 +5,7 @@ use exo_rpc::local_time::{civil_to_days, iso_to_epoch_secs, to_local_date, to_ut
 use exo_rpc::remote_art::{
     is_discord_cdn_or_proxy_url, is_gif_url, is_mp4_url, is_video_url, url_host,
 };
-use exo_rpc::types::ArtBase;
 use prop::{PropSpec, for_all, shrink_i64, shrink_string};
-use std::path::PathBuf;
-
-#[test]
-fn prop_capture_url_resolution_blocks_traversal_across_adversarial_urls() {
-    let dir = std::env::temp_dir().join(format!("exo_rpc_prop_cap_{}", std::process::id()));
-    let sub = dir.join("Desktop");
-    let _ = std::fs::create_dir_all(&sub);
-    let inside = sub.join("shot.png");
-    let _ = std::fs::write(&inside, b"png");
-    let outside =
-        std::env::temp_dir().join(format!("exo_rpc_prop_outside_{}.png", std::process::id()));
-    let _ = std::fs::write(&outside, b"secret");
-    let outside_name = outside.file_name().unwrap().to_string_lossy().to_string();
-
-    let base = ArtBase {
-        captures_dir: Some(dir.to_string_lossy().into_owned()),
-        ..Default::default()
-    };
-
-    for_all(
-        PropSpec {
-            commit: "dc328fb0 (#218)",
-            subsystem: "IPC/exo-rpc",
-            bug_class: "LocalFileHost token stripping & path traversal escape in capture URLs",
-            invariant: "ArtBase::resolve_capture_file never panics and never resolves any URL to a path outside captures_dir",
-        },
-        1500,
-        0x5250_4301,
-        vec![
-            format!("https://captures.exo-launcher.local/tok/../../{outside_name}"),
-            format!("https://captures.exo-launcher.local/tok/%2e%2e/%2e%2e/{outside_name}"),
-            format!("https://captures.exo-launcher.local/tok/Desktop/..\\..\\{outside_name}"),
-            "https://captures.exo-launcher.local/tok/C:/Windows/win.ini".into(),
-            "https://captures.exo-launcher.local/tok/Desktop/shot.png?x=1#y".into(),
-        ],
-        |rng| {
-            let s = rng.adversarial_string(48);
-            match rng.next_usize(4) {
-                0 => format!("https://captures.exo-launcher.local/tok/{s}"),
-                1 => format!("https://captures.exo-launcher.local/{s}/{outside_name}"),
-                2 => format!("https://captures.exo-launcher.local/tok/Desktop/{s}"),
-                _ => s,
-            }
-        },
-        |s| shrink_string(s),
-        |url| {
-            if let Some(resolved) = base.resolve_capture_file(url) {
-                let canon_dir = std::fs::canonicalize(&dir).unwrap_or_else(|_| PathBuf::from(&dir));
-                let canon_res = std::fs::canonicalize(&resolved).unwrap_or(resolved.clone());
-                if !canon_res.starts_with(&canon_dir) {
-                    return Err(format!(
-                        "capture URL {url:?} escaped captures_dir to {canon_res:?}"
-                    ));
-                }
-            }
-            Ok(())
-        },
-    );
-
-    let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_file(&outside);
-}
 
 #[test]
 fn prop_remote_art_url_host_rejects_userinfo_ports_http_and_bad_schemes() {

@@ -22,7 +22,6 @@ public sealed partial class WebHostBridge
     private readonly DispatcherQueue _queue;
     private IHostTransport? _transport;
     private readonly DlssSwapService _dlss = new();
-    private readonly FolderArtStore _folderArt = new();
     private readonly CancellationTokenSource _bridgeLifetime = new();
     private readonly BridgeRequestRegistry _rpcRequests = new();
     private readonly EarlyCancelTracker _earlyCancels = new();
@@ -711,7 +710,6 @@ public sealed partial class WebHostBridge
                 "art.reset" => await ArtworkResetAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "art.refetch" => await ArtworkRefetchAsync(paramsEl, hasParams).ConfigureAwait(true),
                                 "art.base" => BuildArtBase(),
-                "library.folderArt" => await LibraryFolderArtAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "library.refreshAll" => await LibraryRefreshAllAsync(_bridgeLifetime.Token).ConfigureAwait(true),
                 "game.cancelInstall" => _services.Launcher.Cancel(ReadString(paramsEl, hasParams, "id")),
                 "game.pauseInstall" => _services.Launcher.Pause(ReadString(paramsEl, hasParams, "id") ?? ""),
@@ -791,16 +789,6 @@ public sealed partial class WebHostBridge
                 "capture.status" => _services.HeadlessCapture.Status(),
                 "capture.settings" => await _services.HeadlessCapture.UpdateSettingsAsync(paramsEl).ConfigureAwait(false),
                 "capture.act" => await _services.HeadlessCapture.ActAsync(ReadString(paramsEl, hasParams, "action"), requestToken).ConfigureAwait(false),
-                "capture.list" => await Task.Run(() => _services.HeadlessCapture.List(ReadString(paramsEl, hasParams, "gameId"), (int?)ReadDouble(paramsEl, hasParams, "limit"))).ConfigureAwait(false),
-                "capture.item" => await Task.Run(() => _services.HeadlessCapture.ItemAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "action"))).ConfigureAwait(false),
-                "capture.edit" => await Task.Run(() => _services.HeadlessCapture.EditAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "preset"),
-                    ReadDouble(paramsEl, hasParams, "startMs"), ReadDouble(paramsEl, hasParams, "endMs"), requestToken)).ConfigureAwait(false),
-                "capture.reel" => hasParams ? await Task.Run(() => _services.HeadlessCapture.ReelStart(paramsEl)).ConfigureAwait(false) : new { ok = false },
-                "capture.reel.cancel" => _services.HeadlessCapture.ReelCancel(),
-                "capture.text" => await Task.Run(() => _services.HeadlessCapture.TextAsync(ReadString(paramsEl, hasParams, "id"), ReadDouble(paramsEl, hasParams, "x"), ReadDouble(paramsEl, hasParams, "y"),
-                    ReadDouble(paramsEl, hasParams, "width"), ReadDouble(paramsEl, hasParams, "height"))).ConfigureAwait(false),
-                "capture.send" => await CaptureSendAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "capture.saveImage" => await Task.Run(() => _services.HeadlessCapture.SaveImageAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "png"))).ConfigureAwait(false),
                 "friends.badge" => new { count = DiscordClient.DiscordSession.CurrentBadge },
                 "backup.status" => await _rpcWork.RunAsync(method, BackupStatus, requestToken, coalesceKey: method).ConfigureAwait(false),
                 "backup.decline" => BackupDecline(),
@@ -1900,23 +1888,6 @@ public sealed partial class WebHostBridge
         return MapArtworkMutation(await _services.Artwork.RefetchAsync(gameId).ConfigureAwait(true));
     }
 
-    /// <summary>
-    /// library.folderArt: the folder sheet's cropped picture (base64), stored for the folder's id; the sheet's Save then
-    /// names it in the folder. Any picture no folder holds (one picked before and cancelled) goes.
-    /// </summary>
-    private async Task<object> LibraryFolderArtAsync(JsonElement p, bool hasParams)
-    {
-        var image = ReadString(p, hasParams, "image") ?? "";
-        if (image.Length > ExoBridgeProtocol.MaxFolderArtCharacters) return new { ok = false, message = "Pictures have to be under 15 MB." };
-        byte[] bytes;
-        try { bytes = Convert.FromBase64String(image); }
-        catch (FormatException) { return new { ok = false, message = "That file isn't a picture." }; }
-        var saved = await _folderArt.SaveAsync(ReadString(p, hasParams, "folderId"), bytes).ConfigureAwait(true);
-        if (!saved.Ok) return new { ok = false, message = saved.Message };
-        _folderArt.DeleteUnreferenced([.. _services.Settings.Current.LibraryFolders.Select(folder => folder.Art), saved.FileName]);
-        return new { ok = true, art = _folderArt.ResolveUrl(saved.FileName) };
-    }
-
     private object MapArtworkMutation(GameArtworkService.MutationResult result) => new
     {
         result.Ok,
@@ -2373,8 +2344,7 @@ public sealed partial class WebHostBridge
             riotId,
             RiotBaselineFor(riotId),
             false,
-            ChipsetUpdate.ThisPc is { } update && update.Installed() is not null ? update.Vendor : null,
-            _folderArt.ResolveUrl);
+            ChipsetUpdate.ThisPc is { } update && update.Installed() is not null ? update.Vendor : null);
     }
 
     internal static object BuildSettingsResponse(
@@ -2384,8 +2354,7 @@ public sealed partial class WebHostBridge
         string? riotId,
         object? riotBaseline,
         bool frameGenEverywhereCard,
-        string? chipset,
-        Func<string?, string?> resolveFolderArt) =>
+        string? chipset) =>
         new
         {
             appVersion,
@@ -2433,7 +2402,6 @@ public sealed partial class WebHostBridge
             upscalerAntiCheatEverywhere = s.UpscalerAntiCheatEverywhere,
             keepAwakeDownloads = s.KeepAwakeDownloads,
             chipset,
-            libraryFolders = s.LibraryFolders.Select(folder => new { id = folder.Id, name = folder.Name, color = folder.Color, sort = folder.Sort, art = resolveFolderArt(folder.Art), games = folder.Games }),
             hiddenGames = s.HiddenGames,
         };
 
@@ -2549,24 +2517,6 @@ public sealed partial class WebHostBridge
         ApplyStartWithWindowsSetting(p);
         ApplyAchievementSettings(p);
         ApplyFpsCounterSettings(p);
-        if (p.TryGetProperty("libraryFolders", out var folders) && folders.ValueKind == JsonValueKind.Array)
-        {
-            static string? Text(JsonElement folder, string key) =>
-                folder.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-            var kept = _services.Settings.SetLibraryFolders(folders.EnumerateArray().Where(folder => folder.ValueKind == JsonValueKind.Object).Select(folder => new LibraryFolder
-            {
-                Id = Text(folder, "id") ?? "",
-                Name = Text(folder, "name") ?? "",
-                Color = Text(folder, "color") ?? "gray",
-                Sort = Text(folder, "sort") ?? "folder",
-                Art = Text(folder, "art"),
-                Games = folder.TryGetProperty("games", out var list) && list.ValueKind == JsonValueKind.Array
-                    ? list.EnumerateArray().Where(game => game.ValueKind == JsonValueKind.String).Select(game => game.GetString()!).ToList()
-                    : [],
-            }).ToList());
-            // A deleted folder's picture, and a removed or replaced one, goes with it.
-            _folderArt.DeleteUnreferenced(kept.Select(folder => folder.Art));
-        }
         string? requestedMusicService = p.TryGetProperty("musicService", out var musicServiceProp) && musicServiceProp.ValueKind == JsonValueKind.String
             ? musicServiceProp.GetString()
             : null;
@@ -3191,9 +3141,7 @@ public sealed partial class WebHostBridge
         string covers,
         string coversDir,
         string devicesDir,
-        string notesDir,
-        string capturesDir,
-        string captureThumbsDir) =>
+        string notesDir) =>
         isNamedPipe
             ? new
             {
@@ -3201,8 +3149,6 @@ public sealed partial class WebHostBridge
                 coversDir,
                 devicesDir,
                 notesDir,
-                capturesDir,
-                captureThumbsDir,
             }
             : (object)new { covers };
 
@@ -3212,9 +3158,7 @@ public sealed partial class WebHostBridge
             LocalFileHost.Url(CoverArtService.VirtualHost, ""),
             CoverArtService.CacheRoot,
             "",
-            "",
-            _services.HeadlessCapture.CaptureFolder,
-            HeadlessCaptureService.ThumbsDir);
+            "");
 
     internal static object BuildShellBootstrapResponse(
         object artBase,

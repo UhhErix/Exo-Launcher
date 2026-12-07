@@ -1418,32 +1418,6 @@ pub struct StoreOtherOffers {
     pub lowest: Option<StoreLowest>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct LibraryFolder {
-    pub id: String,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub color: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sort: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub art: Option<String>,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub games: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderArtReply {
-    #[serde(default)]
-    pub ok: bool,
-    #[serde(default)]
-    pub message: Option<String>,
-    #[serde(default)]
-    pub art: Option<String>,
-}
-
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryRefreshAllReply {
@@ -1581,8 +1555,6 @@ pub struct LauncherSettings {
     pub ui_prefs: HashMap<String, Value>,
     #[serde(default, deserialize_with = "null_as_default")]
     pub hidden_games: Vec<String>,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub library_folders: Vec<LibraryFolder>,
     #[serde(default)]
     pub sort_mode: Option<String>,
     #[serde(default, deserialize_with = "null_as_default")]
@@ -1602,10 +1574,6 @@ pub struct ArtBase {
     pub covers_dir: Option<String>,
     #[serde(default)]
     pub devices_dir: Option<String>,
-    #[serde(default)]
-    pub captures_dir: Option<String>,
-    #[serde(default)]
-    pub capture_thumbs_dir: Option<String>,
 }
 
 impl ArtBase {
@@ -1624,17 +1592,6 @@ impl ArtBase {
             return None;
         }
         Some(Path::new(root).join(&decoded))
-    }
-
-    pub fn folder_art_paths(&self, value: &str) -> Vec<PathBuf> {
-        let mut out: Vec<PathBuf> = self.local_cover_path(value).into_iter().collect();
-        let leaf = value.trim().split('?').next().unwrap_or("");
-        if let Some(root) = self.covers_dir.as_deref()
-            && is_safe_leaf(leaf)
-        {
-            out.push(Path::new(root).join(leaf));
-        }
-        out
     }
 
     pub fn sanitized_portrait_paths(&self, game: &Game) -> Vec<PathBuf> {
@@ -1679,66 +1636,6 @@ impl ArtBase {
             return None;
         }
         Some(Path::new(root).join(decoded))
-    }
-
-    pub fn capture_thumb_paths(&self, thumb_url: &str) -> Vec<PathBuf> {
-        let Some(rest) = thumb_url.strip_prefix("https://capture-thumbs.exo-launcher.local/")
-        else {
-            return self.capture_file_paths(thumb_url);
-        };
-        let Some(root) = self.capture_thumbs_dir.as_deref() else {
-            return Vec::new();
-        };
-        rest.split('?')
-            .next()
-            .unwrap_or(rest)
-            .rsplit('/')
-            .next()
-            .and_then(percent_decode_simple)
-            .filter(|decoded| is_safe_leaf(decoded))
-            .map(|decoded| Path::new(root).join(decoded))
-            .into_iter()
-            .collect()
-    }
-
-    pub fn resolve_capture_thumb(&self, thumb_url: &str) -> Option<PathBuf> {
-        first_file(self.capture_thumb_paths(thumb_url))
-    }
-
-    pub fn capture_file_paths(&self, media_url: &str) -> Vec<PathBuf> {
-        let Some(root) = self.captures_dir.as_deref() else {
-            return Vec::new();
-        };
-        let Some(rest) = media_url.strip_prefix("https://captures.exo-launcher.local/") else {
-            return Vec::new();
-        };
-        let without_query = rest.split('?').next().unwrap_or(rest);
-        let mut segments: Vec<String> = Vec::new();
-        for seg in without_query.split('/') {
-            if seg.is_empty() {
-                continue;
-            }
-            let Some(decoded) = percent_decode_simple(seg).filter(|d| is_safe_leaf(d)) else {
-                return Vec::new();
-            };
-            segments.push(decoded);
-        }
-        if segments.is_empty() {
-            return Vec::new();
-        }
-        let join = |segs: &[String]| {
-            segs.iter()
-                .fold(PathBuf::from(root), |acc, seg| acc.join(seg))
-        };
-        let mut out = vec![join(&segments)];
-        if segments.len() >= 2 {
-            out.push(join(&segments[1..]));
-        }
-        out
-    }
-
-    pub fn resolve_capture_file(&self, media_url: &str) -> Option<PathBuf> {
-        first_file(self.capture_file_paths(media_url))
     }
 }
 
@@ -1839,8 +1736,6 @@ pub enum HostEvent {
     MusicStatus(crate::media_types::MusicStatusEvent),
     CaptureState(crate::media_types::CaptureLiveState),
     CaptureSaved(Box<crate::events::CaptureSavedEvent>),
-    CaptureReel(Box<crate::events::CaptureReelEvent>),
-    CaptureShrunk(Box<crate::events::CaptureShrunkEvent>),
     InstallQueue(crate::events::InstallQueueEvent),
     GameRunState(crate::events::GameRunStateEvent),
     LaunchStatus(crate::events::LaunchStatusEvent),
@@ -2003,8 +1898,6 @@ mod cover_policy_tests {
         let base = ArtBase {
             covers_dir: Some(root.to_string_lossy().into_owned()),
             devices_dir: Some(root.to_string_lossy().into_owned()),
-            captures_dir: Some(root.to_string_lossy().into_owned()),
-            capture_thumbs_dir: Some(root.join("thumbs").to_string_lossy().into_owned()),
             ..Default::default()
         };
         let sanitized = sanitize_cache_id(&game.id);
@@ -2031,59 +1924,8 @@ mod cover_policy_tests {
             Some(root.join("252950_2x.jpg"))
         );
         assert_eq!(
-            base.folder_art_paths("folder.png"),
-            vec![root.join("folder.png")]
-        );
-        assert_eq!(
             base.device_image_path("https://devices.exo-launcher.local/mouse%20pro.png"),
             Some(root.join("mouse pro.png"))
         );
-        assert_eq!(
-            base.capture_file_paths("https://captures.exo-launcher.local/tok/Desktop/a.png"),
-            vec![
-                root.join("tok").join("Desktop").join("a.png"),
-                root.join("Desktop").join("a.png"),
-            ]
-        );
-        assert_eq!(
-            base.capture_thumb_paths("https://capture-thumbs.exo-launcher.local/tok/a.jpg"),
-            vec![root.join("thumbs").join("a.jpg")]
-        );
-        assert_eq!(
-            base.capture_thumb_paths("https://captures.exo-launcher.local/tok/Desktop/a.png"),
-            base.capture_file_paths("https://captures.exo-launcher.local/tok/Desktop/a.png")
-        );
-        assert!(base.resolve_local_portrait(&game).is_none());
-        assert!(
-            base.resolve_capture_file("https://captures.exo-launcher.local/tok/Desktop/a.png")
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn resolve_capture_file_strips_local_file_host_token_segment() {
-        let dir = std::env::temp_dir().join(format!("exo_rpc_capture_test_{}", std::process::id()));
-        let sub = dir.join("Desktop");
-        std::fs::create_dir_all(&sub).unwrap();
-        let file = sub.join("2026-11-24 12.15.09.png");
-        std::fs::write(&file, b"png").unwrap();
-
-        let base = ArtBase {
-            captures_dir: Some(dir.to_string_lossy().into_owned()),
-            ..Default::default()
-        };
-        assert_eq!(
-            base.resolve_capture_file(
-                "https://captures.exo-launcher.local/abc123token/Desktop/2026-11-24%2012.15.09.png?v=1"
-            ),
-            Some(file.clone())
-        );
-        assert_eq!(
-            base.resolve_capture_file(
-                "https://captures.exo-launcher.local/Desktop/2026-11-24%2012.15.09.png"
-            ),
-            Some(file)
-        );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

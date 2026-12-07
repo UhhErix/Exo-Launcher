@@ -7,19 +7,19 @@ namespace ExoLauncher.Services;
 internal static class ExoWireSchema
 {
     internal const int HostContractVersion = 1;
-    internal const ulong SchemaHash = 0x0f01c7371ff78920UL;
+    internal const ulong SchemaHash = 0x978b246bd4ffba49UL;
     internal const ushort UnknownId = 0;
 
-    internal const ushort MethodLibraryGet = 135;
-    internal const ushort MethodLibraryRefresh = 136;
-    internal const ushort MethodGameGet = 119;
-    internal const ushort MethodGameExtras = 118;
-    internal const ushort MethodShellBootstrap = 152;
+    internal const ushort MethodLibraryGet = 126;
+    internal const ushort MethodLibraryRefresh = 127;
+    internal const ushort MethodGameGet = 111;
+    internal const ushort MethodGameExtras = 110;
+    internal const ushort MethodShellBootstrap = 143;
     internal const ushort MethodRpcCancel = 65535;
 
     internal const ushort EventAutopilotLive = 0;
-    internal const ushort EventInstallProgress = 46;
-    internal const ushort EventLibraryUpdated = 50;
+    internal const ushort EventInstallProgress = 44;
+    internal const ushort EventLibraryUpdated = 48;
 
     internal static readonly string[] Methods =
     [
@@ -56,16 +56,8 @@ internal static class ExoWireSchema
         "backup.restore",
         "backup.status",
         "capture.act",
-        "capture.edit",
-        "capture.item",
-        "capture.list",
-        "capture.reel",
-        "capture.reel.cancel",
-        "capture.saveImage",
-        "capture.send",
         "capture.settings",
         "capture.status",
-        "capture.text",
         "clients.fix",
         "clients.status",
         "discord.account",
@@ -156,7 +148,6 @@ internal static class ExoWireSchema
         "game.update",
         "keys.activate",
         "keys.preview",
-        "library.folderArt",
         "library.get",
         "library.refresh",
         "library.refreshAll",
@@ -226,9 +217,7 @@ internal static class ExoWireSchema
         "app.updateProgress",
         "app.updateState",
         "backup.stopped",
-        "capture.reel",
         "capture.saved",
-        "capture.shrunk",
         "capture.state",
         "components.failed",
         "discord.call",

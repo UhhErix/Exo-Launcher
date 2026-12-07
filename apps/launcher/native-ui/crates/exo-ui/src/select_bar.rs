@@ -1,12 +1,11 @@
 use crate::library_state::format_bytes_short;
-use crate::state::{AppState, InputMode};
+use crate::state::AppState;
 use exo_kit::{
-    Btn, CONTROL_GAP, FG, Ground, MOTION_IN, Material, MenuAnchor, MenuEntry, MenuItem,
-    PENDING_BAR_H, RADIUS_PILL, bad, context_menu_layers, hairline_strong, icon_eye, icon_eye_off,
-    icon_folder, icon_folder_plus, icon_trash, material, popover_transition_for, type_control,
+    Btn, CONTROL_GAP, FG, Ground, MOTION_IN, Material, PENDING_BAR_H, RADIUS_PILL, bad,
+    hairline_strong, icon_eye, icon_eye_off, icon_trash, material, popover_transition_for,
+    type_control,
 };
-use rune::{Align, El, Side, Tx, el, row, text};
-use std::rc::Rc;
+use rune::{Align, El, Side, el, row, text};
 
 pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
     if !s.lib.selecting || !s.library_all_games || s.open_game_id.is_some() {
@@ -104,18 +103,6 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
         Ground::Void,
     );
 
-    if !hidden_view {
-        let folder_btn = Btn::quiet("select-bar-folder", "Add to folder")
-            .icon(icon_folder(16.0, FG))
-            .ground(Ground::Glass)
-            .disabled(count == 0)
-            .expanded(s.lib.select_folder_menu_open)
-            .on_press(|s: &mut AppState| {
-                s.lib.select_folder_menu_open = !s.lib.select_folder_menu_open;
-            });
-        bar = bar.child(folder_btn);
-    }
-
     if removable {
         const CONFIRM_KEY: &str = "select-bar-uninstall";
         let armed = s.is_confirm_armed(CONFIRM_KEY);
@@ -161,57 +148,11 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
 
     bar = bar.child(rule).child(all_or_clear).child(done_btn);
 
-    let mut layers = vec![
+    vec![
         row()
             .key("library-select-bar-wrap")
             .pin(Some(0.0), None, Some(0.0), Some(24.0))
             .justify_center()
             .child(bar),
-    ];
-
-    if s.lib.select_folder_menu_open && !hidden_view && count > 0 {
-        let mut entries: Vec<MenuEntry<AppState>> = s
-            .settings
-            .library_folders
-            .iter()
-            .map(|folder| {
-                let fid = folder.id.clone();
-                MenuEntry::item(
-                    MenuItem::new(format!("sel-folder-{}", folder.id), folder.name.clone())
-                        .icon(icon_folder(16.0, FG))
-                        .on_select(move |s: &mut AppState, _| {
-                            s.bulk_add_picked_to_folder(Some(&fid));
-                        }),
-                )
-            })
-            .collect();
-        entries.push(MenuEntry::item(
-            MenuItem::new("sel-folder-new", "Create folder")
-                .icon(icon_folder_plus(16.0, FG))
-                .on_select(|s: &mut AppState, _| {
-                    s.bulk_add_picked_to_folder(None);
-                }),
-        ));
-
-        layers.extend(context_menu_layers(exo_kit::ContextMenuSpec {
-            id: "select-bar-folder-menu".into(),
-            anchor: MenuAnchor::Element {
-                key: "select-bar-folder".into(),
-                side: Side::Top,
-                align: Align::Start,
-                gap: 8.0,
-            },
-            width: 220.0,
-            open_submenu: None,
-            return_focus: Some("select-bar-folder".into()),
-            gamepad_focus: s.input_mode == InputMode::Gamepad,
-            entries,
-            on_dismiss: Rc::new(|s: &mut AppState, _: &mut Tx| {
-                s.lib.select_folder_menu_open = false;
-            }),
-            on_submenu: Rc::new(|_: &mut AppState, _: Option<usize>, _: &mut Tx| {}),
-        }));
-    }
-
-    layers
+    ]
 }

@@ -81,10 +81,10 @@ pub use discord_types::{
     GoLiveSource,
 };
 pub use events::{
-    AchievementUnlockedEvent, AppUpdateStateEvent, AutopilotReportEvent, CaptureReelEvent,
-    CaptureSavedEvent, CaptureShrunkEvent, GameRunStateEvent, GpuDriverInstallEvent,
-    InstallQueueEvent, LaunchStatusEvent, MusicVolumeEvent, PausedDownloadItem, RequestId,
-    ShellBootstrap, StoreChangedEvent, StoreSaleEvent,
+    AchievementUnlockedEvent, AppUpdateStateEvent, AutopilotReportEvent, CaptureSavedEvent,
+    GameRunStateEvent, GpuDriverInstallEvent, InstallQueueEvent, LaunchStatusEvent,
+    MusicVolumeEvent, PausedDownloadItem, RequestId, ShellBootstrap, StoreChangedEvent,
+    StoreSaleEvent,
 };
 pub use game_types::{
     AntiCheatLaunch, ArtworkMutationResponse, CompressProgressEvent, CompressState,
@@ -96,15 +96,13 @@ pub use game_types::{
     UninstallResponse,
 };
 pub use media_types::{
-    CaptureEditReply, CaptureHotkeys, CaptureItem, CaptureItemReply, CaptureListReply,
-    CaptureLiveState, CaptureReelReply, CaptureSaveImageReply, CaptureSendReply,
-    CaptureSettingsDto, CaptureStatusReply, CaptureTextReply, LyricsLine, LyricsWord,
-    MusicControlReply, MusicMatchReply, MusicMatchSong, MusicPlayback, MusicPlaybackReply,
-    MusicStatusEvent, MusicVolumeReply, PlayerActReply, PlayerAlbumRef, PlayerArtist, PlayerCard,
-    PlayerDevice, PlayerFolderRef, PlayerHeader, PlayerLink, PlayerOption, PlayerRating,
-    PlayerSection, PlayerStartReply, PlayerStateData, PlayerStateReply, PlayerTrack,
-    PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply, SpotifyEq, SpotifyEqFilter,
-    format_duration_ms,
+    CaptureHotkeys, CaptureLiveState, CaptureSettingsDto, CaptureStatusReply, LyricsLine,
+    LyricsWord, MusicControlReply, MusicMatchReply, MusicMatchSong, MusicPlayback,
+    MusicPlaybackReply, MusicStatusEvent, MusicVolumeReply, PlayerActReply, PlayerAlbumRef,
+    PlayerArtist, PlayerCard, PlayerDevice, PlayerFolderRef, PlayerHeader, PlayerLink,
+    PlayerOption, PlayerRating, PlayerSection, PlayerStartReply, PlayerStateData, PlayerStateReply,
+    PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply, SpotifyEq,
+    SpotifyEqFilter, format_duration_ms,
 };
 pub use pc_types::{
     Afmf3State, AppAutoCleared, AppCleanReply, AppConfirmReply, AppFind, AppLeftover, AppSkip,
@@ -159,14 +157,13 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 pub use types::{
     ACTION_REASON_TEST_INSTANCE, ActionResult, ArtBase, CapLabActionReply, CapLabArmMetrics,
-    CapLabStatus, FolderArtReply, FrameCapBackend, FrameCapStutter, FrameCapStutterBreakdown,
-    FrameCapSuggestion, FrameCapTier, FrameGenRoute, Game, GameExtras, GameFrameCap, GameFrameGen,
-    GameGetReply, GameProperties, GamePropertySetReply, GameVariant, HostContract, HostEvent,
-    InstallProgress, KeyPreview, LauncherSettings, LibraryFolder, LibraryPayload,
-    LibraryRefreshAllReply, PickPathReply, RiotAccounts, RiotSavedAccount, StoreAccountsReply,
-    StoreArt, StoreGame, StoreHome, StoreLowest, StoreMedia, StoreOffer, StoreOtherOffers,
-    StoreRecentReviews, StoreSearchReply, StoreShelf, StoreSpec, StoreTile, StoreWishlistReply,
-    UninstallReply,
+    CapLabStatus, FrameCapBackend, FrameCapStutter, FrameCapStutterBreakdown, FrameCapSuggestion,
+    FrameCapTier, FrameGenRoute, Game, GameExtras, GameFrameCap, GameFrameGen, GameGetReply,
+    GameProperties, GamePropertySetReply, GameVariant, HostContract, HostEvent, InstallProgress,
+    KeyPreview, LauncherSettings, LibraryPayload, LibraryRefreshAllReply, PickPathReply,
+    RiotAccounts, RiotSavedAccount, StoreAccountsReply, StoreArt, StoreGame, StoreHome,
+    StoreLowest, StoreMedia, StoreOffer, StoreOtherOffers, StoreRecentReviews, StoreSearchReply,
+    StoreShelf, StoreSpec, StoreTile, StoreWishlistReply, UninstallReply,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -187,16 +184,8 @@ pub const METHOD_ART_REPLACE: &str = "art.replace";
 pub const METHOD_ART_RESET: &str = "art.reset";
 pub const METHOD_AUTH_NATIVE_PROVIDERS: &str = "auth.nativeProviders";
 pub const METHOD_CAPTURE_ACT: &str = "capture.act";
-pub const METHOD_CAPTURE_EDIT: &str = "capture.edit";
-pub const METHOD_CAPTURE_ITEM: &str = "capture.item";
-pub const METHOD_CAPTURE_LIST: &str = "capture.list";
-pub const METHOD_CAPTURE_REEL: &str = "capture.reel";
-pub const METHOD_CAPTURE_REEL_CANCEL: &str = "capture.reel.cancel";
-pub const METHOD_CAPTURE_SAVE_IMAGE: &str = "capture.saveImage";
-pub const METHOD_CAPTURE_SEND: &str = "capture.send";
 pub const METHOD_CAPTURE_SETTINGS: &str = "capture.settings";
 pub const METHOD_CAPTURE_STATUS: &str = "capture.status";
-pub const METHOD_CAPTURE_TEXT: &str = "capture.text";
 pub const METHOD_DISCORD_ACCOUNT: &str = "discord.account";
 pub const METHOD_DISCORD_ACCOUNTS: &str = "discord.accounts";
 pub const METHOD_DISCORD_ACK: &str = "discord.ack";
@@ -275,7 +264,6 @@ pub const METHOD_GAME_STOP: &str = "game.stop";
 pub const METHOD_GAME_INSTALL: &str = "game.install";
 pub const METHOD_ACCOUNTS_LIST: &str = "accounts.list";
 pub const METHOD_ACCOUNTS_SWITCH: &str = "accounts.switch";
-pub const METHOD_LIBRARY_FOLDER_ART: &str = "library.folderArt";
 pub const METHOD_LIBRARY_REFRESH_ALL: &str = "library.refreshAll";
 pub const METHOD_SHELL_PICK_FOLDER: &str = "shell.pickFolder";
 pub const METHOD_SHELL_PICK_PROGRAM: &str = "shell.pickProgram";
@@ -364,16 +352,8 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_ART_RESET,
     METHOD_AUTH_NATIVE_PROVIDERS,
     METHOD_CAPTURE_ACT,
-    METHOD_CAPTURE_EDIT,
-    METHOD_CAPTURE_ITEM,
-    METHOD_CAPTURE_LIST,
-    METHOD_CAPTURE_REEL,
-    METHOD_CAPTURE_REEL_CANCEL,
-    METHOD_CAPTURE_SAVE_IMAGE,
-    METHOD_CAPTURE_SEND,
     METHOD_CAPTURE_SETTINGS,
     METHOD_CAPTURE_STATUS,
-    METHOD_CAPTURE_TEXT,
     METHOD_DISCORD_ACCOUNT,
     METHOD_DISCORD_ACCOUNTS,
     METHOD_DISCORD_ACK,
@@ -441,7 +421,6 @@ pub const USED_METHODS: &[&str] = &[
     METHOD_FRIENDS_BADGE,
     METHOD_ACCOUNTS_LIST,
     METHOD_ACCOUNTS_SWITCH,
-    METHOD_LIBRARY_FOLDER_ART,
     METHOD_LIBRARY_GET,
     METHOD_LIBRARY_REFRESH,
     METHOD_LIBRARY_REFRESH_ALL,
@@ -1941,12 +1920,6 @@ fn parse_event(
         "capture.saved" => Ok(serde_json::from_str::<CaptureSavedEvent>(data_raw)
             .map(|ev| HostEvent::CaptureSaved(Box::new(ev)))
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "capture.reel" => Ok(serde_json::from_str::<CaptureReelEvent>(data_raw)
-            .map(|ev| HostEvent::CaptureReel(Box::new(ev)))
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
-        "capture.shrunk" => Ok(serde_json::from_str::<CaptureShrunkEvent>(data_raw)
-            .map(|ev| HostEvent::CaptureShrunk(Box::new(ev)))
-            .unwrap_or_else(|_| raw_fallback(name, data_raw))),
         "controller.state" => Ok(serde_json::from_str::<ControllerStateEvent>(data_raw)
             .map(HostEvent::ControllerState)
             .unwrap_or_else(|_| raw_fallback(name, data_raw))),
@@ -2264,7 +2237,6 @@ mod tests {
         let base = ArtBase {
             covers: "https://covers.exo-launcher.local/tok/".into(),
             covers_dir: Some(std::env::temp_dir().to_string_lossy().into_owned()),
-            captures_dir: Some(std::env::temp_dir().to_string_lossy().into_owned()),
             ..Default::default()
         };
         assert!(
@@ -2274,14 +2246,6 @@ mod tests {
         assert!(
             base.local_cover_path("https://evil.example/tok/a.png")
                 .is_none()
-        );
-        assert!(
-            base.capture_file_paths("https://captures.exo-launcher.local/..%2F..%2Fwin.ini")
-                .is_empty()
-        );
-        assert!(
-            base.folder_art_paths("..\\secret.png").is_empty(),
-            "a folder art leaf with a separator never becomes a path"
         );
     }
 
@@ -2377,16 +2341,8 @@ mod tests {
                 |ev| matches!(ev, HostEvent::CaptureState(s) if s.present && s.buffering && !s.recording),
             ),
             (
-                br#"{"event":"capture.saved","data":{"item":{"id":"c1","name":"Clip 1","kind":"clip"},"edit":true}}"#,
-                |ev| matches!(ev, HostEvent::CaptureSaved(s) if s.item.id == "c1" && s.edit),
-            ),
-            (
-                br#"{"event":"capture.reel","data":{"state":"working","percent":55.0,"wait":false}}"#,
-                |ev| matches!(ev, HostEvent::CaptureReel(r) if r.state == "working" && (r.percent - 55.0).abs() < 1e-6),
-            ),
-            (
-                br#"{"event":"capture.shrunk","data":{"id":"c1","before":50000000,"after":12000000,"item":{"id":"c1","kind":"video","size":12000000}}}"#,
-                |ev| matches!(ev, HostEvent::CaptureShrunk(s) if s.id == "c1" && s.before == 50_000_000 && s.after == 12_000_000 && s.item.is_some()),
+                br#"{"event":"capture.saved","data":{"name":"Clip 1"}}"#,
+                |ev| matches!(ev, HostEvent::CaptureSaved(s) if s.name == "Clip 1"),
             ),
             (
                 br#"{"event":"controller.state","data":{"id":"pad-1","lx":128,"ly":127,"rx":200,"ry":50,"l2":10,"r2":255,"profile":2,"stopL":1,"stopR":2,"battery":80,"charging":true,"extras":64}}"#,

@@ -4,7 +4,7 @@ Exo is one window with three rooms along the Bar at the top — Library, Discord
 
 | Room | What it's for |
 | --- | --- |
-| [Library](library.md) | Every game from every store in one grid: play, install, update, folders. |
+| [Library](library.md) | Every game from every store in one grid: play, install, update. |
 | [Discord](discord.md) | Exo's own Discord client: friends, DMs, servers and calls. |
 | [Music](music.md) | Exo's player for Spotify, Apple Music or YouTube Music. |
 | [Captures](captures.md) | Instant replay, recording, snips, notes and what you kept. |

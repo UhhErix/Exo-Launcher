@@ -1,18 +1,18 @@
 pub const HOST_CONTRACT_VERSION: u32 = 1;
-pub const SCHEMA_HASH: u64 = 0x0f01c7371ff78920;
+pub const SCHEMA_HASH: u64 = 0x978b246bd4ffba49;
 pub const METHOD_ID_UNKNOWN: u16 = 0;
 pub const EVENT_ID_UNKNOWN: u16 = 0;
 
-pub const METHOD_ID_LIBRARY_GET: u16 = 135;
-pub const METHOD_ID_LIBRARY_REFRESH: u16 = 136;
-pub const METHOD_ID_GAME_GET: u16 = 119;
-pub const METHOD_ID_GAME_EXTRAS: u16 = 118;
-pub const METHOD_ID_SHELL_BOOTSTRAP: u16 = 152;
+pub const METHOD_ID_LIBRARY_GET: u16 = 126;
+pub const METHOD_ID_LIBRARY_REFRESH: u16 = 127;
+pub const METHOD_ID_GAME_GET: u16 = 111;
+pub const METHOD_ID_GAME_EXTRAS: u16 = 110;
+pub const METHOD_ID_SHELL_BOOTSTRAP: u16 = 143;
 pub const METHOD_ID_RPC_CANCEL: u16 = 65535;
 
 pub const EVENT_ID_AUTOPILOT_LIVE: u16 = 0;
-pub const EVENT_ID_INSTALL_PROGRESS: u16 = 46;
-pub const EVENT_ID_LIBRARY_UPDATED: u16 = 50;
+pub const EVENT_ID_INSTALL_PROGRESS: u16 = 44;
+pub const EVENT_ID_LIBRARY_UPDATED: u16 = 48;
 
 pub const METHODS: &[&str] = &[
     "accounts.add",
@@ -48,16 +48,8 @@ pub const METHODS: &[&str] = &[
     "backup.restore",
     "backup.status",
     "capture.act",
-    "capture.edit",
-    "capture.item",
-    "capture.list",
-    "capture.reel",
-    "capture.reel.cancel",
-    "capture.saveImage",
-    "capture.send",
     "capture.settings",
     "capture.status",
-    "capture.text",
     "clients.fix",
     "clients.status",
     "discord.account",
@@ -148,7 +140,6 @@ pub const METHODS: &[&str] = &[
     "game.update",
     "keys.activate",
     "keys.preview",
-    "library.folderArt",
     "library.get",
     "library.refresh",
     "library.refreshAll",
@@ -217,9 +208,7 @@ pub const EVENTS: &[&str] = &[
     "app.updateProgress",
     "app.updateState",
     "backup.stopped",
-    "capture.reel",
     "capture.saved",
-    "capture.shrunk",
     "capture.state",
     "components.failed",
     "discord.call",

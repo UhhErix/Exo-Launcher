@@ -18,7 +18,6 @@ mod discord_voice;
 mod discord_voice_state;
 mod downloads;
 mod events;
-mod folders;
 mod game_actions;
 mod game_page;
 mod game_props;
@@ -59,7 +58,6 @@ mod settings_state;
 mod settings_stores;
 mod setup;
 mod shell;
-mod snip_editor;
 mod state;
 mod video_decoder;
 mod web_host;
@@ -361,9 +359,6 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.palette_open {
         return palette::handle_palette_key(s, ev, tx);
     }
-    if s.handle_captures_key(ev, tx) {
-        return true;
-    }
     if s.setup.beat.is_some() {
         match ev.key {
             Key::Escape => {
@@ -497,12 +492,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                     Duration::from_secs(15),
                 ) {
                     state.apply_bootstrap(boot);
-                    if !matches!(scene, Some("library-folders") | Some("library-folder-open")) {
-                        state
-                            .settings
-                            .library_folders
-                            .retain(|f| f.name != "Folder");
-                    }
                     state.whats_new.boot_hold_active = false;
                     state.whats_new.answered = true;
                     state.whats_new.host_state = "idle".into();
@@ -578,9 +567,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
             | Some("library-more")
             | Some("library-search")
             | Some("library-select")
-            | Some("library-folders")
-            | Some("library-folder-open")
-            | Some("library-folder-sheet")
             | Some("palette")
             | Some("activate-key")
             | Some("downloads")
@@ -597,12 +583,7 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
             .collect();
         if matches!(
             scene,
-            Some("library-all")
-                | Some("all-games")
-                | Some("library-select")
-                | Some("library-folders")
-                | Some("library-folder-open")
-                | Some("library-folder-sheet")
+            Some("library-all") | Some("all-games") | Some("library-select")
         ) {
             for g in state.games.iter().filter(|g| g.installed) {
                 if state.art_base.resolve_local_portrait(g).is_none()
@@ -1088,13 +1069,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
             ) {
                 state.media.capture_status = Some(st);
             }
-            if let Ok(list) = client.call_blocking::<_, exo_rpc::CaptureListReply>(
-                exo_rpc::METHOD_CAPTURE_LIST,
-                &serde_json::json!({ "limit": 60 }),
-                Duration::from_secs(8),
-            ) {
-                state.media.capture_items = list.items;
-            }
             if let Some(ref cache_dir) = state.remote_cache_dir {
                 let urls: Vec<String> = state
                     .home_deck_games()
@@ -1556,12 +1530,10 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
     ("library-all", |s: &mut AppState| {
         s.switch_room(state::Room::Library);
         s.library_all_games = true;
-        s.settings.library_folders.retain(|f| f.name != "Folder");
     }),
     ("all-games", |s: &mut AppState| {
         s.switch_room(state::Room::Library);
         s.library_all_games = true;
-        s.settings.library_folders.retain(|f| f.name != "Folder");
     }),
     ("library-more", |s: &mut AppState| {
         s.switch_room(state::Room::Library);
@@ -1571,56 +1543,8 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
         s.switch_room(state::Room::Library);
         s.library_search_open = true;
     }),
-    ("library-folders", |s: &mut AppState| {
-        s.switch_room(state::Room::Library);
-        s.library_all_games = true;
-        let ordered: Vec<String> = s
-            .filtered_games()
-            .into_iter()
-            .map(|g| g.id.clone())
-            .collect();
-        if s.settings.library_folders.is_empty() && ordered.len() >= 2 {
-            s.settings.library_folders = vec![exo_rpc::LibraryFolder {
-                id: "f-parity".into(),
-                name: "Folder".into(),
-                color: Some("blue".into()),
-                sort: Some("folder".into()),
-                art: None,
-                games: vec![ordered[0].clone(), ordered[1].clone()],
-            }];
-        }
-    }),
-    ("library-folder-open", |s: &mut AppState| {
-        s.switch_room(state::Room::Library);
-        s.library_all_games = true;
-        let ordered: Vec<String> = s
-            .filtered_games()
-            .into_iter()
-            .map(|g| g.id.clone())
-            .collect();
-        if s.settings.library_folders.is_empty() && ordered.len() >= 2 {
-            s.settings.library_folders = vec![exo_rpc::LibraryFolder {
-                id: "f-parity".into(),
-                name: "Folder".into(),
-                color: Some("blue".into()),
-                sort: Some("folder".into()),
-                art: None,
-                games: vec![ordered[0].clone(), ordered[1].clone()],
-            }];
-        }
-        if let Some(first) = s.settings.library_folders.first().map(|f| f.id.clone()) {
-            s.open_folder_panel(&first, false);
-        }
-    }),
-    ("library-folder-sheet", |s: &mut AppState| {
-        s.switch_room(state::Room::Library);
-        s.library_all_games = true;
-        s.settings.library_folders.retain(|f| f.name != "Folder");
-        s.open_new_folder_sheet(Vec::new());
-    }),
     ("library-select", |s: &mut AppState| {
         s.switch_room(state::Room::Library);
-        s.settings.library_folders.retain(|f| f.name != "Folder");
         s.enter_select_mode();
         let picks: Vec<String> = s
             .filtered_games()
@@ -1844,51 +1768,8 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
             sh.uri = None;
         }
     }),
-    ("captures", |s: &mut AppState| {
-        s.switch_room(state::Room::Library);
-        s.capture_menu_open = true;
-    }),
-    ("captures-sheet", |s: &mut AppState| {
-        s.switch_room(state::Room::Library);
-        s.open_captures(None);
-    }),
     ("captures-settings", |s: &mut AppState| {
         s.open_capture_settings();
-    }),
-    ("capture-clip", |s: &mut AppState| {
-        s.switch_room(state::Room::Library);
-        s.open_captures(None);
-        if let Some(first) = s.media.capture_items.first().map(|c| c.id.clone()) {
-            s.open_capture_item(&first);
-        }
-    }),
-    ("captures-clip-edit", |s: &mut AppState| {
-        s.open_captures(None);
-        let clip_id = s
-            .media
-            .capture_items
-            .iter()
-            .find(|c| c.kind == "video")
-            .or_else(|| s.media.capture_items.first())
-            .map(|c| c.id.clone());
-        if let Some(id) = clip_id {
-            s.open_capture_item(&id);
-            s.media.clip_editor_open = true;
-        }
-    }),
-    ("captures-snip-edit", |s: &mut AppState| {
-        s.open_captures(None);
-        let img_id = s
-            .media
-            .capture_items
-            .iter()
-            .find(|c| c.kind != "video")
-            .or_else(|| s.media.capture_items.first())
-            .map(|c| c.id.clone());
-        if let Some(id) = img_id {
-            s.open_capture_item(&id);
-            s.open_snip_editor(&id);
-        }
     }),
     ("discord", |s: &mut AppState| {
         s.switch_room(state::Room::Discord)
@@ -2460,8 +2341,6 @@ fn run_parity_probe(
         "dd-",
         "command-palette",
         "pc-part-menu",
-        "library-filter-pop",
-        "folder-sheet-dialog",
         "dc-golive-panel",
         "sg-media-strip",
     ];
@@ -2519,8 +2398,6 @@ fn run_parity_probe(
         "propsOpen": rt.state.props_open,
         "gamePropsTab": rt.state.game_props_tab,
         "paletteOpen": rt.state.palette_open,
-        "captureMenuOpen": rt.state.capture_menu_open,
-        "capturesOpen": rt.state.media.captures_open,
         "keyModalOpen": rt.state.key_modal_open,
         "downloadsOpen": rt.state.downloads.open,
         "updateSheetOpen": rt.state.whats_new.sheet_open,
@@ -3089,21 +2966,6 @@ mod tests {
         rt.pointer_up(px, py);
         rt.frame(2.0 / 60.0);
         assert!(!rt.state.media.playback.as_ref().unwrap().is_playing());
-
-        rt.update(|s, _| s.open_captures(None));
-        rt.frame(3.0 / 60.0);
-        assert!(rt.state.media.captures_open);
-        let (cx, cy) = rt
-            .find("cap-card-cap0000000000001")
-            .expect("First capture card");
-        rt.pointer_down(cx, cy);
-        rt.pointer_up(cx, cy);
-        rt.frame(4.0 / 60.0);
-        assert_eq!(
-            rt.state.media.open_capture_id.as_deref(),
-            Some("cap0000000000001")
-        );
-        assert!(rt.find("cap-trim-go").is_some());
     }
 
     #[test]
@@ -3505,11 +3367,11 @@ mod tests {
             "music-capture-menu",
             &|s| {
                 s.switch_room(Room::Music);
-                s.capture_menu_open = true;
+                s.open_context_menu(crate::state::ContextMenuTarget::CaptureButton, 1740.0, 30.0);
             },
             None,
         );
-        assert!(rt_music_cap.presented("capture-popover-menu").is_some());
+        assert!(rt_music_cap.presented("exo-ctx-menu").is_some());
         assert_eq!(
             glass_count(&rt_music_cap),
             1,
@@ -3800,7 +3662,7 @@ mod tests {
 
             rt.update(|s, tx| {
                 tx.instant();
-                s.capture_menu_open = true;
+                s.library_more_open = true;
             });
             rt.frame(1.0 / 60.0);
             let (nav_with_capture, _) = rt.presented("nav-capsule").expect("nav with capture");
@@ -3811,7 +3673,7 @@ mod tests {
 
             rt.update(|s, tx| {
                 tx.instant();
-                s.capture_menu_open = false;
+                s.library_more_open = false;
                 s.media.playback = None;
             });
             rt.frame(2.0 / 60.0);
@@ -3927,37 +3789,6 @@ mod tests {
         rt.on_key = Some(on_key);
         rt.frame(0.0);
         rt.frame(0.5);
-
-        let (cx, cy) = rt.find("top-capture-btn").expect("top-capture-btn");
-        rt.pointer_down(cx, cy);
-        rt.pointer_up(cx, cy);
-
-        rt.frame(1.0 / 60.0);
-        assert!(rt.state.capture_menu_open);
-        assert_blur_outside_layers(&rt, "capture-popover-menu", "capture-frame-1");
-        assert_blur_outside_layers(&rt, "nav-capsule", "nav-kept-blur-with-capture");
-
-        for step in 2..=24 {
-            rt.frame(1.0 / 60.0);
-            assert_blur_outside_layers(
-                &rt,
-                "capture-popover-menu",
-                &format!("capture-enter-step-{step}"),
-            );
-        }
-
-        rt.key(KeyEvent {
-            key: Key::Escape,
-            mods: Mods::default(),
-        });
-        rt.frame(1.0 / 60.0);
-        assert!(!rt.state.capture_menu_open);
-        if rt.presented("capture-popover-menu").is_some() {
-            assert_blur_outside_layers(&rt, "capture-popover-menu", "capture-exit-frame-1");
-        }
-        for _ in 0..30 {
-            rt.frame(1.0 / 60.0);
-        }
 
         rt.update(|s, tx| {
             tx.animated();
@@ -4401,14 +4232,14 @@ mod motion_audit {
         r.act("open-captures", |rt| {
             rt.update(|s, tx| {
                 tx.animated();
-                s.capture_menu_open = true;
+                s.library_more_open = true;
             });
         });
         r.play(0.4);
         r.act("close-captures", |rt| {
             rt.update(|s, tx| {
                 tx.animated();
-                s.capture_menu_open = false;
+                s.library_more_open = false;
             });
         });
         r.play(0.4);
@@ -5177,7 +5008,7 @@ mod motion_audit {
 
         rt.set_glass_tier_override(None);
         rt.update(|s, _| {
-            s.capture_menu_open = true;
+            s.library_more_open = true;
             s.push_notice("Glass active", state::NoticeTone::Good);
         });
         rt.frame(18.0 / 60.0);
@@ -5253,7 +5084,7 @@ mod motion_audit {
 
     #[test]
     fn adaptive_glass_invariants() {
-        let over_black: [(&str, fn(&mut AppState)); 9] = [
+        let over_black: [(&str, fn(&mut AppState)); 8] = [
             ("discord-home", |s| {
                 s.discord = crate::discord_state::DiscordState::demo();
                 s.switch_room(Room::Discord);
@@ -5286,9 +5117,6 @@ mod motion_audit {
             }),
             ("downloads-sheet", |s| {
                 s.downloads.open = true;
-            }),
-            ("captures-sheet", |s| {
-                s.media.captures_open = true;
             }),
         ];
         for (label, setup) in over_black {
@@ -5487,15 +5315,7 @@ mod motion_audit {
                 rt.frame(t);
                 assert_layers_balanced(&rt, "game-page-closed");
             }
-
-            rt.update(|s, _| s.open_captures(None));
-            t += 0.1;
             rt.frame(t);
-            assert_layers_balanced(&rt, "captures-open");
-            assert!(rt.state.dismiss_top_layer());
-            t += 0.1;
-            rt.frame(t);
-            assert_layers_balanced(&rt, "captures-closed");
 
             rt.update(|s, tx| s.open_palette(tx));
             t += 0.1;

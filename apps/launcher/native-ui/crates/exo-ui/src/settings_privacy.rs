@@ -77,7 +77,7 @@ pub fn backup_section(s: &AppState) -> Group {
     let mut rows = vec![
         SetRow::new("Last backup")
             .key("general-last-backup")
-            .detail(Some("Settings, folders, covers, games and playtime"))
+            .detail(Some("Settings, covers, games and playtime"))
             .error(failed(BackupOp::Now))
             .highlight(hi("general-last-backup"))
             .control(controls(vec![

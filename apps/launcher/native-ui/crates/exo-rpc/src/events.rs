@@ -1,5 +1,5 @@
 use crate::discord_types::DiscordStatus;
-use crate::media_types::{CaptureItem, MusicPlaybackReply};
+use crate::media_types::MusicPlaybackReply;
 use crate::types::{ArtBase, LauncherSettings, LibraryPayload};
 use serde::Deserialize;
 
@@ -62,28 +62,7 @@ impl AchievementUnlockedEvent {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CaptureSavedEvent {
-    pub item: CaptureItem,
-    pub edit: bool,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct CaptureReelEvent {
-    pub state: String,
-    pub percent: f64,
-    pub message: Option<String>,
-    pub wait: bool,
-    pub item: Option<CaptureItem>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct CaptureShrunkEvent {
-    pub id: String,
-    pub item: Option<CaptureItem>,
-    pub before: u64,
-    pub after: u64,
-    pub message: Option<String>,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

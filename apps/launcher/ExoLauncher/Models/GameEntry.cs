@@ -307,21 +307,6 @@ public sealed class InstallProgress
         or InstallPhase.Installing or InstallPhase.Finalizing;
 }
 
-/// <summary>A folder of games on the Library's grid, made by the player; a game may be in several.</summary>
-public sealed class LibraryFolder
-{
-    public string Id { get; set; } = "";
-    public string Name { get; set; } = "";
-    /// <summary>Its color on the grid: gray, red, orange, yellow, green, teal, blue or pink.</summary>
-    public string Color { get; set; } = "gray";
-    /// <summary>How its games are ordered: "folder" (the folder's own order) or one of the Library's sorts.</summary>
-    public string Sort { get; set; } = "folder";
-    /// <summary>Its picture (<see cref="ExoLauncher.Services.FolderArtStore"/>), shown in place of its games' covers; null for the covers.</summary>
-    public string? Art { get; set; }
-    /// <summary>Its games' ids, in the folder's order.</summary>
-    public List<string> Games { get; set; } = [];
-}
-
 public sealed class GameFrameCapPref
 {
     public string Tier { get; set; } = "off";
@@ -575,9 +560,7 @@ public sealed class AppSettings
     public Dictionary<string, string> UpscalerAntiCheatConsent { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> GraphicsModAntiCheatConsent { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool GraphicsFeaturesBestSettings { get; set; }
-    /// <summary>The Library's folders, in their order on the grid (<see cref="LibraryFolder"/>).</summary>
-    public List<LibraryFolder> LibraryFolders { get; set; } = [];
-    /// <summary>Games hidden from the Library (card ids): out of its grid, Continue and folders; Library's Hidden view lists them.</summary>
+    /// <summary>Games hidden from the Library (card ids): out of its grid and Continue; Library's Hidden view lists them.</summary>
     public List<string> HiddenGames { get; set; } = [];
     /// <summary>
     /// Best settings › Frame generation in games without anti-cheat: Exo puts its frame generation mod in every such
