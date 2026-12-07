@@ -1055,6 +1055,139 @@ mod tests {
     use exo_rpc::HostEvent;
 
     #[test]
+    fn notice_stack_keeps_all_three_inside_the_window_at_every_size() {
+        for (w, h) in [
+            (640.0, 400.0),
+            (900.0, 1400.0),
+            (2560.0, 1440.0),
+            (3840.0, 2160.0),
+        ] {
+            let mut s = AppState::with_demo_games();
+            s.chrome.top_bar_width = w;
+            s.chrome.window_height = h;
+            s.settings.reduce_motion = true;
+            s.apply_host_event(HostEvent::Raw {
+                event: "anticheat.missing".into(),
+                data: json!({
+                    "gameId": "steam:730",
+                    "title": "Rust",
+                    "name": "Easy Anti-Cheat",
+                    "removed": "Apex Legends",
+                    "dependencyId": "eac-eos"
+                }),
+            });
+            s.apply_host_event(HostEvent::Raw {
+                event: "stores.outage".into(),
+                data: json!({
+                    "id": "out-1",
+                    "store": "steam",
+                    "state": "down",
+                    "title": "Steam is down",
+                    "text": "Steam servers are unreachable.",
+                    "canPlayOffline": true
+                }),
+            });
+            s.apply_host_event(HostEvent::Raw {
+                event: "discord.notify".into(),
+                data: json!({
+                    "channelId": "c1",
+                    "channelName": "general",
+                    "server": "Squad",
+                    "author": "Alex",
+                    "body": "Queue is up, jump in when you can.",
+                    "messageId": "m1"
+                }),
+            });
+            let mut rt =
+                rune::Runtime::new(s, crate::shell::view, (w, h), rune::Env::new(true, 1.0));
+            for step in 0..6 {
+                rt.frame(f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            let rect = |key: &str| rt.presented(key).unwrap_or_else(|| panic!("{key}")).0;
+            let stack = rect("notice-stack");
+            let inset = exo_kit::page_x(w);
+            assert!(
+                stack[1] >= 0.0 && stack[1] + stack[3] <= h - inset + 0.5,
+                "at {w}x{h}: stack {stack:?} leaves the window (inset {inset})"
+            );
+            let mut seen = 0;
+            for item in &rt.state.notices {
+                let key = format!("notice-{}", item.id);
+                let card = rect(&key);
+                assert!(
+                    card[1] + card[3] <= h + 0.5 && card[0] + card[2] <= w + 0.5,
+                    "at {w}x{h}: {key} {card:?} leaves the window"
+                );
+                seen += 1;
+            }
+            assert_eq!(seen, 3, "at {w}x{h}");
+        }
+    }
+
+    #[test]
+    #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_notice_stack_proof() {
+        use exo_kit::proof::{Proof, out_dir, settle};
+        let dir = out_dir("exo-notice-proof");
+        let mut proof = Proof::new();
+        for size in [
+            (640.0, 400.0),
+            (900.0, 1400.0),
+            (1280.0, 800.0),
+            (1920.0, 1080.0),
+            (2560.0, 1440.0),
+            (3440.0, 1440.0),
+            (3840.0, 2160.0),
+        ] {
+            let mut s = AppState::with_demo_games();
+            s.chrome.top_bar_width = size.0;
+            s.chrome.window_height = size.1;
+            s.settings.reduce_motion = true;
+            assert!(s.apply_host_event(HostEvent::Raw {
+                event: "anticheat.missing".into(),
+                data: json!({
+                    "gameId": "steam:730",
+                    "title": "Rust",
+                    "name": "Easy Anti-Cheat",
+                    "removed": "Apex Legends",
+                    "dependencyId": "eac-eos"
+                }),
+            }));
+            assert!(s.apply_host_event(HostEvent::Raw {
+                event: "stores.outage".into(),
+                data: json!({
+                    "id": "out-1",
+                    "store": "steam",
+                    "state": "down",
+                    "title": "Steam is down",
+                    "text": "Steam servers are unreachable.",
+                    "canPlayOffline": true
+                }),
+            }));
+            assert!(s.apply_host_event(HostEvent::Raw {
+                event: "discord.notify".into(),
+                data: json!({
+                    "channelId": "c1",
+                    "channelName": "general",
+                    "server": "Squad",
+                    "author": "Alex",
+                    "body": "Queue is up, jump in when you can.",
+                    "messageId": "m1"
+                }),
+            }));
+            let mut rt = Proof::runtime(s, crate::shell::view, size, 1.0);
+            settle(&mut rt);
+            for step in 0..6 {
+                rt.frame(f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            let path = dir.join(format!("notices-{}x{}.png", size.0 as u32, size.1 as u32));
+            proof.save(&mut rt, (size.0 as u32, size.1 as u32), &path);
+        }
+    }
+
+    #[test]
     fn anticheat_missing_event_creates_repair_notice() {
         let mut s = AppState::default();
         assert!(s.apply_host_event(HostEvent::Raw {

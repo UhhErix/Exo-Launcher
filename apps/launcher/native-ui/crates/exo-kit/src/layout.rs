@@ -623,9 +623,7 @@ impl ListRow {
         let trailing = self.control.take().map(|ctrl| {
             let mut wrap = row().gap(CONTROL_GAP).justify_end().center_y().child(ctrl);
             if crate::material::Ground::current() == crate::material::Ground::Raised {
-                wrap = wrap.min_w(crate::tokens::scaled(
-                    crate::tokens::SETTINGS_CONTROL_COL_W,
-                ));
+                wrap = wrap.min_w(crate::tokens::scaled(crate::tokens::SETTINGS_CONTROL_COL_W));
             }
             if interactive && !self.passive {
                 wrap.hover_alone()

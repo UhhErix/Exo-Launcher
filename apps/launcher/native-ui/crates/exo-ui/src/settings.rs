@@ -11,12 +11,12 @@ use crate::settings_state::{
 use crate::settings_stores::stores_section;
 use crate::state::{AppState, InputMode, OpenDropdown};
 use exo_kit::{
-    Btn, CONTROL_GAP, Chip, ConfirmDialog, FG, Ground, SETTINGS_SEARCH_H, SETTINGS_SLIDER_W, STATUS_DOT,
-    STATUS_DOT_GAP, SelectMenuSpec, SelectOption, SelectTrigger, Tone, fg_secondary, fg_tertiary,
-    icon_camera, icon_camera_filled, icon_chevron_right, icon_download, icon_download_filled,
-    icon_info, icon_info_filled, icon_sliders, icon_sliders_filled, progress_bar_fill, scaled,
-    select_menu_layers, select_trigger, slider_drag_fraction, slider_range, slider_track,
-    type_detail,
+    Btn, CONTROL_GAP, Chip, ConfirmDialog, FG, Ground, SETTINGS_SEARCH_H, SETTINGS_SLIDER_W,
+    STATUS_DOT, STATUS_DOT_GAP, SelectMenuSpec, SelectOption, SelectTrigger, Tone, fg_secondary,
+    fg_tertiary, icon_camera, icon_camera_filled, icon_chevron_right, icon_download,
+    icon_download_filled, icon_info, icon_info_filled, icon_sliders, icon_sliders_filled,
+    progress_bar_fill, scaled, select_menu_layers, select_trigger, slider_drag_fraction,
+    slider_range, slider_track, type_detail,
 };
 use rune::{Align, Color, El, Key, KeyEvent, Phase, Tx, col, el, row, text};
 use std::rc::Rc;
@@ -388,11 +388,10 @@ fn update_status(s: &AppState) -> Option<&'static str> {
 fn version_footer(s: &AppState) -> Option<El> {
     let version = app_version(s)?;
     let label = format!("Exo {}", crate::whats_new::version_label(version));
-    let available = s
-        .pc
-        .update_check
-        .as_ref()
-        .is_some_and(|u| u.update_available);
+    let available =
+        s.pc.update_check
+            .as_ref()
+            .is_some_and(|u| u.update_available);
     let status = update_status(s);
     let dot = if s.pc.checking_update {
         Some(exo_kit::status_dot_color(fg_tertiary(), STATUS_DOT, None))

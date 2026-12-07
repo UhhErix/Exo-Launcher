@@ -2,8 +2,8 @@ use crate::events::{EventRegistry, HostEventKind};
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
 use crate::state::{AppState, NoticeTone};
 use exo_kit::{
-    Btn, CONTROL_GAP, DIALOG_MAX_W, ExoScrollBar, FG, Ground, MOTION_IN, MOTION_OUT, Material,
-    PAGE_X, TOP_BAR_H, activity_bar, bad, compact_scroll_fade, fg_secondary, material,
+    Btn, CONTROL_GAP, ExoScrollBar, FG, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X, TOP_BAR_H,
+    UPDATE_SHEET_W, activity_bar, bad, compact_scroll_fade, fg_secondary, material,
     modal_card_transition, scaled, scrim_fill, type_body, type_detail, type_dialog_title,
     type_row_title,
 };
@@ -672,7 +672,7 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
         return Vec::new();
     }
     let (w_room, h_room) = overlay_room(s);
-    let card_w = scaled(DIALOG_MAX_W).min(w_room);
+    let card_w = scaled(UPDATE_SHEET_W).min(w_room);
     let version = s
         .whats_new
         .latest
@@ -685,7 +685,7 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
 
     let mut inner = col()
         .w_full()
-        .pl(22.0)
+        .pl(20.0)
         .pr(20.0)
         .pt(20.0)
         .pb(16.0)
@@ -934,9 +934,13 @@ mod tests {
         let dir = out_dir("exo-update-sheet-proof");
         let mut proof = Proof::new();
         for (size, scale) in [
+            ((640.0, 400.0), 1.0),
+            ((900.0, 1400.0), 1.0),
             ((1280.0, 800.0), 1.0),
             ((1920.0, 1080.0), 1.0),
             ((2560.0, 1440.0), 1.0),
+            ((3440.0, 1440.0), 1.0),
+            ((3840.0, 2160.0), 1.0),
         ] {
             let mut s = AppState::default();
             s.chrome.top_bar_width = size.0;

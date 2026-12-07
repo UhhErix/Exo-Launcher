@@ -1011,7 +1011,11 @@ fn privacy_and_stores(s: &AppState) -> El {
                 .child(privacy_switch("set-setup-privacy-logs", "Diagnostic logs", s.settings.send_diagnostic_logs, "sendDiagnosticLogs")),
         );
 
-    side = if wide { side.w(scaled(440.0)) } else { side.w_full() };
+    side = if wide {
+        side.w(scaled(440.0))
+    } else {
+        side.w_full()
+    };
 
     if let Some(restore) = setup_restore_card(s) {
         side = side.child(restore);
@@ -1071,19 +1075,14 @@ fn privacy_and_stores(s: &AppState) -> El {
             .child(head)
             .child(side)
     };
-    row()
-        .w_full()
-        .h_full()
-        .justify_center()
-        .child(
-            el()
-                .w_full()
-                .max_w(content_w)
-                .h_full()
-                .pt(28.0)
-                .pb(20.0)
-                .child(frame),
-        )
+    row().w_full().h_full().justify_center().child(
+        el().w_full()
+            .max_w(content_w)
+            .h_full()
+            .pt(28.0)
+            .pb(20.0)
+            .child(frame),
+    )
 }
 
 fn tour_stage(s: &AppState, scale: f32) -> El {
@@ -1779,7 +1778,15 @@ mod tests {
         use exo_kit::proof::{Proof, out_dir, settle};
         let dir = out_dir("exo-setup-proof");
         let mut proof = Proof::new();
-        for size in [(1280.0, 800.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+        for size in [
+            (640.0, 400.0),
+            (900.0, 1400.0),
+            (1280.0, 800.0),
+            (1920.0, 1080.0),
+            (2560.0, 1440.0),
+            (3440.0, 1440.0),
+            (3840.0, 2160.0),
+        ] {
             let mut s = AppState::default();
             s.chrome.top_bar_width = size.0;
             s.chrome.window_height = size.1;

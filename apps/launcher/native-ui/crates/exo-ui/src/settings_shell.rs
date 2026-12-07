@@ -1,10 +1,10 @@
 use crate::state::AppState;
 use exo_kit::{
     Btn, CHIP_MIN_W, CHIP_PAD_X, CONTROL_GAP, Chip, ExoScrollBar, FG, MOTION_IN, MOTION_OUT,
-    PRESS_SCALE, RADIUS_FIELD, ROW_PRESS_SCALE, SETTINGS_NAV_H, SETTINGS_SEARCH_H, SETTINGS_SLIDER_W,
-    TRANSPARENT, close_group, fg_quiet, fg_secondary, focus_rings, hover_fill, pressed_fill, scaled,
-    section_head_keyed, selected_fill, selected_fill_raised, slider_range, switch_pill_keyed,
-    text_scale, type_body, type_control, type_detail, type_menu, type_title,
+    PRESS_SCALE, RADIUS_FIELD, ROW_PRESS_SCALE, SETTINGS_NAV_H, SETTINGS_SEARCH_H,
+    SETTINGS_SLIDER_W, TRANSPARENT, close_group, fg_quiet, fg_secondary, focus_rings, hover_fill,
+    pressed_fill, scaled, section_head_keyed, selected_fill, selected_fill_raised, slider_range,
+    switch_pill_keyed, text_scale, type_body, type_control, type_detail, type_menu, type_title,
 };
 use rune::{Color, Cursor, El, ScrollFade, ScrollSpec, TextEdit, col, el, row, text};
 
@@ -232,18 +232,13 @@ pub(crate) struct Sheet {
 }
 
 fn sidebar_head(prefix: &'static str, title: &'static str) -> El {
-    row()
-        .w_full()
-        .h(scaled(TITLE_H))
-        .px(12.0)
-        .center_y()
-        .child(
-            text(title)
-                .key(format!("{prefix}-sidebar-title"))
-                .font(type_title())
-                .color(FG)
-                .truncate(),
-        )
+    row().w_full().h(scaled(TITLE_H)).px(12.0).center_y().child(
+        text(title)
+            .key(format!("{prefix}-sidebar-title"))
+            .font(type_title())
+            .color(FG)
+            .truncate(),
+    )
 }
 
 pub(crate) fn sheet_with_escape(
@@ -915,7 +910,12 @@ pub(crate) mod tests {
     ];
 
     fn settled_at(state: AppState, (w, h): (u32, u32), scale: f32) -> Runtime<AppState> {
-        let mut rt = Runtime::new(state, shell::view, (w as f32, h as f32), Env::new(true, scale));
+        let mut rt = Runtime::new(
+            state,
+            shell::view,
+            (w as f32, h as f32),
+            Env::new(true, scale),
+        );
         rt.set_system_reduced_motion(true);
         for step in 0..4 {
             rt.frame(f64::from(step) / 60.0);
@@ -1003,6 +1003,23 @@ pub(crate) mod tests {
                 "at {w}: {select:?} {toggle:?} {backup:?} do not share a column"
             );
         }
+    }
+
+    #[test]
+    fn compact_settings_nav_switches_pages_in_a_640_window() {
+        let mut rt = settled_at(app_settings(SettingsSection::General), (640, 400), 1.0);
+        assert!(
+            rt.presented("settings-sidebar").is_none(),
+            "the sidebar collapses below 720 wide"
+        );
+        let chip = format!("{}-compact", SettingsSection::Library.key());
+        let (x, y) = rt.find(&chip).expect("compact chip");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.2);
+        rt.settle_all();
+        assert_eq!(rt.state.pc.settings_section, SettingsSection::Library);
+        crate::menus::fit::assert_fits(&rt, "settings-modal", 640, 400, 1.0);
     }
 
     #[test]

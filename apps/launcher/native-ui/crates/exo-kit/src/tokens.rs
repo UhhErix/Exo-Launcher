@@ -516,7 +516,7 @@ pub fn page_x(window_w: f32) -> f32 {
     if !window_w.is_finite() {
         return PAGE_X;
     }
-    let x = window_w - 1280.0;
+    let x = window_w.max(640.0) - 1280.0;
     let curve = 24.0 + 0.00625 * x + 0.000009765625 * x * x;
     if curve.is_finite() {
         curve.clamp(24.0, 48.0)
@@ -563,6 +563,7 @@ pub const SETTINGS_CONTROL_COL_W: f32 = 176.0;
 pub const SETTINGS_SHEET_TOP: f32 = 76.0;
 pub const SETTINGS_SHEET_BOTTOM: f32 = 36.0;
 pub const SETTINGS_SHEET_SIDE: f32 = 60.0;
+pub const SETTINGS_SHEET_SIDE_COMPACT: f32 = 24.0;
 pub const SETTINGS_NAV_H: f32 = 40.0;
 pub const SETTINGS_SEARCH_H: f32 = 38.0;
 pub const SETTINGS_FIELD_W: f32 = 280.0;
@@ -689,6 +690,7 @@ pub const PALETTE_TOP_GAP: f32 = 36.0;
 pub const PALETTE_TILE: f32 = 24.0;
 pub const RADIUS_PALETTE_TILE: f32 = 7.0;
 pub const DIALOG_MAX_W: f32 = 400.0;
+pub const UPDATE_SHEET_W: f32 = 420.0;
 
 pub const NAV_PILL_H: f32 = 32.0;
 pub const NAV_PILL_PAD_START: f32 = 10.0;
@@ -967,6 +969,30 @@ pub fn pill_pad_x(height: f32, base_pad: f32) -> f32 {
 mod tests {
     use super::*;
     use rune::color::srgb_encode;
+
+    #[test]
+    fn page_gutter_follows_the_window_and_lands_on_the_three_numbers() {
+        for (w, want) in [
+            (640.0, 24.0),
+            (1280.0, 24.0),
+            (1920.0, 32.0),
+            (2560.0, 48.0),
+            (3440.0, 48.0),
+            (3840.0, 48.0),
+        ] {
+            assert!(
+                (page_x(w) - want).abs() <= 0.5,
+                "page_x({w}) = {}",
+                page_x(w)
+            );
+        }
+        let mut last = 0.0;
+        for w in (400..=3840).step_by(40) {
+            let gutter = page_x(w as f32);
+            assert!(gutter + 0.01 >= last, "the gutter shrinks at {w}");
+            last = gutter;
+        }
+    }
 
     #[test]
     fn embedded_fonts_resolve_regular_italic_weights_and_mono() {

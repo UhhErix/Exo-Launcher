@@ -5,12 +5,11 @@ use exo_kit::IdlePlaceholder;
 use exo_kit::{
     ExoScrollBar, FG, Ground, IconBtn, MENU_PAD, MENU_ROW_H, MOTION_IN, MOTION_OUT, PALETTE_GROWTH,
     PALETTE_MAX_H_MAX, PALETTE_QUERY_H, PALETTE_TOP_GAP, PALETTE_W, PALETTE_W_MAX, RADIUS_MENU_ROW,
-    ROW_PRESS_SCALE,
-    TOP_BAR_H, fg_secondary, fg_tertiary, focus_rings, icon_chat, icon_close, icon_download,
-    icon_gamepad, icon_key, icon_minimize, icon_music, icon_pause, icon_play, icon_refresh,
-    icon_search, icon_server, icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles,
-    menu_hint, menu_section_label, palette_art, palette_row, palette_sheet, palette_tile,
-    pressed_fill, scale_enter, scaled, scrim_fill, type_body, type_detail,
+    ROW_PRESS_SCALE, TOP_BAR_H, fg_secondary, fg_tertiary, focus_rings, icon_chat, icon_close,
+    icon_download, icon_gamepad, icon_key, icon_minimize, icon_music, icon_pause, icon_play,
+    icon_refresh, icon_search, icon_server, icon_settings, icon_skip_back, icon_skip_forward,
+    icon_sparkles, menu_hint, menu_section_label, palette_art, palette_row, palette_sheet,
+    palette_tile, pressed_fill, scale_enter, scaled, scrim_fill, type_body, type_detail,
 };
 use exo_rpc::{DiscordChannels, DiscordHome};
 use rune::{
@@ -783,7 +782,15 @@ mod tests {
         let dir = out_dir("exo-palette-proof");
         let mut proof = Proof::new();
         for (name, query) in [("palette-ab", "ab"), ("palette-bt", "bt")] {
-            for size in [(1280.0f32, 800.0f32), (2560.0, 1440.0)] {
+            for size in [
+                (640.0f32, 400.0f32),
+                (900.0, 1400.0),
+                (1280.0, 800.0),
+                (1920.0, 1080.0),
+                (2560.0, 1440.0),
+                (3440.0, 1440.0),
+                (3840.0, 2160.0),
+            ] {
                 let mut s = AppState::with_demo_games();
                 s.chrome.top_bar_width = size.0;
                 s.chrome.window_height = size.1;

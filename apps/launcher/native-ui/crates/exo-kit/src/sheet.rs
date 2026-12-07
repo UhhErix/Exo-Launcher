@@ -3,18 +3,21 @@ use crate::material::{Ground, Material, material};
 use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
     BG, MOTION_IN, MOTION_OUT, SETTINGS_COLUMN_MAX_W, SETTINGS_CONTENT_PAD_END,
-    SETTINGS_CONTENT_PAD_X, SETTINGS_HEAD_H, SETTINGS_SHEET_BOTTOM, SETTINGS_SHEET_GROWTH,
-    SETTINGS_SHEET_COMPACT_W, SETTINGS_SHEET_H_MAX, SETTINGS_SHEET_SIDE, SETTINGS_SHEET_TOP,
-    SETTINGS_SHEET_W,
-    SETTINGS_SHEET_W_MAX, SETTINGS_SIDEBAR_GAP, SETTINGS_SIDEBAR_PAD_BOTTOM,
-    SETTINGS_SIDEBAR_PAD_LEFT, SETTINGS_SIDEBAR_PAD_RIGHT, SETTINGS_SIDEBAR_PAD_TOP,
-    SETTINGS_SIDEBAR_W, TOP_BAR_H, scaled, scrim_fill, type_page_title,
+    SETTINGS_CONTENT_PAD_X, SETTINGS_HEAD_H, SETTINGS_SHEET_BOTTOM, SETTINGS_SHEET_COMPACT_W,
+    SETTINGS_SHEET_GROWTH, SETTINGS_SHEET_H_MAX, SETTINGS_SHEET_SIDE, SETTINGS_SHEET_SIDE_COMPACT,
+    SETTINGS_SHEET_TOP, SETTINGS_SHEET_W, SETTINGS_SHEET_W_MAX, SETTINGS_SIDEBAR_GAP,
+    SETTINGS_SIDEBAR_PAD_BOTTOM, SETTINGS_SIDEBAR_PAD_LEFT, SETTINGS_SIDEBAR_PAD_RIGHT,
+    SETTINGS_SIDEBAR_PAD_TOP, SETTINGS_SIDEBAR_W, TOP_BAR_H, scaled, scrim_fill, type_page_title,
 };
 use rune::{Cursor, El, ScrollFade, ScrollSpec, SpringPair, Transition, col, el, row, text};
 use std::rc::Rc;
 
 pub fn settings_sheet_size(window_w: f32, window_h: f32) -> (f32, f32) {
-    let side = scaled(SETTINGS_SHEET_SIDE);
+    let side = scaled(if window_w < scaled(SETTINGS_SHEET_COMPACT_W) {
+        SETTINGS_SHEET_SIDE_COMPACT
+    } else {
+        SETTINGS_SHEET_SIDE
+    });
     let top = scaled(SETTINGS_SHEET_TOP);
     let bottom = scaled(SETTINGS_SHEET_BOTTOM);
     let want_w = if window_w.is_finite() && window_w > 0.0 {
@@ -201,9 +204,12 @@ fn pane<S: 'static>(prefix: &'static str, spec: &SettingsSheet<S>, compact: bool
         .h_full()
         .min_h(0.0)
         .child(
-            el()
-                .w_full()
-                .pt(if compact { 16.0 } else { spec.pad.sidebar_pad_top })
+            el().w_full()
+                .pt(if compact {
+                    16.0
+                } else {
+                    spec.pad.sidebar_pad_top
+                })
                 .child(header),
         )
         .children(
@@ -262,4 +268,47 @@ pub fn settings_sheet<S: 'static>(spec: SettingsSheet<S>) -> El {
                 .on_press(move |s: &mut S| on_scrim(s)),
         )
         .child(material(body, Material::Raised, Ground::Void))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sheet_grows_with_the_window_and_stops_at_its_comfortable_max() {
+        let small = settings_sheet_size(1280.0, 800.0);
+        assert!((small.0 - SETTINGS_SHEET_W).abs() <= 0.5, "{small:?}");
+        assert!(
+            (small.1 - (800.0 - SETTINGS_SHEET_TOP - SETTINGS_SHEET_BOTTOM)).abs() <= 0.5,
+            "{small:?}"
+        );
+        let big = settings_sheet_size(2560.0, 1440.0);
+        assert!(
+            (big.0 - SETTINGS_SHEET_W_MAX).abs() <= 0.5
+                && (big.1 - SETTINGS_SHEET_H_MAX).abs() <= 0.5,
+            "{big:?}"
+        );
+        let mut last = 0.0;
+        for w in (640..=3840).step_by(80) {
+            let (width, _) = settings_sheet_size(w as f32, 1440.0);
+            assert!(width + 0.5 >= last, "the sheet narrows at {w}");
+            assert!(width <= SETTINGS_SHEET_W_MAX + 0.5, "width {width} at {w}");
+            last = width;
+        }
+    }
+
+    #[test]
+    fn sheet_fits_the_smallest_window_and_breaks_to_compact() {
+        let (w, h) = settings_sheet_size(640.0, 400.0);
+        assert!(w <= 640.0 - 2.0 * SETTINGS_SHEET_SIDE_COMPACT + 0.5, "{w}");
+        assert!(
+            h <= 400.0 - SETTINGS_SHEET_TOP - SETTINGS_SHEET_BOTTOM + 0.5,
+            "{h}"
+        );
+        assert!(w >= 320.0, "the smallest sheet keeps a usable pane: {w}");
+        assert!(settings_sheet_is_compact(w));
+        assert!(!settings_sheet_is_compact(
+            settings_sheet_size(1280.0, 800.0).0
+        ));
+    }
 }
