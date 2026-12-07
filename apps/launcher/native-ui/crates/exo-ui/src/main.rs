@@ -214,12 +214,6 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return s.record_discord_keybind_vk(vk);
     }
-    if s.driver_install_overlay_visible() {
-        if ev.key == Key::Escape {
-            return s.dismiss_top_layer_tx(tx);
-        }
-        return true;
-    }
     if s.whats_new.sheet_open {
         if ev.key == Key::Escape {
             return s.dismiss_top_layer_tx(tx);
@@ -1445,18 +1439,6 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
         s.island.place_server = Some("Squad".into());
         s.island.call_started_at = Some(0.0);
     }),
-    ("driver-install", |s: &mut AppState| {
-        s.advance_driver_install(
-            boot::DriverInstallKind::Gpu,
-            boot::DriverInstallPhase::Downloading,
-            Some("NVIDIA".into()),
-            Some("572.16".into()),
-            Some(0.42),
-            None,
-            None,
-            None,
-        );
-    }),
     ("boot-error", |s: &mut AppState| {
         s.status = state::HostStatus::Error(
             "Couldn’t connect to Exo. Check that the host is running, then try again.".into(),
@@ -2386,7 +2368,6 @@ fn run_parity_probe(
         "downloadsOpen": rt.state.downloads.open,
         "updateSheetOpen": rt.state.whats_new.sheet_open,
         "islandVisible": rt.state.island_visible(),
-        "driverInstallOpen": rt.state.driver_install_overlay_visible(),
         "tourStep": rt.state.setup.beat,
         "setupStage": rt.state.setup.stage,
         "settingsSection": format!("{:?}", rt.state.pc.settings_section),

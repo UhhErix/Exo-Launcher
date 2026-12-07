@@ -17,12 +17,35 @@ use rune::{
 };
 use serde_json::json;
 
+pub(crate) fn matches_query(query: &str, words: &[&str]) -> bool {
+    let query = query.trim();
+    if query.is_empty() {
+        return true;
+    }
+    if query.chars().count() < 2 {
+        return false;
+    }
+    query
+        .split_whitespace()
+        .all(|part| words.iter().any(|word| starts_a_word(word, part)))
+}
+
+pub(crate) fn matches_title_and_keywords(query: &str, title: &str, keywords: &[&str]) -> bool {
+    let mut words = Vec::with_capacity(keywords.len() + 1);
+    words.push(title);
+    words.extend_from_slice(keywords);
+    matches_query(query, &words)
+}
+
+fn starts_a_word(words: &str, part: &str) -> bool {
+    words
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| word.to_lowercase().starts_with(part))
+}
+
 fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
     match sec {
         SettingsSection::General => &[
-            "dark mode",
-            "amoled",
-            "pure black",
             "text size",
             "startup",
             "start with windows",
@@ -74,8 +97,6 @@ fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
             "version",
             "updates",
             "caches",
-            "what's new",
-            "changelog",
             "privacy",
             "app data",
             "telemetry",
@@ -85,20 +106,20 @@ fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
 }
 
 pub(crate) fn append_settings_pages(query: &str, items: &mut Vec<PaletteItem>) {
-    let named = |sec: SettingsSection| {
-        settings_page_keywords(sec)
-            .iter()
-            .any(|k| k.contains(query))
+    let words_of = |sec: SettingsSection| {
+        let mut words = vec![crate::settings::nav_label(sec.tab()), "settings"];
+        words.extend_from_slice(settings_page_keywords(sec));
+        words
     };
     for tab in SettingsSection::TABS {
         let title = crate::settings::nav_label(tab);
         let anchor = SettingsSection::ALL
             .into_iter()
-            .find(|&sec| sec != tab && sec.tab() == tab && named(sec));
-        let target = if "settings".contains(query) {
+            .find(|&sec| sec != tab && sec.tab() == tab && matches_query(query, &words_of(sec)));
+        let target = if matches_query(query, &words_of(tab)) {
             Some(tab)
         } else {
-            anchor.or_else(|| (title.to_lowercase().contains(query) || named(tab)).then_some(tab))
+            anchor
         };
         if let Some(target) = target {
             items.push(PaletteItem {
@@ -217,10 +238,7 @@ impl AppState {
     pub fn append_palette_extras(&self, query: &str, items: &mut Vec<PaletteItem>) {
         if let Some(sel) = self.selected_game() {
             let play_title = format!("Play {}", sel.title);
-            if query.is_empty()
-                || play_title.to_lowercase().contains(query)
-                || "play".contains(query)
-            {
+            if matches_query(query, &[play_title.as_str(), "play"]) {
                 items.push(PaletteItem {
                     id: "pal-action-play-selected".into(),
                     group: "Actions",
@@ -230,11 +248,7 @@ impl AppState {
                 });
             }
             let install_title = format!("Install {}", sel.title);
-            if !sel.installed
-                && (query.is_empty()
-                    || install_title.to_lowercase().contains(query)
-                    || "install".contains(query))
-            {
+            if !sel.installed && matches_query(query, &[install_title.as_str(), "install"]) {
                 items.push(PaletteItem {
                     id: "pal-action-install-selected".into(),
                     group: "Actions",
@@ -252,10 +266,7 @@ impl AppState {
             PaletteTarget::OpenDownloads,
         )];
         for (id, title, keywords, target) in extra_actions {
-            if query.is_empty()
-                || title.to_lowercase().contains(query)
-                || keywords.iter().any(|k| k.contains(query))
-            {
+            if matches_title_and_keywords(query, title, keywords) {
                 items.push(PaletteItem {
                     id: id.into(),
                     group: "Actions",
@@ -267,11 +278,7 @@ impl AppState {
         }
 
         for (id, name) in &self.palette_extras.dms {
-            if query.is_empty()
-                || name.to_lowercase().contains(query)
-                || "dm".contains(query)
-                || "discord".contains(query)
-            {
+            if matches_query(query, &[name.as_str(), "dm", "discord"]) {
                 items.push(PaletteItem {
                     id: format!("pal-dm-{id}"),
                     group: "Discord",
@@ -282,11 +289,7 @@ impl AppState {
             }
         }
         for (id, name) in &self.palette_extras.servers {
-            if query.is_empty()
-                || name.to_lowercase().contains(query)
-                || "server".contains(query)
-                || "discord".contains(query)
-            {
+            if matches_query(query, &[name.as_str(), "server", "discord"]) {
                 items.push(PaletteItem {
                     id: format!("pal-server-{id}"),
                     group: "Discord",
@@ -298,9 +301,7 @@ impl AppState {
         }
         if !query.is_empty() {
             for ch in &self.palette_extras.channels {
-                if ch.name.to_lowercase().contains(query)
-                    || ch.server.to_lowercase().contains(query)
-                {
+                if matches_query(query, &[ch.name.as_str(), ch.server.as_str()]) {
                     items.push(PaletteItem {
                         id: format!("pal-ch-{}-{}", ch.guild_id, ch.id),
                         group: "Discord",
@@ -342,10 +343,7 @@ impl AppState {
             ),
         ];
         for (id, title, keywords, target) in music_cmds {
-            if query.is_empty()
-                || title.to_lowercase().contains(query)
-                || keywords.iter().any(|k| k.contains(query))
-            {
+            if matches_title_and_keywords(query, title, keywords) {
                 items.push(PaletteItem {
                     id: id.into(),
                     group: "Music",
@@ -753,6 +751,73 @@ mod tests {
         let mut items = Vec::new();
         append_settings_pages("discord layout", &mut items);
         assert!(items.is_empty());
+    }
+
+    #[test]
+    fn palette_queries_need_two_letters_and_start_a_word() {
+        assert!(matches_query("ab", &["About and privacy"]));
+        assert!(matches_query("ab pri", &["About and privacy"]));
+        assert!(matches_query("", &["About"]));
+        assert!(!matches_query("bt", &["About"]));
+        assert!(!matches_query("b", &["About"]));
+        assert!(!matches_query("bour", &["About"]));
+        assert!(!matches_query("ab zzz", &["About and privacy"]));
+        assert!(matches_query("cyber", &["Cyberpunk 2077"]));
+        assert!(!matches_query("punk", &["Cyberpunk 2077"]));
+    }
+
+    #[test]
+    #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_palette_query_proof() {
+        use exo_kit::proof::{Proof, out_dir, settle};
+        let dir = out_dir("exo-palette-proof");
+        let mut proof = Proof::new();
+        for (name, query) in [("palette-ab", "ab"), ("palette-bt", "bt")] {
+            let mut s = AppState::with_demo_games();
+            s.chrome.top_bar_width = 1280.0;
+            s.chrome.window_height = 800.0;
+            s.settings.reduce_motion = true;
+            s.palette_open = true;
+            s.palette_index = 0;
+            s.palette_query.text = query.into();
+            s.palette_query.sync_invariants();
+            let mut rt = Proof::runtime(s, crate::shell::view, (1280.0, 800.0), 1.0);
+            settle(&mut rt);
+            rt.frame(1.0);
+            let path = dir.join(format!("{name}-1280x800.png"));
+            proof.save(&mut rt, (1280, 800), &path);
+        }
+    }
+
+    #[test]
+    fn one_letter_and_mid_word_queries_leave_the_palette_empty() {
+        let mut s = AppState::default();
+        for query in ["b", "bt", "bour", "ew"] {
+            s.palette_query.text = query.into();
+            s.palette_query.sync_invariants();
+            assert!(
+                s.palette_results().is_empty(),
+                "{query:?} must find nothing: {:?}",
+                s.palette_results()
+                    .iter()
+                    .map(|i| i.title.as_str())
+                    .collect::<Vec<_>>()
+            );
+        }
+        s.palette_query.text = "ab".into();
+        s.palette_query.sync_invariants();
+        assert!(
+            s.palette_results()
+                .iter()
+                .any(|i| i.title == "About and privacy")
+        );
+        s.palette_query.text = "ab set".into();
+        s.palette_query.sync_invariants();
+        assert!(
+            s.palette_results()
+                .iter()
+                .any(|i| i.title == "About and privacy")
+        );
     }
 
     #[test]

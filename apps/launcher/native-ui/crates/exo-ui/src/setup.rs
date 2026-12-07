@@ -22,7 +22,7 @@ use exo_rpc::{METHOD_BACKUP_STATUS, METHOD_CLIENTS_STATUS};
 
 pub const STAGES: usize = 4;
 pub const STAGE_TITLES: [&str; STAGES] = ["Welcome", "Privacy and stores", "Live tour", "Done"];
-const ACCOUNT_STAGE: usize = 1;
+const PRIVACY_STAGE: usize = 1;
 const TOUR_STAGE: usize = 2;
 const DONE_STAGE: usize = 3;
 const TRACK_H: f32 = 64.0;
@@ -224,7 +224,7 @@ impl AppState {
     }
 
     fn setup_go_stage(&mut self, stage: usize) {
-        if self.setup.stage == ACCOUNT_STAGE && stage > ACCOUNT_STAGE {
+        if self.setup.stage == PRIVACY_STAGE && stage > PRIVACY_STAGE {
             #[cfg(windows)]
             self.call_host_async(
                 "settings.set",
@@ -970,7 +970,7 @@ fn privacy_switch(key: &'static str, label: &'static str, on: bool, setting: &'s
         )
 }
 
-fn accounts(s: &AppState) -> El {
+fn privacy_and_stores(s: &AppState) -> El {
     let found = store_ids(s);
     let mut list = col().w_full();
     let mut seen: Vec<String> = Vec::new();
@@ -1001,7 +1001,7 @@ fn accounts(s: &AppState) -> El {
                 .gap(6.0)
                 .child(text("Privacy").font(type_body()).color(FG))
                 .child(
-                    text("Exo sends nothing unless you turn it on. Each switch is also in Settings, About, Privacy.")
+                    text("Exo sends nothing unless you turn it on. Each switch is also in Settings › About and privacy.")
                         .font(type_detail())
                         .color(fg_secondary())
                         .wrap(),
@@ -1045,7 +1045,7 @@ fn accounts(s: &AppState) -> El {
                     stick_bottom: false,
                 })
                 .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
-                .child(text("Accounts and stores").font(type_page_title()).color(FG))
+                .child(text("Privacy and stores").font(type_page_title()).color(FG))
                 .child(
                     text("Exo reads each store’s library from this PC. Sign-ins happen only when you press their button.")
                         .font(type_body())
@@ -1217,8 +1217,8 @@ fn done(s: &AppState, scale: f32) -> El {
                     ),
                 ))
                 .child(done_fact(
-                    "Accounts",
-                    format!("{} ready", count_word(stores_count(s), "store", "store")),
+                    "Privacy and stores",
+                    count_word(stores_count(s), "store", "stores"),
                 )),
         )
         .child(row().w_full().gap(24.0).child(done_fact(
@@ -1395,7 +1395,7 @@ fn footer(s: &AppState) -> El {
 pub fn view(s: &AppState, scale: f32) -> El {
     let body = match s.setup.stage {
         0 => welcome(s, scale),
-        1 => accounts(s),
+        1 => privacy_and_stores(s),
         TOUR_STAGE => tour_stage(s, scale),
         _ => done(s, scale),
     };
@@ -1742,6 +1742,31 @@ mod tests {
             MusicService::YouTube,
             "busy music selector must not fire"
         );
+    }
+
+    #[test]
+    #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_setup_privacy_stage_proof() {
+        use exo_kit::proof::{Proof, out_dir, settle};
+        let dir = out_dir("exo-setup-proof");
+        let mut proof = Proof::new();
+        for size in [(1280.0, 800.0), (1920.0, 1080.0)] {
+            let mut s = AppState::default();
+            s.chrome.top_bar_width = size.0;
+            s.chrome.window_height = size.1;
+            s.settings.reduce_motion = true;
+            s.setup.open = true;
+            s.setup.stage = PRIVACY_STAGE;
+            s.setup.states[..PRIVACY_STAGE].fill(StageState::Done);
+            let mut rt = Proof::runtime(s, shell::view, size, 1.0);
+            settle(&mut rt);
+            rt.frame(1.0);
+            let path = dir.join(format!(
+                "setup-privacy-{}x{}.png",
+                size.0 as u32, size.1 as u32
+            ));
+            proof.save(&mut rt, (size.0 as u32, size.1 as u32), &path);
+        }
     }
 
     #[test]

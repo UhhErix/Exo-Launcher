@@ -104,7 +104,7 @@ fn build_account_menu_items(
                 } else {
                     items.push(AccountMenuEntry {
                         id: "library-in".into(),
-                        label: "Sign in to Steam…".into(),
+                        label: "Sign in to Steam".into(),
                         checked: false,
                         danger: false,
                         confirm: None,

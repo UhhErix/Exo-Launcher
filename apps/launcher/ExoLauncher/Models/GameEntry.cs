@@ -338,7 +338,7 @@ public sealed class AppSettings
     /// </summary>
     public Dictionary<string, System.Text.Json.JsonElement> UiPrefs { get; set; } = new(StringComparer.Ordinal);
     public string AppVersion { get; set; } = "1.0.0";
-    /// <summary>Usage data is sent only after the player turns it on, in Settings › About › Privacy or the first run's privacy step.</summary>
+    /// <summary>Usage data is sent only after the player turns it on, in Settings › About and privacy › Privacy or the first run's privacy step.</summary>
     public bool SendUsageData { get; set; }
     /// <summary>Crash, freeze and error reports are sent only after the player turns them on; while off, one is only logged on this PC.</summary>
     public bool SendCrashReports { get; set; }

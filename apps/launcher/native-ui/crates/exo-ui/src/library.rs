@@ -2959,7 +2959,7 @@ mod tests {
                             .build(),
                     )
                     .child(top_tab("kh-tab-on", "Library", true))
-                    .child(top_tab("kh-tab-off", "Store", false))
+                    .child(top_tab("kh-tab-off", "Music", false))
                     .child(Btn::quiet("kh-menu-trigger", "Open menu").compact().build())
                     .child(select_trigger(
                         SelectTrigger::new("kh-select-trigger", "Sort", "Recent")

@@ -144,7 +144,6 @@ impl EventRegistry {
         crate::downloads::register_events(&mut reg);
         crate::island::register_events(&mut reg);
         crate::whats_new::register_events(&mut reg);
-        crate::boot::register_events(&mut reg);
         crate::notice::register_events(&mut reg);
         crate::key_modal::register_events(&mut reg);
         reg
