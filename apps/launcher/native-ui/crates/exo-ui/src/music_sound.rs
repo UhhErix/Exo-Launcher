@@ -15,7 +15,7 @@ use exo_kit::{
     icon_chevron_down, icon_chevron_up, icon_close, icon_fullscreen, icon_monitor, media_detail,
     media_link, placeholder_fill, playing_bars, pressed_fill, row_extra, scaled, section_head,
     select_trigger, slider_drag_fraction, slider_drag_fraction_vertical, status_dot, store_logo,
-    switch_pill, type_body, type_detail, type_page_title, type_title,
+    switch_pill, type_body, type_detail, type_metric, type_page_title, type_title,
 };
 use exo_rpc::{PlayerCard, PlayerTrack};
 use rune::{
@@ -379,7 +379,11 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
     };
     let lead_agent = lines.iter().find_map(|l| l.agent.as_deref());
     let font = if large {
-        type_page_title()
+        if s.chrome.top_bar_width >= 1600.0 {
+            type_metric()
+        } else {
+            type_page_title()
+        }
     } else {
         type_title()
     };
@@ -512,7 +516,7 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
                     if s.media.music_lyrics_scroll_pending && vp[3] > 1.0 {
                         let cur_scroll = s.media.music_lyrics_scroll_y.get();
                         let content_y = cur_scroll + (r[1] - vp[1]);
-                        let target_y = (content_y + r[3] * 0.5 - vp[3] * 0.40).max(0.0);
+                        let target_y = (content_y + r[3] * 0.5 - vp[3] * 0.46).max(0.0);
                         s.media.music_lyrics_scroll_pending = false;
                         tx.scroll_to("music-immersion-lyrics", 0.0, target_y);
                     }

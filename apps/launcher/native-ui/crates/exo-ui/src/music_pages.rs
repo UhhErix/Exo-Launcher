@@ -4,7 +4,7 @@ use crate::media_state::{
 use crate::music::{
     Frame, Shelf, TRANSPORT_CLEARANCE, back_row, card_tile, folder_name_row, is_liked_card,
     library_notices, library_row, list_columns, list_rows, render_art, render_art_image, shelf,
-    shelf_section, songs_label, tile_columns, tile_rows,
+    shelf_section, tile_columns, tile_rows,
 };
 use crate::music_sound::toggle_track_like;
 use crate::state::AppState;
@@ -255,9 +255,43 @@ pub(crate) fn shelves_skeleton(f: Frame) -> El {
         .child(shelf_skeleton(f, "music-shelves-wait", 1))
 }
 
+fn top_pick_skeleton(f: Frame, prefix: &str) -> El {
+    let (columns, width) = crate::music::top_pick_columns(f);
+    let tiles = (0..columns)
+        .map(|j| {
+            col()
+                .key(format!("{prefix}-pick-{j}"))
+                .w(width)
+                .child(
+                    el().size(width, width)
+                        .radius(RADIUS_COVER)
+                        .fill(placeholder_fill()),
+                )
+                .child(
+                    el().w_full()
+                        .h(52.0)
+                        .radius(RADIUS_COVER)
+                        .fill(placeholder_fill()),
+                )
+        })
+        .collect();
+    col()
+        .key(format!("{prefix}-picks"))
+        .w_full()
+        .child(
+            row()
+                .w_full()
+                .h(30.0)
+                .child(bone().w(150.0).h(11.0)),
+        )
+        .child(divider_strong())
+        .child(el().h(14.0))
+        .child(tile_rows(columns, tiles))
+}
+
 pub(crate) fn wait_view(s: &AppState, f: Frame) -> El {
     let columns = list_columns(f.content_w);
-    let rows = (0..columns * 3)
+    let rows = (0..columns * 2)
         .map(|i| {
             row()
                 .key(format!("music-wait-row-{i}"))
@@ -285,6 +319,7 @@ pub(crate) fn wait_view(s: &AppState, f: Frame) -> El {
         .gap(30.0)
         .child(
             row()
+                .key("music-wait-status")
                 .w_full()
                 .justify_between()
                 .center_y()
@@ -296,9 +331,40 @@ pub(crate) fn wait_view(s: &AppState, f: Frame) -> El {
                 )
                 .child(change_service_button()),
         )
+        .child(top_pick_skeleton(f, "music-wait"))
         .child(shelf_skeleton(f, "music-wait-recent", 0))
         .child(shelf_skeleton(f, "music-wait-card", 1))
-        .child(list_rows(columns, rows))
+        .child(
+            col()
+                .w_full()
+                .child(
+                    row()
+                        .w_full()
+                        .h(30.0)
+                        .child(bone().w(120.0).h(11.0)),
+                )
+                .child(divider_strong())
+                .child(el().h(10.0))
+                .child(list_rows(columns, rows)),
+        )
+}
+
+fn sidebar_skeleton(f: Frame) -> El {
+    let rail = crate::music::sidebar_rail(f.vw);
+    let widths = [70.0, 52.0, 40.0, 46.0, 64.0, 58.0, 50.0, 60.0, 44.0, 52.0];
+    let rows: Vec<El> = widths
+        .iter()
+        .enumerate()
+        .map(|(i, w)| exo_kit::nav_bone(format!("music-wait-nav-{i}"), if rail { 16.0 } else { *w }))
+        .collect();
+    el().key("music-wait-sidebar")
+        .w(f.sidebar_w)
+        .h_full()
+        .min_h(0.0)
+        .pt(TOP_BAR_H + 14.0)
+        .pb(TRANSPORT_CLEARANCE)
+        .px(if rail { 8.0 } else { 12.0 })
+        .child(col().w_full().gap(2.0).children(rows))
 }
 
 pub(crate) fn music_wait_room(s: &AppState, f: Frame) -> El {
@@ -318,17 +384,10 @@ pub(crate) fn music_wait_room(s: &AppState, f: Frame) -> El {
                 .pb(9.0)
                 .items_end()
                 .gap(CONTROL_GAP)
-                .child(bone().w(84.0).h(24.0).mb(6.0))
-                .child(pill(104.0).mr(24.0))
-                .children([44.0, 52.0, 56.0, 46.0].map(|w| {
-                    el().h(CONTROL_H)
-                        .mx(10.0)
-                        .justify_center()
-                        .child(bone().w(w).h(11.0))
-                }))
+                .child(bone().w(96.0).h(24.0).mb(6.0))
                 .child(el().grow(1.0))
                 .child(pill(220.0))
-                .child(pill(118.0)),
+                .child(pill(34.0)),
         )
         .child(divider_strong());
     let bar = row()
@@ -368,29 +427,40 @@ pub(crate) fn music_wait_room(s: &AppState, f: Frame) -> El {
                 )
                 .child(el().w(300.0)),
         );
-    let _ = s.media.music_room_state == MusicRoomState::Loading;
     el().key("music-room")
         .w_full()
         .h_full()
         .fill(BG)
         .child(
-            el().key("music-wait-main")
+            row()
                 .w_full()
                 .h_full()
-                .clip_rounded(0.0)
+                .child(sidebar_skeleton(f))
                 .child(
-                    col()
-                        .w_full()
-                        .pt(PAGE_TOP - 8.0)
-                        .px(PAGE_X)
-                        .child(head)
-                        .child(el().w_full().pt(30.0).child(wait_view(s, f))),
+                    el().key("music-wait-main")
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .h_full()
+                        .min_h(0.0)
+                        .clip_rounded(0.0)
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .child(
+                            col()
+                                .w_full()
+                                .pt(PAGE_TOP - 8.0)
+                                .px(PAGE_X)
+                                .pb(TRANSPORT_CLEARANCE)
+                                .child(head.sticky_top(TOP_BAR_H))
+                                .child(el().w_full().pt(30.0).child(wait_view(s, f))),
+                        ),
                 ),
         )
         .child(bar)
 }
 
-fn filter_select(s: &AppState) -> Option<El> {
+pub(crate) fn filter_select(s: &AppState) -> Option<El> {
     let options = if s.media.music_library_top_filters.is_empty() {
         &s.media.music_library_filters
     } else {
@@ -429,7 +499,7 @@ fn filter_select(s: &AppState) -> Option<El> {
     )
 }
 
-fn library_title(s: &AppState) -> String {
+pub(crate) fn library_title(s: &AppState) -> String {
     if let Some(top) = s.media.music_folder_stack.last() {
         return s
             .media
@@ -522,7 +592,7 @@ pub(crate) fn library_page(s: &AppState, f: Frame) -> El {
             ),
         );
     }
-    body = body.child(section_head(library_title(s), filter_select(s)));
+    body = body.child(el().h(6.0));
     if let Some(notice) = library_notices(s) {
         body = body.child(el().w_full().py(8.0).child(notice));
     }
@@ -740,7 +810,6 @@ pub(crate) fn songs_page(s: &AppState, f: Frame) -> El {
                 .min_w(0.0)
                 .gap(10.0)
                 .items_end()
-                .child(text(songs_label(s)).font(type_title()).color(FG).truncate())
                 .children((total > 0).then(|| {
                     text(format!(
                         "{} {}",
@@ -1424,7 +1493,7 @@ pub(crate) fn discography_page(s: &AppState, f: Frame, data: &PlayerViewData) ->
 fn pinned_back(s: &AppState, f: Frame) -> El {
     el().key("music-back-layer")
         .pin(Some(BACK_INSET), Some(ITEM_BACK_TOP), None, None)
-        .w((f.vw - f.panel_w - BACK_INSET - PAGE_X).max(240.0))
+        .w((f.main_w() - BACK_INSET - PAGE_X).max(240.0))
         .child(back_row(s))
 }
 
@@ -1595,7 +1664,7 @@ fn header_words(s: &AppState, f: Frame, header: &PlayerHeader, count: usize, wid
     }
     words = words.child(
         text(title.to_string())
-            .font(type_item_title(f.vw - f.panel_w))
+            .font(type_item_title(f.main_w()))
             .color(FG)
             .role("heading")
             .w_full()
@@ -2040,7 +2109,7 @@ fn words_height(s: &AppState, f: Frame, header: &PlayerHeader, count: usize, wid
     } else {
         header.title.as_str()
     };
-    let big = type_item_title(f.vw - f.panel_w);
+    let big = type_item_title(f.main_w());
     let mut height =
         line_h(type_section()) + 8.0 + text_lines(title, big, width) as f32 * line_h(big);
     let body = type_body();
@@ -2076,7 +2145,7 @@ fn hero_fit(
     pills: &[f32],
     art: f32,
 ) -> (f32, f32) {
-    let big = type_item_title(f.vw - f.panel_w);
+    let big = type_item_title(f.main_w());
     let word = header
         .title
         .split_whitespace()
@@ -2113,7 +2182,7 @@ fn hero_fit(
 pub(crate) fn item_page(s: &AppState, f: Frame, data: &PlayerViewData) -> El {
     let context = page_context(s, data);
     let can_play = !visible_tracks(s, data).is_empty();
-    let art = item_art_size(f.vw - f.panel_w, f.vh);
+    let art = item_art_size(f.main_w(), f.vh);
     let stacked = f.content_w < ITEM_STACK_BELOW;
     let fallback = PlayerHeader {
         title: page_kind(s).2,
@@ -2203,7 +2272,7 @@ pub(crate) fn item_page(s: &AppState, f: Frame, data: &PlayerViewData) -> El {
 }
 
 pub(crate) fn item_skeleton(s: &AppState, f: Frame) -> El {
-    let art = item_art_size(f.vw - f.panel_w, f.vh).min(f.content_w * 0.4);
+    let art = item_art_size(f.main_w(), f.vh).min(f.content_w * 0.4);
     let body = row()
         .key("music-item-wait")
         .w_full()

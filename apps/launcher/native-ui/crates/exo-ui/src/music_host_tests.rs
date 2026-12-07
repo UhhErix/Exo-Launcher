@@ -514,7 +514,7 @@ fn home_play_and_open_reach_the_host() {
     screen.press("music-recent-play-0");
     screen.sent("spotify.act", &["play", "spotify:album:recent"]);
     screen.forget();
-    screen.press_across("music-card-0-0", 0.3);
+    screen.press_across("music-pick-0", 0.3);
     assert!(matches!(
         screen.rt.state.media.music_nav,
         MusicNav::Collection { ref uri, .. } if uri == "spotify:playlist:mix"
@@ -531,7 +531,8 @@ fn signed_out_offers_only_sign_in_and_a_service_change() {
     let mut screen = host.screen(state);
     for key in [
         "music-transport",
-        "music-nav",
+        "music-sidebar",
+        "music-side-home",
         "music-search-input",
         "music-recent-0",
     ] {
@@ -789,12 +790,12 @@ fn lyric_lines_seek_and_sound_switches_save() {
 fn tabs_search_and_the_service_menu_load_from_the_host() {
     let host = FakeHost::start();
     let mut screen = host.screen(playing(MusicService::Spotify));
-    screen.press("music-nav-library");
+    screen.press("music-side-playlists");
     assert_eq!(screen.rt.state.media.music_nav, MusicNav::Library);
     screen.forget();
     screen.press("music-lib-play-0");
     screen.sent("spotify.act", &["play", "spotify:playlist:mine"]);
-    screen.press("music-nav-songs");
+    screen.press("music-side-songs");
     assert_eq!(screen.rt.state.media.music_nav, MusicNav::Songs);
     screen.sent("spotify.view", &[]);
 
@@ -1216,7 +1217,7 @@ fn failed_act_and_view_replies_keep_errors_visible_and_allow_retry() {
     screen.drain();
 
     screen.forget();
-    screen.press("music-nav-library");
+    screen.press("music-side-playlists");
     screen.sent("spotify.view", &["library"]);
     screen.drain_until(|s| s.media.music_library_error.is_some());
     assert!(
@@ -1230,7 +1231,7 @@ fn failed_act_and_view_replies_keep_errors_visible_and_allow_retry() {
     );
 
     screen.forget();
-    screen.press("music-nav-songs");
+    screen.press("music-side-songs");
     screen.sent("spotify.view", &["songs"]);
     screen.drain_until(|s| s.media.music_songs_error.is_some());
     assert!(
