@@ -471,7 +471,7 @@ fn card_surface() -> Color {
 }
 
 fn mention_bar_ink() -> Color {
-    exo_kit::hex(0xcd8000, 1.0)
+    FG
 }
 
 fn hover_bar(key: impl Into<String>, label: impl Into<String>) -> El {
@@ -4416,7 +4416,7 @@ fn day_divider(key: String, label: String, unread: bool) -> El {
     let rule = || {
         el().grow(1.0)
             .h(1.0)
-            .fill(if unread { bad() } else { hairline_strong() })
+            .fill(if unread { FG } else { hairline_strong() })
             .a11y_hidden()
     };
     row()
@@ -4433,7 +4433,7 @@ fn day_divider(key: String, label: String, unread: bool) -> El {
                     weight: 600.0,
                     ..type_detail()
                 })
-                .color(if unread { bad() } else { fg_tertiary() }),
+                .color(if unread { FG } else { fg_tertiary() }),
         )
         .child(rule())
 }
@@ -5878,11 +5878,10 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
     };
     let dm = s.discord.place == crate::discord_state::DiscordPlace::Messages;
     let inbox_open = s.discord.inbox_open;
-    let compact = crate::discord::compact_window(s, 1.0);
-    let members_hidden = if compact {
-        !s.discord.members_overlay
-    } else {
+    let members_hidden = if crate::discord::members_as_column(s) {
         !s.discord.show_members
+    } else {
+        !s.discord.members_overlay
     };
     let inbox = header_tool("dc-hdr-inbox", "Inbox", icon_inbox(16.0, FG))
         .checked_icon(exo_kit::icon_inbox_filled(16.0, FG))

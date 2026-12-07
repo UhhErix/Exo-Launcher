@@ -2645,7 +2645,7 @@ impl AppState {
     }
 
     pub fn toggle_discord_members(&mut self) {
-        if crate::discord::compact_window(self, 1.0) && self.discord.place != DiscordPlace::Home {
+        if self.discord.place != DiscordPlace::Home && !crate::discord::members_as_column(self) {
             self.discord.members_overlay = !self.discord.members_overlay;
         } else {
             self.discord.show_members = !self.discord.show_members;
