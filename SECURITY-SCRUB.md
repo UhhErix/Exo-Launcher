@@ -81,7 +81,6 @@ import was scanned without its allowlists.
 - `apps/launcher/ExoLauncher/Assets/Extensions/sponsorblock/js/content.js`
 - `apps/launcher/ExoLauncher/Assets/Extensions/sponsorblock/js/options.js`
 - `apps/launcher/ExoLauncher/Assets/Extensions/sponsorblock/js/popup.js`
-- `apps/launcher/cloud/account/src/common-passwords.js`
 - `apps/launcher/cloud/mailbox/test/mailbox.test.mjs`
 - `apps/launcher/cloud/reports/test/reports.test.mjs`
 - `apps/launcher/cloud/reports/test/telemetry.test.mjs`

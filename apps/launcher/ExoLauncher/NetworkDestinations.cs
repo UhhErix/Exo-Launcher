@@ -64,7 +64,7 @@ internal static class NetworkDestinations
         new("reports.getexo.app", CrashReports),
         // Telemetry: only when the player turned usage data on (Settings > About > Privacy; Telemetry.cs).
         new("reports.getexo.app", AppTelemetry),
-        // UserReport: Settings > About > Report a problem, only on Send; cloud/reports files it in the private Exo-Reports repo.
+        // UserReport: Settings > About > Report a problem, only on Send; cloud/reports stores it.
         new("reports.getexo.app", UserReports),
 
         // VerifiedGitHubReleaseDownloader: pinned tool assets (Legendary, gogdl, Nile), read from Exo's cache.

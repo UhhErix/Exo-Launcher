@@ -4,7 +4,6 @@ export const TARGETS = [
   ['updates', 'https://updates.getexo.app/health'],
   ['reports', 'https://reports.getexo.app/health'],
   ['covers', 'https://covers.getexo.app/health'],
-  ['riot', 'https://riot.getexo.app/health'],
 ]
 
 export async function selfTest(env, fetchImpl = (...args) => fetch(...args)) {
