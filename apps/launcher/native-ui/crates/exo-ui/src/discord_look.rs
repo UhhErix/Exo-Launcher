@@ -41,6 +41,7 @@ pub(crate) const MENU_ITEM_H: f32 = 36.0;
 pub(crate) const POPOUT_W: f32 = 300.0;
 pub(crate) const RADIUS: f32 = 8.0;
 pub(crate) const HEADER_SEARCH_H: f32 = 22.0;
+pub(crate) const HEADER_TITLE_INSET: f32 = 20.0;
 
 pub(crate) fn page() -> Color {
     hex(0x000000, 1.0)

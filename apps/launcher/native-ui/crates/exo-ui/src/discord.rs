@@ -4570,7 +4570,8 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> (El, El) {
                         .pb(PAGE_BOTTOM),
                 )
                 .exo_page_scroll_bar(),
-        )
+        );
+    (header, body)
 }
 
 fn main_width_tracker(node: El) -> El {
@@ -4855,14 +4856,15 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> (El, El) {
                 el()
             };
             let title = row()
-                .gap(6.0)
+                .pl(discord_look::HEADER_TITLE_INSET - discord_chat::CHAT_PAD_L)
+                .gap(8.0)
                 .center_y()
                 .child(icon_hash(16.0, fg_tertiary()))
                 .child(
                     text(ch.name.clone())
                         .key("dc-channel-title")
                         .role("heading")
-                        .font(type_panel_title())
+                        .font(type_panel_title().lh(24.0))
                         .color(FG)
                         .max_w(STAGE_TITLE_MAX_W)
                         .truncate(),
