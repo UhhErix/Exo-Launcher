@@ -23,6 +23,9 @@ internal sealed class VoiceTransport : IDisposable
     private readonly IPEndPoint _server;
     private readonly uint _ssrc;
     private readonly CancellationTokenSource _stop = new();
+    private readonly Lock _cryptoGate = new();
+    private bool _closed;
+    private Task? _receive;
     private AesGcm? _aes;
     private byte[]? _chachaKey;
     private string _mode = Aes;
@@ -106,7 +109,7 @@ internal sealed class VoiceTransport : IDisposable
         rtcp[..8].CopyTo(packet);
         var counter = Interlocked.Increment(ref _nonce) - 1; // atomic: sound, video and RTCP send from different threads, and a nonce must never repeat
         BinaryPrimitives.WriteUInt32BigEndian(packet[^NonceSize..], counter);
-        Seal(counter, packet[..8], rtcp[8..], packet.Slice(8, rtcp.Length - 8), packet.Slice(rtcp.Length, TagSize));
+        if (!Seal(counter, packet[..8], rtcp[8..], packet.Slice(8, rtcp.Length - 8), packet.Slice(rtcp.Length, TagSize))) return;
         try { _udp.Client.Send(packet); }
         catch (SocketException ex) { AppLog.Debug("Discord video: RTCP send failed " + ex.SocketErrorCode); }
         catch (ObjectDisposedException) { }
@@ -148,11 +151,15 @@ internal sealed class VoiceTransport : IDisposable
     /// <summary>The session key from op 4 Session Description; starts receiving.</summary>
     internal void Start(string mode, byte[] key)
     {
-        _mode = mode;
-        if (mode == Aes) _aes = new AesGcm(key, TagSize);
-        else _chachaKey = key;
-        Started = true;
-        _ = Task.Run(ReceiveLoopAsync);
+        lock (_cryptoGate)
+        {
+            if (_closed) return;
+            _mode = mode;
+            if (mode == Aes) { _aes?.Dispose(); _aes = new AesGcm(key, TagSize); }
+            else _chachaKey = key;
+            Started = true;
+        }
+        _receive ??= Task.Run(ReceiveLoopAsync);
     }
 
     /// <summary>The session key is in: until then (a reconnect's new transport) nothing can be sealed, so nothing is sent.</summary>
@@ -172,7 +179,7 @@ internal sealed class VoiceTransport : IDisposable
         _timestamp += Opus.FrameSamples;
         var counter = Interlocked.Increment(ref _nonce) - 1; // atomic: sound, video and RTCP send from different threads, and a nonce must never repeat
         BinaryPrimitives.WriteUInt32BigEndian(packet[^NonceSize..], counter);
-        Seal(counter, packet[..HeaderSize], frame, packet.Slice(HeaderSize, frame.Length), packet.Slice(HeaderSize + frame.Length, TagSize));
+        if (!Seal(counter, packet[..HeaderSize], frame, packet.Slice(HeaderSize, frame.Length), packet.Slice(HeaderSize + frame.Length, TagSize))) return;
         try { _udp.Client.Send(packet); }
         catch (SocketException ex) { AppLog.Debug("Discord voice: send failed " + ex.SocketErrorCode); }
         catch (ObjectDisposedException) { }
@@ -219,7 +226,7 @@ internal sealed class VoiceTransport : IDisposable
         payload.CopyTo(plain[extension.Length..]);
         var counter = Interlocked.Increment(ref _nonce) - 1; // atomic: sound, video and RTCP send from different threads, and a nonce must never repeat
         BinaryPrimitives.WriteUInt32BigEndian(packet[^NonceSize..], counter);
-        Seal(counter, packet[..(HeaderSize + 4)], plain, packet.Slice(HeaderSize + 4, body), packet.Slice(HeaderSize + 4 + body, TagSize));
+        if (!Seal(counter, packet[..(HeaderSize + 4)], plain, packet.Slice(HeaderSize + 4, body), packet.Slice(HeaderSize + 4 + body, TagSize))) return;
         try { _udp.Client.Send(packet); }
         catch (SocketException ex) { AppLog.Debug("Discord video: send failed " + ex.SocketErrorCode); }
         catch (ObjectDisposedException) { }
@@ -249,7 +256,7 @@ internal sealed class VoiceTransport : IDisposable
         }
     }
 
-    private void Handle(ReadOnlySpan<byte> packet, byte[] plain)
+    internal void Handle(ReadOnlySpan<byte> packet, byte[] plain)
     {
         if (packet.Length < HeaderSize + TagSize + NonceSize || (packet[0] >> 6) != 2) return;
         if (packet[1] is >= 200 and <= 206)
@@ -299,33 +306,44 @@ internal sealed class VoiceTransport : IDisposable
             oneByte ? plain.AsMemory(0, skip) : default));
     }
 
-    private void Seal(uint counter, ReadOnlySpan<byte> aad, ReadOnlySpan<byte> plain, Span<byte> cipher, Span<byte> tag)
+    private bool Seal(uint counter, ReadOnlySpan<byte> aad, ReadOnlySpan<byte> plain, Span<byte> cipher, Span<byte> tag)
     {
-        if (_aes is not null)
+        lock (_cryptoGate)
         {
-            Span<byte> nonce = stackalloc byte[12];
-            BinaryPrimitives.WriteUInt32BigEndian(nonce, counter);
-            _aes.Encrypt(nonce, plain, cipher, tag, aad);
-            return;
-        }
-        XChaChaEncrypt(_chachaKey!, counter, aad, plain, cipher, tag);
-    }
-
-    private bool Open(uint counter, ReadOnlySpan<byte> aad, ReadOnlySpan<byte> cipher, ReadOnlySpan<byte> tag, Span<byte> plain)
-    {
-        try
-        {
+            if (_closed) return false;
             if (_aes is not null)
             {
                 Span<byte> nonce = stackalloc byte[12];
                 BinaryPrimitives.WriteUInt32BigEndian(nonce, counter);
-                _aes.Decrypt(nonce, cipher, tag, plain, aad);
+                _aes.Encrypt(nonce, plain, cipher, tag, aad);
                 return true;
             }
             if (_chachaKey is null) return false;
-            return XChaChaDecrypt(_chachaKey, counter, aad, cipher, tag, plain);
+            XChaChaEncrypt(_chachaKey, counter, aad, plain, cipher, tag);
+            return true;
         }
-        catch (CryptographicException) { return false; }
+    }
+
+    private bool Open(uint counter, ReadOnlySpan<byte> aad, ReadOnlySpan<byte> cipher, ReadOnlySpan<byte> tag, Span<byte> plain)
+    {
+        lock (_cryptoGate)
+        {
+            try
+            {
+                if (_closed) return false;
+                if (_aes is not null)
+                {
+                    Span<byte> nonce = stackalloc byte[12];
+                    BinaryPrimitives.WriteUInt32BigEndian(nonce, counter);
+                    _aes.Decrypt(nonce, cipher, tag, plain, aad);
+                    return true;
+                }
+                if (_chachaKey is null) return false;
+                return XChaChaDecrypt(_chachaKey, counter, aad, cipher, tag, plain);
+            }
+            catch (CryptographicException) { return false; }
+            catch (ObjectDisposedException) { return false; }
+        }
     }
 
     internal static void XChaChaEncrypt(ReadOnlySpan<byte> key, uint counter, ReadOnlySpan<byte> aad, ReadOnlySpan<byte> plain, Span<byte> cipher, Span<byte> tag)
@@ -510,8 +528,30 @@ internal sealed class VoiceTransport : IDisposable
     public void Dispose()
     {
         _stop.Cancel();
-        _udp.Dispose();
-        _aes?.Dispose();
-        if (_chachaKey is not null) CryptographicOperations.ZeroMemory(_chachaKey);
+        try { _udp.Dispose(); } catch (ObjectDisposedException) { }
+        FreeKeys();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _stop.Cancel();
+        try { _udp.Dispose(); } catch (ObjectDisposedException) { }
+        if (_receive is { } receive)
+            try { await receive.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); }
+            catch { }
+        FreeKeys();
+    }
+
+    private void FreeKeys()
+    {
+        lock (_cryptoGate)
+        {
+            _closed = true;
+            Started = false;
+            _aes?.Dispose();
+            _aes = null;
+            if (_chachaKey is not null) CryptographicOperations.ZeroMemory(_chachaKey);
+            _chachaKey = null;
+        }
     }
 }
