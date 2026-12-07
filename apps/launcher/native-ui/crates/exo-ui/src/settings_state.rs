@@ -7,17 +7,15 @@ use exo_rpc::{
     METHOD_APP_INSTALL_UPDATE, METHOD_APP_OPEN_LOGS, METHOD_APP_REPAIR_CACHE,
     METHOD_AUTH_NATIVE_PROVIDERS, METHOD_BACKUP_DECLINE, METHOD_BACKUP_EXPORT,
     METHOD_BACKUP_IMPORT, METHOD_BACKUP_NOW, METHOD_BACKUP_RESTORE, METHOD_BACKUP_STATUS,
-    METHOD_CLIENTS_FIX, METHOD_CLIENTS_STATUS, METHOD_PLAYTIME_IMPORT_RIOT_EXPORT,
-    METHOD_PLAYTIME_RIOT_REFRESH, METHOD_PLAYTIME_SET_RIOT_BASELINE, METHOD_REPORT_PREVIEW,
-    METHOD_REPORT_SEND, METHOD_SETTINGS_GET, METHOD_SETTINGS_SET, METHOD_SHELL_OPEN_URL,
-    METHOD_SHELL_PICK_FOLDER, METHOD_SHELL_SHOW_STORE, METHOD_SHELL_WINDOW_FOCUS,
-    METHOD_STEAM_ACCOUNT, METHOD_STEAM_SET_OFFLINE, METHOD_STEAM_SIGN_IN_CANCEL,
-    METHOD_STEAM_SIGN_IN_GUARD, METHOD_STEAM_SIGN_IN_PASSWORD, METHOD_STEAM_SIGN_IN_POLL,
-    METHOD_STEAM_SIGN_IN_QR, METHOD_STEAM_SIGN_OUT, METHOD_STORES_AUTH, METHOD_STORES_CHECK,
-    METHOD_STORES_MATRIX, METHOD_TELEMETRY_DELETE, METHOD_TELEMETRY_SENT,
-    METHOD_WEB_PREFERENCES_GET, METHOD_WEB_PREFERENCES_SET, NativeAuthProviderStatus,
-    NativeAuthProvidersReply, PickFolderReply, ReportPreviewReply, ReportSendReply, RiotBaseline,
-    RiotBaselineReply, RiotExportImport, RiotHoursRefresh, SteamAccountReply, SteamSignInStep,
+    METHOD_CLIENTS_FIX, METHOD_CLIENTS_STATUS, METHOD_REPORT_PREVIEW, METHOD_REPORT_SEND,
+    METHOD_SETTINGS_GET, METHOD_SETTINGS_SET, METHOD_SHELL_OPEN_URL, METHOD_SHELL_PICK_FOLDER,
+    METHOD_SHELL_SHOW_STORE, METHOD_SHELL_WINDOW_FOCUS, METHOD_STEAM_ACCOUNT,
+    METHOD_STEAM_SET_OFFLINE, METHOD_STEAM_SIGN_IN_CANCEL, METHOD_STEAM_SIGN_IN_GUARD,
+    METHOD_STEAM_SIGN_IN_PASSWORD, METHOD_STEAM_SIGN_IN_POLL, METHOD_STEAM_SIGN_IN_QR,
+    METHOD_STEAM_SIGN_OUT, METHOD_STORES_AUTH, METHOD_STORES_CHECK, METHOD_STORES_MATRIX,
+    METHOD_TELEMETRY_DELETE, METHOD_TELEMETRY_SENT, METHOD_WEB_PREFERENCES_GET,
+    METHOD_WEB_PREFERENCES_SET, NativeAuthProviderStatus, NativeAuthProvidersReply,
+    PickFolderReply, ReportPreviewReply, ReportSendReply, SteamAccountReply, SteamSignInStep,
     StoreAccounts, StoreLocalCheck, StoreStatus, StoresAuthReply, TelemetrySentReply,
     UpdateCheckReply, UpdateProgress, WebClientOptions,
 };
@@ -25,7 +23,6 @@ use rune::{OtpKind, OtpState, TextEdit};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
-pub const RIOT_PRIVACY_URL: &str = "https://privacy.riotgames.com";
 pub const PRIVACY_URL: &str = "https://getexo.app/privacy";
 pub const SUPPORT_URL: &str = "https://www.buymeacoffee.com/UhhErix";
 pub const MAX_REPORT_MESSAGE: usize = 4000;
@@ -204,8 +201,6 @@ pub const SETTINGS_KEYED_ROWS: &[&str] = &[
     "about-privacy-usage",
     "about-privacy-crash",
     "about-privacy-logs",
-    "library-riot-id",
-    "library-riot-hours",
     "library-get-store",
     "library-steam-offline",
 ];
@@ -269,29 +264,6 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         page_label: "Library and downloads",
         scroll_key: None,
         keywords: &["steam offline", "go offline", "go online"],
-    },
-    SettingsIndexEntry {
-        id: "library-riot-id",
-        label: "Riot ID",
-        section: SettingsSection::Library,
-        page_label: "Library and downloads",
-        scroll_key: None,
-        keywords: &["valorant", "league", "tft", "riot", "name"],
-    },
-    SettingsIndexEntry {
-        id: "library-riot-hours",
-        label: "Riot hours",
-        section: SettingsSection::Library,
-        page_label: "Library and downloads",
-        scroll_key: None,
-        keywords: &[
-            "valorant",
-            "league of legends",
-            "teamfight tactics",
-            "playtime",
-            "starting hours",
-            "import",
-        ],
     },
     SettingsIndexEntry {
         id: "library-get-store",
@@ -1018,61 +990,6 @@ pub fn account_name(store: &str, accounts: Option<&StoreAccounts>) -> Option<Str
     }
 }
 
-pub fn is_valid_riot_id(raw: &str) -> bool {
-    let trimmed = raw.trim();
-    let Some((name, tag)) = trimmed.split_once('#') else {
-        return false;
-    };
-    !name.is_empty() && tag.len() >= 2 && !tag.contains('#')
-}
-
-pub fn format_baseline_hours(minutes: Option<f64>) -> String {
-    let Some(m) = minutes else {
-        return String::new();
-    };
-    if m <= 0.0 || !m.is_finite() {
-        return String::new();
-    }
-    let hours = m / 60.0;
-    if (hours - hours.round()).abs() < 1e-6 {
-        format!("{}", hours.round() as i64)
-    } else {
-        format!("{hours:.1}")
-    }
-}
-
-pub fn parse_hours_input(raw: &str) -> Result<Option<f64>, ()> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    let parsed: f64 = trimmed.parse().map_err(|_| ())?;
-    if !parsed.is_finite() || parsed <= 0.0 {
-        return Err(());
-    }
-    Ok(Some(parsed))
-}
-
-pub fn baseline_summary_parts(baseline: Option<&RiotBaseline>) -> Vec<String> {
-    let Some(b) = baseline else {
-        return Vec::new();
-    };
-    let entries = [
-        ("VALORANT", b.valorant_minutes),
-        ("League", b.league_minutes),
-        ("TFT", b.tft_minutes),
-        ("LoR", b.lor_minutes),
-        ("2XKO", b.two_xko_minutes),
-    ];
-    entries
-        .into_iter()
-        .filter_map(|(name, mins)| {
-            let h = format_baseline_hours(mins);
-            (!h.is_empty()).then(|| format!("{name} {h} h"))
-        })
-        .collect()
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportPayload {
     pub message: String,
@@ -1317,17 +1234,6 @@ pub struct SettingsUiState {
     pub steam_offline_line: Option<String>,
     pub steam_offline_error: Option<String>,
 
-    pub riot_editing: bool,
-    pub riot_draft: TextEdit,
-    pub riot_busy: bool,
-    pub riot_note: Option<StoreNote>,
-    pub riot_hours_editing: bool,
-    pub riot_val_input: TextEdit,
-    pub riot_lol_input: TextEdit,
-    pub riot_tft_input: TextEdit,
-    pub riot_hours_busy: bool,
-    pub riot_hours_note: Option<StoreNote>,
-
     pub caches_busy: bool,
     pub caches_done: bool,
     pub caches_error: Option<String>,
@@ -1415,16 +1321,6 @@ impl Default for SettingsUiState {
             steam_offline_pending: None,
             steam_offline_line: None,
             steam_offline_error: None,
-            riot_editing: false,
-            riot_draft: TextEdit::new(""),
-            riot_busy: false,
-            riot_note: None,
-            riot_hours_editing: false,
-            riot_val_input: TextEdit::new(""),
-            riot_lol_input: TextEdit::new(""),
-            riot_tft_input: TextEdit::new(""),
-            riot_hours_busy: false,
-            riot_hours_note: None,
             caches_busy: false,
             caches_done: false,
             caches_error: None,
@@ -1611,22 +1507,6 @@ impl AppState {
         self.wp4_load_steam_account();
         self.wp4_load_native_auth_providers();
         self.wp4_load_web_prefs();
-        if self.wp4.riot_draft.text.is_empty()
-            && let Some(ref id) = self.settings.riot_id
-            && !id.trim().is_empty()
-        {
-            self.wp4.riot_draft = TextEdit::new(id.trim());
-            self.wp4.riot_editing = false;
-        } else if self
-            .settings
-            .riot_id
-            .as_deref()
-            .unwrap_or("")
-            .trim()
-            .is_empty()
-        {
-            self.wp4.riot_editing = true;
-        }
     }
 
     pub fn wp4_jump_to_setting(&mut self, entry: &'static SettingsIndexEntry) {
@@ -2389,223 +2269,6 @@ impl AppState {
         self.wp4.steam_offline_pending = None;
     }
 
-    pub fn wp4_save_riot_id(&mut self, next: String) {
-        if self.wp4.riot_busy {
-            return;
-        }
-        self.wp4.riot_busy = true;
-        self.wp4.riot_note = None;
-        let mut map = Map::new();
-        map.insert("riotId".into(), Value::String(next.clone()));
-        self.wp4_save_settings_patch(map, move |s, res| {
-            s.wp4.riot_busy = false;
-            match res {
-                Ok(()) => {
-                    s.wp4.riot_editing = next.is_empty();
-                    s.wp4.riot_draft = TextEdit::new(&next);
-                    s.wp4_reload_settings();
-                }
-                Err(_) => {
-                    s.wp4.riot_note = Some(StoreNote {
-                        text: "Riot ID couldn’t be saved. Try again.".into(),
-                        error: true,
-                    });
-                }
-            }
-        });
-    }
-
-    pub fn wp4_sync_riot_hours(&mut self) {
-        if self.wp4.riot_hours_busy {
-            return;
-        }
-        let riot_id = self.settings.riot_id.clone().unwrap_or_default();
-        self.wp4.riot_hours_busy = true;
-        self.wp4.riot_hours_note = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, RiotHoursRefresh>(
-                METHOD_PLAYTIME_RIOT_REFRESH,
-                &json!({ "riotId": riot_id }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.wp4.riot_hours_busy = false;
-                        s.wp4_reload_settings();
-                        match res {
-                            Ok(reply) => {
-                                let neutral = reply.unconfigured || reply.client_needed;
-                                let text = reply.message.unwrap_or_else(|| {
-                                    if reply.ok {
-                                        "Riot hours synced.".into()
-                                    } else {
-                                        "Riot hours couldn’t sync. Try again.".into()
-                                    }
-                                });
-                                s.wp4.riot_hours_note = Some(StoreNote {
-                                    text,
-                                    error: !reply.ok && !neutral,
-                                });
-                            }
-                            Err(err) => {
-                                eprintln!("exo-ui: riot hours sync failed: {err}");
-                                s.wp4.riot_hours_note = Some(StoreNote {
-                                    text: "Riot hours couldn’t sync. Try again.".into(),
-                                    error: true,
-                                });
-                            }
-                        }
-                    });
-                },
-            );
-            return;
-        }
-        let _ = riot_id;
-        self.wp4.riot_hours_busy = false;
-    }
-
-    pub fn wp4_import_riot_export(&mut self) {
-        if self.wp4.riot_hours_busy {
-            return;
-        }
-        let riot_id = self.settings.riot_id.clone().unwrap_or_default();
-        self.wp4.riot_hours_busy = true;
-        self.wp4.riot_hours_note = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, RiotExportImport>(
-                METHOD_PLAYTIME_IMPORT_RIOT_EXPORT,
-                &json!({ "riotId": riot_id }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.wp4.riot_hours_busy = false;
-                        match res {
-                            Ok(reply) if reply.cancelled => {}
-                            Ok(reply) => {
-                                s.wp4_reload_settings();
-                                let text = reply.message.unwrap_or_else(|| {
-                                    if reply.ok {
-                                        "Riot data export imported.".into()
-                                    } else {
-                                        "The Riot data export couldn’t be imported. Try again."
-                                            .into()
-                                    }
-                                });
-                                s.wp4.riot_hours_note = Some(StoreNote {
-                                    text,
-                                    error: !reply.ok,
-                                });
-                            }
-                            Err(err) => {
-                                eprintln!("exo-ui: riot export import failed: {err}");
-                                s.wp4.riot_hours_note = Some(StoreNote {
-                                    text: "The Riot data export couldn’t be imported. Try again."
-                                        .into(),
-                                    error: true,
-                                });
-                            }
-                        }
-                    });
-                },
-            );
-            return;
-        }
-        let _ = riot_id;
-        self.wp4.riot_hours_busy = false;
-    }
-
-    pub fn wp4_begin_riot_hours_edit(&mut self) {
-        let base = self.settings.riot_baseline.as_ref();
-        self.wp4.riot_val_input =
-            TextEdit::new(format_baseline_hours(base.and_then(|b| b.valorant_minutes)));
-        self.wp4.riot_lol_input =
-            TextEdit::new(format_baseline_hours(base.and_then(|b| b.league_minutes)));
-        self.wp4.riot_tft_input =
-            TextEdit::new(format_baseline_hours(base.and_then(|b| b.tft_minutes)));
-        self.wp4.riot_hours_note = None;
-        self.wp4.riot_hours_editing = true;
-    }
-
-    pub fn wp4_save_riot_baseline(&mut self) {
-        if self.wp4.riot_hours_busy {
-            return;
-        }
-        let val = parse_hours_input(&self.wp4.riot_val_input.text);
-        let lol = parse_hours_input(&self.wp4.riot_lol_input.text);
-        let tft = parse_hours_input(&self.wp4.riot_tft_input.text);
-        let (Ok(v), Ok(l), Ok(t)) = (val, lol, tft) else {
-            self.wp4.riot_hours_note = Some(StoreNote {
-                text: "Enter starting hours greater than zero.".into(),
-                error: true,
-            });
-            return;
-        };
-        if v.is_none() && l.is_none() && t.is_none() {
-            self.wp4.riot_hours_note = Some(StoreNote {
-                text: "Enter starting hours greater than zero.".into(),
-                error: true,
-            });
-            return;
-        }
-        let mut payload = Map::new();
-        if let Some(ref id) = self.settings.riot_id
-            && !id.trim().is_empty()
-        {
-            payload.insert("riotId".into(), Value::String(id.trim().to_string()));
-        }
-        if let Some(h) = v {
-            payload.insert("valorantHours".into(), Value::from(h));
-        }
-        if let Some(h) = l {
-            payload.insert("leagueHours".into(), Value::from(h));
-        }
-        if let Some(h) = t {
-            payload.insert("tftHours".into(), Value::from(h));
-        }
-        self.wp4.riot_hours_busy = true;
-        self.wp4.riot_hours_note = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, RiotBaselineReply>(
-                METHOD_PLAYTIME_SET_RIOT_BASELINE,
-                &Value::Object(payload),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.wp4.riot_hours_busy = false;
-                        s.wp4_reload_settings();
-                        match res {
-                            Ok(reply) if reply.ok => {
-                                s.wp4.riot_hours_editing = false;
-                                s.wp4.riot_hours_note = Some(StoreNote {
-                                    text: reply
-                                        .message
-                                        .unwrap_or_else(|| "Starting hours saved.".into()),
-                                    error: false,
-                                });
-                            }
-                            Ok(reply) => {
-                                s.wp4.riot_hours_note = Some(StoreNote {
-                                    text: reply.message.unwrap_or_else(|| {
-                                        "Starting hours could not be saved. Try again.".into()
-                                    }),
-                                    error: true,
-                                });
-                            }
-                            Err(err) => {
-                                eprintln!("exo-ui: riot baseline save failed: {err}");
-                                s.wp4.riot_hours_note = Some(StoreNote {
-                                    text: "Starting hours couldn’t be saved. Try again.".into(),
-                                    error: true,
-                                });
-                            }
-                        }
-                    });
-                },
-            );
-            return;
-        }
-        self.wp4.riot_hours_busy = false;
-    }
-
     pub fn wp4_clear_caches(&mut self) {
         if self.wp4.caches_busy {
             return;
@@ -3243,18 +2906,6 @@ mod tests {
         );
         assert!(clients_fix_copy(&st).contains("Steam Beta"));
         assert!(clients_fix_copy(&st).contains("Epic's new launcher"));
-    }
-
-    #[test]
-    fn riot_id_and_baseline_helpers_validate_properly() {
-        assert!(is_valid_riot_id("TenZ#NA1"));
-        assert!(!is_valid_riot_id("TenZ"));
-        assert!(!is_valid_riot_id("TenZ#1"));
-        assert_eq!(format_baseline_hours(Some(120.0)), "2");
-        assert_eq!(format_baseline_hours(Some(90.0)), "1.5");
-        assert!(parse_hours_input("0").is_err());
-        assert_eq!(parse_hours_input(""), Ok(None));
-        assert_eq!(parse_hours_input("12.5"), Ok(Some(12.5)));
     }
 
     #[test]

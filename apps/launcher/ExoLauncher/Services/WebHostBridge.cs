@@ -40,7 +40,6 @@ public sealed partial class WebHostBridge
     private long _libraryPushedAtMs;
     // The last library push's hash, not the push: the whole library's JSON (a large-object-heap string) stayed alive between pushes.
     private byte[]? _libraryPushedHash;
-    private int _riotHoursRefreshing;
     // One timer for the run-state scan: due after an event (debounced), repeating only in the fallback (RunStatePlan).
     private System.Threading.Timer? _runStatePoll;
     private int _runStatePolling;
@@ -734,9 +733,6 @@ public sealed partial class WebHostBridge
                 "steam.signInPassword" => await SteamSignInPasswordAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "steam.signInGuard" => await SteamSignInGuardAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "steam.signOut" => await SteamSignOutAsync(requestToken).ConfigureAwait(true),
-                "playtime.riotRefresh" => await RiotHoursRefreshAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "playtime.importRiotExport" => await ImportRiotExportAsync(paramsEl, hasParams).ConfigureAwait(true),
-                "playtime.setRiotBaseline" => await SetRiotBaselineAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "web.preferences.get" => WebClientPreferences.Reload(),
 
                 "web.preferences.set" => await SaveWebPreferencesAsync(paramsEl),
@@ -1936,305 +1932,6 @@ public sealed partial class WebHostBridge
         };
     }
 
-    /// <summary>
-    /// Riot hours from tracker.gg, asked for only by hand. A Riot ID saved in Settings imports its lifetime total once (one
-    /// that already has a total keeps it); Settings › Stores › Riot ID › Import hours (no ID) reads the saved one again. After
-    /// that Exo's own session log is the only source.
-    /// </summary>
-    private Task<object> RiotHoursRefreshAsync(JsonElement p, bool hasParams)
-    {
-        var typed = hasParams &&
-                    p.ValueKind == JsonValueKind.Object &&
-                    p.TryGetProperty("riotId", out var id) &&
-                    id.ValueKind == JsonValueKind.String
-            ? id.GetString()
-            : null;
-        return ImportRiotHoursAsync(typed, CancellationToken.None);
-    }
-
-    private async Task<object> ImportRiotHoursAsync(string? typedId, CancellationToken ct)
-    {
-        var riotId = RiotIdStore.Normalize(typedId) ?? (typedId is null ? RiotIdStore.TryRead() : null);
-        if (riotId is null)
-            return new { ok = false, profilePrivate = false, source = (string?)null, clientNeeded = false, message = "Save a Riot ID first (Name#TAG)." };
-        var account = RiotLedger.AccountKey(riotId)!;
-
-        if (typedId is not null) RiotIdStore.Save(riotId);
-
-        if (Interlocked.CompareExchange(ref _riotHoursRefreshing, 1, 0) != 0)
-            return new { ok = false, profilePrivate = false, source = (string?)null, clientNeeded = false, message = "Hours refresh is already running." };
-
-        try
-        {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(45));
-
-            var local = await RiotLocalMatchHistory.SyncAsync(account, ct: timeout.Token).ConfigureAwait(false);
-            var cloud = await RiotHoursClient.LoadAsync(riotId, timeout.Token).ConfigureAwait(false);
-
-            var cloudWrote = false;
-            if (cloud.Ok)
-            {
-                var now = DateTimeOffset.UtcNow;
-                var importedAt = cloud.LatestMatchUtc() is { } latest && latest <= now ? latest : now;
-                cloudWrote = RiotLedger.SeedIfHigher(account, cloud.ToSeeds(), importedAt, RiotLedger.CloudSource);
-            }
-
-            if (!local.Ok && !cloud.Ok)
-            {
-                var clientNeeded = !local.ClientAvailable && (cloud.Unconfigured || cloud.TransientFailure);
-                var message = clientNeeded
-                    ? "Open Riot Client (signed in) and press Sync hours again, or import your Riot data export."
-                    : local.AuthorizationRejected
-                        ? "Riot denied local match history lookup. Try importing your Riot data export instead."
-                        : cloud.Message;
-                return new
-                {
-                    ok = false,
-                    profilePrivate = false,
-                    unconfigured = cloud.Unconfigured,
-                    source = (string?)null,
-                    clientNeeded,
-                    message,
-                    profileUrl = TrackerGgPlaytime.ProfilePageUrl(riotId),
-                    baseline = RiotBaselineFor(riotId),
-                };
-            }
-
-            var wrote = local.SeedUpdated || cloudWrote;
-            if (wrote)
-            {
-                try
-                {
-                    await _services.Library.RefreshDerivedStateAsync(CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    AppLog.Debug("Riot hours library refresh skipped: " + ex.GetType().Name);
-                }
-            }
-
-            var baselines = RiotLedger.Baselines(account);
-            baselines.TryGetValue("riot:valorant", out var valMinutes);
-            baselines.TryGetValue("riot:league_of_legends", out var lolMinutes);
-            baselines.TryGetValue("riot:teamfighttactics", out var tftMinutes);
-            var source = local.SeedUpdated || (local.Ok && !cloudWrote) ? "local" : "service";
-            var okMessage = !wrote
-                ? "Your saved Riot hours are already up to date."
-                : source == "local"
-                    ? local.Message
-                    : cloud.Message;
-
-            return new
-            {
-                ok = true,
-                skipped = !wrote,
-                profilePrivate = false,
-                partial = cloud.Ok ? cloud.Readings.Values.Any(r => r.Partial) : local.Seeds.Values.Any(s => s.Partial),
-                unconfigured = false,
-                source,
-                clientNeeded = false,
-                message = okMessage,
-                valorantMinutes = valMinutes > 0 ? valMinutes : (int?)null,
-                leagueMinutes = lolMinutes > 0 ? lolMinutes : (int?)null,
-                tftMinutes = tftMinutes > 0 ? tftMinutes : (int?)null,
-                profileUrl = TrackerGgPlaytime.ProfilePageUrl(riotId),
-                baseline = RiotBaselineFor(riotId),
-            };
-        }
-        catch (OperationCanceledException)
-        {
-            return new { ok = false, profilePrivate = false, source = (string?)null, clientNeeded = false, message = "Riot hours sync did not answer in time." };
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _riotHoursRefreshing, 0);
-        }
-    }
-
-    private async Task<object> ImportRiotExportAsync(JsonElement p, bool hasParams)
-    {
-        var typed = ReadString(p, hasParams, "riotId");
-        var riotId = RiotIdStore.Normalize(typed) ?? (typed is null ? RiotIdStore.TryRead() : null);
-        if (riotId is null)
-            return new { ok = false, cancelled = false, message = "Save a Riot ID first (Name#TAG)." };
-        var account = RiotLedger.AccountKey(riotId)!;
-        if (typed is not null) RiotIdStore.Save(riotId);
-
-        var picked = await PickRiotExportFileAsync().ConfigureAwait(false);
-        if (picked.Cancelled || string.IsNullOrWhiteSpace(picked.Path))
-            return new { ok = false, cancelled = true, message = picked.Message };
-
-        var imported = await RiotDataExportImporter.ImportFromFileAsync(picked.Path, CancellationToken.None).ConfigureAwait(false);
-        if (!imported.Ok)
-            return new { ok = false, cancelled = false, message = imported.Message };
-
-        var now = DateTimeOffset.UtcNow;
-        var importedAt = imported.LatestMatchUtc is { } latest && latest <= now ? latest : now;
-        if (!RiotLedger.Seed(account, imported.Seeds, importedAt, RiotLedger.ExportSource))
-            return new { ok = false, cancelled = false, message = "Riot export hours could not be saved." };
-
-        try
-        {
-            await _services.Library.RefreshDerivedStateAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Debug("Riot export library refresh skipped: " + ex.GetType().Name);
-        }
-
-        return new
-        {
-            ok = true,
-            cancelled = false,
-            message = imported.Message,
-            matchCounts = imported.MatchCounts,
-            baseline = RiotBaselineFor(riotId),
-        };
-    }
-
-    private async Task<PickedFile> PickRiotExportFileAsync()
-    {
-        var tcs = new TaskCompletionSource<PickedFile>();
-        void Run() => _ = RunPickRiotExportAsync(tcs);
-        if (!_queue.HasThreadAccess)
-            _queue.Enqueue(Run);
-        else
-            Run();
-        return await tcs.Task.ConfigureAwait(true);
-    }
-
-    private static async Task RunPickRiotExportAsync(TaskCompletionSource<PickedFile> tcs)
-    {
-        try
-        {
-            var (path, failed) = await HostWindow.PickOpenFileAsync(
-                "Choose Riot data export",
-                [("Riot data export", "*.zip;*.json")],
-                HostWindow.DownloadsFolder()).ConfigureAwait(false);
-            tcs.TrySetResult(failed
-                ? new PickedFile(null, true, "The file picker could not open.")
-                : path is null
-                    ? new PickedFile(null, true, null)
-                    : new PickedFile(path, false, null));
-        }
-        catch (Exception ex)
-        {
-            tcs.TrySetResult(new PickedFile(null, false, UserMessage(ex, "Exo could not open the picker.")));
-        }
-    }
-
-    private async Task<object> SetRiotBaselineAsync(JsonElement p, bool hasParams)
-    {
-        var typed = ReadString(p, hasParams, "riotId");
-        var riotId = RiotIdStore.Normalize(typed) ?? (typed is null ? RiotIdStore.TryRead() : null);
-        if (riotId is null)
-            return new { ok = false, message = "Save a Riot ID first (Name#TAG)." };
-        var account = RiotLedger.AccountKey(riotId)!;
-        if (typed is not null) RiotIdStore.Save(riotId);
-
-        if (!TryParseBaselineMinutes(p, hasParams, "valorantHours", "valorantMinutes", out var valorant, out var err)
-            || !TryParseBaselineMinutes(p, hasParams, "leagueHours", "leagueMinutes", out var league, out err)
-            || !TryParseBaselineMinutes(p, hasParams, "tftHours", "tftMinutes", out var tft, out err)
-            || !TryParseBaselineMinutes(p, hasParams, "lorHours", "lorMinutes", out var lor, out err)
-            || !TryParseBaselineMinutes(p, hasParams, "twoXkoHours", "twoXkoMinutes", out var twoXko, out err))
-        {
-            return new { ok = false, message = err ?? "Enter a valid number of hours." };
-        }
-
-        var seeds = new Dictionary<string, GameSeed>(StringComparer.OrdinalIgnoreCase);
-        if (valorant > 0) seeds["riot:valorant"] = new GameSeed(valorant);
-        if (league > 0) seeds["riot:league_of_legends"] = new GameSeed(league);
-        if (tft > 0) seeds["riot:teamfighttactics"] = new GameSeed(tft);
-        if (lor > 0) seeds["riot:bacon"] = new GameSeed(lor);
-        if (twoXko > 0) seeds["riot:lion"] = new GameSeed(twoXko);
-        if (seeds.Count == 0)
-            return new { ok = false, message = "Enter starting hours for at least one Riot game." };
-
-        if (!RiotLedger.Seed(account, seeds, DateTimeOffset.UtcNow, RiotLedger.ManualSource))
-            return new { ok = false, message = "Starting hours could not be saved." };
-
-        try
-        {
-            await _services.Library.RefreshDerivedStateAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Debug("Riot baseline library refresh skipped: " + ex.GetType().Name);
-        }
-
-        return new
-        {
-            ok = true,
-            message = "Starting hours saved.",
-            baseline = RiotBaselineFor(riotId),
-        };
-    }
-
-    private static bool TryParseBaselineMinutes(
-        JsonElement p,
-        bool hasParams,
-        string hoursProp,
-        string minutesProp,
-        out int minutes,
-        out string? error)
-    {
-        minutes = 0;
-        error = null;
-        if (!hasParams || p.ValueKind != JsonValueKind.Object) return true;
-        if (p.TryGetProperty(hoursProp, out var hoursEl) && hoursEl.ValueKind != JsonValueKind.Null)
-        {
-            if (hoursEl.ValueKind != JsonValueKind.Number || !hoursEl.TryGetDouble(out var hours) || double.IsNaN(hours) || double.IsInfinity(hours) || hours < 0)
-            {
-                error = "Enter a valid number of hours.";
-                return false;
-            }
-            if (hours > 0)
-            {
-                var scaled = hours * 60d;
-                if (scaled > RiotLedger.MaxSeedMinutes)
-                {
-                    error = "Starting hours is too large.";
-                    return false;
-                }
-                minutes = Math.Clamp((int)Math.Round(scaled), 1, RiotLedger.MaxSeedMinutes);
-            }
-            return true;
-        }
-        if (p.TryGetProperty(minutesProp, out var minsEl) && minsEl.ValueKind != JsonValueKind.Null)
-        {
-            if (minsEl.ValueKind != JsonValueKind.Number || !minsEl.TryGetInt32(out var raw) || raw < 0 || raw > RiotLedger.MaxSeedMinutes)
-            {
-                error = "Starting hours is out of range.";
-                return false;
-            }
-            minutes = raw;
-        }
-        return true;
-    }
-
-    private static object? RiotBaselineFor(string? riotId)
-    {
-        var normalized = RiotIdStore.Normalize(riotId);
-        if (normalized is null) return null;
-        var account = RiotLedger.AccountKey(normalized);
-        if (account is null) return null;
-        var baselines = RiotLedger.Baselines(account);
-        baselines.TryGetValue("riot:valorant", out var valorant);
-        baselines.TryGetValue("riot:league_of_legends", out var league);
-        baselines.TryGetValue("riot:teamfighttactics", out var tft);
-        baselines.TryGetValue("riot:bacon", out var lor);
-        baselines.TryGetValue("riot:lion", out var twoXko);
-        return new
-        {
-            valorantMinutes = valorant > 0 ? valorant : (int?)null,
-            leagueMinutes = league > 0 ? league : (int?)null,
-            tftMinutes = tft > 0 ? tft : (int?)null,
-            lorMinutes = lor > 0 ? lor : (int?)null,
-            twoXkoMinutes = twoXko > 0 ? twoXko : (int?)null,
-        };
-    }
-
     /// <summary>The picked file's path, or why there is none. Only the host may name a file.</summary>
     private sealed record PickedFile(string? Path, bool Cancelled, string? Message);
 
@@ -2336,13 +2033,10 @@ public sealed partial class WebHostBridge
     {
         var s = _services.Settings.Current;
         var musicService = WebClientPreferences.EffectiveMusicService(WebClientPreferences.Read().MusicService);
-        var riotId = RiotIdStore.TryRead();
         return BuildSettingsResponse(
             s,
             _services.AppVersion,
             musicService,
-            riotId,
-            RiotBaselineFor(riotId),
             false,
             ChipsetUpdate.ThisPc is { } update && update.Installed() is not null ? update.Vendor : null);
     }
@@ -2351,8 +2045,6 @@ public sealed partial class WebHostBridge
         AppSettings s,
         string appVersion,
         string musicService,
-        string? riotId,
-        object? riotBaseline,
         bool frameGenEverywhereCard,
         string? chipset) =>
         new
@@ -2377,8 +2069,6 @@ public sealed partial class WebHostBridge
             preferredGameSources = s.PreferredGameSources,
             recent = s.Recent,
             onboardingComplete = s.OnboardingComplete,
-            riotId,
-            riotBaseline,
             showLibraryTools = s.ShowLibraryTools,
             achievementBanners = s.AchievementBanners,
             achievementVolume = s.AchievementVolume,
@@ -2536,13 +2226,6 @@ public sealed partial class WebHostBridge
         if (p.TryGetProperty("hiddenGames", out var hidden) && hidden.ValueKind == JsonValueKind.Array)
             _services.Settings.SetHiddenGames(hidden.EnumerateArray().Where(id => id.ValueKind == JsonValueKind.String).Select(id => id.GetString()));
 
-        if (p.TryGetProperty("riotId", out var riotId) && riotId.ValueKind == JsonValueKind.String)
-        {
-            if (!RiotIdStore.Save(riotId.GetString()))
-                throw new UserFacingException("Riot ID was not saved.");
-            if (!string.IsNullOrWhiteSpace(riotId.GetString()))
-                _ = Task.Run(() => PlaytimeService.TryAutoSeedRiotHoursAsync(() => _services.Library.RefreshDerivedStateAsync(CancellationToken.None)));
-        }
         return BuildSettings();
     }
 

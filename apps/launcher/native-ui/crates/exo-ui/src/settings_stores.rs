@@ -1,18 +1,17 @@
 use crate::settings_shell::{Group, SetRow, controls, divider, row_note, rows_of, text_field};
 use crate::settings_state::SettingsSection;
 use crate::settings_state::{
-    RIOT_PRIVACY_URL, SteamSignInMode, StoreActionKind, account_name, available_store_rows,
-    baseline_summary_parts, can_connect_store, can_open_store_client, is_valid_riot_id,
-    parse_hours_input, settings_store_rows, signs_in_in_own_app, store_client_download_url,
+    SteamSignInMode, StoreActionKind, account_name, available_store_rows, can_connect_store,
+    can_open_store_client, settings_store_rows, signs_in_in_own_app, store_client_download_url,
     store_layout_note, store_state,
 };
 use crate::state::{AppState, InputMode};
 use exo_kit::{
     Btn, CONTROL_GAP, ContextMenuSpec, FG, Ground, IconBtn, MenuAnchor, MenuEntry, MenuItem,
-    QR_TILE, RADIUS_FIELD, RADIUS_SMALL, SETTINGS_FIELD_COMPACT_W, SETTINGS_FIELD_W,
-    SETTINGS_HOURS_FIELD_W, Switch, bad, context_menu_layers_live, fg_secondary, good,
-    icon_chevron_down, icon_download, icon_external, icon_refresh, icon_trash, icon_user,
-    icon_user_plus, scaled, store_logo_or_fallback, type_body, type_detail, type_row_title,
+    QR_TILE, RADIUS_FIELD, RADIUS_SMALL, SETTINGS_FIELD_W, Switch, bad, context_menu_layers_live,
+    fg_secondary, good, icon_chevron_down, icon_download, icon_external, icon_refresh, icon_trash,
+    icon_user, icon_user_plus, scaled, store_logo_or_fallback, type_body, type_detail,
+    type_row_title,
 };
 use exo_rpc::{
     METHOD_ACCOUNTS_ADD, METHOD_ACCOUNTS_EPIC_ADD, METHOD_ACCOUNTS_EPIC_IMPORT,
@@ -20,8 +19,8 @@ use exo_rpc::{
     METHOD_ACCOUNTS_SWITCH, StoreAccounts, StoreStatus,
 };
 use rune::{
-    Align, El, OtpInput, PasswordInput, QrCode, QrView, Side, TextEdit, TextStyle, col,
-    edit_access, el, row, text, text_input,
+    Align, El, OtpInput, PasswordInput, QrCode, QrView, Side, TextStyle, col, edit_access, el, row,
+    text, text_input,
 };
 use serde_json::{Value, json};
 use std::rc::Rc;
@@ -607,245 +606,6 @@ fn steam_library_panel(s: &AppState) -> El {
         .child(divider())
 }
 
-fn compact_field(width: f32, input: El) -> El {
-    el().w(scaled(width)).child(text_field(input))
-}
-
-fn riot_id_row(s: &AppState, hi: bool) -> El {
-    let saved_id = s
-        .settings
-        .riot_id
-        .as_deref()
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let editing = s.wp4.riot_editing || saved_id.is_empty();
-    let draft = s.wp4.riot_draft.text.trim().to_string();
-    let ready = !draft.is_empty() && draft != saved_id && is_valid_riot_id(&draft);
-    let busy = s.wp4.riot_busy;
-    let note = s
-        .wp4
-        .riot_note
-        .as_ref()
-        .filter(|n| !n.error)
-        .map(|n| n.text.clone());
-    let error = s
-        .wp4
-        .riot_note
-        .as_ref()
-        .filter(|n| n.error)
-        .map(|n| n.text.clone());
-    let detail = note.or_else(|| {
-        Some(if busy {
-            "Saving…".to_string()
-        } else if !editing {
-            saved_id.clone()
-        } else if ready {
-            "Ready to save".to_string()
-        } else {
-            "Type it as Name#TAG to save it".to_string()
-        })
-    });
-
-    let control = if editing {
-        let next_save = draft.clone();
-        let saved_cancel = saved_id.clone();
-        let save_btn = Btn::quiet("set-riot-save", "Save")
-            .aria_label("Save Riot ID")
-            .disabled(!ready || busy)
-            .on_press(move |s: &mut AppState| {
-                s.wp4_save_riot_id(next_save.clone());
-            });
-        let mut items = vec![
-            compact_field(
-                SETTINGS_FIELD_COMPACT_W,
-                text_input(&s.wp4.riot_draft, type_body())
-                    .key("set-riot-id-input")
-                    .label("Riot ID")
-                    .w_full()
-                    .single_line()
-                    .color(FG)
-                    .placeholder("Name#TAG", fg_secondary())
-                    .on_edit(edit_access(|s: &mut AppState| &mut s.wp4.riot_draft)),
-            ),
-            save_btn,
-        ];
-        if !saved_id.is_empty() {
-            items.push(Btn::quiet("set-riot-cancel", "Cancel").on_press(
-                move |s: &mut AppState| {
-                    s.wp4.riot_draft = TextEdit::new(&saved_cancel);
-                    s.wp4.riot_editing = false;
-                },
-            ));
-        }
-        controls(items)
-    } else {
-        controls(vec![
-            Btn::quiet("set-riot-replace", "Replace")
-                .aria_label("Replace Riot ID")
-                .disabled(busy)
-                .on_press(move |s: &mut AppState| {
-                    s.wp4.riot_draft = TextEdit::new(&saved_id);
-                    s.wp4.riot_editing = true;
-                }),
-            Btn::destructive("set-riot-remove", "Remove")
-                .aria_label("Remove Riot ID")
-                .disabled(busy)
-                .on_press(|s: &mut AppState| s.wp4_save_riot_id(String::new())),
-        ])
-    };
-
-    SetRow::new("Riot ID")
-        .key("library-riot-id")
-        .detail(detail)
-        .error(error)
-        .highlight(hi)
-        .control(control)
-        .build()
-}
-
-fn riot_baseline_row(s: &AppState, hi: bool) -> El {
-    let summary = baseline_summary_parts(s.settings.riot_baseline.as_ref());
-    let editing = s.wp4.riot_hours_editing;
-    let busy = s.wp4.riot_hours_busy;
-    let note = s.wp4.riot_hours_note.as_ref();
-    let typed = [
-        ("VALORANT", &s.wp4.riot_val_input.text),
-        ("League of Legends", &s.wp4.riot_lol_input.text),
-        ("Teamfight Tactics", &s.wp4.riot_tft_input.text),
-    ];
-    let wrong = typed.iter().find_map(|(game, raw)| {
-        parse_hours_input(raw).is_err().then(|| {
-            let raw = raw.trim();
-            if raw.parse::<f64>().is_ok_and(|hours| hours <= 0.0) {
-                format!("{game}: hours must be more than 0")
-            } else {
-                format!("{game}: “{raw}” isn’t a number of hours. Use digits, like 120 or 120.5")
-            }
-        })
-    });
-    let ready = wrong.is_none() && typed.iter().any(|(_, raw)| !raw.trim().is_empty());
-    let detail = if let Some(n) = note.filter(|n| !n.error) {
-        Some(n.text.clone())
-    } else if busy {
-        Some("Reading your hours…".into())
-    } else if editing {
-        Some(if ready {
-            "Ready to save".into()
-        } else {
-            "Enter hours for at least one game. For your full history, request a Riot data export at privacy.riotgames.com".into()
-        })
-    } else if !summary.is_empty() {
-        Some(summary.join(" · "))
-    } else {
-        Some("Hours played before Exo started counting".into())
-    };
-    let error = wrong
-        .filter(|_| editing)
-        .or_else(|| note.filter(|n| n.error).map(|n| n.text.clone()));
-
-    let row_head = SetRow::new("Riot hours")
-        .key("library-riot-hours")
-        .detail(detail)
-        .error(error)
-        .highlight(hi);
-
-    if !editing {
-        return row_head
-            .control(controls(vec![
-                Btn::quiet("set-riot-sync-hours", "Sync hours")
-                    .disabled(busy)
-                    .on_press(|s: &mut AppState| s.wp4_sync_riot_hours()),
-                Btn::quiet("set-riot-import-export", "Import export")
-                    .disabled(busy)
-                    .on_press(|s: &mut AppState| s.wp4_import_riot_export()),
-                Btn::quiet("set-riot-edit-hours", "Edit")
-                    .aria_label("Edit Riot hours")
-                    .disabled(busy)
-                    .on_press(|s: &mut AppState| s.wp4_begin_riot_hours_edit()),
-            ]))
-            .build();
-    }
-
-    let fields = row()
-        .w_full()
-        .gap(CONTROL_GAP)
-        .flex_wrap()
-        .child(compact_field(
-            SETTINGS_HOURS_FIELD_W,
-            text_input(&s.wp4.riot_val_input, type_body())
-                .key("set-riot-val")
-                .label("VALORANT starting hours")
-                .w_full()
-                .single_line()
-                .color(FG)
-                .placeholder("VALORANT (h)", fg_secondary())
-                .on_edit(edit_access(|s: &mut AppState| &mut s.wp4.riot_val_input)),
-        ))
-        .child(compact_field(
-            SETTINGS_HOURS_FIELD_W,
-            text_input(&s.wp4.riot_lol_input, type_body())
-                .key("set-riot-lol")
-                .label("League of Legends starting hours")
-                .w_full()
-                .single_line()
-                .color(FG)
-                .placeholder("League (h)", fg_secondary())
-                .on_edit(edit_access(|s: &mut AppState| &mut s.wp4.riot_lol_input)),
-        ))
-        .child(compact_field(
-            SETTINGS_HOURS_FIELD_W,
-            text_input(&s.wp4.riot_tft_input, type_body())
-                .key("set-riot-tft")
-                .label("Teamfight Tactics starting hours")
-                .w_full()
-                .single_line()
-                .color(FG)
-                .placeholder("TFT (h)", fg_secondary())
-                .on_edit(edit_access(|s: &mut AppState| &mut s.wp4.riot_tft_input)),
-        ));
-    let actions = row()
-        .w_full()
-        .gap(CONTROL_GAP)
-        .justify_end()
-        .flex_wrap()
-        .child(
-            Btn::quiet("set-riot-base-privacy", "Request export")
-                .on_press(|s: &mut AppState| s.wp4_open_url(RIOT_PRIVACY_URL)),
-        )
-        .child(
-            Btn::quiet("set-riot-base-cancel", "Cancel")
-                .on_press(|s: &mut AppState| s.wp4.riot_hours_editing = false),
-        )
-        .child(
-            Btn::quiet("set-riot-base-save", "Save starting hours")
-                .disabled(!ready || busy)
-                .on_press(|s: &mut AppState| s.wp4_save_riot_baseline()),
-        );
-    row_head.build_stacked(col().w_full().gap(10.0).child(fields).child(actions))
-}
-
-fn riot_rows(s: &AppState, rows: &mut Vec<El>, hi_id: bool, hi_hours: bool) {
-    rows.push(riot_id_row(s, hi_id));
-    if riot_id_saved(s) {
-        rows.push(riot_baseline_row(s, hi_hours));
-    }
-}
-
-pub(crate) fn riot_id_saved(s: &AppState) -> bool {
-    s.settings
-        .riot_id
-        .as_deref()
-        .is_some_and(|id| !id.trim().is_empty())
-}
-
-pub(crate) fn riot_rows_shown(s: &AppState) -> bool {
-    riot_id_saved(s)
-        || settings_store_rows(&s.wp4.stores)
-            .iter()
-            .any(|store| store.store == "riot")
-}
-
 fn steam_offline_info(accounts: Option<&StoreAccounts>) -> Option<&exo_rpc::SteamAccountsInfo> {
     accounts
         .and_then(|a| a.steam.as_ref())
@@ -906,14 +666,6 @@ pub fn stores_section(s: &AppState) -> Group {
     } else {
         for store in &installed {
             render_installed_store(s, &mut rows, store, accounts, hi("library-stores"));
-            if store.store == "riot" {
-                riot_rows(
-                    s,
-                    &mut rows,
-                    hi("library-riot-id"),
-                    hi("library-riot-hours"),
-                );
-            }
         }
     }
 
@@ -958,16 +710,6 @@ pub fn stores_section(s: &AppState) -> Group {
                     .build(),
             );
         }
-    }
-
-    let riot_listed = installed.iter().any(|st| st.store == "riot");
-    if !riot_listed && riot_id_saved(s) {
-        riot_rows(
-            s,
-            &mut rows,
-            hi("library-riot-id"),
-            hi("library-riot-hours"),
-        );
     }
 
     if !missing.is_empty() {

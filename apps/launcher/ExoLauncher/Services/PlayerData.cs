@@ -22,10 +22,6 @@ internal static class PlayerData
         JsonArray,
         /// <summary>A JSON object or array.</summary>
         Json,
-        /// <summary>One JSON object a line; a torn line is dropped.</summary>
-        JsonLines,
-        /// <summary>A Riot ID (Name#Tag) as plain text.</summary>
-        RiotId,
         /// <summary>A PNG or JPEG picture, as its name says.</summary>
         Picture,
         /// <summary>A Windows scheduled task as Windows exports it (XML).</summary>
@@ -70,11 +66,6 @@ internal static class PlayerData
         new("settings.json", Shape.JsonObject, Small, Sync.ThisPc, ["settings.json@PathHelper", "settings.json@LauncherBackup"]),
         new("playtime.json", Shape.JsonObject, Large, Sync.ThisPc + " (playtime)", ["playtime.json@PlaytimeService", "playtime.json@LauncherBackup"]),
         new("reported-hours.json", Shape.JsonObject, Small, Sync.ThisPc + " (playtime-seed)", ["reported-hours.json@ReportedHours"]),
-        new("riot-ledger/*.jsonl", Shape.JsonLines, Large, Sync.ThisPc + " (riot-ledger)", ["riot-ledger/unassigned.jsonl@RiotLedger"],
-            Match: @"^riot-ledger/(?:[0-9a-f]{20}|unassigned)\.jsonl\z"),
-        new("riot-id.txt", Shape.RiotId, 1024, Sync.ThisPc + " (riot-id)", ["riot-id.txt@RiotIdStore"]),
-        new("riot-matches.json", Shape.JsonObject, Large, Sync.ThisPc + ": accumulated Riot match durations read on this PC", ["riot-matches.json@RiotLocalMatchHistory"]),
-        new("exo-imported-lifetime.json", Shape.JsonObject, Small, Sync.ThisPc + ": the tracker.gg hours from before the ledger, which become a Riot ID's ledger seed when that ID is used", ["exo-imported-lifetime.json@RiotLedger"]),
         new("window-placement.json", Shape.JsonObject, Small, Sync.ThisPc + ": the window's place on this PC's screens", ["window-placement.json@WindowPlacementStore"]),
         new("notes/notes.json", Shape.JsonObject, Small, Sync.ThisPc + ": notes stay on this PC", []),
         new("covers/custom-cover-*", Shape.Picture, GameCoverImageStore.MaxBytes, Sync.ThisPc, [], ChosenBySettings: true),

@@ -17,8 +17,6 @@ const STALE: &str = "An earlier problem";
 type Snap = fn(&AppState) -> String;
 type Build = fn() -> AppState;
 
-const HOURS: Snap = |s| s.wp4.riot_hours_note.is_some().to_string();
-
 const NOTIFY: Snap = |s| {
     format!(
         "{:?}",
@@ -55,7 +53,6 @@ fn general_busy() -> AppState {
 pub(crate) fn library_without_stores() -> AppState {
     let mut s = connected(SettingsSection::Library);
     s.settings.default_install_root = Some("D:\\Games".into());
-    s.settings.riot_id = None;
     s.wp4.store_check_copy = Some("Could not check the stores. Try again.".into());
     s.wp4.folder_error = Some(STALE.into());
     s
@@ -63,21 +60,15 @@ pub(crate) fn library_without_stores() -> AppState {
 
 pub(crate) fn library_with_stores() -> AppState {
     let mut s = connected(SettingsSection::Library);
-    s.settings.riot_id = Some("Moonpetal#EUW".into());
-    s.wp4.riot_editing = false;
     s.wp4.epic_remove_error = Some(("e1".into(), STALE.into()));
     s.wp4.store_check_copy = Some("Could not check the stores. Try again.".into());
+    s.wp4.steam_offline_error = Some(STALE.into());
     s.wp4.folder_error = Some(STALE.into());
     s.wp4.stores = host_json!([
         {"store": "steam", "displayName": "Steam", "clientPresent": true, "agentPresent": true, "signedIn": true},
         {"store": "epic", "displayName": "Epic Games", "clientPresent": true, "backendPresent": true, "signedIn": false},
         {"store": "riot", "displayName": "Riot Games", "clientPresent": true, "signedIn": true}
     ]);
-    s.wp4.steam_offline_error = Some(STALE.into());
-    s.wp4.riot_hours_note = Some(StoreNote {
-        text: STALE.into(),
-        error: true,
-    });
     for store in ["steam", "epic", "riot"] {
         s.wp4.store_notes.insert(
             store.into(),
@@ -393,13 +384,6 @@ fn library_store_rows_act_on_the_connected_accounts() {
             }),
             ("set-store-acct-riot", |s| {
                 format!("{:?}", s.wp4.account_menu_store)
-            }),
-            ("set-riot-replace", |s| s.wp4.riot_editing.to_string()),
-            ("set-riot-remove", |s| s.wp4.riot_editing.to_string()),
-            ("set-riot-sync-hours", HOURS),
-            ("set-riot-import-export", HOURS),
-            ("set-riot-edit-hours", |s| {
-                s.wp4.riot_hours_editing.to_string()
             }),
             ("epic-rem-e1", |s| {
                 format!("{:?}", s.wp4.epic_confirm_remove)

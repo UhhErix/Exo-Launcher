@@ -143,7 +143,7 @@ Follow-ups, each to be measured in the installed app:
 - HTTP clients now also accept zstd: store pages, Discord REST, covers, the update feed.
 - Timers no longer count sleep: after the PC wakes, waits timed with `Environment.TickCount64` count only awake time.
 - Stricter `Uri` parsing (IPv6 hosts, `UriBuilder.Host`) for links and store URLs; ZIP entries are checked against
-  their CRC32 (`RiotDataExportImporter` reads a zip); float to small-integer casts saturate (Exo's sample conversions
+  their CRC32 (`BiosPrep` reads a zip); float to small-integer casts saturate (Exo's sample conversions
   already clamp).
 - The add-ons on .NET 11: Exo Shaders (scan, compile, the board), Exo Capture (record, replay, snip) and the Steam
   helper (install, update, uninstall).

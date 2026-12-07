@@ -129,7 +129,6 @@ fn host() -> AppState {
     s.settings.auto_update_games = true;
     s.settings.default_install_root = Some("D:\\Games".into());
     s.settings.onboarding_complete = Some(true);
-    s.settings.riot_id = Some("Moonpetal#EUW".into());
     s.settings.fps_counter = true;
     s.settings.fps_counter_items = vec!["low".into(), "gpu".into()];
     s.pc.update_check = Some(from!(serde_json::json!({
@@ -178,7 +177,6 @@ fn no_stores() -> AppState {
     let mut s = at(SettingsSection::Library);
     s.wp4.stores.clear();
     s.wp4.store_accounts = None;
-    s.settings.riot_id = None;
     s.wp4.store_check_copy = Some("Exo couldn’t check your stores. Try again.".into());
     s
 }
@@ -549,15 +547,6 @@ fn render_all() {
             s
         },
         none,
-    );
-    sheet.shot(
-        "set-library-riot-hours",
-        || {
-            let mut s = library();
-            s.wp4.riot_hours_editing = true;
-            s
-        },
-        wheel("settings-scroll", 320.0),
     );
     sheet.shot("set-ingame", ingame, none);
     sheet.shot("set-ingame-mid", ingame, wheel("settings-scroll", 420.0));

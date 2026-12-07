@@ -38,25 +38,6 @@ public sealed class RestoreFileRulesTests
     }
 
     [Fact]
-    public void ALedgerLineThisLauncherWouldNotWriteIsNotRestored()
-    {
-        const string good = "{\"schema\":1,\"kind\":\"play\",\"key\":\"k1\",\"game\":\"riot:valorant\",\"minutes\":5,\"startUtc\":\"2026-11-08T10:00:00Z\",\"mode\":\"unknown\"}";
-        const string bad = "{\"schema\":1,\"kind\":\"play\",\"key\":\"k2\",\"game\":\"riot:valorant\",\"minutes\":20000,\"startUtc\":\"2026-11-08T10:00:00Z\",\"mode\":\"unknown\"}";
-        var json = new JsonObject
-        {
-            ["kind"] = LauncherBackup.Kind,
-            ["schema"] = LauncherBackup.Schema,
-            ["files"] = new JsonObject { ["riot-ledger/unassigned.jsonl"] = new JsonObject { ["text"] = good + "\n" + bad + "\n" } },
-        }.ToJsonString();
-
-        var read = LauncherBackup.Validate(json);
-
-        Assert.True(read.Ok, read.Message);
-        var ledger = Encoding.UTF8.GetString(Assert.Single(read.Files).Bytes);
-        Assert.Contains("\"k1\"", ledger);
-        Assert.DoesNotContain("\"k2\"", ledger);
-    }
-    [Fact]
     public void AnInstallRootOnAShareIsDroppedWithoutBeingProbed()
     {
         var share = "\\\\attacker\\share";

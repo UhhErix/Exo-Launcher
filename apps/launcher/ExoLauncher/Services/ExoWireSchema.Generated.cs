@@ -7,14 +7,14 @@ namespace ExoLauncher.Services;
 internal static class ExoWireSchema
 {
     internal const int HostContractVersion = 1;
-    internal const ulong SchemaHash = 0x978b246bd4ffba49UL;
+    internal const ulong SchemaHash = 0x852da656479e8321UL;
     internal const ushort UnknownId = 0;
 
     internal const ushort MethodLibraryGet = 126;
     internal const ushort MethodLibraryRefresh = 127;
     internal const ushort MethodGameGet = 111;
     internal const ushort MethodGameExtras = 110;
-    internal const ushort MethodShellBootstrap = 143;
+    internal const ushort MethodShellBootstrap = 140;
     internal const ushort MethodRpcCancel = 65535;
 
     internal const ushort EventAutopilotLive = 0;
@@ -158,9 +158,6 @@ internal static class ExoWireSchema
         "music.signIn",
         "music.volume",
         "music.warm",
-        "playtime.importRiotExport",
-        "playtime.riotRefresh",
-        "playtime.setRiotBaseline",
         "report.preview",
         "report.send",
         "settings.get",

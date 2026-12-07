@@ -103,7 +103,7 @@ const TOUR_STEPS: [TourStepSpec; 6] = [
     TourStepSpec {
         id: "settings",
         title: "Set up Exo",
-        body: "Connect your game stores, sync Riot hours automatically, adjust text size and capture hotkeys, and replay this tour anytime from Settings \u{203a} About.",
+        body: "Connect your game stores, adjust text size and capture hotkeys, and replay this tour anytime from Settings \u{203a} About.",
         hint: None,
         shortcut: Some("Ctrl+,"),
         room: Room::Library,

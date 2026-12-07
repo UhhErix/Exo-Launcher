@@ -40,15 +40,6 @@ public sealed class LauncherBackupDeviceOnlyTests
         Assert.Null(LauncherBackup.ClampExtraArgs("   "));
     }
 
-    [Theory]
-    [InlineData("riot-ledger/0123456789abcdef0123.jsonl", true)]
-    [InlineData("riot-ledger/unassigned.jsonl", true)]
-    [InlineData("riot-ledger/0123456789ABCDEF0123.jsonl", false)]
-    [InlineData("riot-ledger/0123456789abcdef012.jsonl", false)]
-    [InlineData(@"riot-ledger/..\..\startup.jsonl", false)]
-    [InlineData("riot-ledger/0123456789abcdef0123.jsonl.exe", false)]
-    public void ALedgerNameIsAnAccountKeyOnly(string name, bool allowed) =>
-        Assert.Equal(allowed, LauncherBackup.IsAllowedName(name));
 
     [Theory]
     [InlineData(256L * 1024 * 1024, true)]

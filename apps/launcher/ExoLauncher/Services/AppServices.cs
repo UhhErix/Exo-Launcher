@@ -168,7 +168,6 @@ public sealed class AppServices
     {
         if (PackagedSmoke.Enabled) return;
         if (Interlocked.Exchange(ref _deferredServicesStarted, 1) != 0) return;
-        _ = Task.Run(() => PlaytimeService.TryAutoSeedRiotHoursAsync(() => Library.RefreshDerivedStateAsync(CancellationToken.None)));
         if (Settings.Current.OnboardingComplete)
             _ = Task.Run(() =>
             {

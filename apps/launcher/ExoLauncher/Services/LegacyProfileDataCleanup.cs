@@ -49,7 +49,7 @@ internal static class LegacyProfileDataCleanup
         "igdb-twitch-access.bin",
         "igdb-twitch-refresh.bin",
         "igdb-twitch-until.bin",
-        // Player names for tracker.gg Siege and Destiny 2 hours, retired (Steam reports those).
+        // Player names for Siege and Destiny 2 hours, retired (Steam reports those).
         "tracker-id-r6siege.txt",
         "tracker-id-destiny2.txt",
         // Exo account, retired: the DPAPI session (session token,

@@ -32,7 +32,6 @@ public sealed partial class NetworkDestinationsTests
         ["wargaming.com"] = "browser",
         ["itch.io"] = "browser",
         ["playruneterra.com"] = "browser",
-        ["tracker.gg"] = "browser (profile link; also the Origin header of api.tracker.gg requests)",
         // A keyboard's own app, or its download page, opened in the user's browser (Peripherals.Apps).
         ["wootility.io"] = "browser",
         ["launcher.keychron.com"] = "browser",

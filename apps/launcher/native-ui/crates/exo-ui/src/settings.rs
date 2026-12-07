@@ -584,10 +584,6 @@ fn reveal_marker(target: String) -> El {
 pub(crate) fn row_shown(s: &AppState, id: &str) -> bool {
     match id {
         "library-steam-offline" => crate::settings_stores::offline_row_shown(s),
-        "library-riot-id" => crate::settings_stores::riot_rows_shown(s),
-        "library-riot-hours" => {
-            crate::settings_stores::riot_rows_shown(s) && crate::settings_stores::riot_id_saved(s)
-        }
         "library-get-store" => !crate::settings_stores::stores_to_get(s).is_empty(),
 
         "music-yt-notifications" => youtube_selected(s),
@@ -608,20 +604,6 @@ fn row_control(s: &AppState, id: &str) -> Option<String> {
         "general-backup-file" => "set-backup-export",
         "library-stores" => "set-stores-check",
         "library-steam-offline" => "set-steam-offline",
-        "library-riot-id" => {
-            if s.wp4.riot_editing || !crate::settings_stores::riot_id_saved(s) {
-                "set-riot-id-input"
-            } else {
-                "set-riot-replace"
-            }
-        }
-        "library-riot-hours" => {
-            if s.wp4.riot_hours_editing {
-                "set-riot-val"
-            } else {
-                "set-riot-sync-hours"
-            }
-        }
         "library-get-store" => {
             return crate::settings_stores::stores_to_get(s)
                 .first()
@@ -1397,7 +1379,6 @@ mod tests {
         let make_state = |tab: SettingsSection| {
             let mut s = app_settings(tab);
             s.settings.fps_counter = true;
-            s.settings.riot_id = Some("Player#NA1".into());
             s.media.music_service = crate::media_state::MusicService::YouTube;
             s.wp4.stores = vec![
                 exo_rpc::StoreStatus {
@@ -1449,8 +1430,6 @@ mod tests {
                 SettingsSection::Library,
                 &[
                     "Offline mode",
-                    "Riot ID",
-                    "Riot hours",
                     "Get another store",
                     "Show tools and soundtracks",
                     "Install folder",

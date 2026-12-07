@@ -23,13 +23,11 @@ public sealed class RestoreKeepsOwnedFilesTests : IDisposable
         Directory.CreateDirectory(_folder);
         Environment.SetEnvironmentVariable(PathHelper.DataDirOverrideVariable, _folder);
         PlaytimeService.ForgetLoaded();
-        RiotLedger.ForgetLoaded();
     }
 
     public void Dispose()
     {
         PlaytimeService.ForgetLoaded();
-        RiotLedger.ForgetLoaded();
         Environment.SetEnvironmentVariable(PathHelper.DataDirOverrideVariable, _priorDataDir);
         try { DeletionGate.DeleteDirectory(_folder, recursive: true); } catch { /* temp */ }
     }
@@ -62,21 +60,6 @@ public sealed class RestoreKeepsOwnedFilesTests : IDisposable
         Assert.Equal(30, MinutesOnDisk(Game));
     }
 
-    [Fact]
-    public void ARiotLedgerCheckpointAfterARestoreAppendsNothing()
-    {
-        var ledger = In("riot-ledger");
-        const string restored = "{\"schema\":1,\"kind\":\"seed\",\"key\":\"seed|riot:valorant|restored\",\"game\":\"riot:valorant\",\"minutes\":7}\n";
-        RiotLedger.Begin(RiotLedger.Unassigned, "riot:valorant", DateTimeOffset.UtcNow.AddMinutes(-30));
-        Directory.CreateDirectory(ledger);
-        File.WriteAllText(System.IO.Path.Combine(ledger, RiotLedger.Unassigned + ".jsonl"), restored);
-        RiotLedger.KeepRestoredFile();
-
-        RiotLedger.Checkpoint(DateTimeOffset.UtcNow);
-        RiotLedger.End("riot:valorant", DateTimeOffset.UtcNow);
-
-        Assert.Equal(restored, File.ReadAllText(System.IO.Path.Combine(ledger, RiotLedger.Unassigned + ".jsonl")));
-    }
 
     [Fact]
     public void AWindowMoveAfterARestoreDoesNotReplaceTheRestoredPlacement()

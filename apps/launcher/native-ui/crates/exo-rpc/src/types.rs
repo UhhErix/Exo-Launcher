@@ -1546,10 +1546,6 @@ pub struct LauncherSettings {
     #[serde(default)]
     pub text_size: Option<String>,
     #[serde(default)]
-    pub riot_id: Option<String>,
-    #[serde(default)]
-    pub riot_baseline: Option<crate::settings_types::RiotBaseline>,
-    #[serde(default)]
     pub onboarding_complete: Option<bool>,
     #[serde(default)]
     pub ui_prefs: HashMap<String, Value>,

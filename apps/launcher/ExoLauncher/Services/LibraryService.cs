@@ -1707,8 +1707,8 @@ public sealed class LibraryService
     private static int? CombinedPlaytimeMinutes(IReadOnlyList<GameVariant> variants)
     {
         var groups = variants.GroupBy(variant => variant.Store).ToList();
-        // Riot rows carry tracker.gg hours: the player's account-wide total, not one
-        // store's ledger. A card that also has Steam/Epic/etc. must not add them on.
+        // A Riot row's hours are Exo's own counter, counted once, not a store's ledger, so a
+        // card that also has Steam/Epic/etc. must not add them on.
         var official = groups.Where(store => store.Key != StoreKind.Riot).ToList();
         var chosen = official.Count > 0 ? official : groups;
         var total = 0L;
