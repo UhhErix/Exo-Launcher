@@ -1155,7 +1155,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                                 .chat
                                 .messages_by_channel
                                 .insert(dm_id.clone(), msgs);
-                            state.backfill_dm_line(&dm_id);
                         }
                         if let Some(uid) = state
                             .discord

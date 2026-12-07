@@ -5,15 +5,15 @@ use crate::discord_state::DiscordPlace;
 use crate::state::{AppState, HostStatus, Room};
 use exo_rpc::{
     ActionResult, DiscordAdminReply, DiscordAppChoice, DiscordAppCommand, DiscordAppInfo,
-    DiscordAppModal, DiscordAppsReply, DiscordChannelInviteReply, DiscordColorsReply,
-    DiscordDmLineEvent, DiscordEmbed, DiscordEmbedAuthor, DiscordEmbedField, DiscordEmbedFooter,
-    DiscordEmojiFavoritesReply, DiscordEmojisReply, DiscordFavoriteGif, DiscordFileTextReply,
-    DiscordForYouItem, DiscordForYouReply, DiscordFriendActionReply, DiscordGif,
-    DiscordGifFavoritesReply, DiscordGifsReply, DiscordGiftCard, DiscordImageReply,
-    DiscordInteractionEvent, DiscordInviteCard, DiscordMentionChannel, DiscordMentionRole,
-    DiscordMentionableReply, DiscordMentionsReply, DiscordMessage, DiscordMessageEvent,
-    DiscordMessagesReply, DiscordNotifyClearEvent, DiscordNotifyEvent, DiscordOpenEvent,
-    DiscordPinsReply, DiscordPlaceRef, DiscordPollVoteEvent, DiscordProfile, DiscordProfileExtras,
+    DiscordAppModal, DiscordAppsReply, DiscordChannelInviteReply, DiscordColorsReply, DiscordEmbed,
+    DiscordEmbedAuthor, DiscordEmbedField, DiscordEmbedFooter, DiscordEmojiFavoritesReply,
+    DiscordEmojisReply, DiscordFavoriteGif, DiscordFileTextReply, DiscordForYouItem,
+    DiscordForYouReply, DiscordFriendActionReply, DiscordGif, DiscordGifFavoritesReply,
+    DiscordGifsReply, DiscordGiftCard, DiscordImageReply, DiscordInteractionEvent,
+    DiscordInviteCard, DiscordMentionChannel, DiscordMentionRole, DiscordMentionableReply,
+    DiscordMentionsReply, DiscordMessage, DiscordMessageEvent, DiscordMessagesReply,
+    DiscordNotifyClearEvent, DiscordNotifyEvent, DiscordOpenEvent, DiscordPinsReply,
+    DiscordPlaceRef, DiscordPollVoteEvent, DiscordProfile, DiscordProfileExtras,
     DiscordProfileReply, DiscordReaction, DiscordReactionCountDetails, DiscordReactionEmoji,
     DiscordReactionEvent, DiscordReactorsReply, DiscordReportReply, DiscordRolePerson,
     DiscordSavedMessage, DiscordSavedReply, DiscordSearchReply, DiscordSendReply,
@@ -3136,11 +3136,8 @@ impl AppState {
                             }
                         }
                     }
-                    if !is_older {
-                        s.backfill_dm_line(&cid);
-                        if let Some(mid) = newest_id {
-                            s.ack_discord_channel(&cid, &mid);
-                        }
+                    if !is_older && let Some(mid) = newest_id {
+                        s.ack_discord_channel(&cid, &mid);
                     }
                     if let Some(gid) = s.discord.active_guild_id.clone() {
                         s.fetch_discord_colors(&gid, author_ids);
@@ -7649,47 +7646,6 @@ impl AppState {
         true
     }
 
-    pub fn backfill_dm_line(&mut self, channel_id: &str) {
-        let Some(last) = self
-            .discord
-            .chat
-            .messages_by_channel
-            .get(channel_id)
-            .and_then(|v| v.last())
-        else {
-            return;
-        };
-        let preview = dm_preview_from_message(last);
-        if let Some(preview) = preview
-            && let Some(dm) = self
-                .discord
-                .home
-                .dms
-                .iter_mut()
-                .find(|d| d.id == channel_id)
-            && dm.line.as_deref().is_none_or(|l| l.trim().is_empty())
-        {
-            dm.line = Some(preview);
-        }
-    }
-
-    pub fn handle_discord_dm_line(&mut self, ev: DiscordDmLineEvent) -> bool {
-        if let Some(dm) = self
-            .discord
-            .home
-            .dms
-            .iter_mut()
-            .find(|d| d.id == ev.channel_id)
-        {
-            dm.line = ev.line;
-            if let Some(at) = ev.at {
-                dm.last_at = Some(at);
-            }
-            return self.room == Room::Discord;
-        }
-        false
-    }
-
     pub fn handle_discord_notify(&mut self, ev: DiscordNotifyEvent) -> bool {
         if self.room == Room::Discord
             && self.active_chat_channel_id().as_deref() == Some(ev.channel_id.as_str())
@@ -7740,45 +7696,6 @@ fn guess_mime(name: &str) -> &'static str {
     } else {
         "application/octet-stream"
     }
-}
-
-pub fn dm_preview_from_message(msg: &DiscordMessage) -> Option<String> {
-    let text = msg.content.trim();
-    if !text.is_empty() {
-        let first = text.lines().next().unwrap_or(text).trim();
-        if !first.is_empty() {
-            return Some(first.to_string());
-        }
-    }
-    if let Some(att) = msg.attachments.first() {
-        return Some(if att.is_image() {
-            "Sent an image".into()
-        } else if att
-            .content_type
-            .as_deref()
-            .is_some_and(|ct| ct.starts_with("video/"))
-        {
-            "Sent a video".into()
-        } else {
-            att.filename.clone()
-        });
-    }
-    if let Some(st) = msg.sticker_items.first() {
-        return Some(st.name.clone());
-    }
-    if let Some(em) = msg.embeds.first() {
-        if let Some(ref t) = em.title
-            && !t.trim().is_empty()
-        {
-            return Some(t.trim().to_string());
-        }
-        if let Some(ref d) = em.description
-            && !d.trim().is_empty()
-        {
-            return Some(d.trim().to_string());
-        }
-    }
-    None
 }
 
 #[cfg(test)]
@@ -8030,18 +7947,6 @@ mod tests {
                 .map(|m| m.modal.title.as_str()),
             Some("Feedback")
         );
-
-        reg.dispatch(
-            &mut s,
-            exo_rpc::HostEvent::DiscordDmLine(DiscordDmLineEvent {
-                channel_id: "dm-ada".into(),
-                line: Some("Ready for ranked?".into()),
-                at: Some(999999),
-            }),
-        );
-        if let Some(dm) = s.discord.home.dms.iter().find(|d| d.id == "dm-ada") {
-            assert_eq!(dm.line.as_deref(), Some("Ready for ranked?"));
-        }
     }
 
     #[test]
@@ -8183,7 +8088,7 @@ mod tests {
     }
 
     #[test]
-    fn default_dm_prefers_pinned_and_backfills_preview_and_formats_time() {
+    fn default_dm_prefers_pinned_and_formats_time() {
         let mut s = AppState::with_demo_games();
         let unpinned_first = s.discord.home.dms[0].id.clone();
         let second_id = s.discord.home.dms[1].id.clone();
@@ -8192,21 +8097,10 @@ mod tests {
         s.discord.pinned_dm_overrides.insert(second_id.clone());
         assert_eq!(s.default_dm_id().as_deref(), Some(second_id.as_str()));
 
-        s.discord.home.dms[1].line = None;
-        s.discord.chat.messages_by_channel.insert(
-            second_id.clone(),
-            vec![DiscordMessage {
-                id: "9001".into(),
-                channel_id: second_id.clone(),
-                content: "vc".into(),
-                timestamp: "2026-11-18T12:21:00.000Z".into(),
-                ..Default::default()
-            }],
-        );
-        s.backfill_dm_line(&second_id);
-        assert_eq!(s.discord.home.dms[1].line.as_deref(), Some("vc"));
-
-        let msg = &s.discord.chat.messages_by_channel[&second_id][0];
+        let msg = DiscordMessage {
+            timestamp: "2026-11-18T12:21:00.000Z".into(),
+            ..Default::default()
+        };
         assert_eq!(
             msg.time_short_12h_in(exo_rpc::local_time::to_utc_date),
             "12:21 PM"

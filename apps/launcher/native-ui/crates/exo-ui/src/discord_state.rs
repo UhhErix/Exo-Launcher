@@ -12,13 +12,12 @@ use exo_rpc::{
     ActionResult, DiscordAccountItem, DiscordAccountsReply, DiscordChangedEvent, DiscordChannel,
     DiscordChannels, DiscordDm, DiscordDmMember, DiscordFriend, DiscordFriendActionReply,
     DiscordFriendsReply, DiscordGuild, DiscordHome, DiscordMe, DiscordMember, DiscordMemberItem,
-    DiscordMemberList, DiscordMessagesReply, DiscordPresenceEvent, DiscordProfileReply,
-    DiscordRailItem, DiscordRich, DiscordSignInStep, DiscordStateEvent, DiscordStatus,
-    DiscordTtsEvent, DiscordUnreadChannel, DiscordUnreadEvent, DiscordUnreadsReply, DiscordUser,
-    DiscordVoice, DiscordVoiceMember, DiscordVoiceReply, FriendsBadgeReply,
-    METHOD_DISCORD_ACCOUNTS, METHOD_DISCORD_CHANNEL, METHOD_DISCORD_CHANNELS,
-    METHOD_DISCORD_FRIEND, METHOD_DISCORD_FRIENDS, METHOD_DISCORD_HOME, METHOD_DISCORD_MARK_READ,
-    METHOD_DISCORD_MEMBERS, METHOD_DISCORD_MESSAGES, METHOD_DISCORD_PROFILE, METHOD_DISCORD_RING,
+    DiscordMemberList, DiscordPresenceEvent, DiscordProfileReply, DiscordRailItem, DiscordRich,
+    DiscordSignInStep, DiscordStateEvent, DiscordStatus, DiscordTtsEvent, DiscordUnreadChannel,
+    DiscordUnreadEvent, DiscordUnreadsReply, DiscordUser, DiscordVoice, DiscordVoiceMember,
+    DiscordVoiceReply, FriendsBadgeReply, METHOD_DISCORD_ACCOUNTS, METHOD_DISCORD_CHANNEL,
+    METHOD_DISCORD_CHANNELS, METHOD_DISCORD_FRIEND, METHOD_DISCORD_FRIENDS, METHOD_DISCORD_HOME,
+    METHOD_DISCORD_MARK_READ, METHOD_DISCORD_MEMBERS, METHOD_DISCORD_PROFILE, METHOD_DISCORD_RING,
     METHOD_DISCORD_SERVER, METHOD_DISCORD_SET_STATUS, METHOD_DISCORD_SIGN_IN,
     METHOD_DISCORD_SIGN_OUT, METHOD_DISCORD_STATUS, METHOD_DISCORD_STREAM, METHOD_DISCORD_UNREADS,
     METHOD_DISCORD_VIEW, METHOD_DISCORD_VOICE, METHOD_FRIENDS_BADGE,
@@ -264,7 +263,6 @@ pub struct DiscordState {
     pub mutual_friends_by_user: HashMap<String, Vec<DiscordUser>>,
     pub profile_note_user: Option<String>,
     pub profile_note_input: TextEdit,
-    pub hydrated_dm_lines: HashSet<String>,
     pub loaded: bool,
     pub warmed: bool,
     pub snapshot_hydrated: bool,
@@ -353,7 +351,6 @@ impl DiscordState {
             mutual_friends_by_user: HashMap::new(),
             profile_note_user: None,
             profile_note_input: TextEdit::default(),
-            hydrated_dm_lines: HashSet::new(),
             loaded: false,
             warmed: false,
             snapshot_hydrated: false,
@@ -1291,7 +1288,6 @@ impl AppState {
                         {
                             s.load_discord_profile(&uid, None);
                         }
-                        s.hydrate_missing_dm_lines();
                         if let Some(gid) = active_guild {
                             s.load_discord_guild(&gid, false);
                         }
@@ -1737,68 +1733,6 @@ impl AppState {
                     self.discord.collapsed_categories.remove(&ch.id);
                 }
             }
-        }
-    }
-
-    pub fn hydrate_missing_dm_lines(&mut self) {
-        if self.status != HostStatus::Connected {
-            return;
-        }
-        let first_pinned = self.default_dm_id();
-        let mut targets: Vec<String> = Vec::new();
-        if let Some(pid) = first_pinned
-            && !self.discord.hydrated_dm_lines.contains(&pid)
-            && self
-                .discord
-                .home
-                .dms
-                .iter()
-                .any(|d| d.id == pid && d.line.as_deref().is_none_or(str::is_empty))
-        {
-            targets.push(pid);
-        }
-        for dm in &self.discord.home.dms {
-            if targets.len() >= 8 {
-                break;
-            }
-            if !dm.request
-                && !dm.spam
-                && dm.line.as_deref().is_none_or(str::is_empty)
-                && !self.discord.hydrated_dm_lines.contains(&dm.id)
-                && !targets.contains(&dm.id)
-            {
-                targets.push(dm.id.clone());
-            }
-        }
-        #[cfg(windows)]
-        for cid in targets {
-            self.discord.hydrated_dm_lines.insert(cid.clone());
-            let cid_c = cid.clone();
-            self.call_host_async(
-                METHOD_DISCORD_MESSAGES,
-                json!({ "channelId": cid, "limit": 1 }),
-                move |s, res: Result<DiscordMessagesReply, String>| {
-                    if let Ok(rep) = res
-                        && let Some(msgs) = rep.messages
-                        && let Some(last) =
-                            msgs.iter().max_by_key(|m| m.id.parse::<u64>().unwrap_or(0))
-                    {
-                        let preview = if !last.content.trim().is_empty() {
-                            Some(last.content.trim().to_string())
-                        } else if !last.attachments.is_empty() {
-                            Some("Attachment".to_string())
-                        } else {
-                            None
-                        };
-                        if let Some(line) = preview
-                            && let Some(dm) = s.discord.home.dms.iter_mut().find(|d| d.id == cid_c)
-                            && dm.line.as_deref().is_none_or(str::is_empty)
-                        {
-                            dm.line = Some(line);
-                        }
-                    }
-                },
-            );
         }
     }
 

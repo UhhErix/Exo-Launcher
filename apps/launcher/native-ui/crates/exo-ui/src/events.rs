@@ -410,12 +410,6 @@ fn register_discord(reg: &mut EventRegistry) {
         };
         state.handle_discord_open(op)
     });
-    reg.on(HostEventKind::DiscordDmLine, |state, ev| {
-        let HostEvent::DiscordDmLine(dl) = ev else {
-            return false;
-        };
-        state.handle_discord_dm_line(dl)
-    });
     reg.on(HostEventKind::DiscordNotify, |state, ev| {
         let HostEvent::DiscordNotify(nt) = ev else {
             return false;
