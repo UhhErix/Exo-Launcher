@@ -5049,7 +5049,8 @@ mod motion_audit {
 
     #[test]
     fn adaptive_glass_invariants() {
-        let over_black: [(&str, fn(&mut AppState)); 8] = [
+        type RoomPrep = (&'static str, fn(&mut AppState));
+        let over_black: [RoomPrep; 8] = [
             ("discord-home", |s| {
                 s.discord = crate::discord_state::DiscordState::demo();
                 s.switch_room(Room::Discord);
@@ -5494,11 +5495,15 @@ mod motion_audit {
         assert_eq!((w, h), (32, 32));
         assert_eq!(rgba.len(), (32 * 32 * 4) as usize);
         let dark_opaque = rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|px| px[3] > 200 && px[0] < 48 && px[1] < 48 && px[2] < 48)
             .count();
         let bright_bars = rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|px| px[3] > 200 && px[0] > 200 && px[1] > 200 && px[2] > 200)
             .count();
         assert!(

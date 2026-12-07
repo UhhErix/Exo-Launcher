@@ -3014,7 +3014,7 @@ pub(crate) mod tests {
 
     #[test]
     fn top_bar_stays_visible_in_normal_rooms_and_inline_trailer() {
-        assert_bar_stays_visible("library-home", Box::new(AppState::with_demo_games()), 10.0);
+        assert_bar_stays_visible("library-home", Box::default(), 10.0);
 
         let mut discord = Box::new(AppState::with_demo_games());
         discord.switch_room(Room::Discord);
@@ -3342,7 +3342,7 @@ pub(crate) mod tests {
                         && (inst.rect[3] - r[3]).abs() < 1.0
                 })
                 .map(|inst| inst.fill)
-                .last()
+                .next_back()
         };
 
         let mut s = AppState::with_demo_games();
@@ -3394,7 +3394,7 @@ pub(crate) mod tests {
                         && (inst.rect[3] - r[3]).abs() < 1.5
                 })
                 .map(|inst| inst.fill)
-                .last()
+                .next_back()
         };
 
         let mut s = AppState::with_demo_games();

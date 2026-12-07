@@ -8,6 +8,7 @@ use crate::music::{
 };
 use crate::music_sound::toggle_track_like;
 use crate::state::AppState;
+use exo_kit::IdlePlaceholder;
 use exo_kit::{
     BG, Btn, COLUMN_GAP, CONTROL_GAP, CONTROL_H, CONTROL_H_HERO, CONTROL_ICON_GAP, CONTROL_PAD_X,
     Chip, ExoScrollBar, FG, Ground, GroundScope, INSET_X, INSET_Y, IconBtn, MEDIA_ACTIONS_W,
@@ -2934,7 +2935,7 @@ pub(crate) fn playlist_sheet_overlay(s: &AppState, sheet: &PlaylistSheetState, s
             .label("Name")
             .autofocus()
             .single_line()
-            .placeholder("Playlist name", fg_secondary())
+            .placeholder_when_idle(&sheet.name_edit, "Playlist name", fg_secondary())
             .on_edit(edit_access(|s: &mut AppState| {
                 match s.media.music_playlist_sheet.as_mut() {
                     Some(sheet) => &mut sheet.name_edit,
@@ -2957,7 +2958,11 @@ pub(crate) fn playlist_sheet_overlay(s: &AppState, sheet: &PlaylistSheetState, s
             .label("Description")
             .w_full()
             .color(FG)
-            .placeholder("Add an optional description", fg_secondary())
+            .placeholder_when_idle(
+                &sheet.desc_edit,
+                "Add an optional description",
+                fg_secondary(),
+            )
             .on_edit(edit_access(|s: &mut AppState| {
                 match s.media.music_playlist_sheet.as_mut() {
                     Some(sheet) => &mut sheet.desc_edit,

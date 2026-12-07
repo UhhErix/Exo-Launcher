@@ -4836,7 +4836,7 @@ mod library_sort_and_confirm_tests {
             )
             .expect("pending cover");
         img.wait().expect("decodes");
-        assert_eq!(s.images.borrow_mut().settle_pending().1, false);
+        assert!(!s.images.borrow_mut().settle_pending().1);
         assert_eq!(s.images.borrow_mut().settle_pending(), (false, false));
         let _ = std::fs::remove_dir_all(&dir);
     }

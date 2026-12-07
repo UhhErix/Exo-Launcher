@@ -7,6 +7,7 @@ use crate::discord_threads::{
 };
 use crate::discord_voice_state::{GoLiveTab, VoicePanel};
 use crate::state::{AppState, ContextMenuTarget};
+use exo_kit::IdlePlaceholder;
 use exo_kit::{
     BG, Btn, BtnKind, Chip, DISABLED_ALPHA, ExoScrollBar, FG, Ground, INSET_X, INSET_Y, IconBtn,
     MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
@@ -1206,7 +1207,11 @@ fn soundboard_popover(s: &AppState) -> El {
                                 .key("dc-sb-search")
                                 .label("Filter sounds")
                                 .autofocus()
-                                .placeholder("Filter sounds", fg_secondary())
+                                .placeholder_when_idle(
+                                    &s.discord.voice_ui.soundboard_query,
+                                    "Filter sounds",
+                                    fg_secondary(),
+                                )
                                 .grow(1.0)
                                 .color(FG)
                                 .single_line()
@@ -1759,7 +1764,11 @@ pub fn voice_stage_view(
                         text_input(&s.discord.voice_ui.stage_topic_input, type_body())
                             .key("dc-stage-topic-in")
                             .label("Stage topic")
-                            .placeholder("What’s this stage about?", fg_secondary())
+                            .placeholder_when_idle(
+                                &s.discord.voice_ui.stage_topic_input,
+                                "What’s this stage about?",
+                                fg_secondary(),
+                            )
                             .grow(1.0)
                             .h(34.0)
                             .px(10.0)

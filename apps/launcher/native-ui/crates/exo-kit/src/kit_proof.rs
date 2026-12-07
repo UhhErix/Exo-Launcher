@@ -525,9 +525,11 @@ const BENEATH: [(Beneath, Ground); 5] = [
     (Beneath::Bar, Ground::Glass),
 ];
 
+type Paint = Box<dyn Fn([f32; 3]) -> [f32; 3]>;
+
 struct ToggleStack {
-    off: Box<dyn Fn([f32; 3]) -> [f32; 3]>,
-    on: [(&'static str, Box<dyn Fn([f32; 3]) -> [f32; 3]>); 3],
+    off: Paint,
+    on: [(&'static str, Paint); 3],
 }
 
 fn toggle_stack(beneath: Beneath, ground: Ground) -> ToggleStack {
@@ -1342,6 +1344,48 @@ fn search_pill_is_34_high_submits_and_clears() {
     assert!(rt.state.query.text.is_empty());
 }
 
+#[test]
+fn a_focused_empty_search_field_draws_no_placeholder_under_the_caret() {
+    let size = (600u32, 400u32);
+    let mut rt = runtime(
+        SearchProbe {
+            query: TextEdit::new(""),
+            submitted: Vec::new(),
+        },
+        search_view,
+        (600.0, 400.0),
+    );
+    let mut proof = Proof::new();
+    let bx = rect(&rt, "sf-box");
+    let ink = |px: &[u8]| -> usize {
+        let x0 = (bx[0] + 50.0) as u32;
+        let x1 = (bx[0] + bx[2] - 14.0) as u32;
+        let y0 = (bx[1] + 9.0) as u32;
+        let y1 = (bx[1] + bx[3] - 9.0) as u32;
+        (y0..y1)
+            .map(|y| {
+                (x0..x1)
+                    .filter(|&x| crate::proof::pixel(px, size.0, x, y)[1] > 70)
+                    .count()
+            })
+            .sum()
+    };
+    let idle = proof.render(&mut rt, size);
+    let idle_ink = ink(&idle);
+    rt.update(|_, tx| tx.focus("sf", true));
+    settle(&mut rt);
+    let focused = proof.render(&mut rt, size);
+    let focused_ink = ink(&focused);
+    assert!(
+        idle_ink > 30,
+        "an idle field shows its placeholder: {idle_ink} ink pixels"
+    );
+    assert!(
+        focused_ink < 12,
+        "a focused empty field must not paint its placeholder under the caret: {focused_ink} ink pixels"
+    );
+}
+
 fn luminance(c: [f32; 3]) -> f32 {
     let lin = |v: f32| {
         let s = v / 255.0;
@@ -1761,7 +1805,7 @@ fn gallery_glass_stays_inside_the_blur_budget_and_off_void_controls() {
                     "combobox",
                     "tab",
                 ]
-                .contains(&&*e.role)
+                .contains(&e.role)
                     && e.key.as_deref().is_some_and(|k| k.starts_with("g-"))
             })
             .filter_map(|e| {

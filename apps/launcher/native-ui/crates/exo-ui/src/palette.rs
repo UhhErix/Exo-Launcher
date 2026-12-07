@@ -1,6 +1,7 @@
 use crate::settings_state::SettingsSection;
 use crate::shell::room_icon;
 use crate::state::{AppState, PaletteItem, PaletteTarget, Room};
+use exo_kit::IdlePlaceholder;
 use exo_kit::{
     ExoScrollBar, FG, Ground, IconBtn, MENU_PAD, MENU_ROW_H, MOTION_IN, MOTION_OUT, PAGE_X,
     PALETTE_MAX_H, PALETTE_QUERY_H, PALETTE_TOP_GAP, PALETTE_W, RADIUS_MENU_ROW, ROW_PRESS_SCALE,
@@ -591,7 +592,11 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
         .min_w(0.0)
         .single_line()
         .color(FG)
-        .placeholder("Search games, rooms, actions", fg_tertiary())
+        .placeholder_when_idle(
+            &s.palette_query,
+            "Search games, rooms, actions",
+            fg_tertiary(),
+        )
         .on_edit(edit_access(|s: &mut AppState| &mut s.palette_query))
         .on_input_change(|s: &mut AppState, _| s.palette_index = 0)
         .on_input_key(handle_palette_key)
@@ -773,19 +778,21 @@ mod tests {
         let dir = out_dir("exo-palette-proof");
         let mut proof = Proof::new();
         for (name, query) in [("palette-ab", "ab"), ("palette-bt", "bt")] {
-            let mut s = AppState::with_demo_games();
-            s.chrome.top_bar_width = 1280.0;
-            s.chrome.window_height = 800.0;
-            s.settings.reduce_motion = true;
-            s.palette_open = true;
-            s.palette_index = 0;
-            s.palette_query.text = query.into();
-            s.palette_query.sync_invariants();
-            let mut rt = Proof::runtime(s, crate::shell::view, (1280.0, 800.0), 1.0);
-            settle(&mut rt);
-            rt.frame(1.0);
-            let path = dir.join(format!("{name}-1280x800.png"));
-            proof.save(&mut rt, (1280, 800), &path);
+            for size in [(1280.0f32, 800.0f32), (2560.0, 1440.0)] {
+                let mut s = AppState::with_demo_games();
+                s.chrome.top_bar_width = size.0;
+                s.chrome.window_height = size.1;
+                s.settings.reduce_motion = true;
+                s.palette_open = true;
+                s.palette_index = 0;
+                s.palette_query.text = query.into();
+                s.palette_query.sync_invariants();
+                let mut rt = Proof::runtime(s, crate::shell::view, size, 1.0);
+                settle(&mut rt);
+                rt.frame(1.0);
+                let path = dir.join(format!("{name}-{}x{}.png", size.0 as u32, size.1 as u32));
+                proof.save(&mut rt, (size.0 as u32, size.1 as u32), &path);
+            }
         }
     }
 

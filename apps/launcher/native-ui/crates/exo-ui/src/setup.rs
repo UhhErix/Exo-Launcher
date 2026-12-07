@@ -1750,7 +1750,7 @@ mod tests {
         use exo_kit::proof::{Proof, out_dir, settle};
         let dir = out_dir("exo-setup-proof");
         let mut proof = Proof::new();
-        for size in [(1280.0, 800.0), (1920.0, 1080.0)] {
+        for size in [(1280.0, 800.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
             let mut s = AppState::default();
             s.chrome.top_bar_width = size.0;
             s.chrome.window_height = size.1;

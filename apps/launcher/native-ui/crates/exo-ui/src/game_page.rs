@@ -1543,7 +1543,7 @@ mod tests {
         use exo_kit::proof::{Proof, out_dir, settle};
         let dir = out_dir("exo-game-page-proof");
         let mut proof = Proof::new();
-        for (w, h) in [(1280u32, 800u32), (1920, 1080)] {
+        for (w, h) in [(1280u32, 800u32), (1920, 1080), (2560, 1440)] {
             let mut s = AppState::with_demo_games();
             s.chrome.top_bar_width = w as f32;
             s.chrome.window_height = h as f32;
@@ -1775,7 +1775,7 @@ mod tests {
                 .expect("save proof png");
         };
 
-        for size in [(1920u32, 1080u32), (1280u32, 800u32)] {
+        for size in [(1920u32, 1080u32), (1280u32, 800u32), (2560u32, 1440u32)] {
             let tag = format!("{}x{}", size.0, size.1);
             capture(
                 format!("proof-gamepage-logo-{tag}.png"),

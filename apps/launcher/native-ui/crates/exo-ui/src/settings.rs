@@ -1751,11 +1751,11 @@ mod tests {
         let hit_key = crate::settings_state::search_all_settings("streamer mode")
             .into_iter()
             .find_map(|h| match h {
-                crate::settings_state::SettingsSearchHit::Discord { idx, label, .. }
-                    if label == "Streamer Mode" =>
-                {
-                    Some(format!("set-hit-discord-{idx}"))
-                }
+                crate::settings_state::SettingsSearchHit::Discord {
+                    idx,
+                    label: "Streamer Mode",
+                    ..
+                } => Some(format!("set-hit-discord-{idx}")),
                 _ => None,
             })
             .expect("Streamer Mode Discord hit");

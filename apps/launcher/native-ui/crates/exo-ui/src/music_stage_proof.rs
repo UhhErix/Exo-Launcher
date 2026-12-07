@@ -10,7 +10,7 @@ use exo_rpc::{
 };
 use rune::{ImageCache, Runtime};
 
-const SIZES: [(u32, u32); 2] = [(1280, 800), (1920, 1080)];
+const SIZES: [(u32, u32); 3] = [(1280, 800), (1920, 1080), (2560, 1440)];
 
 const ART: [u32; 14] = [
     275_850, 1_245_620, 292_030, 1_091_500, 2_215_430, 105_600, 1_174_180, 814_380, 252_950,
@@ -653,7 +653,6 @@ fn panel_state(panel: MusicPanel) -> AppState {
                 .collect(),
             ),
         },
-        ..Default::default()
     });
     s
 }
@@ -830,7 +829,8 @@ fn render_all() {
         }
     }
     exo_kit::set_text_scale(1.0);
-    let interactions: [(&str, fn() -> AppState, &str, bool); 6] = [
+    type Interaction = (&'static str, fn() -> AppState, &'static str, bool);
+    let interactions: [Interaction; 6] = [
         ("home-hover", base, "music-card-0-2", false),
         ("home-focus", base, "music-card-0-2", true),
         (

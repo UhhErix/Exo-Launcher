@@ -1061,7 +1061,7 @@ pub(crate) mod tests {
             image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
                 .expect("save proof png");
         };
-        for size in [(1920u32, 1080u32), (1280u32, 720u32)] {
+        for size in [(1920u32, 1080u32), (1280u32, 720u32), (2560u32, 1440u32)] {
             for sec in SettingsSection::ALL {
                 capture(
                     format!("proof-settings-{sec:?}-{}x{}.png", size.0, size.1),
