@@ -35,6 +35,8 @@ fn title_identity(value: &str) -> String {
     out
 }
 use crate::discord_chat;
+use crate::discord_cosmetics as cosmetics;
+pub(crate) use crate::discord_cosmetics::{clan_badge_url, decoration_url, nameplate_static_url};
 use crate::discord_look;
 use crate::discord_md;
 use crate::discord_settings;
@@ -63,11 +65,10 @@ use exo_kit::{
     icon_more_horiz, icon_music, icon_phone, icon_phone_off, icon_plus, icon_refresh, icon_search,
     icon_sparkles, icon_trophy, icon_user_plus, icon_users, icon_video, icon_volume, material,
     placeholder_fill, popover_transition_for, pressed_fill, primary_button, qr_code_view,
-    quiet_button, srgb, status_offline, type_body, type_control, type_detail, type_label,
+    quiet_button, status_offline, type_body, type_control, type_detail, type_label,
     type_page_title, type_section, type_title, warn,
 };
-use exo_rpc::discord_types::{DiscordGuildTag, DiscordLook, DiscordNameplate, DiscordRestricted};
-use exo_rpc::local_time::to_local_date;
+use exo_rpc::discord_types::{DiscordLook, DiscordRestricted};
 use exo_rpc::{
     DiscordChannel, DiscordDm, DiscordFriend, DiscordGuild, DiscordMemberItem, DiscordRailItem,
     DiscordRich,
@@ -79,9 +80,8 @@ use rune::{
 use serde_json::json;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 pub(crate) const RAIL_W: f32 = 72.0;
 pub(crate) const RAIL_FACE: f32 = 40.0;
@@ -105,7 +105,6 @@ const ME_ROW_H: f32 = 42.0;
 const ME_PANEL_H: f32 = 58.0;
 const ME_ROW_W: f32 = 184.0;
 const HEADER_H: f32 = 49.0;
-const NAV_TOP: f32 = 8.0;
 const NAV_FIRST_H: f32 = 48.0;
 const LIST_LABEL_H: f32 = 24.0;
 const LIST_LABEL_TOP: f32 = 25.0;
@@ -120,7 +119,6 @@ const DM_TIME_TOP: f32 = 9.0;
 const NAV_ROW_H: f32 = 40.0;
 pub(crate) const MUTED_ALPHA: f32 = 0.5;
 pub(crate) const OFFLINE_ALPHA: f32 = 0.55;
-const NAMEPLATE_ALPHA: f32 = 0.6;
 #[allow(dead_code)]
 pub(crate) const PAGE_HEAD_H: f32 = 38.0;
 const FRIEND_ROW_H: f32 = 61.0;
@@ -336,153 +334,6 @@ fn monogram_fill(seed: &str) -> Color {
     avatar_fill(seed)
 }
 
-fn lift_rgb_f32(v: u32) -> [f32; 3] {
-    let c = discord_md::lift_accent_color(exo_kit::hex(v, 1.0));
-    let enc = |x: f32| {
-        if x <= 0.003_130_8 {
-            x * 12.92
-        } else {
-            1.055 * x.powf(1.0 / 2.4) - 0.055
-        }
-    };
-    [enc(c.r), enc(c.g), enc(c.b)]
-}
-
-fn rgb_to_color([r, g, b]: [f32; 3]) -> Color {
-    srgb(
-        (r * 255.0).round() as u8,
-        (g * 255.0).round() as u8,
-        (b * 255.0).round() as u8,
-        1.0,
-    )
-}
-
-fn lift_rgb(v: u32) -> Color {
-    rgb_to_color(lift_rgb_f32(v))
-}
-
-fn tint_toward_white([r, g, b]: [f32; 3], amount: f32) -> Color {
-    rgb_to_color([
-        r + (1.0 - r) * amount,
-        g + (1.0 - g) * amount,
-        b + (1.0 - b) * amount,
-    ])
-}
-
-fn styled_name_text(node: El, look: Option<&DiscordLook>, fallback: Color) -> El {
-    let Some(ns) = look.and_then(|l| l.name_style.as_ref()) else {
-        return node.color(fallback);
-    };
-    if ns.colors.is_empty() {
-        return node.color(fallback);
-    }
-    let lifted: Vec<Color> = ns.colors.iter().take(15).map(|&c| lift_rgb(c)).collect();
-    let main = lifted[0];
-    match ns.effect {
-        2 | 6 if lifted.len() >= 2 => {
-            let denom = (lifted.len() - 1) as f32;
-            let stops: Vec<(f32, Color)> = lifted
-                .iter()
-                .enumerate()
-                .map(|(i, &c)| (0.10 + 0.80 * (i as f32) / denom, c))
-                .collect();
-            node.color(main)
-                .text_gradient(3.0 * std::f32::consts::FRAC_PI_4, stops)
-        }
-        7 if lifted.len() >= 2 => {
-            let n = lifted.len();
-            let stops: Vec<(f32, Color)> = (0..=n)
-                .map(|i| (i as f32 / n as f32, lifted[i % n]))
-                .collect();
-            node.color(main)
-                .text_gradient(std::f32::consts::FRAC_PI_2, stops)
-        }
-        4 => {
-            let base = lift_rgb_f32(ns.colors[0]);
-            let light1 = tint_toward_white(base, 0.25);
-            let light2 = tint_toward_white(base, 0.60);
-            node.color(main).text_gradient(
-                std::f32::consts::PI,
-                [(0.0, FG), (0.32, light2), (0.60, light1), (1.0, main)],
-            )
-        }
-        5 => {
-            let base = lift_rgb_f32(ns.colors[0]);
-            let light1 = tint_toward_white(base, 0.25);
-            node.color(main).text_gradient(
-                5.0 * std::f32::consts::FRAC_PI_4,
-                [(0.0, light1), (0.12, light1), (0.40, main), (1.0, main)],
-            )
-        }
-        _ => node.color(main),
-    }
-}
-
-fn nameplate_palette_rgb(palette: &str) -> Option<u32> {
-    match palette {
-        "crimson" => Some(0x900007),
-        "berry" => Some(0x893A99),
-        "sky" => Some(0x0080B7),
-        "teal" => Some(0x086460),
-        "forest" => Some(0x2D5401),
-        "bubble_gum" => Some(0xDC3E97),
-        "violet" => Some(0x730BC8),
-        "cobalt" => Some(0x0131C2),
-        "clover" => Some(0x047B20),
-        "lemon" => Some(0xF6CD12),
-        "white" => Some(0xFFFFFF),
-        "black" => Some(0x000000),
-        _ => None,
-    }
-}
-
-pub(crate) fn decoration_url(look: Option<&DiscordLook>) -> Option<String> {
-    decoration_url_for_motion(look, false)
-}
-
-pub(crate) fn decoration_url_for_motion(
-    look: Option<&DiscordLook>,
-    animated: bool,
-) -> Option<String> {
-    let dec = look?.decoration.as_ref()?;
-    if let Some(ref sku) = dec.sku_id
-        && !sku.is_empty()
-    {
-        let fmt = if animated { "animated" } else { "static" };
-        return Some(format!(
-            "https://cdn.discordapp.com/media/v1/collectibles-shop/{sku}/{fmt}"
-        ));
-    }
-    if dec.asset.is_empty() {
-        return None;
-    }
-    Some(format!(
-        "https://cdn.discordapp.com/avatar-decoration-presets/{}.png?size=64&passthrough={}",
-        dec.asset, animated
-    ))
-}
-
-pub(crate) fn nameplate_static_url(plate: &DiscordNameplate) -> Option<String> {
-    if plate.sku_id.is_empty() {
-        return None;
-    }
-    Some(format!(
-        "https://cdn.discordapp.com/media/v1/collectibles-shop/{}/static",
-        plate.sku_id
-    ))
-}
-
-pub(crate) fn clan_badge_url(tag: &DiscordGuildTag) -> Option<String> {
-    let badge = tag.badge.as_deref()?;
-    if tag.guild_id.is_empty() || badge.is_empty() {
-        return None;
-    }
-    Some(format!(
-        "https://cdn.discordapp.com/clan-badges/{}/{badge}.png?size=16",
-        tag.guild_id
-    ))
-}
-
 fn icon_strokes(size: f32, lines: &[&[[f32; 2]]], color: Color) -> El {
     let width = 1.6;
     let mut shape = Shape::new().view_box(24.0, 24.0);
@@ -575,41 +426,6 @@ fn activity_words(friend: &DiscordFriend) -> String {
         return act.clone();
     }
     status_label(&friend.status).into()
-}
-
-fn format_row_time(at_ms: i64) -> String {
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(at_ms / 1000);
-    let now = to_local_date(now_secs);
-    let then = to_local_date(at_ms / 1000);
-    let days = now.day_index - then.day_index;
-    if days <= 0 {
-        let (h12, suffix) = match then.hour {
-            0 => (12, "AM"),
-            1..=11 => (then.hour, "AM"),
-            12 => (12, "PM"),
-            h => (h - 12, "PM"),
-        };
-        return format!("{h12}:{:02} {suffix}", then.min);
-    }
-    if days == 1 {
-        return "Yesterday".into();
-    }
-    const WDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    if days < 7 {
-        return WDAYS[(then.wday as usize) % 7].into();
-    }
-    let mon = MONTHS[((then.month.saturating_sub(1)) as usize) % 12];
-    if then.year == now.year {
-        format!("{mon} {}", then.day)
-    } else {
-        format!("{mon} {}, {}", then.day, then.year)
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -717,14 +533,14 @@ fn avatar_with_look_motion(
     }
     let mut wrap = el().size(size, size).child(inner);
     let dec_img = if allow_anim {
-        decoration_url_for_motion(look, true)
+        cosmetics::decoration_url_for_motion(look, true)
             .and_then(|u| s.discord_remote_image_sized(&u, avatar_dim, scale))
             .or_else(|| {
-                decoration_url_for_motion(look, false)
+                cosmetics::decoration_url_for_motion(look, false)
                     .and_then(|u| s.discord_remote_image_sized(&u, avatar_dim, scale))
             })
     } else {
-        decoration_url_for_motion(look, false)
+        cosmetics::decoration_url_for_motion(look, false)
             .and_then(|u| s.discord_remote_image_sized(&u, avatar_dim, scale))
     };
     if let Some(img) = dec_img {
@@ -1811,8 +1627,8 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .press_on_down()
         .on_press(|s: &mut AppState| s.open_discord_status_menu())
         .on_secondary_press(|s: &mut AppState, _x, _y| s.open_discord_status_menu());
-    if let Some(plate) = look.and_then(|l| l.nameplate.as_ref()) {
-        identity = identity.child(nameplate_backdrop(s, plate, scale));
+    if let Some(plate) = cosmetics::backdrop(s, look, scale) {
+        identity = identity.child(plate);
     }
     let identity = identity
         .child(avatar_with_look_motion(
@@ -1833,7 +1649,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(2.0)
-                .child(styled_name_text(
+                .child(cosmetics::name(
                     text(name.to_string()).font(type_row_title()).truncate(),
                     look,
                     FG,
@@ -1926,35 +1742,20 @@ fn pinned_dm_ids(s: &AppState) -> Vec<String> {
     ids
 }
 
-fn dm_subtitle(s: &AppState, dm: &DiscordDm) -> Option<String> {
-    if let Some(ref line) = dm.line
-        && !line.is_empty()
-    {
-        return Some(line.clone());
-    }
-    if let Some(last) = s
-        .discord
-        .chat
-        .messages_by_channel
-        .get(&dm.id)
-        .and_then(|v| v.last())
-        && let Some(preview) = crate::discord_chat_state::dm_preview_from_message(last)
-    {
-        return Some(preview);
-    }
-    if let Some(ref sub) = dm.subtitle
-        && !sub.is_empty()
-    {
-        return Some(sub.clone());
-    }
+fn dm_activity_line(dm: &DiscordDm) -> Option<String> {
     if dm.group {
         let count = dm.members.as_ref().map(|m| m.len() + 1).unwrap_or(2);
-        return Some(format!(
-            "{count} {}",
-            if count == 1 { "member" } else { "members" }
-        ));
+        return Some(format!("{count} Members"));
     }
-    None
+    let words = dm.subtitle.as_deref().filter(|w| !w.is_empty())?;
+    Some(match dm.activity_type {
+        Some(0) => format!("Playing {words}"),
+        Some(1) => format!("Streaming {words}"),
+        Some(2) => format!("Listening to {words}"),
+        Some(3) => format!("Watching {words}"),
+        Some(5) => format!("Competing in {words}"),
+        _ => words.to_string(),
+    })
 }
 
 fn group_avatar(s: &AppState, dm: &DiscordDm, scale: f32) -> El {
@@ -2025,31 +1826,42 @@ fn dm_row(s: &AppState, dm: &DiscordDm, active: bool, sc: f32, scale: f32) -> El
         fg_tertiary()
     };
 
-    let mut body = col().grow(1.0).min_w(0.0).gap(2.0).child(
-        text(dm.name.clone())
-            .font(type_row_title())
-            .color(name_color)
-            .truncate(),
-    );
-    if let Some(sub) = dm_subtitle(s, dm) {
-        body = body.child(text(sub).font(type_detail()).color(sub_color).truncate());
+    let look = dm.look.as_ref();
+    let mut name_row = row().min_w(0.0).gap(6.0).center_y().child(cosmetics::name(
+        text(dm.name.clone()).font(type_row_title()).truncate(),
+        if offline || (dm.muted && !active) {
+            None
+        } else {
+            look
+        },
+        name_color,
+    ));
+    if let Some(chip) = cosmetics::tag_chip(s, look, scale) {
+        name_row = name_row.child(chip.key(format!("dc-dm-tag-{}", dm.id)));
     }
 
-    let mut meta = row().items_center().gap(6.0).self_start().pt(DM_TIME_TOP);
-    if let Some(ts) = dm.last_at {
-        meta = meta.child(
-            text(format_row_time(ts))
-                .font(if is_unread {
-                    tnum(TextStyle {
-                        weight: 600.0,
-                        ..type_label()
-                    })
-                } else {
-                    tnum(type_label())
-                })
-                .color(if is_unread { FG } else { fg_tertiary() }),
+    let mut body = col()
+        .key(format!("dc-dm-body-{}", dm.id))
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(2.0)
+        .child(name_row);
+    if let Some(line) = dm_activity_line(dm) {
+        body = body.child(
+            text(line)
+                .key(format!("dc-dm-sub-{}", dm.id))
+                .font(type_detail())
+                .color(sub_color)
+                .truncate(),
         );
     }
+
+    let mut meta = row()
+        .key(format!("dc-dm-meta-{}", dm.id))
+        .items_center()
+        .gap(6.0)
+        .self_start()
+        .pt(DM_TIME_TOP);
     if dm.mentions > 0 {
         meta = meta.child(count_pill(i64::from(dm.mentions)));
     }
@@ -2107,20 +1919,25 @@ fn dm_row(s: &AppState, dm: &DiscordDm, active: bool, sc: f32, scale: f32) -> El
             );
         }
     })
+    .children(
+        cosmetics::backdrop(s, look, scale)
+            .map(|plate| plate.key(format!("dc-dm-plate-{}", dm.id))),
+    )
     .child(
         el().opacity(if offline { OFFLINE_ALPHA } else { 1.0 })
             .child(avatar),
     )
     .child(body);
 
-    if dm.last_at.is_some() || dm.mentions > 0 {
+    if dm.mentions > 0 {
         r = r.child(meta);
     }
     r
 }
 
-fn list_label(title: impl Into<String>, action: Option<El>) -> El {
+fn list_label(key: &'static str, title: impl Into<String>, action: Option<El>) -> El {
     row()
+        .key(key)
         .w_full()
         .h(LIST_LABEL_TOP + LIST_LABEL_H)
         .pl(LIST_ROW_PAD)
@@ -2363,7 +2180,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
 
     let on_home = s.discord.place == DiscordPlace::Home;
     let friends_on = on_home && !show_requests;
-    let mut nav = col().w_full().px(LIST_ROW_PAD).pt(NAV_TOP).gap(0.0).child(
+    let mut nav = col().w_full().px(LIST_ROW_PAD).pt(0.0).gap(0.0).child(
         nav_row(
             "dc-nav-friends",
             "Friends",
@@ -2408,13 +2225,13 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
 
     let mut list = col().w_full().px(LIST_ROW_PAD).pb(LIST_ROW_PAD).gap(0.0);
     if !pinned.is_empty() {
-        list = list.child(list_label("Pinned", None));
+        list = list.child(list_label("dc-dm-pinned", "Pinned", None));
         for dm in &pinned {
             let active = active_dm_id == Some(dm.id.as_str());
             list = list.child(dm_row(s, dm, active, sc, scale));
         }
         if !unpinned.is_empty() {
-            list = list.child(list_label("Direct messages", None));
+            list = list.child(list_label("dc-dm-label-rest", "Direct Messages", None));
         }
     }
     let unpinned_ids: Vec<String> = unpinned.iter().map(|d| d.id.clone()).collect();
@@ -2472,12 +2289,11 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
         )
         .child(nav)
         .child(el().w_full().pl(LIST_ROW_PAD).child(list_label(
+            "dc-dm-label",
             if show_requests {
                 "Message requests"
-            } else if pinned.is_empty() {
-                "Direct messages"
             } else {
-                "Conversations"
+                "Direct Messages"
             },
             Some(new_dm),
         )));
@@ -3341,64 +3157,6 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
     list_column(head, body, s, sc, scale, "dc-server-rail")
 }
 
-fn clan_tag_chip(s: &AppState, tag: &DiscordGuildTag, _sc: f32, scale: f32) -> El {
-    let mut chip = row()
-        .h(18.0)
-        .px(5.0)
-        .gap(3.0)
-        .center_y()
-        .radius(4.0)
-        .fill(placeholder_fill());
-    if let Some(url) = clan_badge_url(tag)
-        && let Some(img) = s.discord_remote_image_sized(&url, 64.0, scale)
-    {
-        chip = chip.child(
-            el().size(12.0, 12.0)
-                .pixels_fit(img.pixels(), SurfaceFit::Fit),
-        );
-    }
-    chip.child(text(tag.tag.clone()).font(type_label()).color(FG))
-}
-
-fn nameplate_backdrop(s: &AppState, plate: &DiscordNameplate, scale: f32) -> El {
-    let mut layer = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert();
-    if let Some(rgb) = plate.palette.as_deref().and_then(nameplate_palette_rgb) {
-        let base = hex(rgb, 1.0);
-        layer = layer.linear_gradient(
-            FRAC_PI_2,
-            [
-                (0.0, TRANSPARENT),
-                (0.20, base.alpha(0.051)),
-                (0.50, base.alpha(0.051)),
-                (1.0, base.alpha(0.102)),
-            ],
-        );
-    }
-    if let Some(url) = nameplate_static_url(plate)
-        && let Some(img) = s.discord_remote_image(&url, scale)
-    {
-        layer = layer
-            .child(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .opacity(0.30)
-                    .clip_fade_linear(160.0, 0.0, 0.0, 0.0)
-                    .pixels_fit(img.pixels(), SurfaceFit::Fill),
-            )
-            .child(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .linear_gradient(
-                        FRAC_PI_2,
-                        [
-                            (0.0, BG.alpha(0.64)),
-                            (0.65, BG.alpha(0.32)),
-                            (1.0, BG.alpha(0.12)),
-                        ],
-                    ),
-            );
-    }
-    layer
-}
-
 pub(crate) fn real_activity(friend: &DiscordFriend) -> Option<&DiscordRich> {
     friend
         .rich
@@ -3483,15 +3241,13 @@ fn friend_row(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El {
     let is_friend = friend.kind == "friend";
     let offline = friend.status == "offline";
 
-    let mut name_row = row().min_w(0.0).gap(6.0).center_y().child(styled_name_text(
+    let mut name_row = row().min_w(0.0).gap(6.0).center_y().child(cosmetics::name(
         text(friend.name.clone()).font(type_row_title()).truncate(),
         if offline { None } else { look },
         FG,
     ));
-    if let Some(tag) = look.and_then(|l| l.tag.as_ref())
-        && !tag.tag.is_empty()
-    {
-        name_row = name_row.child(clan_tag_chip(s, tag, sc, scale));
+    if let Some(chip) = cosmetics::tag_chip(s, look, scale) {
+        name_row = name_row.child(chip);
     }
 
     let mut sub = row().w_full().min_w(0.0).gap(6.0).center_y();
@@ -3567,10 +3323,8 @@ fn friend_row(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El {
                 }),
         );
     }
-    if let Some(plate) = look.and_then(|l| l.nameplate.as_ref())
-        && !offline
-    {
-        card = card.child(nameplate_backdrop(s, plate, scale).opacity(NAMEPLATE_ALPHA));
+    if !offline && let Some(plate) = cosmetics::backdrop(s, look, scale) {
+        card = card.child(plate);
     }
 
     card = card
@@ -5023,18 +4777,17 @@ fn member_row(s: &AppState, gid: &str, m: &exo_rpc::DiscordMember, sc: f32, scal
                 .fill(role_ink(Some(hx)).unwrap_or(FG)),
         );
     }
-    name_row = name_row.child(styled_name_text(
+    name_row = name_row.child(cosmetics::name(
         text(m.name.clone()).font(type_row_title()).truncate(),
         (!offline).then_some(m.look.as_deref()).flatten(),
         name_color,
     ));
     if m.bot {
-        name_row = name_row.child(icon_check(16.0, fg_secondary()));
+        name_row =
+            name_row.child(cosmetics::app_tag(m.verified).key(format!("dc-mem-app-{}", m.id)));
     }
-    if let Some(tag) = m.look.as_deref().and_then(|l| l.tag.as_ref())
-        && !tag.tag.is_empty()
-    {
-        name_row = name_row.child(clan_tag_chip(s, tag, sc, scale));
+    if let Some(chip) = cosmetics::tag_chip(s, m.look.as_deref(), scale) {
+        name_row = name_row.child(chip.key(format!("dc-mem-tag-{}", m.id)));
     }
 
     let mut sub = row().gap(6.0).center_y().min_w(0.0);
@@ -5136,6 +4889,10 @@ fn member_row(s: &AppState, gid: &str, m: &exo_rpc::DiscordMember, sc: f32, scal
             );
         }
     })
+    .children(
+        cosmetics::backdrop(s, m.look.as_deref(), scale)
+            .map(|plate| plate.key(format!("dc-mem-plate-{}", m.id))),
+    )
     .child(
         row()
             .grow(1.0)
@@ -5494,7 +5251,7 @@ fn members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                     col().w_full().px(16.0).pb(18.0).gap(12.0).child(
                         col()
                             .gap(2.0)
-                            .child(styled_name_text(
+                            .child(cosmetics::name(
                                 text(dm.name.clone()).font(type_title()),
                                 dm.look.as_ref(),
                                 accent_color
@@ -7744,6 +7501,181 @@ mod tests {
             })
             .count();
         assert_eq!(rings, 0, "no white ring around the selected server");
+    }
+
+    #[test]
+    fn dm_rows_show_the_presence_line_and_no_preview_or_date() {
+        for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0)] {
+            let mut s = demo_discord_state(true);
+            s.open_discord_place(DiscordPlace::Messages);
+            let mut rt = Runtime::new(s, shell::view, (w, h), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            for id in ["dm-ada", "dm-squad", "dm-mina"] {
+                let (row, _) = rt
+                    .presented(&format!("dc-dm-{id}"))
+                    .unwrap_or_else(|| panic!("{w}x{h}: {id} is a row"));
+                assert!(
+                    (row[3] - super::DM_ROW_H).abs() <= 0.5,
+                    "{w}x{h}: {id} is {} tall, Phoenix's rows are {}: {row:?}",
+                    row[3],
+                    super::DM_ROW_H
+                );
+                let (line, _) = rt
+                    .presented(&format!("dc-dm-sub-{id}"))
+                    .unwrap_or_else(|| panic!("{w}x{h}: {id} shows its presence line"));
+                assert!(
+                    line[1] >= row[1] && line[1] + line[3] <= row[1] + row[3] + 0.5,
+                    "{w}x{h}: {id}'s presence line sits inside its row: {line:?} {row:?}"
+                );
+            }
+            assert!(
+                rt.presented("dc-dm-meta-dm-mina").is_none(),
+                "{w}x{h}: a quiet conversation carries no date column"
+            );
+            assert!(
+                rt.presented("dc-dm-meta-dm-ada").is_some(),
+                "{w}x{h}: an unread conversation keeps its mentions badge"
+            );
+        }
+    }
+
+    #[test]
+    fn dm_and_member_rows_draw_the_nameplate_style_and_server_tag() {
+        let inside = |w: f32, h: f32, key: &str, row: [f32; 4], part: [f32; 4]| {
+            assert!(
+                part[0] >= row[0] - 0.5 && part[0] + part[2] <= row[0] + row[2] + 0.5,
+                "{w}x{h}: {key} stays inside its row: {part:?} {row:?}"
+            );
+            assert!(
+                part[1] >= row[1] - 0.5 && part[1] + part[3] <= row[1] + row[3] + 0.5,
+                "{w}x{h}: {key} stays inside its row's height: {part:?} {row:?}"
+            );
+        };
+        for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0)] {
+            let mut dm_state = demo_discord_state(true);
+            dm_state.open_discord_place(DiscordPlace::Messages);
+            let mut rt = Runtime::new(dm_state, shell::view, (w, h), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let (row, _) = rt.presented("dc-dm-dm-ada").expect("Ada's conversation");
+            for key in ["dc-dm-plate-dm-ada", "dc-dm-tag-dm-ada"] {
+                let (part, _) = rt
+                    .presented(key)
+                    .unwrap_or_else(|| panic!("{w}x{h}: {key} is drawn"));
+                inside(w, h, key, row, part);
+            }
+            let (line, _) = rt.presented("dc-dm-sub-dm-ada").expect("presence line");
+            let (tag, _) = rt.presented("dc-dm-tag-dm-ada").expect("tag");
+            assert!(
+                tag[1] + tag[3] <= line[1] + 0.5,
+                "{w}x{h}: the server tag rides on the name line, above the presence line: {tag:?} {line:?}"
+            );
+
+            let mut server_state = demo_discord_state(true);
+            server_state.open_discord_guild("g-exo");
+            server_state.open_discord_channel("ch-general");
+            server_state.discord.show_members = true;
+            let mut rt = Runtime::new(server_state, shell::view, (w, h), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let (row, _) = rt.presented("dc-mem-200001").expect("Ada's member row");
+            for key in ["dc-mem-plate-200001", "dc-mem-tag-200001"] {
+                let (part, _) = rt
+                    .presented(key)
+                    .unwrap_or_else(|| panic!("{w}x{h}: {key} is drawn"));
+                inside(w, h, key, row, part);
+            }
+        }
+    }
+
+    #[test]
+    fn member_rows_pill_bots_as_apps_and_check_only_the_verified_ones() {
+        for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0)] {
+            let mut s = demo_discord_state(true);
+            s.open_discord_guild("g-exo");
+            s.open_discord_channel("ch-general");
+            s.discord.show_members = true;
+            let mut rt = Runtime::new(s, shell::view, (w, h), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let pill = |key: &str| {
+                let (rect, _) = rt
+                    .presented(key)
+                    .unwrap_or_else(|| panic!("{w}x{h}: {key} is drawn"));
+                let fill = rt
+                    .elements()
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(key))
+                    .map(|e| e.fill);
+                (rect, fill)
+            };
+            let (checked, checked_fill) = pill("dc-mem-app-200006");
+            let (plain, plain_fill) = pill("dc-mem-app-200008");
+            let accent = exo_kit::hex(0x0058_65f2, 1.0);
+            for (rect, fill) in [(checked, checked_fill), (plain, plain_fill)] {
+                assert!(
+                    (rect[3] - 16.0).abs() <= 0.5,
+                    "{w}x{h}: Phoenix's APP tag is 16 px tall: {rect:?}"
+                );
+                assert_eq!(fill, Some(accent), "{w}x{h}: the APP tag is Discord's blue");
+            }
+            assert!(
+                checked[2] > plain[2] + 8.0,
+                "{w}x{h}: the verified tag carries the check, so it is wider: {checked:?} {plain:?}"
+            );
+            let (row, _) = rt.presented("dc-mem-200008").expect("bot row");
+            assert!(
+                plain[0] >= row[0] && plain[0] + plain[2] <= row[0] + row[2] + 0.5,
+                "{w}x{h}: the APP tag sits inside the member row: {plain:?} {row:?}"
+            );
+            assert!(
+                rt.presented("dc-mem-check-200006").is_none(),
+                "{w}x{h}: a bot's check lives inside the APP tag, not beside the name"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "writes real GPU proof PNGs of the Discord lists to EXO_PROOF_DIR"]
+    fn render_discord_lists_proof() {
+        use exo_kit::proof::Proof;
+        let out_dir = std::path::PathBuf::from(
+            std::env::var("EXO_PROOF_DIR")
+                .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
+        );
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let mut proof = Proof::new();
+        for (tag, (w, h)) in [
+            ("1920x1080", (1920u32, 1080u32)),
+            ("2560x1440", (2560u32, 1440u32)),
+        ] {
+            let mut s = demo_discord_state(true);
+            s.open_discord_place(DiscordPlace::Messages);
+            let mut rt = Proof::runtime(s, shell::view, (w as f32, h as f32), 1.0);
+            exo_kit::proof::settle(&mut rt);
+            proof.save(
+                &mut rt,
+                (w, h),
+                &out_dir.join(format!("discord-dm-list-{tag}.png")),
+            );
+
+            let mut s = demo_discord_state(true);
+            s.open_discord_guild("g-exo");
+            s.open_discord_channel("ch-general");
+            s.discord.show_members = true;
+            let mut rt = Proof::runtime(s, shell::view, (w as f32, h as f32), 1.0);
+            exo_kit::proof::settle(&mut rt);
+            proof.save(
+                &mut rt,
+                (w, h),
+                &out_dir.join(format!("discord-member-apps-{tag}.png")),
+            );
+        }
     }
 
     fn demo_discord_state(reduce_motion: bool) -> AppState {

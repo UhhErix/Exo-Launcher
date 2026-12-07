@@ -262,6 +262,8 @@ pub struct DiscordDm {
     #[serde(default)]
     pub status: Option<String>,
     #[serde(default)]
+    pub activity_type: Option<i32>,
+    #[serde(default)]
     pub user_id: Option<String>,
     #[serde(default)]
     pub username: Option<String>,
@@ -558,6 +560,8 @@ pub struct DiscordMember {
     pub color: Option<String>,
     #[serde(default)]
     pub bot: bool,
+    #[serde(default)]
+    pub verified: bool,
     #[serde(default)]
     pub status: String,
     #[serde(default)]

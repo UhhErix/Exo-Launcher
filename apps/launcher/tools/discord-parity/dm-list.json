@@ -1,0 +1,155 @@
+{
+  "surface": "dm-list",
+  "scene": "discord-messages",
+  "phoenix": "04-dm",
+  "phoenixOffsetY": 27,
+  "notes": [
+    "Phoenix draws a 32 px title row and a 1 px divider at y 32, so content that begins at Phoenix y 33 lands at Exo y 60: the offset is 27, not the 28 of the SPEC frame formula (which measures from y 32). Elements that start at Phoenix y 32 itself carry a dy allowance instead.",
+    "The DM sidebar's first nav row sits immediately under the 49 px header in both apps: Exo's Find field and Friends row land on Phoenix's to the pixel.",
+    "Phoenix's nav column holds Friends, Nitro, Shop and Quests; Exo keeps Friends and its own Message requests row, so the heading and every conversation below sit three 40 px rows higher than Phoenix's (see no-store-rows).",
+    "Phoenix keys each conversation as a 294 wide ListItem wrapping a 286 wide Hyperlink; Exo keys the painted 286 wide row, hence listitem-gutter.",
+    "Only the first two conversations are mapped: Exo's fixture and Phoenix's list hold different people, so a row's y is comparable only through the rows above it.",
+    "Exo's heading row carries the 25 px space above the label inside its own box while Phoenix draws it as a gap before a 24 px row: the text lands at the same place, the box is 25 px taller (label-top-gap)."
+  ],
+  "allowed": [
+    {
+      "id": "listitem-gutter",
+      "axes": [
+        "dx",
+        "dw"
+      ],
+      "reason": "Phoenix's ListItem wrapper begins 8 px left of the painted row (over the sidebar's divider gutter) and ends 8 px before the sidebar edge; Exo keys the painted row, which is inset 8 on both sides, so the wrapper and the row differ by 8 px at each horizontal edge"
+    },
+    {
+      "id": "no-store-rows",
+      "axes": [
+        "dy"
+      ],
+      "reason": "Exo draws no Nitro, Shop or Quests rows (the owner keeps purchases out of Exo), so everything below the Friends row sits three 40 px rows higher than Phoenix's; x, width and height stay enforced"
+    },
+    {
+      "id": "label-top-gap",
+      "axes": [
+        "dh"
+      ],
+      "reason": "Exo's heading row carries the 25 px space above the label inside its own box where Phoenix draws it as a gap before a 24 px row, so the box is 25 px taller while its text sits where Phoenix's does relative to the rows below"
+    },
+    {
+      "id": "nameplate-tint",
+      "axes": [
+        "colour"
+      ],
+      "reason": "Phoenix tints a conversation's row with the nameplate behind that person's name; Exo does the same now, and the reference capture's filled row belongs to someone without a nameplate, so the sampled fill carries Exo's violet tint (2..5 per channel) over the shared #29292a row fill"
+    }
+  ],
+  "elements": [
+    {
+      "key": "dc-dm-find-btn",
+      "phoenix": {
+        "index": 190,
+        "role": "Button",
+        "rect": [
+          81,
+          41,
+          286,
+          32
+        ]
+      }
+    },
+    {
+      "key": "dc-nav-friends",
+      "phoenix": {
+        "index": 193,
+        "role": "ListItem",
+        "rect": [
+          73,
+          82,
+          294,
+          48
+        ]
+      },
+      "allowed": [
+        "listitem-gutter"
+      ]
+    },
+    {
+      "key": "dc-dm-label",
+      "phoenix": {
+        "index": 201,
+        "role": "Text",
+        "rect": [
+          73,
+          275,
+          294,
+          24
+        ]
+      },
+      "allowed": [
+        "listitem-gutter",
+        "no-store-rows",
+        "label-top-gap"
+      ]
+    },
+    {
+      "key": "dc-dm-dm-ada",
+      "phoenix": {
+        "index": 205,
+        "role": "ListItem",
+        "rect": [
+          73,
+          299,
+          294,
+          44
+        ]
+      },
+      "allowed": [
+        "listitem-gutter",
+        "no-store-rows"
+      ]
+    },
+    {
+      "key": "dc-dm-dm-squad",
+      "phoenix": {
+        "index": 209,
+        "role": "ListItem",
+        "rect": [
+          73,
+          343,
+          294,
+          44
+        ]
+      },
+      "allowed": [
+        "listitem-gutter",
+        "no-store-rows"
+      ]
+    }
+  ],
+  "colours": [
+    {
+      "name": "dm list ground",
+      "exo": [
+        200,
+        800
+      ],
+      "phoenix": [
+        200,
+        800
+      ]
+    },
+    {
+      "name": "selected conversation fill",
+      "exo": [
+        200,
+        228
+      ],
+      "phoenix": [
+        200,
+        365
+      ],
+      "allowed": [
+        "nameplate-tint"
+      ]
+    }
+  ]
+}
