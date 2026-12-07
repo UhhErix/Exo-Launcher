@@ -2,12 +2,13 @@ use crate::events::{EventRegistry, HostEventKind};
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
 use crate::state::{AppState, NoticeTone};
 use exo_kit::{
-    Btn, CONTROL_GAP, DIALOG_MAX_W, FG, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X, TOP_BAR_H,
-    activity_bar, bad, fg_secondary, material, modal_card_transition, scaled, scrim_fill,
-    type_body, type_detail, type_dialog_title,
+    Btn, CONTROL_GAP, DIALOG_MAX_W, ExoScrollBar, FG, Ground, MOTION_IN, MOTION_OUT, Material,
+    PAGE_X, TOP_BAR_H, activity_bar, bad, compact_scroll_fade, fg_secondary, material,
+    modal_card_transition, scaled, scrim_fill, type_body, type_detail, type_dialog_title,
+    type_row_title,
 };
 use exo_rpc::{HostEvent, UpdateProgress};
-use rune::{Cursor, El, SpringPair, Transition, col, row, text};
+use rune::{Cursor, El, ScrollSpec, SpringPair, Transition, col, row, text};
 use serde_json::{Value, json};
 
 pub const BOOT_HOLD_SECS: f64 = 0.8;
@@ -621,6 +622,51 @@ fn overlay_room(s: &AppState) -> (f32, f32) {
     (w_room, h_room)
 }
 
+fn notes_block(release: &WhatsNewRelease, cap: f32) -> Option<El> {
+    if release.items.is_empty() {
+        return None;
+    }
+    let mut rows = col().w_full().min_w(0.0).gap(12.0);
+    for (index, item) in release.items.iter().enumerate() {
+        rows = rows.child(
+            col()
+                .key(format!("update-note-{index}"))
+                .w_full()
+                .min_w(0.0)
+                .gap(3.0)
+                .child(
+                    text(item.title.clone())
+                        .font(type_row_title())
+                        .color(FG)
+                        .w_full()
+                        .wrap(),
+                )
+                .child(
+                    text(item.detail.clone())
+                        .font(type_detail())
+                        .color(fg_secondary())
+                        .w_full()
+                        .wrap(),
+                ),
+        );
+    }
+    Some(
+        col()
+            .key("update-notes")
+            .role("list")
+            .label(format!("What's new in {}", version_label(&release.version)))
+            .w_full()
+            .min_w(0.0)
+            .max_h(cap)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .scroll_fade(compact_scroll_fade())
+            .child(rows)
+            .exo_scroll_bar(),
+    )
+}
+
 pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
     if !s.whats_new.sheet_open {
         return Vec::new();
@@ -650,6 +696,20 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
                 .color(fg_secondary())
                 .mt(7.0),
         );
+
+    if !busy
+        && let Some(ref release) = s.whats_new.upcoming
+        && let Some(notes) = notes_block(
+            release,
+            if h_room > 1000.0 {
+                360.0
+            } else {
+                (h_room - 250.0).max(120.0)
+            },
+        )
+    {
+        inner = inner.child(col().w_full().mt(14.0).child(notes));
+    }
 
     if let Some(ref err) = failed_err {
         inner = inner.child(
@@ -791,6 +851,110 @@ mod tests {
         let (w3, share3) = update_words("Applying update", Some(100.0));
         assert_eq!(w3, "Installing");
         assert!(share3.is_none());
+    }
+
+    fn release_with(count: usize) -> WhatsNewRelease {
+        WhatsNewRelease {
+            version: "4.3.0".into(),
+            items: (0..count)
+                .map(|i| WhatsNewItemWire {
+                    icon: "New".into(),
+                    title: format!("Note {}", i + 1),
+                    detail: format!("What note {} does.", i + 1),
+                })
+                .collect(),
+        }
+    }
+
+    fn sheet_runtime(upcoming: Option<WhatsNewRelease>) -> rune::Runtime<AppState> {
+        let mut s = AppState::default();
+        s.whats_new.sheet_open = true;
+        s.whats_new.latest = Some("4.3.0".into());
+        s.whats_new.not_now = true;
+        s.whats_new.upcoming = upcoming;
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt
+    }
+
+    #[test]
+    fn the_shipped_release_notes_read_as_the_release_ships() {
+        let list: Value =
+            serde_json::from_str(include_str!("../../../../contracts/whats-new.json"))
+                .expect("contracts/whats-new.json parses");
+        let current = &list[0];
+        assert_eq!(current["version"], "4.2.0");
+        let items = current["items"].as_array().expect("items");
+        assert!(!items.is_empty(), "4.2.0 has notes");
+        for item in items {
+            let title = item["title"].as_str().unwrap_or("");
+            let detail = item["detail"].as_str().unwrap_or("");
+            assert!(!title.is_empty(), "a note has a title");
+            assert!(!detail.is_empty(), "{title} has a detail");
+            assert!(detail.ends_with('.'), "{title} reads as one sentence");
+            assert!(!item["icon"].as_str().unwrap_or("").is_empty());
+        }
+    }
+
+    #[test]
+    fn the_update_sheet_lists_every_note_the_release_carries() {
+        let rt = sheet_runtime(Some(release_with(7)));
+        assert!(rt.find("update-notes").is_some(), "notes list on screen");
+        for index in 0..7 {
+            assert!(
+                rt.find(&format!("update-note-{index}")).is_some(),
+                "note {index} on screen"
+            );
+        }
+        let words: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+        assert!(words.iter().any(|w| w == "Note 1"));
+        assert!(words.iter().any(|w| w == "What note 1 does."));
+        assert!(words.iter().any(|w| w == "Note 7"));
+        assert!(words.iter().any(|w| w == "What note 7 does."));
+    }
+
+    #[test]
+    fn the_update_sheet_has_no_notes_list_without_a_release() {
+        let rt = sheet_runtime(None);
+        assert!(rt.find("update-sheet").is_some());
+        assert!(rt.find("update-notes").is_none());
+    }
+
+    #[test]
+    #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_update_sheet_notes_proof() {
+        use exo_kit::proof::{Proof, out_dir, settle};
+        let dir = out_dir("exo-update-sheet-proof");
+        let mut proof = Proof::new();
+        for (size, scale) in [((1280.0, 800.0), 1.0), ((1920.0, 1080.0), 1.0)] {
+            let mut s = AppState::default();
+            s.chrome.top_bar_width = size.0;
+            s.chrome.window_height = size.1;
+            s.settings.reduce_motion = true;
+            s.whats_new.sheet_open = true;
+            s.whats_new.latest = Some("4.3.0".into());
+            s.whats_new.not_now = true;
+            s.whats_new.upcoming = Some(release_with(7));
+            let mut rt = Proof::runtime(s, crate::shell::view, size, scale);
+            settle(&mut rt);
+            rt.frame(1.0);
+            let physical = (
+                (size.0 * scale).round() as u32,
+                (size.1 * scale).round() as u32,
+            );
+            let path = dir.join(format!(
+                "sheet-update-notes-{}x{}.png",
+                size.0 as u32, size.1 as u32
+            ));
+            proof.save(&mut rt, physical, &path);
+        }
     }
 
     #[test]

@@ -892,8 +892,8 @@ fn confirm_dialog(s: &AppState) -> Option<El> {
         SettingsSection::About if s.wp4.privacy_confirming => Some(
             confirm(
                 "set-privacy",
-                "Delete your app data?",
-                "Delete data",
+                "Delete my data?",
+                "Delete my data",
                 "Exo asks its server to delete the anonymous app data sent from this PC.",
                 true,
                 |s| s.wp4.privacy_confirming = false,

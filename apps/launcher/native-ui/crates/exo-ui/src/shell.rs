@@ -908,10 +908,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let insets = cx.chrome_insets();
     let scale = cx.env().scale;
 
-    if let Some(driver_screen) = boot::driver_install_overlay(s) {
-        return el().w_full().h_full().fill(BG).child(driver_screen);
-    }
-
     if matches!(s.status, HostStatus::Error(_))
         && let Some(gate) = boot::boot_splash_if_needed(s)
     {
@@ -2276,7 +2272,7 @@ pub(crate) mod tests {
         use crate::discord_voice_state::VoicePanel;
         use crate::media_state::{MusicNav, MusicPanel, MusicRoomState};
         const BROADCAST: [&str; 2] = ["dc-voice-cam", "dc-voice-share"];
-        const PICKS_THAT_ARE_NOT_KIT_BUTTONS: [&str; 3] = ["clip-spd-", "gp-source-", "kb-key-"];
+        const PICKS_THAT_ARE_NOT_KIT_BUTTONS: [&str; 2] = ["clip-spd-", "kb-key-"];
         fn demo() -> AppState {
             let mut s = AppState::with_demo_games();
             s.discord = crate::discord_state::DiscordState::demo();

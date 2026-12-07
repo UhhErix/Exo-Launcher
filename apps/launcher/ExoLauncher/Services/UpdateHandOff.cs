@@ -5,9 +5,9 @@ namespace ExoLauncher.Services;
 
 /// <summary>
 /// Exo starting while one of its own updates is under way. A launch then must not start the old build mid-swap (its folder
-/// is being renamed) and must not lose what it was started for: a text file to open in Notes (--note) or an exolauncher://
-/// link. Those arguments are written to launch-handoff.json and the next Exo to start (the new build, which Setup opens)
-/// takes them as if it had been started with them.
+/// is being renamed) and must not lose the exolauncher:// link it was started for. That argument is written to
+/// launch-handoff.json and the next Exo to start (the new build, which Setup opens) takes it as if it had been started
+/// with it.
 /// </summary>
 internal static class UpdateHandOff
 {

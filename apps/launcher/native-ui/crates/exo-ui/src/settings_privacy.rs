@@ -271,7 +271,7 @@ pub fn privacy_section(s: &AppState) -> Group {
             )
             .highlight(hi("about-privacy-delete"))
             .control(
-                Btn::destructive("set-privacy-delete", "Delete data…")
+                Btn::destructive("set-privacy-delete", "Delete my data…")
                     .on_press(|s: &mut AppState| s.wp4.privacy_confirming = true),
             )
             .build(),

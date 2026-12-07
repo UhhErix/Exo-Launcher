@@ -102,7 +102,7 @@ public sealed partial class GogOwnedLibraryService : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!CredentialsAreSafe(credentials))
-            return Failure("GOG's sign-in is incomplete. Sign in to GOG again in Settings > Accounts and keys.");
+            return Failure("GOG's sign-in is incomplete. Sign in to GOG again in Settings > Game stores.");
         var accountKey = AccountKeyForUser(credentials.UserId);
         var callerToken = ct;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -156,9 +156,9 @@ public sealed partial class GogOwnedLibraryService : IDisposable
                 0,
                 ex.Unauthorized,
                 ex.Unauthorized
-                    ? "Your GOG sign-in expired. Sign in to GOG again in Settings > Accounts and keys."
+                    ? "Your GOG sign-in expired. Sign in to GOG again in Settings > Game stores."
                     : ex.Kind == GogFailureKind.RateLimited ? "GOG asked Exo to slow down. Try again in a few minutes."
-                    : ex.Kind == GogFailureKind.Permanent ? "GOG refused the library request. Sign in to GOG again in Settings > Accounts and keys."
+                    : ex.Kind == GogFailureKind.Permanent ? "GOG refused the library request. Sign in to GOG again in Settings > Game stores."
                     : "GOG's library did not answer. Try again in a few minutes.");
         }
         catch (OperationCanceledException) when (!callerToken.IsCancellationRequested)

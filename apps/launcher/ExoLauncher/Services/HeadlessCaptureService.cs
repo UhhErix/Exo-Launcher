@@ -125,20 +125,12 @@ internal sealed class HeadlessCaptureService : IDisposable
                     if (!_subscribed)
                     {
                         _subscribed = true;
-                        DriverInstallSignal.Changed += OnDriverInstallChanged;
                         _services.Launcher.GameRunStateChanged += OnGameRunStateChanged;
                     }
                 }
                 return _addon;
             }
         }
-    }
-
-    private void OnDriverInstallChanged(DriverInstallSignal.Step step)
-    {
-        if (_addon is not { } addon) return;
-        if (step.Phase is "installing" or "reloading") addon.Suspend();
-        else if (step.Phase is "done" or "failed") addon.Resume();
     }
 
     private void OnGameRunStateChanged(string gameId, GameRunState state)
@@ -475,7 +467,6 @@ internal sealed class HeadlessCaptureService : IDisposable
             if (_subscribed)
             {
                 _subscribed = false;
-                DriverInstallSignal.Changed -= OnDriverInstallChanged;
                 _services.Launcher.GameRunStateChanged -= OnGameRunStateChanged;
             }
         }

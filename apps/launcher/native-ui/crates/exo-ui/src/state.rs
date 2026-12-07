@@ -3021,15 +3021,6 @@ impl AppState {
     }
 
     pub fn dismiss_top_layer_tx(&mut self, tx: &mut Tx) -> bool {
-        if let Some(ref driver) = self.boot.driver_install
-            && driver.visible()
-        {
-            if driver.working() {
-                return true;
-            }
-            self.dismiss_driver_install();
-            return true;
-        }
         if self.whats_new.sheet_open {
             if self.whats_new.not_now && !self.whats_new.busy() {
                 self.set_aside_update_sheet();
@@ -3591,10 +3582,7 @@ impl AppState {
 
         for (room, keywords) in PALETTE_ROOMS {
             let label = room.label();
-            let matched = query.is_empty()
-                || label.to_lowercase().contains(&query)
-                || keywords.iter().any(|k| k.contains(&query));
-            if matched {
+            if crate::palette::matches_title_and_keywords(&query, label, keywords) {
                 items.push(PaletteItem {
                     id: format!("pal-room-{}", room.key()),
                     group: "Go to",
@@ -3616,7 +3604,7 @@ impl AppState {
             if added >= 50 {
                 break;
             }
-            if !query.is_empty() && !snap.title_lower[idx].contains(&query) {
+            if !crate::palette::matches_query(&query, &[snap.title_lower[idx].as_str()]) {
                 continue;
             }
             added += 1;
@@ -3691,10 +3679,7 @@ impl AppState {
             ),
         ];
         for (id, title, keywords, target) in actions {
-            if query.is_empty()
-                || title.to_lowercase().contains(&query)
-                || keywords.iter().any(|k| k.contains(&query))
-            {
+            if crate::palette::matches_title_and_keywords(&query, title, keywords) {
                 items.push(PaletteItem {
                     id: id.into(),
                     group: "Actions",

@@ -5,57 +5,47 @@
       {
         "icon": "Appearance",
         "title": "Exo is Stage",
-        "detail": "Library, Store, Discord, Music, Devices, PC and Settings share one quiet look, with Exo's own icons and type."
+        "detail": "Library, Discord, Music and Settings share one quiet look on Void, with Exo's own icons and Katagami."
       },
       {
         "icon": "Info",
-        "title": "The version reads 4.2",
-        "detail": "Settings, What's New, Setup and Installed apps show 4.2, not a beta label."
+        "title": "The version reads 4.2.0",
+        "detail": "Settings, Setup and Windows' Installed apps show 4.2.0, not a beta label."
       },
       {
-        "icon": "Settings",
-        "title": "Auto tune leaves your choices",
-        "detail": "Auto tune does not turn back on a setting you turned off."
-      },
-      {
-        "icon": "AntiCheat",
-        "title": "Tuning stays out of protected games",
-        "detail": "A security option that could touch a game with anti-cheat stays off, and Exo says why."
+        "icon": "StoreBag",
+        "title": "Store, PC and Devices are gone",
+        "detail": "Exo is Library, Discord, Music and Settings now. Games still install, update and launch in Exo, and buying stays in the vendor's own store."
       },
       {
         "icon": "Controller",
-        "title": "Mouse profiles follow the game",
-        "detail": "A linked mouse profile switches on when that game starts and back when it closes, even if Devices is closed."
+        "title": "Launching a game is just launching it",
+        "detail": "The hidden PC tuning is gone, with frame generation, upscalers, shaders and the FPS counter. Play, Install and Update work as before."
       },
       {
-        "icon": "Mouse",
-        "title": "More mice show up",
-        "detail": "Devices lists mice from the vendors the bundled drivers already support."
+        "icon": "Members",
+        "title": "Exo has no account",
+        "detail": "There is no sign-in to Exo and no sync between PCs; store, Discord and music sign-ins work as before."
       },
       {
-        "icon": "Monitor",
-        "title": "V-Sync stays on unless the game is listed",
-        "detail": "Forza Horizon 5 and other competitive games keep V-Sync on unless the title is on the no-limit list. A limit you set yourself stays."
-      },
-      {
-        "icon": "Record",
-        "title": "The counter stays on the game",
-        "detail": "The frame counter stays on the screen the game is using, and achievement banners show the whole message."
-      },
-      {
-        "icon": "ThisPc",
-        "title": "Alt+Tab stays clear",
-        "detail": "Achievement pop-ups and Exo's other web pages no longer show up in Alt+Tab."
-      },
-      {
-        "icon": "Calibrate",
-        "title": "A switch that is on fills grey",
-        "detail": "A switch that is on fills grey. Camera and screen share are the only ones that turn white."
+        "icon": "Settings",
+        "title": "Your data leaves only if you say so",
+        "detail": "Usage data, crash reports and diagnostic logs are off on a new install. Settings › About and privacy › Privacy has the three switches, What's sent and Delete my data."
       },
       {
         "icon": "Library",
-        "title": "Labels say and",
-        "detail": "Setup, boot and Discord labels say and. All games More and Add a game are icon buttons."
+        "title": "The Library is one grid again",
+        "detail": "Folders and filter chips are gone; search and the sort menu still narrow your games, and covers, added games and hiding a game stay."
+      },
+      {
+        "icon": "Record",
+        "title": "Captures keeps recording",
+        "detail": "The Bar's Capture button still saves replays, records and takes snips; the clip gallery and its editor are gone."
+      },
+      {
+        "icon": "Chats",
+        "title": "Exo never sells anything",
+        "detail": "Discord's Shop is gone, with its product cards, try-on and checkout, so nothing in Exo can spend."
       }
     ]
   },
