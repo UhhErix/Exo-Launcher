@@ -1,18 +1,13 @@
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, CHIP_MIN_W, CHIP_PAD_X, CONTROL_GAP, Chip, ExoScrollBar, FG, Ground, MOTION_IN,
-    MOTION_OUT, Material, PRESS_SCALE, RADIUS_FIELD, ROW_PRESS_SCALE, SETTINGS_COLUMN_MAX_W,
-    SETTINGS_CONTENT_PAD_END, SETTINGS_CONTENT_PAD_X, SETTINGS_NAV_H, SETTINGS_SEARCH_H,
-    SETTINGS_SHEET_BOTTOM, SETTINGS_SHEET_H, SETTINGS_SHEET_SIDE, SETTINGS_SHEET_TOP,
-    SETTINGS_SHEET_W, SETTINGS_SIDEBAR_W, SETTINGS_SLIDER_W, TOP_BAR_H, TRANSPARENT, close_group,
-    fg_quiet, fg_secondary, focus_rings, hover_fill, material, modal_card_transition, pressed_fill,
-    scaled, scrim_fill, section_head_keyed, selected_fill, selected_fill_raised, slider_range,
-    switch_pill_keyed, text_scale, type_body, type_control, type_detail, type_menu,
-    type_page_title, type_title,
+    Btn, CHIP_MIN_W, CHIP_PAD_X, CONTROL_GAP, Chip, ExoScrollBar, FG, MOTION_IN, MOTION_OUT,
+    PRESS_SCALE, RADIUS_FIELD, ROW_PRESS_SCALE, SETTINGS_NAV_H, SETTINGS_SEARCH_H, SETTINGS_SLIDER_W,
+    TRANSPARENT, close_group, fg_quiet, fg_secondary, focus_rings, hover_fill, pressed_fill, scaled,
+    section_head_keyed, selected_fill, selected_fill_raised, slider_range, switch_pill_keyed,
+    text_scale, type_body, type_control, type_detail, type_menu, type_title,
 };
-use rune::{
-    Color, Cursor, El, ScrollFade, ScrollSpec, SpringPair, TextEdit, Transition, col, el, row, text,
-};
+use rune::{Color, Cursor, El, ScrollFade, ScrollSpec, TextEdit, col, el, row, text};
+
 use std::rc::Rc;
 
 pub(crate) use exo_kit::{
@@ -20,35 +15,16 @@ pub(crate) use exo_kit::{
     value_row,
 };
 
-const SIDEBAR_PAD_LEFT: f32 = 18.0;
-const SIDEBAR_PAD_RIGHT: f32 = 14.0;
-const SIDEBAR_PAD_Y: f32 = 22.0;
-const SIDEBAR_GAP: f32 = 14.0;
 const NAV_ICON: f32 = 16.0;
 const NAV_ITEM_RADIUS: f32 = RADIUS_FIELD;
 const TITLE_H: f32 = 40.0;
-const CONTENT_PT: f32 = SIDEBAR_PAD_Y;
-const BODY_PT: f32 = 16.0;
-const BODY_PB: f32 = 30.0;
 const SECTION_SPACE: f32 = 30.0;
-const FADE_TOP: f32 = 16.0;
-const FADE_BOTTOM: f32 = 28.0;
 const STEP_VALUE_W: f32 = 64.0;
 const CHOICE_INLINE_MAX_W: f32 = 340.0;
 const CHAR_W: f32 = 7.2;
 
 pub(crate) fn sheet_size(s: &AppState) -> (f32, f32) {
-    let w_room = if s.chrome.top_bar_width > 0.0 {
-        s.chrome.top_bar_width - 2.0 * SETTINGS_SHEET_SIDE
-    } else {
-        f32::MAX
-    };
-    let h_room = if s.chrome.window_height > 0.0 {
-        s.chrome.window_height - SETTINGS_SHEET_TOP - SETTINGS_SHEET_BOTTOM
-    } else {
-        f32::MAX
-    };
-    (SETTINGS_SHEET_W.min(w_room), SETTINGS_SHEET_H.min(h_room))
+    exo_kit::settings_sheet_size(s.chrome.top_bar_width, s.chrome.window_height)
 }
 
 pub(crate) fn set_btn(key: impl Into<String>, label: impl Into<String>, icon: Option<El>) -> El {
@@ -236,30 +212,6 @@ pub(crate) fn nav_list(items: Vec<El>) -> El {
         .children(items)
 }
 
-fn sidebar(prefix: &'static str, title: &'static str, search: El, nav: El) -> El {
-    col()
-        .key(format!("{prefix}-sidebar"))
-        .w(scaled(SETTINGS_SIDEBAR_W))
-        .h_full()
-        .min_h(0.0)
-        .pt(SIDEBAR_PAD_Y)
-        .pb(SIDEBAR_PAD_Y)
-        .pl(SIDEBAR_PAD_LEFT)
-        .pr(SIDEBAR_PAD_RIGHT)
-        .gap(SIDEBAR_GAP)
-        .child(
-            row().w_full().h(scaled(TITLE_H)).px(12.0).center_y().child(
-                text(title)
-                    .key(format!("{prefix}-sidebar-title"))
-                    .font(type_title())
-                    .color(FG)
-                    .truncate(),
-            ),
-        )
-        .child(search)
-        .child(col().w_full().grow(1.0).min_h(0.0).child(nav))
-}
-
 pub(crate) struct Page {
     pub pane: String,
     pub title: String,
@@ -278,74 +230,18 @@ pub(crate) struct Sheet {
     pub close_label: &'static str,
 }
 
-fn pane(prefix: &'static str, page: Page, close: El) -> El {
-    let header = row()
-        .key(format!("{prefix}-page-title"))
+fn sidebar_head(prefix: &'static str, title: &'static str) -> El {
+    row()
         .w_full()
         .h(scaled(TITLE_H))
-        .pl(SETTINGS_CONTENT_PAD_X)
-        .pr(SETTINGS_CONTENT_PAD_END)
-        .gap(12.0)
+        .px(12.0)
         .center_y()
         .child(
-            el().key(format!("{prefix}-page-title-{}", page.pane))
-                .grow(1.0)
-                .min_w(0.0)
-                .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT)))
-                .child(
-                    text(page.title)
-                        .key(format!("{prefix}-page-title-text"))
-                        .font(type_page_title())
-                        .color(FG)
-                        .truncate(),
-                ),
-        )
-        .children(page.action)
-        .child(close);
-    let scroll = col()
-        .key(format!("{prefix}-scroll"))
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .scroll_fade(ScrollFade::strength(FADE_TOP).with_end(ScrollFade::strength(FADE_BOTTOM)))
-        .child(
-            col()
-                .w_full()
-                .pl(SETTINGS_CONTENT_PAD_X)
-                .pr(SETTINGS_CONTENT_PAD_END)
-                .pt(BODY_PT)
-                .pb(BODY_PB)
-                .child(
-                    col()
-                        .key(format!("{prefix}-column"))
-                        .w_full()
-                        .max_w(scaled(SETTINGS_COLUMN_MAX_W))
-                        .child(page.body),
-                ),
-        )
-        .exo_scroll_bar();
-    col()
-        .key(format!("{prefix}-pane"))
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .min_h(0.0)
-        .child(el().w_full().pt(CONTENT_PT).child(header))
-        .child(
-            col()
-                .key(format!("{prefix}-pane-{}", page.pane))
-                .transition(
-                    Transition::offset(0.0, 10.0)
-                        .combined(Transition::opacity())
-                        .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
-                )
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .child(scroll),
+            text(title)
+                .key(format!("{prefix}-sidebar-title"))
+                .font(type_title())
+                .color(FG)
+                .truncate(),
         )
 }
 
@@ -358,37 +254,27 @@ pub(crate) fn sheet_with_escape(
     let prefix = spec.prefix;
     let close_btn = close_group(spec.close_key, spec.close_label, close.clone());
     let (w, h) = sheet_size(s);
-    let body = row()
-        .key(spec.key)
-        .role("dialog")
-        .label(spec.title)
-        .w(w)
-        .h(h)
-        .items_start()
-        .transition(modal_card_transition())
-        .hit()
-        .on_press(|_: &mut AppState| {})
-        .cursor(Cursor::Default)
-        .child(sidebar(prefix, spec.title, spec.search, spec.nav))
-        .child(pane(prefix, spec.page, close_btn));
     let catcher = close;
-    el().key(format!("{prefix}-layer"))
-        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
-        .pt(SETTINGS_SHEET_TOP - TOP_BAR_H)
-        .pb(SETTINGS_SHEET_BOTTOM)
-        .center()
-        .modal(false, escape)
-        .modal_live(["top-bar"])
-        .modal_scrim(scrim_fill())
-        .child(
-            el().key(format!("{prefix}-scrim"))
-                .a11y_hidden()
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(BG.alpha(0.01))
-                .hit()
-                .on_press(move |s: &mut AppState| catcher(s)),
-        )
-        .child(material(body, Material::Raised, Ground::Void))
+    exo_kit::settings_sheet(exo_kit::SettingsSheet {
+        prefix,
+        key: spec.key.to_string(),
+        label: spec.title,
+        size: (w, h),
+        head: sidebar_head(prefix, spec.title),
+        search: spec.search,
+        nav: spec.nav,
+        foot: None,
+        page: exo_kit::SettingsPage {
+            key: spec.page.pane,
+            title: spec.page.title,
+            action: spec.page.action,
+            body: spec.page.body,
+        },
+        close: close_btn,
+        pad: exo_kit::SettingsSheetPad::default(),
+        on_scrim: Rc::new(move |s: &mut AppState| catcher(s)),
+        on_escape: Rc::new(escape),
+    })
 }
 
 pub(crate) fn section_head(title: &str, action: Option<El>) -> El {
