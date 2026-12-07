@@ -27,6 +27,11 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 const PICKER_INSET_R: f32 = 16.0;
+const PICKER_PAD: f32 = 17.0;
+const PICKER_GAP: f32 = 13.0;
+const PICKER_TAB_H: f32 = 30.0;
+const PICKER_SEARCH_W: f32 = 262.0;
+const PICKER_SEARCH_H: f32 = 38.0;
 const EMOJI_CELL: f32 = 48.0;
 const EMOJI_GLYPH: f32 = 40.0;
 
@@ -1080,31 +1085,29 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
         "Expression picker"
     };
 
-    let mut box_el = material(
-        col()
-            .key("dc-expr-picker")
-            .role("dialog")
-            .label(dialog_label)
-            .pin(
-                None,
-                None,
-                Some(crate::discord_chat::CHAT_PAD_R + PICKER_INSET_R),
-                Some(crate::discord_chat::PICKER_BOTTOM),
-            )
-            .w(picker_w)
-            .h(picker_h)
-            .padding(16.0)
-            .gap(12.0)
-            .continuous_corners()
-            .hit()
-            .cursor(Cursor::Default)
-            .transition(picker_pop_transition()),
-        Material::Smoke.shaped(exo_kit::Shape::Radius(RADIUS_RAISED)),
-        Ground::Void,
-    )
-    .raise()
-    .modal(true, close_expression_picker)
-    .modal_live(["top-bar", "dc-composer-emoji"]);
+    let mut box_el = col()
+        .key("dc-expr-picker")
+        .role("dialog")
+        .label(dialog_label)
+        .pin(
+            None,
+            None,
+            Some(crate::discord_chat::CHAT_PAD_R + PICKER_INSET_R),
+            Some(crate::discord_chat::PICKER_BOTTOM),
+        )
+        .w(picker_w)
+        .h(picker_h)
+        .padding(PICKER_PAD)
+        .gap(PICKER_GAP)
+        .radius(RADIUS_RAISED)
+        .fill(crate::discord_look::popout())
+        .continuous_corners()
+        .hit()
+        .cursor(Cursor::Default)
+        .transition(picker_pop_transition())
+        .raise()
+        .modal(true, close_expression_picker)
+        .modal_live(["top-bar", "dc-composer-emoji"]);
 
     if for_composer {
         let selected = match tab {
@@ -1124,6 +1127,7 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
                 })
             },
         )
+        .height(PICKER_TAB_H)
         .hairline(false);
         if show_gif {
             tabs = tabs.tab("gif", "GIFs");
@@ -1174,25 +1178,33 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
     };
 
     box_el = box_el.child(
-        exo_kit::search_field(
-            "dc-exp-search",
-            &s.discord.chat.picker.query,
-            search_placeholder,
-        )
-        .autofocus()
-        .ground(Ground::Raised)
-        .on_submit(move |s: &mut AppState| {
-            if tab == ExpressionTab::Gif {
-                let q = s.discord.chat.picker.query.text.trim().to_string();
-                s.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
-            }
-        })
-        .on_edit(move |s: &mut AppState| {
-            if tab == ExpressionTab::Gif {
-                s.schedule_gif_search();
-            }
-            &mut s.discord.chat.picker.query
-        }),
+        row()
+            .key("dc-exp-search-field")
+            .w(PICKER_SEARCH_W)
+            .h(PICKER_SEARCH_H)
+            .child(
+                exo_kit::search_field(
+                    "dc-exp-search",
+                    &s.discord.chat.picker.query,
+                    search_placeholder,
+                )
+                .width(PICKER_SEARCH_W)
+                .height(PICKER_SEARCH_H)
+                .autofocus()
+                .ground(Ground::Raised)
+                .on_submit(move |s: &mut AppState| {
+                    if tab == ExpressionTab::Gif {
+                        let q = s.discord.chat.picker.query.text.trim().to_string();
+                        s.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
+                    }
+                })
+                .on_edit(move |s: &mut AppState| {
+                    if tab == ExpressionTab::Gif {
+                        s.schedule_gif_search();
+                    }
+                    &mut s.discord.chat.picker.query
+                }),
+            ),
     );
 
     match tab {
