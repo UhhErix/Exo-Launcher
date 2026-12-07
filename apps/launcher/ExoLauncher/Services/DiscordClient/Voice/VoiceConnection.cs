@@ -13,10 +13,9 @@ namespace ExoLauncher.Services.DiscordClient.Voice;
 /// and the sound (<see cref="VoiceAudio"/>). Sending: microphone frame, voice detection, Opus, DAVE,
 /// transport. Receiving the reverse, by SSRC, for members the gateway announced. Speaking changes
 /// and the connection state go to the UI through <see cref="Changed"/>.
-/// Video (docs/architecture/discord-video.md): H.264 on payload type 101, announced per user by op 12;
-/// each user's frames are put back together (<see cref="H264Rtp.H264Assembler"/>), DAVE-decrypted
-/// and handed to the page to decode. A Go Live stream is its own connection of this class
-/// (<see cref="Listening"/>: no microphone), on the stream's server with DAVE group rtc_server_id - 1.
+/// Video (docs/architecture/discord-video.md): H.264 (payload type 101) and H.265 (103), announced per user by op 12,
+/// each user's frames put back together (<see cref="H264Rtp.H264Receiver"/>), DAVE-decrypted and handed to the page. A Go
+/// Live stream is its own connection of this class (<see cref="Listening"/>: no microphone), with DAVE group rtc_server_id - 1.
 /// </summary>
 internal sealed class VoiceConnection : IAsyncDisposable
 {
@@ -43,6 +42,8 @@ internal sealed class VoiceConnection : IAsyncDisposable
     // Noise Suppression for Others: a DeepFilterNet per speaker, made when they first talk with it on.
     private readonly Dictionary<uint, InboundCleaner> _cleaners = [];
     private ClientWebSocket? _ws;
+    private Task? _run;
+    private int _disposing;
     private VoiceTransport? _transport;
     private DaveSession? _dave;
     private int _daveDropped;
@@ -74,6 +75,8 @@ internal sealed class VoiceConnection : IAsyncDisposable
     internal int? RttMs => Volatile.Read(ref _rttMs) is > 0 and var r ? r : null;
     internal int Bitrate => _bitrate;
     internal string? Region => ParseRegion(_endpoint);
+
+    private string Tag => _screen ? "Discord video: your stream's" : _listening ? "Discord video: the watched stream's" : "Discord voice: the call's";
 
     internal static string? ParseRegion(string? endpoint)
     {
@@ -168,7 +171,7 @@ internal sealed class VoiceConnection : IAsyncDisposable
     private static readonly FailureStreak VoiceStreak = new();
     private bool _reachedReady;
 
-    internal void Start() => _ = Task.Run(RunAsync);
+    internal void Start() => _run ??= Task.Run(RunAsync);
 
     private async Task RunAsync()
     {
@@ -221,7 +224,9 @@ internal sealed class VoiceConnection : IAsyncDisposable
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return "ended"; }
         catch (Exception ex) when (ex is WebSocketException or IOException or JsonException or TimeoutException or OperationCanceledException)
         {
-            AppLog.Info("Discord voice: connection dropped (" + ex.GetType().Name + ").");
+            AppLog.Info(_stop.IsCancellationRequested
+                ? $"{Tag} connection closed as asked."
+                : $"{Tag} connection dropped ({ex.GetType().Name}).");
         }
         finally { await connection.CancelAsync().ConfigureAwait(false); _ws = null; }
         var code = (int?)ws.CloseStatus;
@@ -368,7 +373,7 @@ internal sealed class VoiceConnection : IAsyncDisposable
         if (_screen) AppLog.Info("Discord video: your stream's connection is ready (streams " + (d.TryGetProperty("streams", out var announced) ? announced.GetRawText() : "none") + ").");
         var modes = d.GetProperty("modes").EnumerateArray().Select(m => m.GetString()).ToList();
         var mode = modes.Contains(VoiceTransport.Aes) ? VoiceTransport.Aes : VoiceTransport.XChaCha;
-        _transport?.Dispose();
+        if (_transport is { } previous) await previous.DisposeAsync().ConfigureAwait(false);
         _transport = new VoiceTransport(d.GetProperty("ip").GetString()!, d.GetProperty("port").GetInt32(), _ssrc);
         _transport.Received += OnPacket;
         _transport.RtcpReceived += OnRtcp;
@@ -399,8 +404,10 @@ internal sealed class VoiceConnection : IAsyncDisposable
         var key = d.GetProperty("secret_key").EnumerateArray().Select(b => (byte)b.GetInt32()).ToArray();
         _transport!.Start(d.GetProperty("mode").GetString() ?? VoiceTransport.Aes, key);
         var version = d.TryGetProperty("dave_protocol_version", out var v) && v.ValueKind == JsonValueKind.Number ? v.GetUInt16() : (ushort)0;
-        if (_screen || _listening)
-            AppLog.Info($"Discord video: {(_screen ? "your stream's" : "the watched stream's")} connection is up (video codec {(d.TryGetProperty("video_codec", out var codec) ? codec.GetString() : "none")}, DAVE {version}).");
+        if (_screen)
+            AppLog.Info($"Discord video: your stream's connection is up (video codec {(d.TryGetProperty("video_codec", out var codec) ? codec.GetString() : "none")}, DAVE {version}).");
+        else if (_listening)
+            AppLog.Info($"Discord video: the watched stream's connection is up (DAVE {version}); its codec is named by its first picture.");
         UseCodec(d);
         _dave?.OnSessionDescription(version);
         if (_audio is null)
@@ -417,7 +424,7 @@ internal sealed class VoiceConnection : IAsyncDisposable
         // All the video in the call, at full quality (Discord's media sink wants).
         _ = SendJsonAsync(15, new { any = 100 });
         Changed?.Invoke("state", new { state = "connected", e2ee = version > 0 });
-        AppLog.Info($"Discord voice: connected ({(version > 0 ? "end-to-end encrypted" : "transport encrypted")}).");
+        if (!_listening && !_screen) AppLog.Info($"Discord voice: connected ({(version > 0 ? "end-to-end encrypted" : "transport encrypted")}).");
     }
 
     // ---- sending ----
@@ -744,13 +751,16 @@ internal sealed class VoiceConnection : IAsyncDisposable
         }
     }
 
-    // RFC 4588: an RTX packet is the original sequence number, then the original payload.
+    /// <summary>RFC 4588: an RTX packet is the original sequence number, then the original payload; null when it is too short to be one.</summary>
+    internal static (ushort Sequence, int Skip)? Resent(ReadOnlySpan<byte> payload) =>
+        payload.Length < 3 ? null : (BinaryPrimitives.ReadUInt16BigEndian(payload), 2);
+
     private void OnResent(VoiceTransport.Packet packet)
     {
         uint ssrc;
         lock (_gate) if (!_rtxOf.TryGetValue(packet.Ssrc, out ssrc)) return;
-        if (packet.Payload.Length < 3) return;
-        OnVideoPacket(ssrc, BinaryPrimitives.ReadUInt16BigEndian(packet.Payload.Span), packet, skip: 2, hevc: packet.PayloadType == H265Rtp.RtxPayloadType);
+        if (Resent(packet.Payload.Span) is not { } resent) return;
+        OnVideoPacket(ssrc, resent.Sequence, packet, skip: resent.Skip, hevc: packet.PayloadType == H265Rtp.RtxPayloadType);
     }
 
     /// <summary>
@@ -1354,11 +1364,19 @@ internal sealed class VoiceConnection : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposing, 1) == 1)
+        {
+            if (_run is { } running) await ObserveAsync(running).ConfigureAwait(false);
+            return;
+        }
         await _stop.CancelAsync().ConfigureAwait(false);
         _paceWake.Set();
         _videoTimer?.Dispose();
         _soundshare?.Dispose();
         _ws?.Abort();
+        // The receive loop stops before anything it decrypts through is freed: a key in use under teardown crashed Exo.
+        if (_run is { } run) await ObserveAsync(run).ConfigureAwait(false);
+        if (_transport is { } transport) { await transport.DisposeAsync().ConfigureAwait(false); _transport = null; }
         lock (_decodeGate)
         {
             foreach (var cleaner in _cleaners.Values) cleaner.Dispose();
@@ -1368,7 +1386,6 @@ internal sealed class VoiceConnection : IAsyncDisposable
         if (!_listening) RecordedVoice.Ended(_chain);
         if (_teach is not null && TeachTake.Call == _teach) TeachTake.Call = null;
         _chain.Dispose();
-        _transport?.Dispose();
         _dave?.Dispose();
         lock (_decodeGate)
         {
@@ -1379,6 +1396,12 @@ internal sealed class VoiceConnection : IAsyncDisposable
         if (_musicEncoder != 0) { Opus.EncoderDestroy(_musicEncoder); _musicEncoder = 0; }
         // Its event once the pacer is gone (woken above, it ends at once); one still running keeps it.
         if (_pacer is not { } pacer || pacer.Join(1000)) _paceWake.Dispose();
+    }
+
+    private async Task ObserveAsync(Task task)
+    {
+        try { await task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { AppLog.Debug($"{Tag} loop ended late ({ex.GetType().Name})."); }
     }
 }
 

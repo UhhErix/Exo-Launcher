@@ -17,8 +17,9 @@ namespace ExoLauncher.Services.DiscordClient;
 /// </summary>
 internal sealed partial class DiscordSession
 {
-    // The streams this client watches, by stream key: as in Discord, several at once.
-    private readonly Dictionary<string, Watch> _watches = [];
+    // The streams this client watches, by stream key: as in Discord, several at once. Every StreamWatches call is under _voiceGate.
+    private readonly StreamWatches _watching = new();
+    private readonly Dictionary<string, VoiceConnection> _watchLinks = [];
     private VoiceConnection? _live;
     private GoLiveCapture? _liveCapture;
     // Your stream's tile is on screen: it is sent the stream's own frames.
@@ -375,48 +376,57 @@ internal sealed partial class DiscordSession
         }
     }
 
-    // One watched stream: what Discord said about it, and its own connection once it has them.
-    private sealed class Watch(string key)
-    {
-        internal readonly string Key = key;
-        internal string? Server, Channel, Endpoint, Token;
-        internal VoiceConnection? Connection;
-        internal long AskedAt = Environment.TickCount64;
-        internal bool Retried;
-    }
-
-    /// <summary>Watches someone's Go Live in the call this client is in, beside any other watched; one watched already starts over (Try Again).</summary>
+    /// <summary>Watches someone's Go Live beside any other; one already asked for, connecting or playing is left alone.</summary>
     internal string? WatchStream(string userId)
     {
         if (StreamKeyOf(userId) is not { } key) return "Join the voice channel to watch.";
-        StopWatching(userId);
-        lock (_voiceGate) _watches[key] = new Watch(key);
-        _ = SendAsync(20, new JsonObject { ["stream_key"] = key });
-        AppLog.Info("Discord video: watching a stream.");
+        WatchMove move;
+        lock (_voiceGate) move = _watching.Watch(key, userId, Environment.TickCount64);
+        if (move.Step != WatchStep.Ask)
+        {
+            AppLog.Info("Discord video: already watching that stream; nothing asked for again.");
+            return null;
+        }
+        AskForStream(move.Stream!);
         return null;
     }
 
-    /// <summary>Stops watching one person's stream, or every stream (null).</summary>
+    /// <summary>Stops watching one person's stream, or every stream (null). The delete this asks Discord for is expected back, so it is not read as the stream ending.</summary>
     internal void StopWatching(string? userId = null)
     {
-        List<Watch> stopped;
-        lock (_voiceGate)
-        {
-            stopped = [.. _watches.Values.Where(w => userId is null || UserOfKey(w.Key) == userId)];
-            foreach (var watch in stopped) _watches.Remove(watch.Key);
-        }
+        List<WatchedStream> stopped;
+        lock (_voiceGate) stopped = _watching.Stop(userId, Environment.TickCount64);
         foreach (var watch in stopped)
         {
-            if (watch.Connection is { } connection) _ = connection.DisposeAsync().AsTask();
+            CloseWatch(watch.Key);
             _ = SendAsync(19, new JsonObject { ["stream_key"] = watch.Key });
-            Event?.Invoke("discord.video", new { source = "stream", userId = UserOfKey(watch.Key), active = false });
+            Event?.Invoke("discord.video", new { source = "stream", userId = watch.UserId, active = false });
         }
     }
 
-    // Under _voiceGate: every watched stream's connection.
-    private IEnumerable<VoiceConnection> WatchedConnections() => _watches.Values.Select(w => w.Connection).OfType<VoiceConnection>();
+    private void AskForStream(WatchedStream stream)
+    {
+        AppLog.Info($"Discord video: watching a stream (asking Discord; try {stream.Retries + 1} of {StreamWatches.Backoff.Length + 1}).");
+        _ = SendAsync(20, new JsonObject { ["stream_key"] = stream.Key });
+    }
 
-    private static string UserOfKey(string key) => key[(key.LastIndexOf(':') + 1)..];
+    // Under _voiceGate: every watched stream's connection.
+    private IEnumerable<VoiceConnection> WatchedConnections() => _watchLinks.Values;
+
+    private void CloseWatch(string key)
+    {
+        VoiceConnection? connection;
+        lock (_voiceGate) _watchLinks.Remove(key, out connection);
+        if (connection is not null) CloseQuietly(connection);
+    }
+
+    private void CloseQuietly(VoiceConnection connection) => _ = CloseLoggedAsync(connection);
+
+    private async Task CloseLoggedAsync(VoiceConnection connection)
+    {
+        try { await connection.DisposeAsync().ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { AppLog.Info("Discord video: a watched stream's connection didn't close cleanly (" + ex.GetType().Name + ")."); }
+    }
 
     // Main gateway Go Live dispatches; true when handled here.
     private bool OnStreamDispatch(string type, JsonElement d)
@@ -424,7 +434,7 @@ internal sealed partial class DiscordSession
         if (type is not ("STREAM_CREATE" or "STREAM_SERVER_UPDATE" or "STREAM_DELETE" or "STREAM_UPDATE")) return false;
         var key = d.TryGetProperty("stream_key", out var k) ? k.GetString() : null;
         bool watched;
-        lock (_voiceGate) watched = key is not null && _watches.ContainsKey(key);
+        lock (_voiceGate) watched = key is not null && _watching.Has(key);
         // Each Go Live message for a stream this client watches or sends (never its token): a stream that won't open says why.
         if (key is not null && (key == _liveKey || watched))
             AppLog.Info($"Discord video: {type} for {(key == _liveKey ? "your stream" : "the watched stream")}" + type switch
@@ -435,86 +445,98 @@ internal sealed partial class DiscordSession
                 _ => ".",
             });
         if (key is not null && key == _liveKey) { OnLiveDispatch(type, d); return true; }
-        Watch? watch;
-        var again = false;
-        lock (_voiceGate)
-        {
-            if (key is null || !_watches.TryGetValue(key, out watch)) return true;
-            switch (type)
-            {
-                case "STREAM_CREATE":
-                    watch.Server = d.TryGetProperty("rtc_server_id", out var s) ? s.GetString() : null;
-                    watch.Channel = d.TryGetProperty("rtc_channel_id", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
-                    break;
-                case "STREAM_SERVER_UPDATE":
-                    watch.Endpoint = d.TryGetProperty("endpoint", out var e) ? e.GetString() : null;
-                    watch.Token = d.TryGetProperty("token", out var t) ? t.GetString() : null;
-                    break;
-                case "STREAM_DELETE":
-                    // Discord at times ends a watch the moment it's asked for (the stream between two of its states), and
-                    // Try Again then works: it is asked once more by itself, a second later.
-                    again = !watch.Retried && watch.Connection is null && Environment.TickCount64 - watch.AskedAt < 5000;
-                    watch.Retried |= again;
-                    break;
-                default:
-                    return true;
-            }
-        }
-        if (type == "STREAM_DELETE")
-        {
-            if (again) _ = AskAgainAsync(watch);
-            else StopWatching(UserOfKey(watch.Key));
-            return true;
-        }
-        OpenStream(watch);
+        if (key is not null) OnWatchedDispatch(key, type, d);
         return true;
     }
 
-    private async Task AskAgainAsync(Watch watch)
+    // A late dispatch from an attempt already given up on starts nothing: the attempt's generation decides.
+    private void OnWatchedDispatch(string key, string type, JsonElement d)
     {
-        AppLog.Info("Discord video: the watched stream closed as it was asked for: asking again.");
-        await Task.Delay(1000).ConfigureAwait(false);
+        WatchMove move;
         lock (_voiceGate)
         {
-            if (!_watches.TryGetValue(watch.Key, out var now) || now != watch) return;
-            watch.AskedAt = Environment.TickCount64;
+            if (!_watching.Has(key)) return;
+            move = type switch
+            {
+                "STREAM_CREATE" => _watching.Create(key, Text(d, "rtc_server_id"), d.TryGetProperty("rtc_channel_id", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null),
+                "STREAM_SERVER_UPDATE" => _watching.Update(key, Text(d, "endpoint"), Text(d, "token")),
+                "STREAM_DELETE" => _watching.Delete(key, Environment.TickCount64),
+                _ => new WatchMove(WatchStep.None),
+            };
         }
-        _ = SendAsync(20, new JsonObject { ["stream_key"] = watch.Key });
+        switch (move.Step)
+        {
+            case WatchStep.Connect: OpenStream(move.Stream!); break;
+            case WatchStep.Retry: CloseWatch(key); RetryLater(move.Stream!, move.DelayMs); break;
+            case WatchStep.Ended: CloseWatch(key); EndWatching(move.Stream!, "Discord closed this stream. Try again."); break;
+        }
     }
 
-    private void OpenStream(Watch watch)
+    private static string? Text(JsonElement d, string name) => d.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private void RetryLater(WatchedStream stream, int delay)
     {
-        VoiceConnection stream;
-        string user;
+        AppLog.Info($"Discord video: the watched stream closed; asking again in {delay} ms (try {stream.Retries} of {StreamWatches.Backoff.Length}).");
+        _ = RetryAsync(stream, delay);
+    }
+
+    private async Task RetryAsync(WatchedStream stream, int delay)
+    {
+        try
+        {
+            await Task.Delay(delay, _stop.Token).ConfigureAwait(false);
+            WatchMove move;
+            lock (_voiceGate) move = _watching.RetryDue(stream.Key, stream.Generation, Environment.TickCount64);
+            if (move.Step == WatchStep.Ask) AskForStream(move.Stream!);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { AppLog.Info("Discord video: asking for the watched stream again failed (" + ex.GetType().Name + ")."); }
+    }
+
+    private void EndWatching(WatchedStream stream, string message)
+    {
+        AppLog.Info($"Discord video: the watched stream ended; not watching it any more ({message}).");
+        Event?.Invoke("discord.video", new { source = "stream", userId = stream.UserId, active = false, message });
+    }
+
+    private void OpenStream(WatchedStream watch)
+    {
+        VoiceConnection? stream = null;
         lock (_voiceGate)
         {
-            if (!_watches.TryGetValue(watch.Key, out var current) || current != watch || watch.Connection is not null
-                || watch.Server is null || watch.Endpoint is null || watch.Token is null || _voiceSession is null || Cache.Me is null) return;
+            if (!_watching.Has(watch.Key) || _watchLinks.ContainsKey(watch.Key) || _voiceSession is null || Cache.Me is null
+                || watch.Server is null || watch.Endpoint is null || watch.Token is null) return;
             if (StreamChannel(watch.Server, watch.Channel) is not { } channel)
             {
                 AppLog.Info("Discord video: the watched stream has no channel to connect to.");
-                return;
+                _watching.Abandon(watch);
+                stream = null;
             }
-            AppLog.Info("Discord video: connecting to the watched stream.");
-            user = UserOfKey(watch.Key);
-            stream = new VoiceConnection(watch.Endpoint, watch.Server, channel, Cache.Me.Id, _voiceSession, watch.Token, listening: true)
+            else
             {
-                Deafened = _deafened,
-                // The stream's sound at its Stream Volume, or silent when muted for me.
-                UserGain = StreamGain,
-                FramesWanted = static () => _framesWanted,
-            };
-            watch.Connection = stream;
+                AppLog.Info("Discord video: connecting to the watched stream.");
+                stream = new VoiceConnection(watch.Endpoint, watch.Server, channel, Cache.Me.Id, _voiceSession, watch.Token, listening: true)
+                {
+                    Deafened = _deafened,
+                    // The stream's sound at its Stream Volume, or silent when muted for me.
+                    UserGain = StreamGain,
+                    FramesWanted = static () => _framesWanted,
+                };
+                _watchLinks[watch.Key] = stream;
+                _watching.Opened(watch);
+            }
         }
+        if (stream is null) { EndWatching(watch, "Discord didn't give this stream a server. Try again."); return; }
         stream.Frame += (from, timestamp, key, data, orientation, hevc) => PublishFrame("stream", from, timestamp, key, data, orientation, hevc);
+        var mine = stream;
         stream.Changed += (kind, data) =>
         {
-            // One stopped watching (StopWatching said so itself) closing late must not mark the stream watched now as ended.
+            // One stopped watching, or an attempt already replaced, closing late must not speak for the stream watched now.
             if (kind != "state") return;
             lock (_voiceGate)
-                if (!_watches.TryGetValue(watch.Key, out var current) || current != watch || !ReferenceEquals(stream, watch.Connection)) return;
+                if (!_watchLinks.TryGetValue(watch.Key, out var linked) || !ReferenceEquals(linked, mine) || !ReferenceEquals(_watching.Find(watch.Key), watch)) return;
             var state = JsonSerializer.SerializeToElement(data).GetProperty("state").GetString();
-            Event?.Invoke("discord.video", new { source = "stream", userId = user, active = state == "connected", state });
+            Event?.Invoke("discord.video", new { source = "stream", userId = watch.UserId, active = state == "connected", state });
         };
         stream.Start();
     }

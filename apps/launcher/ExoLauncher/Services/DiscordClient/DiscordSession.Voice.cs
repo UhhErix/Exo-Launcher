@@ -427,8 +427,10 @@ internal sealed partial class DiscordSession
     {
         var (voice, live, capture) = (_voice, _live, _liveCapture);
         _voiceFor = null;
-        List<Watch> watched = [.. _watches.Values];
-        _watches.Clear();
+        List<WatchedStream> watched = _watching.TakeAll();
+        List<VoiceConnection> streams = [];
+        foreach (var watch in watched)
+            if (_watchLinks.Remove(watch.Key, out var link)) streams.Add(link);
         _voice = null;
         _live = null;
         _liveCapture = null;
@@ -447,8 +449,7 @@ internal sealed partial class DiscordSession
         }
         // The page closes the decoder of each camera and stream that was on.
         if (voice is not null) foreach (var user in voice.VideoUsers) Event?.Invoke("discord.video", new { source = "call", userId = user, active = false });
-        foreach (var watch in watched) Event?.Invoke("discord.video", new { source = "stream", userId = UserOfKey(watch.Key), active = false });
-        List<VoiceConnection> streams = [.. watched.Select(w => w.Connection).OfType<VoiceConnection>()];
+        foreach (var watch in watched) Event?.Invoke("discord.video", new { source = "stream", userId = watch.UserId, active = false });
         return Task.Run(() => CloseAsync(voice, streams, live, capture));
 
         static async Task CloseAsync(VoiceConnection? voice, List<VoiceConnection> streams, VoiceConnection? live, GoLiveCapture? capture)

@@ -874,7 +874,8 @@ internal sealed partial class DiscordSession
                 if (_ws != ws || ws.State != WebSocketState.Open) return;
             }
         var bytes = Encoding.UTF8.GetBytes(new JsonObject { ["op"] = op, ["d"] = d }.ToJsonString());
-        await _sendGate.WaitAsync(_stop.Token).ConfigureAwait(false);
+        try { await _sendGate.WaitAsync(_stop.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return; }
         try { await ws.SendAsync(bytes, WebSocketMessageType.Text, true, _stop.Token).ConfigureAwait(false); }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException) { }
         finally { _sendGate.Release(); }
