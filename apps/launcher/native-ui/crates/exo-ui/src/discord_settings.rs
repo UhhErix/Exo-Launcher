@@ -10,6 +10,7 @@ use crate::settings_shell::{
     value_row,
 };
 use crate::state::{AppState, HostStatus, InputMode, Room};
+use exo_kit::IdlePlaceholder;
 use exo_kit::{
     BG, Btn, Chip, ExoScrollBar, FG, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRIMARY_FG,
     RADIUS_COVER, RADIUS_PILL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SelectMenuSpec,
@@ -1436,7 +1437,7 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
             text_input(&ext.profile_name_input, type_body())
                 .key("dc-prof-dname")
                 .label("Display name")
-                .placeholder("Display name", fg_secondary())
+                .placeholder_when_idle(&ext.profile_name_input, "Display name", fg_secondary())
                 .on_edit(edit_access(|s: &mut AppState| {
                     s.discord.settings_ext.profile_dirty = true;
                     &mut s.discord.settings_ext.profile_name_input
@@ -1446,7 +1447,11 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
             text_input(&ext.profile_pronouns_input, type_body())
                 .key("dc-prof-pronouns")
                 .label("Pronouns")
-                .placeholder("Add your pronouns", fg_secondary())
+                .placeholder_when_idle(
+                    &ext.profile_pronouns_input,
+                    "Add your pronouns",
+                    fg_secondary(),
+                )
                 .on_edit(edit_access(|s: &mut AppState| {
                     s.discord.settings_ext.profile_dirty = true;
                     &mut s.discord.settings_ext.profile_pronouns_input
@@ -1457,7 +1462,11 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
                 text_input(&ext.profile_bio_input, type_body())
                     .key("dc-prof-bio")
                     .label("About me")
-                    .placeholder("Write a short bio", fg_secondary())
+                    .placeholder_when_idle(
+                        &ext.profile_bio_input,
+                        "Write a short bio",
+                        fg_secondary(),
+                    )
                     .min_h(56.0)
                     .on_edit(edit_access(|s: &mut AppState| {
                         s.discord.settings_ext.profile_dirty = true;
@@ -3344,7 +3353,11 @@ pub fn custom_status_modal(s: &AppState) -> El {
                 .key("dc-cstatus-input")
                 .label("Custom status")
                 .autofocus()
-                .placeholder("What’s going on?", fg_secondary())
+                .placeholder_when_idle(
+                    &s.discord.custom_status_input,
+                    "What’s going on?",
+                    fg_secondary(),
+                )
                 .grow(1.0)
                 .color(FG)
                 .single_line()
@@ -4094,6 +4107,7 @@ mod tests {
         for (w, h, tag) in [
             (1280u32, 800u32, "1280x800"),
             (1920u32, 1080u32, "1920x1080"),
+            (2560u32, 1440u32, "2560x1440"),
         ] {
             let mut s = settings_scene(DiscordSettingsPage::Voice);
             s.chrome.top_bar_width = w as f32;

@@ -63,9 +63,10 @@ fn drawer_card(key: &'static str, label: &'static str, width: f32) -> El {
 
 fn drawer_edge(card: El, width: f32) -> El {
     col()
-        .w(width + DRAWER_EDGE)
+        .w(width + 2.0 * DRAWER_EDGE)
         .h_full()
         .pt(DRAWER_EDGE)
+        .pl(DRAWER_EDGE)
         .pr(DRAWER_EDGE)
         .pb(DRAWER_EDGE)
         .child(card)
@@ -1227,6 +1228,7 @@ mod tests {
         for (w, h, tag) in [
             (1280u32, 800u32, "1280x800"),
             (1920u32, 1080u32, "1920x1080"),
+            (2560u32, 1440u32, "2560x1440"),
         ] {
             for (drawer, name) in [(ChatDrawer::Pins, "pins"), (ChatDrawer::Search, "search")] {
                 let mut rt = Runtime::new(
@@ -1323,6 +1325,71 @@ mod tests {
                     "{key} leaves the chat column {} wide",
                     main[2]
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn the_drawer_card_keeps_four_rounded_corners_and_no_side_rule() {
+        for (w, h) in [(2560.0f32, 1440.0f32), (1280.0, 800.0)] {
+            for drawer in [ChatDrawer::Pins, ChatDrawer::Search] {
+                let mut rt = rune::Runtime::new(
+                    room_scene(drawer, w, h),
+                    crate::shell::view,
+                    (w, h),
+                    rune::Env::new(true, 1.0),
+                );
+                rt.set_system_reduced_motion(true);
+                exo_kit::proof::as_window(&mut rt);
+                rt.frame(0.0);
+                rt.settle_all();
+                rt.frame(1.0 / 60.0);
+                rt.settle_all();
+                rt.frame(2.0 / 60.0);
+                rt.settle_all();
+                let key = match drawer {
+                    ChatDrawer::Pins => "dc-pins-drawer",
+                    _ => "dc-search-drawer",
+                };
+                let (card, _) = rt.presented(key).unwrap_or_else(|| panic!("{key}"));
+                assert!(
+                    card[0] >= DRAWER_EDGE - 0.5,
+                    "{key} must float {DRAWER_EDGE} px inside the window: {card:?}"
+                );
+                assert!(
+                    card[1] >= DRAWER_EDGE - 0.5,
+                    "{key} must float {DRAWER_EDGE} px below the top: {card:?}"
+                );
+                assert!(
+                    (card[1] + card[3] - (h - DRAWER_EDGE)).abs() <= 0.5,
+                    "{key} must float {DRAWER_EDGE} px above the bottom: {card:?}"
+                );
+                let mut proof = exo_kit::proof::Proof::new();
+                let size = (w as u32, h as u32);
+                let px = proof.render(&mut rt, size);
+                let lum = |x: f32, y: f32| {
+                    let c = exo_kit::proof::pixel(&px, size.0, x as u32, y as u32);
+                    exo_kit::proof::luminance([c[0], c[1], c[2]])
+                };
+                let fill = lum(card[0] + card[2] * 0.5, card[1] + 4.0);
+                for (label, x, y) in [
+                    ("top-left", card[0] + 1.0, card[1] + 1.0),
+                    ("top-right", card[0] + card[2] - 1.0, card[1] + 1.0),
+                ] {
+                    assert!(
+                        lum(x, y) + 0.002 < fill,
+                        "{key} {label} corner must be rounded: corner {} vs fill {fill}",
+                        lum(x, y)
+                    );
+                }
+                let gutter_x = card[0] - 2.0;
+                for y in [card[1] + 2.0, h * 0.5, h - 4.0] {
+                    let c = exo_kit::proof::pixel(&px, size.0, gutter_x as u32, y as u32);
+                    assert!(
+                        c[0] < 8 && c[1] < 8 && c[2] < 8,
+                        "{key}: nothing may paint beside the floating card (rule or content) at {gutter_x}x{y}: {c:?}"
+                    );
+                }
             }
         }
     }

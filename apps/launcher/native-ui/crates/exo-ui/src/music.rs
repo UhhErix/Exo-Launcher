@@ -5345,7 +5345,11 @@ mod tests {
             pl
         };
 
-        for (tag, w, h) in [("1080p", 1920u32, 1080u32), ("800p", 1280u32, 800u32)] {
+        for (tag, w, h) in [
+            ("1080p", 1920u32, 1080u32),
+            ("800p", 1280u32, 800u32),
+            ("1440p", 2560u32, 1440u32),
+        ] {
             capture(&format!("music-home-{tag}.png"), base_music(), w, h, false);
             capture(
                 &format!("music-home-bottom-{tag}.png"),
@@ -5947,7 +5951,9 @@ mod tests {
         }
         let pal = extract_cover_palette(w, h, &vivid);
         let flipped: Vec<u8> = vivid
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|px| [px[1], px[2], px[0], px[3]])
             .collect();
         let other = extract_cover_palette(w, h, &flipped);
@@ -6667,6 +6673,7 @@ mod tests {
         for (w, h, tag) in [
             (1920u32, 1080u32, "1920x1080"),
             (1280u32, 800u32, "1280x800"),
+            (2560u32, 1440u32, "2560x1440"),
         ] {
             for (kind, state) in [
                 ("immersive-lyrics", base_state(true, true, &cover_a)),

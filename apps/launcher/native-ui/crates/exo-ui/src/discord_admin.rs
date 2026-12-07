@@ -6,6 +6,7 @@ use crate::discord_threads::{
     dc_scroll_fade,
 };
 use crate::state::{AppState, ContextMenuTarget, HostStatus};
+use exo_kit::IdlePlaceholder;
 use exo_kit::{
     BG, Btn, Chip, FG, IconBtn, MOTION_IN, MOTION_OUT, Material, PRIMARY_FG, RADIUS_COVER,
     RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT, bad, control_fill,
@@ -2222,7 +2223,11 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                             text_input(&ad.forum_query, type_body())
                                 .key("dc-forum-search")
                                 .label("Search posts")
-                                .placeholder("Search posts", fg_secondary())
+                                .placeholder_when_idle(
+                                    &ad.forum_query,
+                                    "Search posts",
+                                    fg_secondary(),
+                                )
                                 .grow(1.0)
                                 .color(FG)
                                 .single_line()
@@ -2692,7 +2697,11 @@ fn server_members_body(
                         text_input(&ad.members_query, type_body())
                             .key("dc-srvmem-search")
                             .label("Search members")
-                            .placeholder("Search members", fg_secondary())
+                            .placeholder_when_idle(
+                                &ad.members_query,
+                                "Search members",
+                                fg_secondary(),
+                            )
                             .grow(1.0)
                             .color(FG)
                             .single_line()
@@ -2886,7 +2895,7 @@ fn forum_new_post_modal(s: &AppState) -> El {
                 .key("dc-fnew-title")
                 .label("Post title")
                 .autofocus()
-                .placeholder("Post title", fg_secondary())
+                .placeholder_when_idle(&ad.forum_post_title, "Post title", fg_secondary())
                 .w_full()
                 .h(36.0)
                 .px(12.0)
@@ -2902,7 +2911,11 @@ fn forum_new_post_modal(s: &AppState) -> El {
             text_input(&ad.forum_post_body, type_body())
                 .key("dc-fnew-body")
                 .label("First message")
-                .placeholder("Write the first message", fg_secondary())
+                .placeholder_when_idle(
+                    &ad.forum_post_body,
+                    "Write the first message",
+                    fg_secondary(),
+                )
                 .w_full()
                 .min_h(88.0)
                 .px(12.0)
@@ -3099,7 +3112,7 @@ fn events_modal(s: &AppState) -> El {
                     .key("dc-ev-name")
                     .label("Event topic")
                     .autofocus()
-                    .placeholder("Event topic", fg_secondary())
+                    .placeholder_when_idle(&ad.event_name, "Event topic", fg_secondary())
                     .w_full()
                     .h(36.0)
                     .px(12.0)
@@ -3115,7 +3128,7 @@ fn events_modal(s: &AppState) -> El {
                 text_input(&ad.event_location, type_body())
                     .key("dc-ev-loc")
                     .label("Location")
-                    .placeholder("Location", fg_secondary())
+                    .placeholder_when_idle(&ad.event_location, "Location", fg_secondary())
                     .w_full()
                     .h(36.0)
                     .px(12.0)
@@ -3131,7 +3144,7 @@ fn events_modal(s: &AppState) -> El {
                 text_input(&ad.event_desc, type_body())
                     .key("dc-ev-desc")
                     .label("Description")
-                    .placeholder("Description (optional)", fg_secondary())
+                    .placeholder_when_idle(&ad.event_desc, "Description (optional)", fg_secondary())
                     .w_full()
                     .min_h(64.0)
                     .px(12.0)
@@ -3329,7 +3342,8 @@ fn create_channel_modal(s: &AppState) -> El {
                 .key("dc-cch-name")
                 .label(name_label)
                 .autofocus()
-                .placeholder(
+                .placeholder_when_idle(
+                    &s.discord.admin.create_channel_name,
                     if dlg.as_category {
                         "Category name"
                     } else {
@@ -3636,7 +3650,11 @@ fn voice_status_modal(s: &AppState) -> El {
                 .key("dc-vstatus-input")
                 .label("Channel status")
                 .autofocus()
-                .placeholder("What’s happening in this channel?", fg_secondary())
+                .placeholder_when_idle(
+                    &s.discord.admin.voice_status_input,
+                    "What’s happening in this channel?",
+                    fg_secondary(),
+                )
                 .w_full()
                 .h(36.0)
                 .px(12.0)
@@ -3711,7 +3729,11 @@ fn member_dialog_modal(s: &AppState) -> El {
                     .key("dc-memdlg-nick")
                     .label("Nickname")
                     .autofocus()
-                    .placeholder("Nickname (leave blank to reset)", fg_secondary())
+                    .placeholder_when_idle(
+                        &ad.member_input,
+                        "Nickname (leave blank to reset)",
+                        fg_secondary(),
+                    )
                     .w_full()
                     .h(36.0)
                     .px(12.0)
@@ -3731,7 +3753,7 @@ fn member_dialog_modal(s: &AppState) -> El {
                     .key("dc-memdlg-reason")
                     .label("Reason")
                     .autofocus()
-                    .placeholder("Reason (optional)", fg_secondary())
+                    .placeholder_when_idle(&ad.member_reason, "Reason (optional)", fg_secondary())
                     .w_full()
                     .h(36.0)
                     .px(12.0)
@@ -4583,7 +4605,11 @@ fn server_settings_modal(s: &AppState) -> El {
                         text_input(&ad.srv_new_role_name, type_body())
                             .key("dc-srv-new-role")
                             .label("New role name")
-                            .placeholder("New role name", fg_secondary())
+                            .placeholder_when_idle(
+                                &ad.srv_new_role_name,
+                                "New role name",
+                                fg_secondary(),
+                            )
                             .grow(1.0)
                             .h(34.0)
                             .px(10.0)
@@ -4889,7 +4915,11 @@ fn report_modal(s: &AppState) -> El {
                         text_input(&s.discord.admin.report_free_text, type_body())
                             .key("dc-report-free")
                             .label("Additional details")
-                            .placeholder("Add details", fg_secondary())
+                            .placeholder_when_idle(
+                                &s.discord.admin.report_free_text,
+                                "Add details",
+                                fg_secondary(),
+                            )
                             .w_full()
                             .min_h(64.0)
                             .px(12.0)

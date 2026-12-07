@@ -1,5 +1,6 @@
 use crate::events::EventRegistry;
 use crate::state::{AppState, NoticeTone};
+use exo_kit::IdlePlaceholder;
 use exo_kit::{
     Btn, CONTROL_GAP, FG, KEY_SHEET_W, ListRow, PAGE_X, SHEET_BODY_PAD_Y, SHEET_HEAD_BOTTOM,
     SHEET_HEAD_X, STATUS_DOT, Segmented, Tone, bad, close_group, fg_secondary, modal_host, scaled,
@@ -247,7 +248,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .w_full()
         .single_line()
         .color(FG)
-        .placeholder("XXXXX-XXXXX-XXXXX", fg_secondary())
+        .placeholder_when_idle(&s.key_input, "XXXXX-XXXXX-XXXXX", fg_secondary())
         .on_edit(edit_access(|s: &mut AppState| &mut s.key_input))
         .on_input_change(|s: &mut AppState, _| {
             s.key_modal.edited = true;

@@ -1265,7 +1265,8 @@ mod tests {
         let cl = p.plain.find("Changelog").unwrap();
         assert!(covers(&p, cl, p.plain.len(), |s| s.underline.is_some()));
 
-        let cases: [(&str, fn(&Span) -> bool); 3] = [
+        type CaseCheck = (&'static str, fn(&Span) -> bool);
+        let cases: [CaseCheck; 3] = [
             ("*[Docs](https://getexo.app/help)*", |s| s.italic),
             ("__[Docs](https://getexo.app/help)__", |s| {
                 s.underline.is_some() && s.color.is_none()
