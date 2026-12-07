@@ -11,7 +11,7 @@ const sink = () => {
 test('the self-test asks the health address of each Worker and writes one point each with the class of the answer', async () => {
   const env = sink()
   const asked = []
-  const answers = { updates: 200, reports: 503, covers: 429, riot: 200 }
+  const answers = { updates: 200, reports: 503, covers: 429 }
   const fetchImpl = async (url, init) => {
     asked.push([url, init.redirect, init.headers['user-agent']])
     const name = TARGETS.find(([, target]) => target === url)[0]
@@ -22,12 +22,11 @@ test('the self-test asks the health address of each Worker and writes one point 
     'https://updates.getexo.app/health',
     'https://reports.getexo.app/health',
     'https://covers.getexo.app/health',
-    'https://riot.getexo.app/health',
   ])
   assert.deepEqual(env.sent.map((point) => point.blobs), [
-    ['selftest', 'updates', '2xx'], ['selftest', 'reports', '5xx'], ['selftest', 'covers', '4xx'], ['selftest', 'riot', '2xx'],
+    ['selftest', 'updates', '2xx'], ['selftest', 'reports', '5xx'], ['selftest', 'covers', '4xx'],
   ])
-  assert.deepEqual(env.sent.map((point) => point.doubles), Array(4).fill([1]))
+  assert.deepEqual(env.sent.map((point) => point.doubles), Array(3).fill([1]))
 })
 
 test('a Worker that does not answer is written as err and the others are still asked', async () => {
@@ -38,8 +37,8 @@ test('a Worker that does not answer is written as err and the others are still a
     if (calls === 2) throw new TypeError('network')
     return new Response(null, { status: 200 })
   })
-  assert.equal(calls, 4)
-  assert.deepEqual(env.sent.map((point) => point.blobs[2]), ['2xx', 'err', '2xx', '2xx'])
+  assert.equal(calls, 3)
+  assert.deepEqual(env.sent.map((point) => point.blobs[2]), ['2xx', 'err', '2xx'])
 })
 
 test('without a counter binding nothing is asked', async () => {
@@ -72,13 +71,10 @@ test('the reports Worker counts its routes by name', async () => {
   assert.equal(JSON.stringify(env.sent).includes('abc'), false)
 })
 
-test('the daily job runs the self-test first, before any GitHub call, probing its own health in-process', async () => {
+test('the daily job runs the self-test first, probing its own health in-process', async () => {
   const events = []
   const probed = []
-  const env = { SIGNAL: { writeDataPoint: (point) => events.push(point.blobs[0]) }, GITHUB_REPORTS_TOKEN: 'token', fetcher: async () => {
-    events.push('github')
-    return new Response('[]')
-  }, REPORTS: {}, TELEMETRY: { prepare: () => ({ bind: () => ({ run: async () => ({}), first: async () => null, all: async () => ({ results: [] }) }), run: async () => ({}), first: async () => null, all: async () => ({ results: [] }) }), batch: async () => [] } }
+  const env = { SIGNAL: { writeDataPoint: (point) => events.push(point.blobs[0]) }, REPORTS: {}, TELEMETRY: { prepare: () => ({ bind: () => ({ run: async () => ({}), first: async () => null, all: async () => ({ results: [] }) }), run: async () => ({}), first: async () => null, all: async () => ({ results: [] }) }), batch: async () => [] } }
   const real = globalThis.fetch
   globalThis.fetch = async (url) => {
     probed.push(String(url))
@@ -90,6 +86,6 @@ test('the daily job runs the self-test first, before any GitHub call, probing it
     globalThis.fetch = real
   }
   assert.equal(events[0], 'selftest')
-  assert.deepEqual(probed, ['https://updates.getexo.app/health', 'https://covers.getexo.app/health', 'https://riot.getexo.app/health'])
-  assert.equal(events.filter((name) => name === 'selftest').length, 4)
+  assert.deepEqual(probed, ['https://updates.getexo.app/health', 'https://covers.getexo.app/health'])
+  assert.equal(events.filter((name) => name === 'selftest').length, 3)
 })

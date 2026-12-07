@@ -1166,7 +1166,7 @@ public sealed partial class WebHostBridge
 
     /// <summary>
     /// report.send: Report a problem's Send. The excerpt is the preview the player saw (null with Attach logs off); the host
-    /// scrubs it again before it leaves (UserReport.ToJson). Answers the issue's number in Exo-Reports, or its reference.
+    /// scrubs it again before it leaves (UserReport.ToJson). Answers its reference.
     /// </summary>
     private async Task<object> ReportSendAsync(JsonElement p, bool hasParams, CancellationToken ct)
     {

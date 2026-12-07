@@ -119,18 +119,14 @@ jobs:
           cache: npm
           cache-dependency-path: |
             apps/launcher/cloud/updates/package-lock.json
-            apps/launcher/cloud/account/package-lock.json
             apps/launcher/cloud/covers/package-lock.json
-            apps/launcher/cloud/riot/package-lock.json
 
       - id: cloud-nm-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             apps/launcher/cloud/updates/node_modules
-            apps/launcher/cloud/account/node_modules
             apps/launcher/cloud/covers/node_modules
-            apps/launcher/cloud/riot/node_modules
           key: ${{ runner.os }}-node24-cloud-nm-${{ hashFiles('apps/launcher/cloud/*/package-lock.json') }}
 
       - name: Run Cloud Worker installs and tests in parallel
@@ -140,7 +136,7 @@ jobs:
         run: |
           set -euo pipefail
           logs=$(mktemp -d)
-          workers=(updates account reports covers riot)
+          workers=(updates reports covers)
           pids=()
           for w in "${workers[@]}"; do
             (
