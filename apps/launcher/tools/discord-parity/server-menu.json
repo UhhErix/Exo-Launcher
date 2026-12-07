@@ -12,10 +12,11 @@
     }
   ],
   "notes": [
-    "The scene is scripted: a tap at the centre of the server head button (130,84, the button's own 81..178 x 68..100 box) opens the server menu, which no static scene exposes.",
-    "Phoenix's menu carries 15 rows in six groups (boost, settings, insights, channels, apps, security); Exo's carries 9, so rows after Invite are matched by role and order and their y reflects the different row set.",
-    "Rows are matched to Phoenix's own rows: Notification settings to Notification Settings, Hide muted channels to Hide Muted Channels, Show all channels to Show All Channels, Privacy settings to Privacy Settings, Edit per-server profile to Edit Per-server Profile.",
-    "Exo anchors the menu centred on the sidebar header with Phoenix's 9 px padding, 36 px rows and 17 px group separators, which is where Phoenix's menu lands; only rows displaced by Phoenix's larger item set differ in y."
+    "The scene is scripted: a tap at the centre of the server head button (130,84, the button's own 81..178 x 68..100 box) opens the server header menu, which no static scene exposes.",
+    "Phoenix's header menu carries 15 rows in six groups (boost, settings, insights, channels, apps, security); Exo's header menu carries 13 in five, so rows after Invite are matched by role and order and their y reflects the different row set.",
+    "Rows are matched to Phoenix's own rows: Notification Settings to Notification Settings, Hide Muted Channels to Hide Muted Channels, Show All Channels to Show All Channels, Privacy Settings to Privacy Settings, Edit Per-server Profile to Edit Per-server Profile, Active Threads to Active Threads.",
+    "Exo anchors the menu centred on the sidebar header with Phoenix's 9 px padding, 36 px rows and 17 px group separators, which is where Phoenix's menu lands; only rows displaced by Phoenix's larger item set differ in y.",
+    "Mark as read, Mute server and Move to are not mapped here: they live on the server icon's own menu in Phoenix too, and this scene opens the header menu."
   ],
   "allowed": [
     {
@@ -23,7 +24,7 @@
       "axes": [
         "dh"
       ],
-      "reason": "Phoenix's Server Actions menu carries 15 rows in six groups; Exo's carries 9 in four, because the owner removed the boost, insights, app-directory and security rows, so the menu box is shorter and its height cannot match."
+      "reason": "Phoenix's Server Actions menu carries 15 rows in six groups; Exo's header menu carries 13 in five, because the owner removed the boost, insights, app-directory and security rows while keeping Phoenix's header/icon split, so the menu box is shorter and its height cannot match."
     },
     {
       "id": "phoenix-group-order",
@@ -51,18 +52,20 @@
       ]
     },
     {
-      "key": "dc-srv-read",
+      "key": "dc-srv-threads",
       "phoenix": {
-        "index": 569,
+        "index": 577,
         "role": "MenuItem",
         "rect": [
           123,
-          95,
+          364,
           202,
           36
         ]
       },
-      "allowed": []
+      "allowed": [
+        "phoenix-group-order"
+      ]
     },
     {
       "key": "dc-srv-invite",

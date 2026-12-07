@@ -1,23 +1,131 @@
 use crate::discord_admin::{MemberDialogKind, ReportTarget, ServerSection, TIMEOUT_DURATIONS};
 use crate::discord_look;
+use crate::discord_pickers::{emoji_cdn_url, unicode_char_by_name};
 use crate::discord_state::DiscordSettingsPage;
 use crate::discord_voice_state::VoicePanel;
 use crate::shell::room_icon;
 use crate::state::{AppState, ContextMenuTarget, InputMode, LibrarySort, OpenDropdown, Room};
 use exo_kit::{
-    ContextMenuSpec, FG, MenuAnchor, MenuEntry, MenuItem, SelectMenuSpec, SelectOption, bad,
-    context_menu_layers_live, fg_secondary, fg_tertiary, icon_bell_off, icon_camera, icon_chat,
-    icon_copy, icon_download, icon_edit, icon_eye, icon_eye_off, icon_flag, icon_folder,
-    icon_forward, icon_gamepad, icon_key, icon_link, icon_pin, icon_play, icon_record_dot,
-    icon_refresh, icon_replay, icon_reply, icon_scissors, icon_search, icon_select_many,
-    icon_settings, icon_sliders, icon_smile, icon_sparkles, icon_trash, icon_user, icon_user_plus,
-    icon_volume, select_menu_layers, store_logo,
+    ContextMenuSpec, FG, MOTION_IN, MOTION_OUT, MenuAnchor, MenuEntry, MenuItem, SelectMenuSpec,
+    SelectOption, bad, context_menu_layers_live, fg_secondary, fg_tertiary, hover_fill, icon_bell,
+    icon_bell_off, icon_bookmark, icon_calendar, icon_camera, icon_chat, icon_check, icon_clock,
+    icon_close, icon_copy, icon_download, icon_edit, icon_eye, icon_eye_off, icon_flag,
+    icon_folder, icon_folder_plus, icon_forward, icon_gamepad, icon_hash, icon_inbox, icon_key,
+    icon_link, icon_list, icon_notes, icon_pin, icon_play, icon_record_dot, icon_refresh,
+    icon_replay, icon_reply, icon_scissors, icon_search, icon_select_many, icon_settings,
+    icon_sliders, icon_smile, icon_sparkles, icon_thread, icon_trash, icon_user, icon_user_plus,
+    icon_volume, icon_wrench, placeholder_fill, pressed_fill, select_menu_layers, store_logo,
 };
-use rune::{Align, El, Side, TextEdit, Tx};
+use rune::{Align, Color, Cursor, El, Side, TextEdit, TextStyle, Tx, el, row, text};
 use serde_json::json;
 use std::rc::Rc;
 
 const DISCORD_SERVER_HEAD: &str = "dc-server-head";
+const QUICK_RX_ROW_H: f32 = 52.0;
+const QUICK_RX_TILE: f32 = 44.0;
+const QUICK_RX_DEFAULTS: [&str; 4] = ["thumbsup", "joy", "heart", "tada"];
+
+fn id_badge(size: f32, color: Color) -> El {
+    el().size(size, size)
+        .radius(4.0)
+        .fill(color)
+        .center()
+        .child(
+            text("ID".to_string())
+                .font(TextStyle::new(size * 0.5, 700.0))
+                .color(exo_kit::BG),
+        )
+}
+
+fn notify_level_label(level: i32) -> &'static str {
+    match level {
+        0 => "All messages",
+        1 => "Only @mentions",
+        2 => "Nothing",
+        _ => "Use category default",
+    }
+}
+
+fn quick_reaction_key_parts(key: &str) -> (Option<&'static str>, Option<(String, bool)>) {
+    if let Some(ch) = unicode_char_by_name(key) {
+        return (Some(ch), None);
+    }
+    if let Some((name, id)) = key.rsplit_once(':')
+        && id.chars().all(|c| c.is_ascii_digit())
+        && !id.is_empty()
+    {
+        return (None, Some((id.to_string(), name.starts_with('a'))));
+    }
+    (None, None)
+}
+
+fn quick_reaction_tiles(s: &AppState, channel_id: &str, message_id: &str) -> El {
+    let keys: Vec<String> = if s.discord.chat.picker.emoji_reactions.is_empty() {
+        QUICK_RX_DEFAULTS.iter().map(|k| k.to_string()).collect()
+    } else {
+        s.discord
+            .chat
+            .picker
+            .emoji_reactions
+            .iter()
+            .take(4)
+            .cloned()
+            .collect()
+    };
+    let scale = crate::discord::ui_scale(s);
+    let mut tiles = row()
+        .key("dc-msg-quick-rx")
+        .w_full()
+        .h(QUICK_RX_ROW_H)
+        .gap(4.0)
+        .items_center();
+    for key in keys {
+        let (glyph, custom) = quick_reaction_key_parts(&key);
+        let label = match (glyph, &custom) {
+            (Some(_), _) => crate::discord_pickers::emoji_aria_label(&key),
+            (None, Some((id, _))) => format!("React with :{id}:"),
+            (None, None) => format!("React with {key}"),
+        };
+        let mut tile = el()
+            .key(format!("dc-qrx-{key}"))
+            .role("button")
+            .label(label)
+            .size(QUICK_RX_TILE, QUICK_RX_TILE)
+            .radius(8.0)
+            .fill(placeholder_fill())
+            .hover(hover_fill())
+            .press(pressed_fill())
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
+            .center()
+            .hit()
+            .cursor(Cursor::Pointer)
+            .press_on_down();
+        if let Some(ch) = glyph {
+            tile = tile.child(
+                text(ch.to_string())
+                    .font(TextStyle::new(22.0, 400.0))
+                    .color(FG),
+            );
+        } else if let Some((id, animated)) = custom
+            && let Some(img) = s
+                .remote_image_sized(&emoji_cdn_url(&id, animated, 48), 22.0, scale)
+                .or_else(|| s.remote_image_sized(&emoji_cdn_url(&id, false, 48), 22.0, scale))
+        {
+            tile = tile.child(
+                el().size(22.0, 22.0)
+                    .pixels_fit(img.pixels(), rune::SurfaceFit::Fit),
+            );
+        }
+        let reaction = key.clone();
+        let cid = channel_id.to_string();
+        let mid = message_id.to_string();
+        tiles = tiles.child(tile.on_press(move |s: &mut AppState| {
+            s.toggle_discord_reaction(&cid, &mid, &reaction, false);
+        }));
+    }
+    tiles
+}
 
 fn room_submenu(current: Room) -> Vec<MenuEntry<AppState>> {
     Room::NAV_TABS
@@ -116,7 +224,7 @@ fn channel_mute_submenu(channel_id: &str) -> Vec<MenuEntry<AppState>> {
         .collect()
 }
 
-fn channel_notify_submenu(channel_id: &str) -> Vec<MenuEntry<AppState>> {
+fn channel_notify_submenu(channel_id: &str, current: Option<i32>) -> Vec<MenuEntry<AppState>> {
     [
         (3, "Use category default"),
         (0, "All messages"),
@@ -127,9 +235,11 @@ fn channel_notify_submenu(channel_id: &str) -> Vec<MenuEntry<AppState>> {
     .map(|(lvl, label)| {
         let cid = channel_id.to_string();
         MenuEntry::item(
-            MenuItem::new(format!("dc-ch-notify-{cid}-{lvl}"), label).on_select(
-                move |s: &mut AppState, _| s.discord_channel_notify(&cid, None, None, Some(lvl)),
-            ),
+            MenuItem::new(format!("dc-ch-notify-{cid}-{lvl}"), label)
+                .checked(current == Some(lvl))
+                .on_select(move |s: &mut AppState, _| {
+                    s.discord_channel_notify(&cid, None, None, Some(lvl))
+                }),
         )
     })
     .collect()
@@ -1017,6 +1127,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 .and_then(|c| c.channels.iter().find(|x| x.id == channel_id));
             let ch_status = ch_info.and_then(|c| c.status.clone());
             let can_set_status = ch_info.is_some_and(|c| c.can_set_status);
+            let notify_level = ch_info.and_then(|c| c.notify);
             let ch_name = ch_info
                 .map(|c| c.name.clone())
                 .unwrap_or_else(|| "channel".into());
@@ -1031,80 +1142,106 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             let mut items = vec![
                 MenuEntry::item(
                     MenuItem::new("dc-ch-read", "Mark as read")
+                        .icon(icon_check(16.0, FG))
                         .disabled(!unread)
                         .on_select({
                             let cid = channel_id.clone();
                             move |s: &mut AppState, _| s.discord_channel_action(&cid, "read")
                         }),
                 ),
-                MenuEntry::item(MenuItem::new("dc-ch-invite", "Invite people").on_select({
-                    let cid = channel_id.clone();
-                    let gname = guild_name.clone();
-                    let cname = ch_name.clone();
-                    move |s: &mut AppState, _| s.open_invite_dialog(&gname, &cid, Some(&cname))
-                })),
-                MenuEntry::item(MenuItem::new("dc-ch-link", "Copy link").on_select(
-                    move |s: &mut AppState, tx| {
-                        tx.copy(link.clone());
-                        s.notice = Some("Copied channel link".into());
-                    },
-                )),
+                MenuEntry::Separator,
+                MenuEntry::item(
+                    MenuItem::new("dc-ch-invite", "Invite to channel")
+                        .icon(icon_user_plus(16.0, FG))
+                        .on_select({
+                            let cid = channel_id.clone();
+                            let gname = guild_name.clone();
+                            let cname = ch_name.clone();
+                            move |s: &mut AppState, _| {
+                                s.open_invite_dialog(&gname, &cid, Some(&cname))
+                            }
+                        }),
+                ),
+                MenuEntry::item(
+                    MenuItem::new("dc-ch-link", "Copy link")
+                        .icon(icon_link(16.0, FG))
+                        .on_select(move |s: &mut AppState, tx| {
+                            tx.copy(link.clone());
+                            s.notice = Some("Copied channel link".into());
+                        }),
+                ),
                 MenuEntry::Separator,
             ];
-            if is_voice && (can_set_status || ch_status.is_some()) {
-                items.push(MenuEntry::item(
-                    MenuItem::new("dc-ch-vstatus", "Set channel status").on_select({
-                        let cid = channel_id.clone();
-                        let cur = ch_status.clone();
-                        move |s: &mut AppState, _| {
-                            s.open_voice_status_dialog(&cid, cur.as_deref());
-                        }
-                    }),
-                ));
-                if ch_status.is_some() {
-                    items.push(MenuEntry::item(
-                        MenuItem::new("dc-ch-vstatus-clear", "Clear channel status").on_select({
-                            let cid = channel_id.clone();
-                            move |s: &mut AppState, _| s.save_discord_voice_status(&cid, "")
-                        }),
-                    ));
-                }
-                items.push(MenuEntry::Separator);
-            }
             if muted {
                 items.push(MenuEntry::item(
-                    MenuItem::new("dc-ch-unmute", "Unmute channel").on_select({
-                        let cid = channel_id.clone();
-                        move |s: &mut AppState, _| {
-                            s.discord_channel_notify(&cid, Some(false), None, None)
-                        }
-                    }),
+                    MenuItem::new("dc-ch-unmute", "Unmute channel")
+                        .icon(icon_bell_off(16.0, FG))
+                        .on_select({
+                            let cid = channel_id.clone();
+                            move |s: &mut AppState, _| {
+                                s.discord_channel_notify(&cid, Some(false), None, None)
+                            }
+                        }),
                 ));
             } else {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-ch-mute", "Mute channel")
+                        .icon(icon_bell_off(16.0, FG))
                         .submenu(channel_mute_submenu(&channel_id)),
                 ));
             }
             if !is_voice {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-ch-notify", "Notification settings")
-                        .submenu(channel_notify_submenu(&channel_id)),
+                        .icon(icon_bell(16.0, FG))
+                        .subtitle(
+                            notify_level
+                                .map(notify_level_label)
+                                .unwrap_or("Use category default"),
+                        )
+                        .submenu(channel_notify_submenu(&channel_id, notify_level)),
                 ));
+            }
+            if is_voice && (can_set_status || ch_status.is_some()) {
+                items.push(MenuEntry::Separator);
+                items.push(MenuEntry::item(
+                    MenuItem::new("dc-ch-vstatus", "Set channel status")
+                        .icon(icon_notes(16.0, FG))
+                        .on_select({
+                            let cid = channel_id.clone();
+                            let cur = ch_status.clone();
+                            move |s: &mut AppState, _| {
+                                s.open_voice_status_dialog(&cid, cur.as_deref());
+                            }
+                        }),
+                ));
+                if ch_status.is_some() {
+                    items.push(MenuEntry::item(
+                        MenuItem::new("dc-ch-vstatus-clear", "Clear channel status")
+                            .icon(icon_close(16.0, FG))
+                            .on_select({
+                                let cid = channel_id.clone();
+                                move |s: &mut AppState, _| s.save_discord_voice_status(&cid, "")
+                            }),
+                    ));
+                }
             }
             if can_edit || can_manage {
                 items.push(MenuEntry::Separator);
                 if can_edit {
                     items.push(MenuEntry::item(
-                        MenuItem::new("dc-ch-edit", "Edit channel").on_select({
-                            let cid = channel_id.clone();
-                            move |s: &mut AppState, _| s.open_channel_settings(&cid)
-                        }),
+                        MenuItem::new("dc-ch-edit", "Edit channel")
+                            .icon(icon_wrench(16.0, FG))
+                            .on_select({
+                                let cid = channel_id.clone();
+                                move |s: &mut AppState, _| s.open_channel_settings(&cid)
+                            }),
                     ));
                 }
                 if can_manage {
                     items.push(MenuEntry::item(
                         MenuItem::new("dc-ch-delete", "Delete channel")
+                            .icon(icon_trash(16.0, bad()))
                             .danger()
                             .on_select({
                                 let cid = channel_id.clone();
@@ -1113,16 +1250,15 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                     ));
                 }
             }
-            if s.discord.developer_mode {
-                items.push(MenuEntry::item(
-                    MenuItem::new("dc-ch-copy-id", "Copy channel ID")
-                        .trailing_icon(icon_copy(16.0, fg_secondary()))
-                        .on_select(move |s: &mut AppState, tx| {
-                            tx.copy(channel_id.clone());
-                            s.notice = Some("Copied channel ID".into());
-                        }),
-                ));
-            }
+            items.push(MenuEntry::Separator);
+            items.push(MenuEntry::item(
+                MenuItem::new("dc-ch-copy-id", "Copy channel ID")
+                    .icon(id_badge(16.0, fg_secondary()))
+                    .on_select(move |s: &mut AppState, tx| {
+                        tx.copy(channel_id.clone());
+                        s.notice = Some("Copied channel ID".into());
+                    }),
+            ));
             items
         }
         ContextMenuTarget::DiscordCategory {
@@ -1174,6 +1310,12 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             owner,
             icon: _,
         } => {
+            let from_head = s
+                .context_menu
+                .as_ref()
+                .and_then(|c| c.anchor_key.clone())
+                .as_deref()
+                == Some(DISCORD_SERVER_HEAD);
             let hide_muted = s.discord.hide_muted_guilds.contains(&guild_id);
             let chans = s.discord.channels_by_guild.get(&guild_id);
             let can_manage = chans.is_some_and(|c| c.can_manage);
@@ -1190,180 +1332,226 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                     .or_else(|| c.channels.iter().find(|x| x.kind == "text"))
                     .cloned()
             });
-            let mut items = vec![
-                MenuEntry::item(MenuItem::new("dc-srv-read", "Mark as read").on_select({
-                    let gid = guild_id.clone();
-                    move |s: &mut AppState, _| s.discord_mark_guild_read(&gid)
-                })),
+            let invite_item = {
+                let gid = guild_id.clone();
+                let gname = name.clone();
+                let ich = invite_ch.clone();
                 MenuEntry::item(
                     MenuItem::new("dc-srv-invite", "Invite to server")
                         .icon(icon_user_plus(16.0, FG))
-                        .on_select({
-                            let gid = guild_id.clone();
-                            let gname = name.clone();
-                            let ich = invite_ch.clone();
-                            move |s: &mut AppState, _| {
-                                if let Some(ref c) = ich {
-                                    s.open_invite_dialog(&gname, &c.id, Some(&c.name));
-                                } else {
-                                    s.discord_server_action("invite", json!({ "guildId": gid }));
-                                }
+                        .on_select(move |s: &mut AppState, _| {
+                            if let Some(ref c) = ich {
+                                s.open_invite_dialog(&gname, &c.id, Some(&c.name));
+                            } else {
+                                s.discord_server_action("invite", json!({ "guildId": gid }));
                             }
                         }),
-                ),
-                MenuEntry::Separator,
-            ];
-            if muted {
-                items.push(MenuEntry::item(
-                    MenuItem::new("dc-srv-unmute", "Unmute server")
-                        .icon(icon_bell_off(16.0, FG))
-                        .on_select({
-                            let gid = guild_id.clone();
-                            move |s: &mut AppState, _| {
-                                s.discord_server_action(
-                                    "mute",
-                                    json!({ "guildId": gid, "muted": false }),
-                                );
-                            }
-                        }),
-                ));
-            } else {
-                items.push(MenuEntry::item(
-                    MenuItem::new("dc-srv-mute", "Mute server")
-                        .icon(icon_bell_off(16.0, FG))
-                        .submenu(server_mute_submenu(&guild_id)),
-                ));
-            }
-            items.push(MenuEntry::item(
+                )
+            };
+            let notify_item = MenuEntry::item(
                 MenuItem::new("dc-srv-notify", "Notification settings")
+                    .icon(icon_bell(16.0, FG))
                     .submenu(server_notify_submenu(&guild_id)),
-            ));
-            items.push(MenuEntry::item(
+            );
+            let privacy_item = MenuEntry::item(
+                MenuItem::new("dc-srv-privacy", "Privacy settings")
+                    .icon(icon_eye(16.0, FG))
+                    .on_select({
+                        let gid = guild_id.clone();
+                        move |s: &mut AppState, _| {
+                            s.discord.admin.server_privacy_guild = Some(gid.clone());
+                        }
+                    }),
+            );
+            let profile_item = MenuEntry::item(
+                MenuItem::new("dc-srv-profile", "Edit per-server profile")
+                    .icon(icon_user(16.0, FG))
+                    .on_select({
+                        let gid = guild_id.clone();
+                        move |s: &mut AppState, _| {
+                            s.open_discord_settings_on(
+                                DiscordSettingsPage::Profiles,
+                                Some(gid.clone()),
+                            );
+                        }
+                    }),
+            );
+            let hide_muted_item = MenuEntry::item(
                 MenuItem::new("dc-srv-hide-muted", "Hide muted channels")
+                    .icon(icon_eye_off(16.0, FG))
                     .checked(hide_muted)
+                    .checkbox()
                     .on_select({
                         let gid = guild_id.clone();
                         move |s: &mut AppState, _| s.toggle_hide_muted_guild(&gid)
                     }),
-            ));
-            if has_guide {
-                items.push(MenuEntry::item(
-                    MenuItem::new("dc-srv-show-all", "Show all channels")
-                        .checked(show_all)
-                        .on_select({
-                            let gid = guild_id.clone();
-                            move |s: &mut AppState, _| s.discord_show_all_channels(&gid, !show_all)
-                        }),
-                ));
-            }
-            items.push(MenuEntry::Separator);
-            if let Some(mod_flags) = chans.and_then(|c| c.moderation.as_ref()) {
+            );
+            let mut items: Vec<MenuEntry<AppState>> = Vec::new();
+            if from_head {
+                items.push(invite_item);
                 let feats = chans.map(|c| c.features.as_slice()).unwrap_or(&[]);
-                let sec_entries: Vec<MenuEntry<AppState>> = ServerSection::ALL
-                    .into_iter()
-                    .filter(|sec| sec.shown(mod_flags, feats))
-                    .map(|sec| {
+                let sec_entries: Vec<MenuEntry<AppState>> = chans
+                    .and_then(|c| c.moderation.as_ref())
+                    .map(|mod_flags| {
+                        ServerSection::ALL
+                            .into_iter()
+                            .filter(|sec| sec.shown(mod_flags, feats))
+                            .map(|sec| {
+                                let gid = guild_id.clone();
+                                let gname = name.clone();
+                                MenuEntry::item(
+                                    MenuItem::new(format!("dc-srv-sec-{}", sec.id()), sec.label())
+                                        .on_select(move |s: &mut AppState, _| {
+                                            s.open_server_settings(&gid, &gname, sec);
+                                        }),
+                                )
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let settings_item =
+                    MenuItem::new("dc-srv-settings", "Server settings").icon(icon_settings(16.0, FG));
+                items.push(MenuEntry::item(if sec_entries.is_empty() {
+                    settings_item.on_select({
                         let gid = guild_id.clone();
                         let gname = name.clone();
-                        MenuEntry::item(
-                            MenuItem::new(format!("dc-srv-sec-{}", sec.id()), sec.label())
-                                .on_select(move |s: &mut AppState, _| {
-                                    s.open_server_settings(&gid, &gname, sec);
-                                }),
-                        )
+                        move |s: &mut AppState, _| {
+                            s.open_server_settings(&gid, &gname, ServerSection::ALL[0])
+                        }
                     })
-                    .collect();
-                if !sec_entries.is_empty() {
-                    items.push(MenuEntry::item(
-                        MenuItem::new("dc-srv-settings", "Server settings")
-                            .icon(icon_settings(16.0, FG))
-                            .submenu(sec_entries),
-                    ));
-                }
-            }
-            items.push(MenuEntry::item(
-                MenuItem::new("dc-srv-privacy", "Privacy settings").on_select({
-                    let gid = guild_id.clone();
-                    move |s: &mut AppState, _| {
-                        s.discord.admin.server_privacy_guild = Some(gid.clone());
-                    }
-                }),
-            ));
-            items.push(MenuEntry::item(
-                MenuItem::new("dc-srv-profile", "Edit per-server profile").on_select({
-                    let gid = guild_id.clone();
-                    move |s: &mut AppState, _| {
-                        s.open_discord_settings_on(
-                            DiscordSettingsPage::Profiles,
-                            Some(gid.clone()),
-                        );
-                    }
-                }),
-            ));
-            if can_manage || can_events {
-                items.push(MenuEntry::Separator);
+                } else {
+                    settings_item.submenu(sec_entries)
+                }));
                 if can_manage {
                     items.push(MenuEntry::item(
-                        MenuItem::new("dc-srv-new-ch", "Create channel").on_select({
-                            let gid = guild_id.clone();
-                            move |s: &mut AppState, _| {
-                                s.open_create_channel_dialog(&gid, None, false);
-                            }
-                        }),
+                        MenuItem::new("dc-srv-new-ch", "Create channel")
+                            .icon(icon_hash(16.0, FG))
+                            .on_select({
+                                let gid = guild_id.clone();
+                                move |s: &mut AppState, _| {
+                                    s.open_create_channel_dialog(&gid, None, false);
+                                }
+                            }),
                     ));
                     items.push(MenuEntry::item(
-                        MenuItem::new("dc-srv-new-cat", "Create category").on_select({
-                            let gid = guild_id.clone();
-                            move |s: &mut AppState, _| {
-                                s.open_create_channel_dialog(&gid, None, true);
-                            }
-                        }),
+                        MenuItem::new("dc-srv-new-cat", "Create category")
+                            .icon(icon_folder_plus(16.0, FG))
+                            .on_select({
+                                let gid = guild_id.clone();
+                                move |s: &mut AppState, _| {
+                                    s.open_create_channel_dialog(&gid, None, true);
+                                }
+                            }),
                     ));
                 }
                 if can_events {
                     items.push(MenuEntry::item(
-                        MenuItem::new("dc-srv-new-ev", "Create event").on_select({
-                            let gid = guild_id.clone();
-                            move |s: &mut AppState, _| s.open_discord_events(&gid, true)
-                        }),
+                        MenuItem::new("dc-srv-new-ev", "Create event")
+                            .icon(icon_calendar(16.0, FG))
+                            .on_select({
+                                let gid = guild_id.clone();
+                                move |s: &mut AppState, _| s.open_discord_events(&gid, true)
+                            }),
                     ));
                 }
-            }
-            let in_folder = s
-                .discord
-                .home
-                .rail
-                .iter()
-                .any(|r| r.id.is_some() && r.guild_ids.iter().any(|g| g == &guild_id));
-            let move_modes: Vec<(&'static str, &'static str)> = if in_folder {
-                vec![
-                    ("folderFirst", "First in folder"),
-                    ("folderLast", "Last in folder"),
-                    ("listFirst", "First in list"),
-                    ("listLast", "Last in list"),
-                    ("noFolder", "No folder"),
-                ]
+                items.push(MenuEntry::item(
+                    MenuItem::new("dc-srv-threads", "Active threads")
+                        .icon(icon_thread(16.0, FG))
+                        .on_select({
+                            let gid = guild_id.clone();
+                            move |s: &mut AppState, _| s.toggle_discord_threads(&gid)
+                        }),
+                ));
+                items.push(MenuEntry::Separator);
+                if has_guide {
+                    items.push(MenuEntry::item(
+                        MenuItem::new("dc-srv-show-all", "Show all channels")
+                            .icon(icon_list(16.0, FG))
+                            .checked(show_all)
+                            .checkbox()
+                            .on_select({
+                                let gid = guild_id.clone();
+                                move |s: &mut AppState, _| {
+                                    s.discord_show_all_channels(&gid, !show_all)
+                                }
+                            }),
+                    ));
+                }
+                items.push(notify_item);
+                items.push(privacy_item);
+                items.push(MenuEntry::Separator);
+                items.push(profile_item);
+                items.push(hide_muted_item);
             } else {
-                vec![("listFirst", "First in list"), ("listLast", "Last in list")]
-            };
-            let move_entries = move_modes
-                .into_iter()
-                .map(|(m, lbl)| {
-                    let gid = guild_id.clone();
-                    MenuEntry::item(
-                        MenuItem::new(format!("dc-srv-mv-{m}"), lbl)
-                            .on_select(move |s: &mut AppState, _| s.discord_move_server(&gid, m)),
-                    )
-                })
-                .collect();
-            items.push(MenuEntry::Separator);
-            items.push(MenuEntry::item(
-                MenuItem::new("dc-srv-move", "Move to").submenu(move_entries),
-            ));
+                items.push(MenuEntry::item(
+                    MenuItem::new("dc-srv-read", "Mark as read")
+                        .icon(icon_check(16.0, FG))
+                        .on_select({
+                            let gid = guild_id.clone();
+                            move |s: &mut AppState, _| s.discord_mark_guild_read(&gid)
+                        }),
+                ));
+                items.push(invite_item);
+                items.push(MenuEntry::Separator);
+                if muted {
+                    items.push(MenuEntry::item(
+                        MenuItem::new("dc-srv-unmute", "Unmute server")
+                            .icon(icon_bell_off(16.0, FG))
+                            .on_select({
+                                let gid = guild_id.clone();
+                                move |s: &mut AppState, _| {
+                                    s.discord_server_action(
+                                        "mute",
+                                        json!({ "guildId": gid, "muted": false }),
+                                    );
+                                }
+                            }),
+                    ));
+                } else {
+                    items.push(MenuEntry::item(
+                        MenuItem::new("dc-srv-mute", "Mute server")
+                            .icon(icon_bell_off(16.0, FG))
+                            .submenu(server_mute_submenu(&guild_id)),
+                    ));
+                }
+                let in_folder = s
+                    .discord
+                    .home
+                    .rail
+                    .iter()
+                    .any(|r| r.id.is_some() && r.guild_ids.iter().any(|g| g == &guild_id));
+                let move_modes: Vec<(&'static str, &'static str)> = if in_folder {
+                    vec![
+                        ("folderFirst", "First in folder"),
+                        ("folderLast", "Last in folder"),
+                        ("listFirst", "First in list"),
+                        ("listLast", "Last in list"),
+                        ("noFolder", "No folder"),
+                    ]
+                } else {
+                    vec![("listFirst", "First in list"), ("listLast", "Last in list")]
+                };
+                let move_entries =
+                    move_modes
+                        .into_iter()
+                        .map(|(m, lbl)| {
+                            let gid = guild_id.clone();
+                            MenuEntry::item(MenuItem::new(format!("dc-srv-mv-{m}"), lbl).on_select(
+                                move |s: &mut AppState, _| s.discord_move_server(&gid, m),
+                            ))
+                        })
+                        .collect();
+                items.push(MenuEntry::item(
+                    MenuItem::new("dc-srv-move", "Move to")
+                        .icon(icon_folder(16.0, FG))
+                        .submenu(move_entries),
+                ));
+            }
             if !owner {
                 items.push(MenuEntry::Separator);
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-srv-leave", "Leave server")
+                        .icon(icon_close(16.0, bad()))
                         .danger()
                         .on_select({
                             let gid = guild_id.clone();
@@ -1394,14 +1582,27 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                         }),
                 ));
             }
+            items.push(MenuEntry::Separator);
             if s.discord.developer_mode {
-                items.push(MenuEntry::Separator);
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-srv-copy-id", "Copy server ID")
-                        .icon(icon_copy(16.0, FG))
+                        .icon(id_badge(16.0, fg_secondary()))
                         .on_select(move |s: &mut AppState, tx| {
                             tx.copy(guild_id.clone());
                             s.notice = Some("Copied server ID".into());
+                        }),
+                ));
+            } else {
+                items.push(MenuEntry::item(
+                    MenuItem::new("dc-srv-copy-info", "Copy server info")
+                        .icon(icon_copy(16.0, FG))
+                        .on_select({
+                            let gid = guild_id.clone();
+                            let gname = name.clone();
+                            move |s: &mut AppState, tx| {
+                                tx.copy(format!("{gname} · {gid}"));
+                                s.notice = Some("Copied server info".into());
+                            }
                         }),
                 ));
             }
@@ -1439,6 +1640,10 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             let has_thread = msg_obj.is_some_and(|m| m.thread.is_some());
             let bookmarked = s.discord.chat.inbox.bookmark_ids.contains(&message_id);
             let mut items = vec![
+                MenuEntry::Row(
+                    quick_reaction_tiles(s, &channel_id, &message_id),
+                    QUICK_RX_ROW_H,
+                ),
                 MenuEntry::item(
                     MenuItem::new("dc-msg-react", "Add reaction")
                         .icon(icon_smile(16.0, FG))
@@ -1449,18 +1654,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                             }
                         }),
                 ),
-                MenuEntry::item(
-                    MenuItem::new("dc-msg-reply", "Reply")
-                        .icon(icon_reply(16.0, FG))
-                        .on_select({
-                            let mid = message_id.clone();
-                            let aname = author_name.clone();
-                            move |s: &mut AppState, _| {
-                                s.discord.chat.reply_to = Some((mid.clone(), aname.clone()));
-                                s.discord.chat.reply_ping = true;
-                            }
-                        }),
-                ),
+                MenuEntry::Separator,
             ];
             if mine {
                 items.push(MenuEntry::item(
@@ -1474,6 +1668,18 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 ));
             }
             items.push(MenuEntry::item(
+                MenuItem::new("dc-msg-reply", "Reply")
+                    .icon(icon_reply(16.0, FG))
+                    .on_select({
+                        let mid = message_id.clone();
+                        let aname = author_name.clone();
+                        move |s: &mut AppState, _| {
+                            s.discord.chat.reply_to = Some((mid.clone(), aname.clone()));
+                            s.discord.chat.reply_ping = true;
+                        }
+                    }),
+            ));
+            items.push(MenuEntry::item(
                 MenuItem::new("dc-msg-forward", "Forward")
                     .icon(icon_forward(16.0, FG))
                     .on_select({
@@ -1485,7 +1691,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             if guild_id.is_some() && !has_thread {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-msg-thread", "Create thread")
-                        .icon(icon_chat(16.0, FG))
+                        .icon(icon_thread(16.0, FG))
                         .on_select({
                             let cid = channel_id.clone();
                             let mid = message_id.clone();
@@ -1509,73 +1715,18 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                             }
                         }),
                 ));
-                items.push(MenuEntry::item(
-                    MenuItem::new("dc-msg-clear-rx", "Remove all reactions")
-                        .danger()
-                        .on_select({
-                            let cid = channel_id.clone();
-                            let mid = message_id.clone();
-                            move |s: &mut AppState, _| {
-                                s.discord_message_special_action(
-                                    &cid,
-                                    &mid,
-                                    "clearReactions",
-                                    mine,
-                                    msg_flags,
-                                )
-                            }
-                        }),
-                ));
             }
-            items.push(MenuEntry::item(
-                MenuItem::new(
-                    "dc-msg-bookmark",
-                    if bookmarked {
-                        "Remove bookmark"
-                    } else {
-                        "Bookmark message"
-                    },
-                )
-                .on_select({
-                    let cid = channel_id.clone();
-                    let mid = message_id.clone();
-                    move |s: &mut AppState, _| {
-                        if bookmarked {
-                            s.unsave_discord_message(&cid, &mid);
-                        } else {
-                            s.save_discord_message(&cid, &mid, None);
-                        }
-                    }
-                }),
-            ));
-            items.push(MenuEntry::item(
-                MenuItem::new("dc-msg-remind", "Remind me").submenu(
-                    [
-                        ("20 minutes", 20 * 60_000i64),
-                        ("1 hour", 3_600_000),
-                        ("3 hours", 3 * 3_600_000),
-                        ("Tomorrow", 24 * 3_600_000),
-                    ]
-                    .into_iter()
-                    .map(|(lbl, delta)| {
-                        let cid = channel_id.clone();
-                        let mid = message_id.clone();
-                        MenuEntry::item(
-                            MenuItem::new(format!("dc-msg-rem-{delta}"), lbl).on_select(
-                                move |s: &mut AppState, _| {
-                                    let now = std::time::SystemTime::now()
-                                        .duration_since(std::time::UNIX_EPOCH)
-                                        .map(|d| d.as_millis() as i64)
-                                        .unwrap_or(0);
-                                    s.save_discord_message(&cid, &mid, Some(now + delta));
-                                },
-                            ),
-                        )
-                    })
-                    .collect(),
-                ),
-            ));
             items.push(MenuEntry::Separator);
+            let copy_content = content.clone();
+            items.push(MenuEntry::item(
+                MenuItem::new("dc-msg-copy-text", "Copy text")
+                    .icon(icon_copy(16.0, FG))
+                    .disabled(copy_content.trim().is_empty())
+                    .on_select(move |s: &mut AppState, tx| {
+                        tx.copy(copy_content.clone());
+                        s.notice = Some("Copied message text".into());
+                    }),
+            ));
             items.push(MenuEntry::item(
                 MenuItem::new(
                     "dc-msg-pin",
@@ -1593,20 +1744,63 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                 }),
             ));
             items.push(MenuEntry::item(
-                MenuItem::new("dc-msg-unread", "Mark unread").on_select({
+                MenuItem::new(
+                    "dc-msg-bookmark",
+                    if bookmarked {
+                        "Remove bookmark"
+                    } else {
+                        "Bookmark message"
+                    },
+                )
+                .icon(icon_bookmark(16.0, FG))
+                .on_select({
                     let cid = channel_id.clone();
                     let mid = message_id.clone();
-                    move |s: &mut AppState, _| s.mark_discord_message_unread(&cid, &mid)
+                    move |s: &mut AppState, _| {
+                        if bookmarked {
+                            s.unsave_discord_message(&cid, &mid);
+                        } else {
+                            s.save_discord_message(&cid, &mid, None);
+                        }
+                    }
                 }),
             ));
-            let copy_content = content.clone();
             items.push(MenuEntry::item(
-                MenuItem::new("dc-msg-copy-text", "Copy text")
-                    .icon(icon_copy(16.0, FG))
-                    .disabled(copy_content.trim().is_empty())
-                    .on_select(move |s: &mut AppState, tx| {
-                        tx.copy(copy_content.clone());
-                        s.notice = Some("Copied message text".into());
+                MenuItem::new("dc-msg-remind", "Create reminder")
+                    .icon(icon_clock(16.0, FG))
+                    .submenu(
+                        [
+                            ("20 minutes", 20 * 60_000i64),
+                            ("1 hour", 3_600_000),
+                            ("3 hours", 3 * 3_600_000),
+                            ("Tomorrow", 24 * 3_600_000),
+                        ]
+                        .into_iter()
+                        .map(|(lbl, delta)| {
+                            let cid = channel_id.clone();
+                            let mid = message_id.clone();
+                            MenuEntry::item(
+                                MenuItem::new(format!("dc-msg-rem-{delta}"), lbl).on_select(
+                                    move |s: &mut AppState, _| {
+                                        let now = std::time::SystemTime::now()
+                                            .duration_since(std::time::UNIX_EPOCH)
+                                            .map(|d| d.as_millis() as i64)
+                                            .unwrap_or(0);
+                                        s.save_discord_message(&cid, &mid, Some(now + delta));
+                                    },
+                                ),
+                            )
+                        })
+                        .collect(),
+                    ),
+            ));
+            items.push(MenuEntry::item(
+                MenuItem::new("dc-msg-unread", "Mark unread")
+                    .icon(icon_inbox(16.0, FG))
+                    .on_select({
+                        let cid = channel_id.clone();
+                        let mid = message_id.clone();
+                        move |s: &mut AppState, _| s.mark_discord_message_unread(&cid, &mid)
                     }),
             ));
             items.push(MenuEntry::item(
@@ -1621,6 +1815,7 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
             if has_embeds {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-msg-rm-embeds", "Remove embeds")
+                        .icon(icon_close(16.0, bad()))
                         .danger()
                         .on_select({
                             let cid = channel_id.clone();
@@ -1630,6 +1825,26 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                                     &cid,
                                     &mid,
                                     "removeEmbeds",
+                                    mine,
+                                    msg_flags,
+                                )
+                            }
+                        }),
+                ));
+            }
+            if has_reactions {
+                items.push(MenuEntry::item(
+                    MenuItem::new("dc-msg-clear-rx", "Remove all reactions")
+                        .icon(icon_close(16.0, bad()))
+                        .danger()
+                        .on_select({
+                            let cid = channel_id.clone();
+                            let mid = message_id.clone();
+                            move |s: &mut AppState, _| {
+                                s.discord_message_special_action(
+                                    &cid,
+                                    &mid,
+                                    "clearReactions",
                                     mine,
                                     msg_flags,
                                 )
@@ -1686,9 +1901,10 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                         .submenu(vec![MenuEntry::item(full), MenuEntry::item(quick)]),
                 ));
             }
+            items.push(MenuEntry::Separator);
             items.push(MenuEntry::item(
                 MenuItem::new("dc-msg-copy-id", "Copy message ID")
-                    .icon(icon_copy(16.0, FG))
+                    .icon(id_badge(16.0, fg_secondary()))
                     .on_select(move |s: &mut AppState, tx| {
                         tx.copy(message_id.clone());
                         s.notice = Some("Copied message ID".into());
@@ -2335,6 +2551,395 @@ mod tests {
         out
     }
 
+    fn message_target(s: &AppState) -> ContextMenuTarget {
+        let msg = s
+            .discord
+            .chat
+            .messages_by_channel
+            .get("ch-general")
+            .and_then(|l| l.first())
+            .cloned()
+            .expect("a demo message");
+        ContextMenuTarget::DiscordMessage {
+            channel_id: "ch-general".into(),
+            guild_id: Some("g-exo".into()),
+            message_id: msg.id.clone(),
+            author_id: msg.author.id.clone(),
+            author_name: msg.display_name().to_string(),
+            content: msg.content.clone(),
+            mine: false,
+            pinned: msg.pinned,
+        }
+    }
+
+    fn open_discord(s: &mut AppState) {
+        s.switch_room(Room::Discord);
+        s.open_discord_guild("g-exo");
+        s.open_discord_channel("ch-general");
+    }
+
+    #[test]
+    fn the_message_menu_opens_on_favourite_reactions_and_leads_every_row_with_an_icon() {
+        for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0)] {
+            let mut s = AppState::with_demo_games();
+            open_discord(&mut s);
+            let target = message_target(&s);
+            let mut rt = Runtime::new(s, shell::view, (w, h), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.update(move |s, _| s.open_context_menu(target, 600.0, 400.0));
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
+            let tag = format!("{w}x{h}");
+
+            let (quick, _) = rt
+                .presented("dc-msg-quick-rx")
+                .unwrap_or_else(|| panic!("{tag}: the message menu opens with a reaction row"));
+            let mut tiles = 0;
+            for key in [
+                "dc-qrx-thumbsup",
+                "dc-qrx-joy",
+                "dc-qrx-heart",
+                "dc-qrx-tada",
+            ] {
+                let (tile, _) = rt
+                    .presented(key)
+                    .unwrap_or_else(|| panic!("{tag}: {key} is missing"));
+                assert!(
+                    (tile[2] - super::QUICK_RX_TILE).abs() <= 0.5
+                        && (tile[3] - super::QUICK_RX_TILE).abs() <= 0.5,
+                    "{tag}: {key} is {}x{}, not 44x44",
+                    tile[2],
+                    tile[3]
+                );
+                assert!(
+                    tile[1] >= quick[1] - 0.5 && tile[1] + tile[3] <= quick[1] + quick[3] + 0.5,
+                    "{tag}: {key} sits inside the reaction row: {tile:?} row {quick:?}"
+                );
+                tiles += 1;
+            }
+            assert_eq!(tiles, 4, "{tag}: four favourite tiles");
+
+            let add = rt.presented("dc-msg-react").expect("add reaction").0;
+            assert!(
+                add[1] >= quick[1] + quick[3] - 0.5,
+                "{tag}: the tiles come before Add reaction: tiles {quick:?} add {add:?}"
+            );
+
+            let order = [
+                "dc-msg-react",
+                "dc-msg-reply",
+                "dc-msg-forward",
+                "dc-msg-copy-text",
+                "dc-msg-pin",
+                "dc-msg-bookmark",
+                "dc-msg-remind",
+                "dc-msg-unread",
+                "dc-msg-copy-link",
+                "dc-msg-copy-id",
+            ];
+            let mut previous = -1.0;
+            for key in order {
+                let (rect, _) = rt
+                    .presented(key)
+                    .unwrap_or_else(|| panic!("{tag}: {key} is missing from the message menu"));
+                assert!(
+                    rect[1] >= previous,
+                    "{tag}: {key} is out of Phoenix's order at y={}",
+                    rect[1]
+                );
+                previous = rect[1];
+            }
+
+            for key in [
+                "dc-msg-bookmark",
+                "dc-msg-remind",
+                "dc-msg-unread",
+                "dc-msg-copy-id",
+                "dc-msg-pin",
+                "dc-msg-copy-text",
+            ] {
+                let slot = format!("{key}-icon");
+                let (icon, _) = rt.presented(&slot).unwrap_or_else(|| {
+                    panic!("{tag}: {slot} is missing: the row leads with no icon")
+                });
+                assert!(
+                    (icon[2] - 16.0).abs() <= 0.5 && (icon[3] - 16.0).abs() <= 0.5,
+                    "{tag}: {slot} is {}x{}",
+                    icon[2],
+                    icon[3]
+                );
+            }
+        }
+    }
+
+    fn words_of(rt: &Runtime<AppState>) -> String {
+        rt.elements()
+            .iter()
+            .flat_map(|e| e.text.clone().into_iter().chain(e.label.clone()))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    #[ignore = "writes GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_discord_menus_proof() {
+        std::thread::Builder::new()
+            .name("discord-menus-proof".into())
+            .stack_size(256 * 1024 * 1024)
+            .spawn(render_discord_menus_proof_inner)
+            .expect("spawn proof thread")
+            .join()
+            .expect("proof thread panicked");
+    }
+
+    fn render_discord_menus_proof_inner() {
+        let Ok(out_dir) = std::env::var("EXO_PROOF_DIR") else {
+            return;
+        };
+        let out_dir = std::path::PathBuf::from(out_dir);
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let mut proof = exo_kit::proof::Proof::new();
+        for (w, h, tag) in [
+            (1920u32, 1080u32, "1920x1080"),
+            (2560u32, 1440u32, "2560x1440"),
+        ] {
+            let wf = w as f32;
+            let hf = h as f32;
+
+            let mut s = AppState::with_demo_games();
+            open_discord(&mut s);
+            let target = message_target(&s);
+            let mut rt = exo_kit::proof::Proof::runtime(s, shell::view, (wf, hf), 1.0);
+            rt.set_system_reduced_motion(true);
+            for step in 0..4 {
+                rt.frame(f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            rt.update(move |s, _| s.open_context_menu(target, wf * 0.36, hf * 0.26));
+            for step in 0..4 {
+                rt.frame(1.0 + f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            proof.save(
+                &mut rt,
+                (w, h),
+                &out_dir.join(format!("discord-message-menu-{tag}.png")),
+            );
+
+            let mut s = AppState::with_demo_games();
+            open_discord(&mut s);
+            let head = ContextMenuTarget::DiscordServer {
+                guild_id: "g-exo".into(),
+                name: "Exo HQ".into(),
+                muted: false,
+                owner: false,
+                icon: None,
+            };
+            let mut rt = exo_kit::proof::Proof::runtime(s, shell::view, (wf, hf), 1.0);
+            rt.set_system_reduced_motion(true);
+            for step in 0..4 {
+                rt.frame(f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            rt.update(move |s, _| s.open_context_menu_at_element(head, super::DISCORD_SERVER_HEAD));
+            for step in 0..4 {
+                rt.frame(1.0 + f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            proof.save(
+                &mut rt,
+                (w, h),
+                &out_dir.join(format!("discord-server-menu-{tag}.png")),
+            );
+
+            let mut s = AppState::with_demo_games();
+            open_discord(&mut s);
+            if let Some(guild) = s.discord.channels_by_guild.get_mut("g-exo")
+                && let Some(ch) = guild.channels.iter_mut().find(|c| c.id == "ch-general")
+            {
+                ch.notify = Some(1);
+            }
+            let target = ContextMenuTarget::DiscordChannel {
+                guild_id: "g-exo".into(),
+                channel_id: "ch-general".into(),
+                name: "general".into(),
+                kind: "text".into(),
+                unread: false,
+                muted: false,
+                can_edit: true,
+                can_manage: true,
+            };
+            let mut rt = exo_kit::proof::Proof::runtime(s, shell::view, (wf, hf), 1.0);
+            rt.set_system_reduced_motion(true);
+            for step in 0..4 {
+                rt.frame(f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            rt.update(move |s, _| s.open_context_menu(target, wf * 0.36, hf * 0.26));
+            for step in 0..4 {
+                rt.frame(1.0 + f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            proof.save(
+                &mut rt,
+                (w, h),
+                &out_dir.join(format!("discord-channel-menu-{tag}.png")),
+            );
+        }
+    }
+
+    #[test]
+    fn the_channel_menu_leads_every_row_with_an_icon_and_shows_the_notification_level() {
+        for (w, h) in [(1920.0f32, 1080.0f32), (2560.0, 1440.0)] {
+            let tag = format!("{w}x{h}");
+            let mut s = AppState::with_demo_games();
+            open_discord(&mut s);
+            if let Some(guild) = s.discord.channels_by_guild.get_mut("g-exo")
+                && let Some(ch) = guild.channels.iter_mut().find(|c| c.id == "ch-general")
+            {
+                ch.notify = Some(1);
+            }
+            let target = ContextMenuTarget::DiscordChannel {
+                guild_id: "g-exo".into(),
+                channel_id: "ch-general".into(),
+                name: "general".into(),
+                kind: "text".into(),
+                unread: false,
+                muted: false,
+                can_edit: true,
+                can_manage: true,
+            };
+            let mut rt = Runtime::new(s, shell::view, (w, h), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.update(move |s, _| s.open_context_menu(target, 600.0, 300.0));
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
+
+            let order = [
+                "dc-ch-read",
+                "dc-ch-invite",
+                "dc-ch-link",
+                "dc-ch-mute",
+                "dc-ch-notify",
+                "dc-ch-edit",
+                "dc-ch-delete",
+                "dc-ch-copy-id",
+            ];
+            let mut previous = -1.0;
+            for key in order {
+                let (rect, _) = rt
+                    .presented(key)
+                    .unwrap_or_else(|| panic!("{tag}: {key} is missing from the channel menu"));
+                assert!(
+                    rect[1] >= previous,
+                    "{tag}: {key} is out of Phoenix's order at y={}",
+                    rect[1]
+                );
+                previous = rect[1];
+                let slot = format!("{key}-icon");
+                let (icon, _) = rt
+                    .presented(&slot)
+                    .unwrap_or_else(|| panic!("{tag}: {slot} is missing: the row leads with no icon"));
+                assert!(
+                    (icon[2] - 16.0).abs() <= 0.5 && (icon[3] - 16.0).abs() <= 0.5,
+                    "{tag}: {slot} is {}x{}",
+                    icon[2],
+                    icon[3]
+                );
+            }
+            let words = words_of(&rt);
+            assert!(
+                words.contains("Only @mentions"),
+                "{tag}: the notification row must carry Phoenix's second line for the current level: {words}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_server_header_menu_keeps_phoenix_rows_and_checks_its_toggles() {
+        for (w, h) in [(1920.0f32, 1080.0f32), (2560.0, 1440.0)] {
+        let tag = format!("{w}x{h}");
+        let mut s = AppState::with_demo_games();
+        open_discord(&mut s);
+        let target = ContextMenuTarget::DiscordServer {
+            guild_id: "g-exo".into(),
+            name: "Exo HQ".into(),
+            muted: false,
+            owner: false,
+            icon: None,
+        };
+        let head = target.clone();
+        let mut rt = Runtime::new(s, shell::view, (w, h), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.update(move |s, _| s.open_context_menu_at_element(head, super::DISCORD_SERVER_HEAD));
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+
+        for key in [
+            "dc-srv-invite",
+            "dc-srv-settings",
+            "dc-srv-threads",
+            "dc-srv-show-all",
+            "dc-srv-notify",
+            "dc-srv-privacy",
+            "dc-srv-profile",
+            "dc-srv-hide-muted",
+        ] {
+            assert!(
+                rt.presented(key).is_some(),
+                "{tag}: the server header menu carries {key}"
+            );
+            let slot = format!("{key}-icon");
+            assert!(
+                rt.presented(&slot).is_some(),
+                "the server header menu leads {key} with an icon"
+            );
+        }
+        for key in ["dc-srv-show-all-check", "dc-srv-hide-muted-check"] {
+            let (box_rect, _) = rt.presented(key).unwrap_or_else(|| {
+                panic!("{key}: toggles are drawing a check glyph, not a checkbox")
+            });
+            assert!(
+                (box_rect[2] - 16.0).abs() <= 0.5 && (box_rect[3] - 16.0).abs() <= 0.5,
+                "{key} is {}x{}",
+                box_rect[2],
+                box_rect[3]
+            );
+        }
+        assert!(
+            rt.presented("dc-srv-read").is_none(),
+            "Mark as read belongs on the server icon's menu, not the header's"
+        );
+
+        rt.update(|s, _| s.close_context_menu());
+        rt.frame(3.0 / 60.0);
+        rt.settle_all();
+        let icon_menu = ContextMenuTarget::DiscordServer {
+            guild_id: "g-exo".into(),
+            name: "Exo HQ".into(),
+            muted: false,
+            owner: false,
+            icon: None,
+        };
+        rt.update(move |s, _| s.open_context_menu(icon_menu, 40.0, 300.0));
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        for key in ["dc-srv-read", "dc-srv-mute", "dc-srv-move"] {
+            assert!(
+                rt.presented(key).is_some(),
+                "the server icon's menu keeps {key}"
+            );
+        }
+        assert!(
+            rt.presented("dc-srv-profile").is_none(),
+            "{tag}: the per-server profile row stays on the header menu"
+        );
+        }
+    }
+
     #[test]
     fn menu_labels_share_one_left_edge_with_and_without_icons() {
         let mut s = AppState::with_demo_games();
@@ -2375,14 +2980,22 @@ mod tests {
             }
             let mut up = e.parent;
             let mut in_menu = false;
+            let mut in_slot = false;
             while let Some(p) = up {
+                if elements[p]
+                    .key
+                    .as_deref()
+                    .is_some_and(|k| k.ends_with("-icon") || k.ends_with("-check"))
+                {
+                    in_slot = true;
+                }
                 if elements[p].role == "menuitem" {
                     in_menu = true;
                     break;
                 }
                 up = elements[p].parent;
             }
-            if in_menu {
+            if in_menu && !in_slot {
                 edges.push((e.rect[0], e.text.clone().unwrap_or_default()));
             }
         }
