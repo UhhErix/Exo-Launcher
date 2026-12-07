@@ -10,13 +10,13 @@ namespace ExoLauncher.Services;
 /// A program on this PC, as Windows' Apps &amp; features knows it. <paramref name="Id"/> names where it is listed (its
 /// uninstall key, or its Store package family) and is how the page asks for it again. <paramref name="Uninstall"/> is its
 /// own uninstaller (null when that is gone: only its leftovers can go), <paramref name="Care"/> why Exo is careful with it
-/// (<see cref="InstalledPrograms.Cares"/>), <paramref name="Replaces"/> the replaced app it is (ReplacedApps), if any.
-/// <paramref name="Quiet"/> is the entry's QuietUninstallString and <paramref name="Bundle"/> whether a WiX Burn bundle wrote it
+/// (<see cref="InstalledPrograms.Cares"/>). <paramref name="Quiet"/> is the entry's QuietUninstallString and
+/// <paramref name="Bundle"/> whether a WiX Burn bundle wrote it
 /// (<see cref="QuietUninstall"/>).
 /// </summary>
 internal sealed record InstalledProgram(
     string Id, string Name, string? Publisher, string? Version, string? InstalledOn, long? Bytes, string? Location, string? Icon,
-    bool Store, bool Machine, string? Uninstall, string? ProductCode, string? PackageFullName, bool Removable, string? Care, string? Replaces,
+    bool Store, bool Machine, string? Uninstall, string? ProductCode, string? PackageFullName, bool Removable, string? Care,
     string? Key, string? Quiet = null, bool Bundle = false);
 
 /// <summary>
@@ -207,7 +207,7 @@ internal static class InstalledPrograms
             $"{tag}:{keyName}", name, publisher, Text(entry, "DisplayVersion"), Date(Text(entry, "InstallDate")), bytes, location,
             IconPath(Text(entry, "DisplayIcon")), Store: false, Machine: tag.StartsWith("HKLM", StringComparison.Ordinal),
             command, productCode, null, Removable(noRemove, care), care,
-            null, $@"{hiveLabel}\{subPath}\{keyName}",
+            $@"{hiveLabel}\{subPath}\{keyName}",
             quiet, entry.GetValue("BundleCachePath") is string || entry.GetValue("BundleProviderKey") is string);
     }
 
@@ -245,7 +245,7 @@ internal static class InstalledPrograms
                         "store:" + id.FamilyName, name, package.PublisherDisplayName, $"{id.Version.Major}.{id.Version.Minor}.{id.Version.Build}.{id.Version.Revision}",
                         package.InstalledDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                         location is not null && Measured.TryGetValue(location, out var size) ? size : null, location, logo, Store: true, Machine: false,
-                        null, null, id.FullName, care is not (Cares.Exo or Cares.AntiCheat or Cares.Driver or Cares.ExoUses), care, null, null));
+                        null, null, id.FullName, care is not (Cares.Exo or Cares.AntiCheat or Cares.Driver or Cares.ExoUses), care, null));
                 }
                 catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ArgumentException or InvalidOperationException) { }
             }

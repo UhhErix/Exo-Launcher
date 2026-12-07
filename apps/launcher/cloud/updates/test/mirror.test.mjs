@@ -184,14 +184,6 @@ test('a copy the client already holds is a 304, and a range still gets its bytes
   assert.equal(ranged.status, 206)
   assert.equal(await ranged.text(), '012')
 })
-test('the driver advisories come from the mirror only, as JSON', async () => {
-  const env = { MIRROR: standInMirror({ 'advisories.json': '{"v":1}' }) }
-  const r = await ask('/v1/advisories.json', env)
-  assert.equal(r.status, 200)
-  assert.equal(r.headers.get('content-type'), 'application/json')
-  assert.equal(r.headers.get('cache-control'), 'public, max-age=3600')
-  assert.deepEqual(fetched, [])
-})
 
 test("an app's changelog comes from the mirror as markdown, kept at the edge a minute, and never asks GitHub", async () => {
   const env = { MIRROR: standInMirror({ 'launcher/CHANGELOG.md': '## 3.24.3\n- Notes.\n' }) }

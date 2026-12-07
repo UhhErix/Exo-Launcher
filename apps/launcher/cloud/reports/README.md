@@ -128,7 +128,7 @@ Raw events are in D1 `exo-telemetry` (`events`), daily aggregates in `aggregates
   away), `400` for any refusal (empty body, no field named), `403` for any `Origin` header, `413` over 64 KB, `429` over the
   per-install or per-network limit (above) or over 500 events per install per hour, `503` when D1 is down or the
   binding is absent (the dev copy).
-- Apps: `launcher`, `cinema`, `cinema1`, `browser`, `mouse`, `shaders`. `cinema1` is in the spec's envelope (5.4), so it is accepted.
+- Apps: `launcher`, `cinema`, `cinema1`, `browser`. `cinema1` is in the spec's envelope (5.4), so it is accepted.
 - Props: a string that looks personal (a path, URL, email, IP, GUID, token, long number, media file name) drops that prop, not the
   event; an event over 1 KB is dropped whole. Nothing stores an IP address, a user agent or a header, and no body is logged.
 - `POST /v1/telemetry/delete` with `{"install_id"}` (`schema` and `app` optional): `204` after its raw events are deleted and

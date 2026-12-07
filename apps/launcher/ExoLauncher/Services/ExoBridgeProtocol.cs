@@ -53,14 +53,12 @@ internal static partial class ExoBridgeProtocol
 {
     internal const int Version = 1;
     internal const int MaxRequestCharacters = 1024 * 1024;
-    /// <summary>capture.saveImage carries a whole PNG as base64 (CaptureSaveImageAsync takes up to 90,000,000).</summary>
-    internal const int MaxImageRequestCharacters = 90_000_000 + 4096;
-    internal static int MaxCharactersFor(string method) =>
-        method == "capture.saveImage" ? MaxImageRequestCharacters
-            : method == "discord.camera" ? MaxVideoFrameCharacters // a camera keyframe, base64
-            : MaxRequestCharacters;
-
     internal const int MaxVideoFrameCharacters = 8 * 1024 * 1024;
+    /// <summary>The largest request any method carries: a camera keyframe as base64, and its envelope.</summary>
+    internal const int MaxLargestRequestCharacters = MaxVideoFrameCharacters + 4096;
+    internal static int MaxCharactersFor(string method) =>
+        method == "discord.camera" ? MaxVideoFrameCharacters // a camera keyframe, base64
+            : MaxRequestCharacters;
 
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -77,7 +75,7 @@ internal static partial class ExoBridgeProtocol
     internal static bool TryParseRequest(string? raw, out ExoBridgeRequest request)
     {
         request = new ExoBridgeRequest(string.Empty, string.Empty, default, false);
-        if (string.IsNullOrWhiteSpace(raw) || raw.Length > MaxImageRequestCharacters)
+        if (string.IsNullOrWhiteSpace(raw) || raw.Length > MaxLargestRequestCharacters)
             return false;
 
         // A request over the usual size is read from its first words alone: only the few methods that carry a picture may be

@@ -512,20 +512,6 @@ public sealed class AntiCheatCheckTests : IDisposable
         Assert.NotNull(cache.Peek(game));
     }
 
-    // ------------------------------------------------------------------ Exo Shaders' table
-
-    /// <summary>Exo Shaders' Core folder in this repository (<c>shaders\src\SCSKiller.Core</c>), read only.</summary>
-    private static string ExoShadersCore() => Repo.PathOf("shaders", "src", "SCSKiller.Core");
-
-    private static string Block(string text, string start, string end)
-    {
-        var at = text.IndexOf(start, StringComparison.Ordinal);
-        Assert.True(at >= 0, start + " was not found in Exo Shaders");
-        return text[at..text.IndexOf(end, at + start.Length, StringComparison.Ordinal)];
-    }
-
-
-
     // ------------------------------------------------------------------ the callers
 
     [Fact]

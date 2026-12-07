@@ -326,7 +326,7 @@ test('a delete takes an install id, and refuses a malformed one or an unknown ap
 test('the rate limit is asked per sender network and per install in the batch, keyed apart from crash reports, and a refusal stores nothing (429)', async () => {
   const allowed = makeEnv()
   const ip = { 'CF-Connecting-IP': '198.51.100.7' }
-  await worker.fetch(post('/v1/telemetry', [envelope(), envelope({ app: 'mouse', install_id: OTHER }), envelope()], ip), allowed.env)
+  await worker.fetch(post('/v1/telemetry', [envelope(), envelope({ app: 'cinema', install_id: OTHER }), envelope()], ip), allowed.env)
   assert.deepEqual(allowed.limited, [
     { binding: 'REPORTS_PER_NETWORK', key: 'telemetry:198.51.100.7' },
     { binding: 'REPORTS_PER_INSTALL', key: `telemetry:${INSTALL}` },

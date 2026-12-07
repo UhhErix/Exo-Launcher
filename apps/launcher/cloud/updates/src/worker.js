@@ -2,7 +2,6 @@
 // app names a host that can change under it. Everything is served from the mirror, R2 bucket `exo-releases` (binding MIRROR):
 //   <app>/latest.json            the manifest for the newest release (schema 2, see README.md)
 //   <app>/<tag>/<file>           the release files, immutable under their tag
-//   advisories.json              Exo Launcher's driver advisories, signed by ../advisories.mjs
 //   <app>/CHANGELOG.md           each app's change list, for getexo.app's Changelog pages (/v1/<app>/changelog)
 //   <app>/<tag>/payload-manifest.json   every file of the installed app at that release: path, size, SHA-256 (/v1/<app>/payload/<tag>)
 //   <app>/files/<sha256>.gz      one app file, gzipped, named by the SHA-256 of its bytes (/v1/<app>/file/<sha256>), never replaced
@@ -33,7 +32,6 @@ const FRESH_SECONDS = 60
 // The edge cache is shared by every Worker version: bump this whenever the latest response shape changes, so a deploy never serves an older version's cached answer.
 const CACHE_SCHEMA = 4
 const TAG_SECONDS = 86400
-const ADVISORIES_SECONDS = 3600
 // A change list changes with each release, so it is kept at the edge a minute, as the newest-version answer is.
 const CHANGELOG_SECONDS = 60
 const CHANGELOG_TYPE = 'text/markdown; charset=utf-8'
@@ -47,9 +45,6 @@ const WITHHELD_REPOS = new Set(['optiscaler/optiscaler', 'dashdogy/mfg-unlocker'
 const CACHE_POINTER_SECONDS = 300
 /** The keys that move: a vendor's releases/latest, and the DLSS Swapper catalog the cache watch rewrites. */
 const MUTABLE = new RegExp('/releases/latest$|^cache/exo/dlss-swapper/catalog[.]json$')
-/** The driver advisories' path and its R2 object. */
-const ADVISORIES = '/v1/advisories.json'
-const ADVISORIES_KEY = 'advisories.json'
 /** The three files every release has: the installer, its SHA-256 and the change list. */
 const filesOf = (app) => ({ setup: APPS[app].setup, sha256: APPS[app].setup + '.sha256', whatsNew: 'whats-new.json' })
 /** Exo Launcher's file-level update, when a release carries it: the file list and the pack. Both or neither. */
@@ -60,7 +55,7 @@ const EXOPACK_FULL = { fullPack: NAMES.fullPack, fullSig: NAMES.fullSig }
 const servedOf = (app) => (app === 'launcher' ? { ...filesOf(app), ...DELTA, ...EXOPACK_DELTA, ...EXOPACK_FULL } : filesOf(app))
 const ROUTES = [
   ['latest', LATEST], ['download', DOWNLOAD], ['changelog', CHANGELOG], ['payload', PAYLOAD], ['file', FILE],
-  ['advisories', /^\/v1\/advisories\.json$/], ['cache', /^\/v1\/cache\//], ['health', /^\/health$/],
+  ['cache', /^\/v1\/cache\//], ['health', /^\/health$/],
 ]
 export default counted('updates', ROUTES, {
   async fetch(request, env, ctx) {
@@ -73,7 +68,6 @@ export default counted('updates', ROUTES, {
     else if ((match = CHANGELOG.exec(url.pathname))) response = await changelog(match[1], request, env)
     else if ((match = PAYLOAD.exec(url.pathname))) response = await payload(match[1], match[2], request, env)
     else if ((match = FILE.exec(url.pathname))) response = await file(match[1], match[2], request, env)
-    else if (url.pathname === ADVISORIES) response = await advisories(request, env)
     else if (url.pathname.startsWith(CACHE_PREFIX)) response = await cached(url, request, env)
     else if (url.pathname === '/health') response = health(env)
     else response = new Response('Not found', { status: 404 })
@@ -257,14 +251,6 @@ async function file(app, sha256, request, env) {
 /** A 404 that nothing keeps: the publish run asks for a file before it uploads it, and must see it right after. */
 function found(response) {
   return response.status === 404 ? new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } }) : response
-}
-/** The driver advisories, kept at the edge an hour (the app reads them at most once a day). */
-async function advisories(request, env) {
-  const copy = await fromMirror(ADVISORIES_KEY, request, env, { seconds: ADVISORIES_SECONDS })
-  if (copy.status !== 200) return copy
-  const headers = new Headers(copy.headers)
-  headers.set('content-type', 'application/json')
-  return new Response(copy.body, { headers })
 }
 /**
  * Exo's cache for a GitHub path (/v1/cache/<owner>/<repo>/...), read-only: the R2 object under `cache/` with the same

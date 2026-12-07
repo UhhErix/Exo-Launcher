@@ -264,7 +264,7 @@ public sealed class NamedPipeHostTransportTests
 
         using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         await client.ConnectAsync(5000, ct);
-        var largePayload = "{\"id\":\"big\",\"method\":\"capture.saveImage\",\"data\":\"" + new string('x', 5 * 1024 * 1024) + "\"}";
+        var largePayload = "{\"id\":\"big\",\"method\":\"discord.camera\",\"data\":\"" + new string('x', 5 * 1024 * 1024) + "\"}";
         using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
         await writer.WriteLineAsync(largePayload.AsMemory(), ct);
 

@@ -3,7 +3,6 @@ namespace ExoLauncher.Helpers;
 internal static class WebViewTrustPolicy
 {
     internal const string TrustedAppHost = "app.exo-launcher.local";
-    internal const string MouseHost = "mouse.exo-launcher.local";
 
     internal static bool IsTrustedAppUri(string? value)
     {

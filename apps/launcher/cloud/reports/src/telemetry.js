@@ -4,7 +4,7 @@ export class TelemetryError extends Error {}
 
 const bad = () => new TelemetryError('Bad request')
 
-export const TELEMETRY_APPS = new Set(['launcher', 'cinema', 'cinema1', 'browser', 'mouse', 'shaders'])
+export const TELEMETRY_APPS = new Set(['launcher', 'cinema', 'cinema1', 'browser'])
 const CHANNELS = new Set(['stable', 'beta', 'alpha'])
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z.-]{1,20})?$/
 const SESSION = /^[0-9a-f]{16,32}$/
