@@ -123,6 +123,7 @@ const MUSIC_SIGN_IN_MAX_ATTEMPTS: u32 = 300;
 #[cfg(windows)]
 const MUSIC_HOME_RETRY_MS: u64 = 1000;
 pub const MUSIC_HOME_LOAD_TIMEOUT_S: f64 = 15.0;
+pub const MUSIC_START_TIMEOUT_S: f64 = 30.0;
 const WARM_COOLDOWN_S: f64 = 5.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2744,6 +2745,7 @@ impl AppState {
                         MusicStartAction::LoadViews => {
                             s.media.music_signed_in_services[idx] = true;
                             s.load_music_views();
+                            s.load_music_library();
                             if s.media.music_nav != MusicNav::Home {
                                 s.load_music_current_nav();
                             }
@@ -3724,8 +3726,11 @@ impl AppState {
                 self.load_music_library();
                 return;
             }
-            MusicNav::Browse { uri, .. } => {
+            MusicNav::Browse { uri, title } => {
                 let mut p = json!({ "view": "browse" });
+                if title.as_deref() == Some("Radio") {
+                    p["view"] = json!("radio");
+                }
                 if let Some(u) = uri {
                     p["uri"] = json!(u);
                 }
@@ -5855,7 +5860,8 @@ pub fn apply_music_start_reply(
             if !in_music_room {
                 return MusicStartAction::Stop;
             }
-            if attempt >= MUSIC_START_MAX_ATTEMPTS {
+            let stalled = media.music_clock_s - media.music_start_time_s >= MUSIC_START_TIMEOUT_S;
+            if attempt >= MUSIC_START_MAX_ATTEMPTS || stalled {
                 if media.music_room_state != MusicRoomState::Running {
                     let msg = format!("{} didn’t open. Try again.", media.music_service.label());
                     media.music_room_message = Some(msg.clone());

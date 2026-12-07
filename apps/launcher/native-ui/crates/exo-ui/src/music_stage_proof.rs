@@ -738,6 +738,12 @@ fn error() -> AppState {
     s
 }
 
+fn apple_home() -> AppState {
+    let mut s = base();
+    s.media.music_service = MusicService::Apple;
+    s
+}
+
 fn youtube_home() -> AppState {
     let mut s = base();
     s.media.music_service = MusicService::YouTube;
@@ -748,9 +754,10 @@ fn youtube_home() -> AppState {
 
 type Scene = (&'static str, fn() -> AppState);
 
-const SCENES: [Scene; 24] = [
+const SCENES: [Scene; 25] = [
     ("library-albums", library_albums),
     ("home", base),
+    ("home-apple", apple_home),
     ("home-youtube", youtube_home),
     ("album", || album_state(0)),
     ("album-white-art", || album_state(WHITE_ART)),
@@ -781,13 +788,27 @@ fn runtime(state: AppState, size: (u32, u32), scale: f32) -> Runtime<AppState> {
     rt
 }
 
+fn sizes() -> Vec<(u32, u32)> {
+    match std::env::var("EXO_PROOF_SIZES") {
+        Ok(raw) if !raw.trim().is_empty() => raw
+            .split(',')
+            .filter_map(|part| {
+                let (w, h) = part.trim().split_once('x')?;
+                Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
+            })
+            .collect(),
+        _ => SIZES.to_vec(),
+    }
+}
+
 fn render_all() {
+    let sizes = sizes();
     let dir = out_dir("exo-music-stage-proofs");
     let only = std::env::var("EXO_PROOF_ONLY").unwrap_or_default();
     let want = |name: &str| only.is_empty() || only.split(',').any(|p| name.contains(p));
     let mut proof = Proof::new();
     for (name, build) in SCENES {
-        for size in SIZES {
+        for &size in &sizes {
             let file = format!("{name}-{}x{}.png", size.0, size.1);
             if !want(&file) {
                 continue;
@@ -797,7 +818,7 @@ fn render_all() {
         }
     }
     for (name, art) in [("mini-player-white-art", WHITE_ART), ("mini-player", 0)] {
-        for size in SIZES {
+        for &size in &sizes {
             let file = format!("{name}-{}x{}.png", size.0, size.1);
             if !want(&file) {
                 continue;
@@ -812,7 +833,7 @@ fn render_all() {
         ("playlist", playlist_state),
     ];
     for (name, build) in main_pages {
-        for size in SIZES {
+        for &size in &sizes {
             let file = format!("{name}-large-text-{}x{}.png", size.0, size.1);
             if want(&file) {
                 let mut state = build();
@@ -824,6 +845,12 @@ fn render_all() {
             if want(&file) {
                 let logical = (size.0 * 4 / 5, size.1 * 4 / 5);
                 let mut rt = runtime(build(), logical, 1.25);
+                proof.save(&mut rt, size, &dir.join(&file));
+            }
+            let file = format!("{name}-scale150-{}x{}.png", size.0, size.1);
+            if want(&file) {
+                let logical = (size.0 * 2 / 3, size.1 * 2 / 3);
+                let mut rt = runtime(build(), logical, 1.5);
                 proof.save(&mut rt, size, &dir.join(&file));
             }
         }
@@ -849,7 +876,7 @@ fn render_all() {
         ("playlist-focus", playlist_state, "music-page-play", true),
     ];
     for (name, build, key, focus) in interactions {
-        for size in SIZES {
+        for &size in &sizes {
             let file = format!("{name}-{}x{}.png", size.0, size.1);
             if !want(&file) {
                 continue;

@@ -6,7 +6,7 @@ use crate::tokens::{
     PRESS_SCALE, RADIUS_COVER, RADIUS_FIELD, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H,
     art_ring, fg_on_art, fg_secondary, fg_tertiary, hairline, hover_fill, placeholder_fill,
     pressed_fill, scaled, scrim_fill, selected_fill, type_control, type_detail, type_display,
-    type_row_title, type_section,
+    type_row_title, type_section, type_title,
 };
 use rune::{Color, Cursor, El, Live, ScrollPos, TextStyle, col, el, row, text};
 use std::cell::RefCell;
@@ -103,6 +103,36 @@ pub fn playing_bars(color: Color) -> El {
         .pb(1.5)
         .a11y_hidden()
         .children([7.0, 13.0, 9.0].map(|h| el().w(3.0).h(h).radius(1.5).fill(color)))
+}
+
+pub fn media_section_head(
+    key: impl Into<String>,
+    title: impl Into<String>,
+    action: Option<El>,
+) -> El {
+    col()
+        .w_full()
+        .child(
+            row()
+                .w_full()
+                .min_h(32.0)
+                .pb(10.0)
+                .gap(CONTROL_GAP * 1.5)
+                .center_y()
+                .justify_between()
+                .child(
+                    text(title)
+                        .key(key)
+                        .font(type_title())
+                        .color(FG)
+                        .role("heading")
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                )
+                .children(action),
+        )
+        .child(crate::layout::divider_strong())
 }
 
 pub fn section_action(key: impl Into<String>, words: impl Into<String>, name: String) -> El {
