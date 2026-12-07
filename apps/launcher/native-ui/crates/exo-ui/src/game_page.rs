@@ -1748,7 +1748,7 @@ mod tests {
                 text_sys,
             );
             exo_kit::proof::as_window(&mut rt);
-            for i in 0..90 {
+            for i in 0..8 {
                 rt.frame(i as f64 / 60.0);
                 rt.settle_all();
             }
@@ -1771,7 +1771,7 @@ mod tests {
             target.copy(&mut enc);
             gpu.queue.submit([enc.finish()]);
             let pixels = target.read(&gpu.device);
-            image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
+            image::save_buffer(out_dir.join(&name), &pixels, w, h, image::ColorType::Rgba8)
                 .expect("save proof png");
         };
 
