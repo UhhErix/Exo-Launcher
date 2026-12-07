@@ -35,9 +35,9 @@ internal static class RestorePoint
     internal static string? Problem(Outcome outcome) => outcome switch
     {
         Outcome.Made or Outcome.Recent => null,
-        Outcome.Off => "System Restore is off on this PC, so no restore point was made. Nothing was removed.",
-        Outcome.Declined => "Windows' permission was declined, so no restore point was made. Nothing was removed.",
-        _ => "Windows didn't make a restore point. Nothing was removed.",
+        Outcome.Off => "System Restore is off on this PC, so no restore point was made.",
+        Outcome.Declined => "Windows' permission was declined, so no restore point was made.",
+        _ => "Windows didn't make a restore point.",
     };
 
     private static DateTime? _made;
@@ -48,35 +48,8 @@ internal static class RestorePoint
 
     internal static void Noted(Outcome outcome, DateTime now) { if (outcome == Outcome.Made) _made = now; }
 
-    internal static List<string> Gated(string answer, IReadOnlyList<string> steps)
-    {
-        var quoted = answer.Replace("\"", "", StringComparison.Ordinal);
-        return [Step(answer), .. steps.Select(step => $"findstr /x \"made recent\" \"{quoted}\" >nul && ({step})")];
-    }
-
-    internal static async Task<(bool Ran, Outcome? Point)> BehindAsync(IReadOnlyList<string> steps, Func<IReadOnlyList<string>, Task<bool>> admin, bool requireRestorePoint = true)
-    {
-        if (StandingNow) return (await admin(steps).ConfigureAwait(false), null);
-        var answer = Path.Combine(Path.GetTempPath(), $"exo-{Guid.NewGuid():N}.restore");
-        try
-        {
-            var batch = requireRestorePoint ? Gated(answer, steps) : [Step(answer), .. steps];
-            if (!await admin(batch).ConfigureAwait(false)) return (false, Outcome.Declined);
-            var outcome = Read(File.Exists(answer) ? await File.ReadAllTextAsync(answer).ConfigureAwait(false) : null);
-            Noted(outcome, DateTime.UtcNow);
-            AppLog.Info($"Apps: restore point before a clear: {outcome}.");
-            return (true, outcome);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            AppLog.Debug("Apps: restore point answer unreadable: " + ex.GetType().Name);
-            return (true, Outcome.Failed);
-        }
-        finally
-        {
-            if (File.Exists(answer)) DeletionGate.DeleteFile(answer);
-        }
-    }
+    internal static Task<Outcome> BeforeInstallAsync() =>
+        MakeAsync(commands => Task.FromResult(ElevatedCommands.Run(commands, "Driver") is null));
 
     internal static async Task<Outcome> MakeAsync(Func<IReadOnlyList<string>, Task<bool>> admin)
     {
@@ -88,12 +61,12 @@ internal static class RestorePoint
             if (!await admin([Step(answer)]).ConfigureAwait(false)) return Outcome.Declined;
             var outcome = Read(File.Exists(answer) ? await File.ReadAllTextAsync(answer).ConfigureAwait(false) : null);
             Noted(outcome, DateTime.UtcNow);
-            AppLog.Info($"Apps: restore point before removing apps: {outcome}.");
+            AppLog.Info($"Driver: restore point before a change: {outcome}.");
             return outcome;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            AppLog.Debug("Apps: restore point answer unreadable: " + ex.GetType().Name);
+            AppLog.Debug("Driver: restore point answer unreadable: " + ex.GetType().Name);
             return Outcome.Failed;
         }
         finally

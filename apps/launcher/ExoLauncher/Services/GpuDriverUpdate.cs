@@ -311,6 +311,7 @@ internal static partial class GpuDriverUpdate
             await WaitQuietAsync(HoldingAsync, reason => { Report("waiting", 0, reason); Step("waiting", reason); }, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
 
             var before = Installed(vendor, card);
+            await NvidiaDriverService.RestorePointStepAsync(Step).ConfigureAwait(false);
 
             Report("installing", 0, "Installing the driver. Your screens go black for a moment");
             Step("installing", "Installing the driver. Your screens go black for a moment");
@@ -348,7 +349,6 @@ internal static partial class GpuDriverUpdate
             }
             Drivers.Clear();
             Report("done", 100, end.Message);
-            Step("restoring", "Putting your settings back");
             Step("done", end.Message);
         }
         catch (Exception ex)

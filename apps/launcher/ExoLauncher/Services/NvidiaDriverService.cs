@@ -363,6 +363,14 @@ internal static partial class NvidiaDriverService
 
     internal static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ExoLauncher", "drivers");
 
+    internal static async Task RestorePointStepAsync(Action<string, string?> step)
+    {
+        step("restore", "Making a restore point");
+        var point = await RestorePoint.BeforeInstallAsync().ConfigureAwait(false);
+        if (RestorePoint.Problem(point) is { } problem) step("restore", problem);
+    }
+
+
     private static async Task RunAsync(Latest latest, bool laptop, bool audio, string? keptPackage = null)
     {
         var folder = Path.Combine(Root, latest.Version);
@@ -400,6 +408,8 @@ internal static partial class NvidiaDriverService
             if (!AuthenticodeVerifier.HasPublisher(setup, "NVIDIA Corporation")) throw new InvalidDataException("NVIDIA's installer isn't signed by NVIDIA.");
 
             await GpuDriverUpdate.WaitQuietAsync(GpuDriverUpdate.HoldingAsync, reason => { Report("waiting", 0, reason); Step("waiting", reason); }, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+            await RestorePointStepAsync(Step).ConfigureAwait(false);
 
             Report("installing", 0, "Installing the driver. Your screens go black for a moment");
             Step("installing", "Installing the driver. Your screens go black for a moment");
