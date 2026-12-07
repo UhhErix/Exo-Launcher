@@ -3,13 +3,13 @@ use crate::shell::room_icon;
 use crate::state::{AppState, PaletteItem, PaletteTarget, Room};
 use exo_kit::IdlePlaceholder;
 use exo_kit::{
-    ExoScrollBar, FG, Ground, IconBtn, MENU_PAD, MENU_ROW_H, MOTION_IN, MOTION_OUT, PAGE_X,
-    PALETTE_MAX_H, PALETTE_QUERY_H, PALETTE_TOP_GAP, PALETTE_W, RADIUS_MENU_ROW, ROW_PRESS_SCALE,
-    TOP_BAR_H, fg_secondary, fg_tertiary, focus_rings, icon_chat, icon_close, icon_download,
-    icon_gamepad, icon_key, icon_minimize, icon_music, icon_pause, icon_play, icon_refresh,
-    icon_search, icon_server, icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles,
-    menu_hint, menu_section_label, palette_art, palette_row, palette_sheet, palette_tile,
-    pressed_fill, scale_enter, scaled, scrim_fill, type_body, type_detail,
+    ExoScrollBar, FG, Ground, IconBtn, MENU_PAD, MENU_ROW_H, MOTION_IN, MOTION_OUT, PALETTE_GROWTH,
+    PALETTE_MAX_H_MAX, PALETTE_QUERY_H, PALETTE_TOP_GAP, PALETTE_W, PALETTE_W_MAX, RADIUS_MENU_ROW,
+    ROW_PRESS_SCALE, TOP_BAR_H, fg_secondary, fg_tertiary, focus_rings, icon_chat, icon_close,
+    icon_download, icon_gamepad, icon_key, icon_minimize, icon_music, icon_pause, icon_play,
+    icon_refresh, icon_search, icon_server, icon_settings, icon_skip_back, icon_skip_forward,
+    icon_sparkles, menu_hint, menu_section_label, palette_art, palette_row, palette_sheet,
+    palette_tile, pressed_fill, scale_enter, scaled, scrim_fill, type_body, type_detail,
 };
 use exo_rpc::{DiscordChannels, DiscordHome};
 use rune::{
@@ -659,10 +659,11 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
             let state = game_state_words(s, &item.target);
             rows.push(result_row(item, i, i == clamped, cover, state));
         }
+        let cap = scaled(PALETTE_MAX_H_MAX);
         let room = if s.chrome.window_height > 0.0 {
             (s.chrome.window_height - TOP_BAR_H - 2.0 * PALETTE_TOP_GAP).max(scaled(160.0))
         } else {
-            PALETTE_MAX_H
+            cap
         };
         col()
             .key("command-palette-list")
@@ -670,7 +671,7 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
             .label("Search results")
             .focus_group()
             .w_full()
-            .max_h(room.min(PALETTE_MAX_H) - scaled(PALETTE_QUERY_H) - 1.0 - 2.0 * MENU_PAD)
+            .max_h(room.min(cap) - scaled(PALETTE_QUERY_H) - 1.0 - 2.0 * MENU_PAD)
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
@@ -694,9 +695,12 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
     .springs(SpringPair::new(MOTION_IN, MOTION_OUT));
 
     let pal_w = if s.chrome.top_bar_width > 0.0 {
-        scaled(PALETTE_W).min((s.chrome.top_bar_width - 2.0 * PAGE_X).max(320.0))
+        let w = s.chrome.top_bar_width;
+        (w * PALETTE_GROWTH)
+            .clamp(scaled(PALETTE_W), scaled(PALETTE_W_MAX))
+            .min((w - 2.0 * exo_kit::page_x(w)).max(320.0))
     } else {
-        scaled(PALETTE_W)
+        scaled(PALETTE_W_MAX)
     };
     let card = palette_sheet("command-palette", pal_w, query, body)
         .label("Search")
@@ -778,7 +782,15 @@ mod tests {
         let dir = out_dir("exo-palette-proof");
         let mut proof = Proof::new();
         for (name, query) in [("palette-ab", "ab"), ("palette-bt", "bt")] {
-            for size in [(1280.0f32, 800.0f32), (2560.0, 1440.0)] {
+            for size in [
+                (640.0f32, 400.0f32),
+                (900.0, 1400.0),
+                (1280.0, 800.0),
+                (1920.0, 1080.0),
+                (2560.0, 1440.0),
+                (3440.0, 1440.0),
+                (3840.0, 2160.0),
+            ] {
                 let mut s = AppState::with_demo_games();
                 s.chrome.top_bar_width = size.0;
                 s.chrome.window_height = size.1;

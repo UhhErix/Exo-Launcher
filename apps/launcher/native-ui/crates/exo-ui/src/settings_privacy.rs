@@ -188,7 +188,7 @@ pub fn privacy_section(s: &AppState) -> Group {
         SetRow::new("Usage data")
             .key("about-privacy-usage")
             .detail(Some(
-                "Anonymous app events, checked and scrubbed on this PC before they are queued: what opened and ran, never what you played or typed. Off until you turn it on",
+                "Anonymous app events, checked and scrubbed on this PC before they are sent",
             ))
             .highlight(hi("about-privacy-usage"))
             .control(
@@ -206,7 +206,7 @@ pub fn privacy_section(s: &AppState) -> Group {
         SetRow::new("Crash reports")
             .key("about-privacy-crash")
             .detail(Some(
-                "When part of Exo stops or fails, a report of the error with the version and Windows build. Off until you turn it on",
+                "The error, the version and the Windows build, when part of Exo fails",
             ))
             .highlight(hi("about-privacy-crash"))
             .control(
@@ -224,7 +224,7 @@ pub fn privacy_section(s: &AppState) -> Group {
         SetRow::new("Diagnostic logs")
             .key("about-privacy-logs")
             .detail(Some(
-                "The log lines around an error, scrubbed here, sent only inside a crash report. Exo has no separate log upload, and the log itself stays on this PC",
+                "Log lines around an error, sent only inside a crash report",
             ))
             .highlight(hi("about-privacy-logs"))
             .control(

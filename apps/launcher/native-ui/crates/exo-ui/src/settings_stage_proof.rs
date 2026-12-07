@@ -19,7 +19,19 @@ macro_rules! from {
     };
 }
 
-const SIZES: [(u32, u32); 3] = [(1280, 800), (1920, 1080), (2560, 1440)];
+const SIZES: [(u32, u32, f32); 9] = [
+    (640, 400, 1.0),
+    (1280, 720, 1.0),
+    (1366, 768, 1.0),
+    (1600, 900, 1.0),
+    (1920, 1080, 1.0),
+    (2560, 1440, 1.0),
+    (3440, 1440, 1.0),
+    (3840, 2160, 1.0),
+    (900, 1400, 1.0),
+];
+
+const SCALES: [(u32, u32, f32); 2] = [(1920, 1080, 1.25), (1920, 1080, 1.5)];
 
 const GAMES: [(&str, u32); 12] = [
     ("Elden Ring", 1_245_620),
@@ -478,8 +490,11 @@ impl Sheet {
         if !self.wanted(name) {
             return;
         }
-        for size in SIZES {
-            self.render(name, size, 1.0, state(), &act);
+        for (w, h, scale) in SIZES {
+            self.render(name, (w, h), scale, state(), &act);
+        }
+        for (w, h, scale) in SCALES {
+            self.render(name, (w, h), scale, state(), &act);
         }
     }
 

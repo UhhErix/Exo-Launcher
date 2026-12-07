@@ -1,18 +1,13 @@
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, CHIP_MIN_W, CHIP_PAD_X, CONTROL_GAP, Chip, ExoScrollBar, FG, Ground, MOTION_IN,
-    MOTION_OUT, Material, PRESS_SCALE, RADIUS_FIELD, ROW_PRESS_SCALE, SETTINGS_COLUMN_MAX_W,
-    SETTINGS_CONTENT_PAD_END, SETTINGS_CONTENT_PAD_X, SETTINGS_NAV_H, SETTINGS_SEARCH_H,
-    SETTINGS_SHEET_BOTTOM, SETTINGS_SHEET_H, SETTINGS_SHEET_SIDE, SETTINGS_SHEET_TOP,
-    SETTINGS_SHEET_W, SETTINGS_SIDEBAR_W, SETTINGS_SLIDER_W, TOP_BAR_H, TRANSPARENT, close_group,
-    fg_quiet, fg_secondary, focus_rings, hover_fill, material, modal_card_transition, pressed_fill,
-    scaled, scrim_fill, section_head_keyed, selected_fill, selected_fill_raised, slider_range,
-    switch_pill_keyed, text_scale, type_body, type_control, type_detail, type_menu,
-    type_page_title, type_title,
+    Btn, CHIP_MIN_W, CHIP_PAD_X, CONTROL_GAP, Chip, ExoScrollBar, FG, MOTION_IN, MOTION_OUT,
+    PRESS_SCALE, RADIUS_FIELD, ROW_PRESS_SCALE, SETTINGS_NAV_H, SETTINGS_SEARCH_H,
+    SETTINGS_SLIDER_W, TRANSPARENT, close_group, fg_quiet, fg_secondary, focus_rings, hover_fill,
+    pressed_fill, scaled, section_head_keyed, selected_fill, selected_fill_raised, slider_range,
+    switch_pill_keyed, text_scale, type_body, type_control, type_detail, type_menu, type_title,
 };
-use rune::{
-    Color, Cursor, El, ScrollFade, ScrollSpec, SpringPair, TextEdit, Transition, col, el, row, text,
-};
+use rune::{Color, Cursor, El, ScrollFade, ScrollSpec, TextEdit, col, el, row, text};
+
 use std::rc::Rc;
 
 pub(crate) use exo_kit::{
@@ -20,35 +15,16 @@ pub(crate) use exo_kit::{
     value_row,
 };
 
-const SIDEBAR_PAD_LEFT: f32 = 18.0;
-const SIDEBAR_PAD_RIGHT: f32 = 14.0;
-const SIDEBAR_PAD_Y: f32 = 22.0;
-const SIDEBAR_GAP: f32 = 14.0;
 const NAV_ICON: f32 = 16.0;
 const NAV_ITEM_RADIUS: f32 = RADIUS_FIELD;
 const TITLE_H: f32 = 40.0;
-const CONTENT_PT: f32 = SIDEBAR_PAD_Y;
-const BODY_PT: f32 = 16.0;
-const BODY_PB: f32 = 30.0;
 const SECTION_SPACE: f32 = 30.0;
-const FADE_TOP: f32 = 16.0;
-const FADE_BOTTOM: f32 = 28.0;
 const STEP_VALUE_W: f32 = 64.0;
 const CHOICE_INLINE_MAX_W: f32 = 340.0;
 const CHAR_W: f32 = 7.2;
 
 pub(crate) fn sheet_size(s: &AppState) -> (f32, f32) {
-    let w_room = if s.chrome.top_bar_width > 0.0 {
-        s.chrome.top_bar_width - 2.0 * SETTINGS_SHEET_SIDE
-    } else {
-        f32::MAX
-    };
-    let h_room = if s.chrome.window_height > 0.0 {
-        s.chrome.window_height - SETTINGS_SHEET_TOP - SETTINGS_SHEET_BOTTOM
-    } else {
-        f32::MAX
-    };
-    (SETTINGS_SHEET_W.min(w_room), SETTINGS_SHEET_H.min(h_room))
+    exo_kit::settings_sheet_size(s.chrome.top_bar_width, s.chrome.window_height)
 }
 
 pub(crate) fn set_btn(key: impl Into<String>, label: impl Into<String>, icon: Option<El>) -> El {
@@ -236,30 +212,6 @@ pub(crate) fn nav_list(items: Vec<El>) -> El {
         .children(items)
 }
 
-fn sidebar(prefix: &'static str, title: &'static str, search: El, nav: El) -> El {
-    col()
-        .key(format!("{prefix}-sidebar"))
-        .w(scaled(SETTINGS_SIDEBAR_W))
-        .h_full()
-        .min_h(0.0)
-        .pt(SIDEBAR_PAD_Y)
-        .pb(SIDEBAR_PAD_Y)
-        .pl(SIDEBAR_PAD_LEFT)
-        .pr(SIDEBAR_PAD_RIGHT)
-        .gap(SIDEBAR_GAP)
-        .child(
-            row().w_full().h(scaled(TITLE_H)).px(12.0).center_y().child(
-                text(title)
-                    .key(format!("{prefix}-sidebar-title"))
-                    .font(type_title())
-                    .color(FG)
-                    .truncate(),
-            ),
-        )
-        .child(search)
-        .child(col().w_full().grow(1.0).min_h(0.0).child(nav))
-}
-
 pub(crate) struct Page {
     pub pane: String,
     pub title: String,
@@ -273,80 +225,20 @@ pub(crate) struct Sheet {
     pub title: &'static str,
     pub search: El,
     pub nav: El,
+    pub compact_nav: Option<El>,
     pub page: Page,
     pub close_key: &'static str,
     pub close_label: &'static str,
 }
 
-fn pane(prefix: &'static str, page: Page, close: El) -> El {
-    let header = row()
-        .key(format!("{prefix}-page-title"))
-        .w_full()
-        .h(scaled(TITLE_H))
-        .pl(SETTINGS_CONTENT_PAD_X)
-        .pr(SETTINGS_CONTENT_PAD_END)
-        .gap(12.0)
-        .center_y()
-        .child(
-            el().key(format!("{prefix}-page-title-{}", page.pane))
-                .grow(1.0)
-                .min_w(0.0)
-                .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT)))
-                .child(
-                    text(page.title)
-                        .key(format!("{prefix}-page-title-text"))
-                        .font(type_page_title())
-                        .color(FG)
-                        .truncate(),
-                ),
-        )
-        .children(page.action)
-        .child(close);
-    let scroll = col()
-        .key(format!("{prefix}-scroll"))
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .scroll_fade(ScrollFade::strength(FADE_TOP).with_end(ScrollFade::strength(FADE_BOTTOM)))
-        .child(
-            col()
-                .w_full()
-                .pl(SETTINGS_CONTENT_PAD_X)
-                .pr(SETTINGS_CONTENT_PAD_END)
-                .pt(BODY_PT)
-                .pb(BODY_PB)
-                .child(
-                    col()
-                        .key(format!("{prefix}-column"))
-                        .w_full()
-                        .max_w(scaled(SETTINGS_COLUMN_MAX_W))
-                        .child(page.body),
-                ),
-        )
-        .exo_scroll_bar();
-    col()
-        .key(format!("{prefix}-pane"))
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .min_h(0.0)
-        .child(el().w_full().pt(CONTENT_PT).child(header))
-        .child(
-            col()
-                .key(format!("{prefix}-pane-{}", page.pane))
-                .transition(
-                    Transition::offset(0.0, 10.0)
-                        .combined(Transition::opacity())
-                        .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
-                )
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .child(scroll),
-        )
+fn sidebar_head(prefix: &'static str, title: &'static str) -> El {
+    row().w_full().h(scaled(TITLE_H)).px(12.0).center_y().child(
+        text(title)
+            .key(format!("{prefix}-sidebar-title"))
+            .font(type_title())
+            .color(FG)
+            .truncate(),
+    )
 }
 
 pub(crate) fn sheet_with_escape(
@@ -358,37 +250,28 @@ pub(crate) fn sheet_with_escape(
     let prefix = spec.prefix;
     let close_btn = close_group(spec.close_key, spec.close_label, close.clone());
     let (w, h) = sheet_size(s);
-    let body = row()
-        .key(spec.key)
-        .role("dialog")
-        .label(spec.title)
-        .w(w)
-        .h(h)
-        .items_start()
-        .transition(modal_card_transition())
-        .hit()
-        .on_press(|_: &mut AppState| {})
-        .cursor(Cursor::Default)
-        .child(sidebar(prefix, spec.title, spec.search, spec.nav))
-        .child(pane(prefix, spec.page, close_btn));
     let catcher = close;
-    el().key(format!("{prefix}-layer"))
-        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
-        .pt(SETTINGS_SHEET_TOP - TOP_BAR_H)
-        .pb(SETTINGS_SHEET_BOTTOM)
-        .center()
-        .modal(false, escape)
-        .modal_live(["top-bar"])
-        .modal_scrim(scrim_fill())
-        .child(
-            el().key(format!("{prefix}-scrim"))
-                .a11y_hidden()
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(BG.alpha(0.01))
-                .hit()
-                .on_press(move |s: &mut AppState| catcher(s)),
-        )
-        .child(material(body, Material::Raised, Ground::Void))
+    exo_kit::settings_sheet(exo_kit::SettingsSheet {
+        prefix,
+        key: spec.key.to_string(),
+        label: spec.title,
+        size: (w, h),
+        head: sidebar_head(prefix, spec.title),
+        search: spec.search,
+        nav: spec.nav,
+        compact_nav: spec.compact_nav,
+        foot: None,
+        page: exo_kit::SettingsPage {
+            key: spec.page.pane,
+            title: spec.page.title,
+            action: spec.page.action,
+            body: spec.page.body,
+        },
+        close: close_btn,
+        pad: exo_kit::SettingsSheetPad::default(),
+        on_scrim: Rc::new(move |s: &mut AppState| catcher(s)),
+        on_escape: Rc::new(escape),
+    })
 }
 
 pub(crate) fn section_head(title: &str, action: Option<El>) -> El {
@@ -1012,6 +895,192 @@ pub(crate) mod tests {
         step_rt.pointer_up(ix, iy);
         step_rt.frame(3.0 / 60.0);
         assert_eq!(step_rt.state.notice.as_deref(), Some("inc-fired"));
+    }
+
+    const ANY_RESOLUTION: [(u32, u32, f32); 9] = [
+        (640, 400, 1.0),
+        (1280, 720, 1.0),
+        (1366, 768, 1.0),
+        (1600, 900, 1.0),
+        (1920, 1080, 1.0),
+        (2560, 1440, 1.0),
+        (3440, 1440, 1.0),
+        (3840, 2160, 1.0),
+        (900, 1400, 1.0),
+    ];
+
+    fn settled_at(state: AppState, (w, h): (u32, u32), scale: f32) -> Runtime<AppState> {
+        let mut rt = Runtime::new(
+            state,
+            shell::view,
+            (w as f32, h as f32),
+            Env::new(true, scale),
+        );
+        rt.set_system_reduced_motion(true);
+        for step in 0..4 {
+            rt.frame(f64::from(step) / 60.0);
+            rt.settle_all();
+        }
+        rt
+    }
+
+    #[test]
+    fn settings_pages_fit_the_any_resolution_list() {
+        for (w, h, scale) in ANY_RESOLUTION {
+            for sec in SettingsSection::ALL {
+                let rt = settled_at(app_settings(sec), (w, h), scale);
+                crate::menus::fit::assert_fits(&rt, "settings-modal", w, h, scale);
+                let tag = format!("{sec:?} at {w}x{h}@{scale}");
+                let sheet = rect(&rt, "settings-modal");
+                let want = exo_kit::settings_sheet_size(w as f32, h as f32);
+                assert!(
+                    (sheet[2] - want.0).abs() <= 1.0 && (sheet[3] - want.1).abs() <= 1.0,
+                    "{tag}: {sheet:?} wants {want:?}"
+                );
+                assert!(
+                    sheet[1] >= exo_kit::TOP_BAR_H - 0.5 && sheet[1] + sheet[3] <= h as f32,
+                    "{tag}: {sheet:?} leaves the window"
+                );
+                assert!(
+                    (sheet[0] + sheet[2] * 0.5 - w as f32 * 0.5).abs() <= 1.0,
+                    "{tag}: off centre {sheet:?}"
+                );
+                let pane = rect(&rt, "settings-pane");
+                match rt.presented("settings-sidebar") {
+                    Some((side, _)) => {
+                        assert!(
+                            (side[2] + pane[2] - sheet[2]).abs() <= 1.0,
+                            "{tag}: sidebar {side:?} and pane {pane:?} in {sheet:?}"
+                        );
+                        assert!(pane[0] >= side[0] + side[2] - 1.0, "{tag}: panes overlap");
+                    }
+                    None => assert!(
+                        (pane[2] - sheet[2]).abs() <= 1.0,
+                        "{tag}: the compact pane fills the sheet {pane:?} in {sheet:?}"
+                    ),
+                }
+                let title = rect(&rt, "settings-page-title");
+                assert!(
+                    title[0] >= pane[0] - 0.5 && title[0] + title[2] <= pane[0] + pane[2] + 0.5,
+                    "{tag}: title {title:?} in {pane:?}"
+                );
+                let close = rect(&rt, "settings-back");
+                assert!(
+                    close[2] >= 28.0 && close[3] >= 28.0,
+                    "{tag}: close target {close:?}"
+                );
+                assert!(
+                    close[1] >= title[1] - 0.5 && close[1] + close[3] <= title[1] + title[3] + 1.0,
+                    "{tag}: close {close:?} on the title line {title:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn settings_sheet_widens_without_shrinking_and_rows_keep_one_control_column() {
+        let right = |r: [f32; 4]| r[0] + r[2];
+        let mut last = 0.0_f32;
+        for w in (640..=3840).step_by(80) {
+            let rt = settled(app_settings(SettingsSection::General), (w as f32, 1440.0));
+            let sheet = rect(&rt, "settings-modal");
+            assert!(
+                sheet[2] + 0.5 >= last,
+                "the sheet narrows at {w}: {} after {last}",
+                sheet[2]
+            );
+            assert!(
+                sheet[2] <= exo_kit::SETTINGS_SHEET_W_MAX + 0.5,
+                "sheet {sheet:?}"
+            );
+            last = sheet[2];
+            let select = rect(&rt, "set-text-size-select");
+            let toggle = rect(&rt, "set-start-win");
+            let backup = rect(&rt, "set-backup-now");
+            assert!(
+                (right(select) - right(toggle)).abs() <= 1.0
+                    && (right(toggle) - right(backup)).abs() <= 1.0,
+                "at {w}: {select:?} {toggle:?} {backup:?} do not share a column"
+            );
+        }
+    }
+
+    #[test]
+    fn compact_settings_nav_switches_pages_in_a_640_window() {
+        let mut rt = settled_at(app_settings(SettingsSection::General), (640, 400), 1.0);
+        assert!(
+            rt.presented("settings-sidebar").is_none(),
+            "the sidebar collapses below 720 wide"
+        );
+        let chip = format!("{}-compact", SettingsSection::Library.key());
+        let (x, y) = rt.find(&chip).expect("compact chip");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.2);
+        rt.settle_all();
+        assert_eq!(rt.state.pc.settings_section, SettingsSection::Library);
+        crate::menus::fit::assert_fits(&rt, "settings-modal", 640, 400, 1.0);
+    }
+
+    #[test]
+    fn settings_search_and_nav_keep_minimum_targets() {
+        let mut s = app_settings(SettingsSection::General);
+        s.pc.settings_query = rune::TextEdit::new("update");
+        let rt = settled_at(s, (1280, 720), 1.0);
+        crate::menus::fit::assert_fits(&rt, "settings-modal", 1280, 720, 1.0);
+        let clear = rect(&rt, "settings-search-clear");
+        assert!(clear[2] >= 28.0 && clear[3] >= 28.0, "clear {clear:?}");
+        let nav = rect(&rt, SettingsSection::Library.key());
+        assert!(nav[3] >= 28.0, "nav target {nav:?}");
+        let hit = rect(&rt, "set-hit-downloads-auto-update-surface");
+        assert!(hit[3] >= 28.0, "search row {hit:?}");
+    }
+
+    #[test]
+    fn settings_nav_foot_names_the_version_and_its_update_state() {
+        let latest = || {
+            let mut s = app_settings(SettingsSection::General);
+            s.settings.app_version = Some("4.2.0".into());
+            s.pc.update_check = Some(
+                serde_json::from_value(serde_json::json!({
+                    "ok": true, "alreadyLatest": true, "current": "4.2.0"
+                }))
+                .expect("update check decodes"),
+            );
+            s
+        };
+        let rt = settled_at(latest(), (1280, 720), 1.0);
+        let sheet = rect(&rt, "settings-modal");
+        let foot = rect(&rt, "settings-version");
+        assert!(
+            foot[1] + foot[3] <= sheet[1] + sheet[3] - 4.0,
+            "foot {foot:?} in {sheet:?}"
+        );
+        let words: Vec<String> = rt
+            .elements()
+            .iter()
+            .filter_map(|e| e.text.clone())
+            .collect();
+        assert!(words.iter().any(|w| w == "Exo 4.2.0"), "{words:?}");
+        assert!(words.iter().any(|w| w == "Up to date"), "{words:?}");
+        assert!(rt.presented("settings-version-update").is_none());
+
+        let mut s = latest();
+        s.pc.update_check = Some(
+            serde_json::from_value(serde_json::json!({
+                "ok": true, "updateAvailable": true, "current": "4.2.0", "latest": "4.3.0"
+            }))
+            .expect("update check decodes"),
+        );
+        let rt = settled_at(s, (1280, 720), 1.0);
+        let words: Vec<String> = rt
+            .elements()
+            .iter()
+            .filter_map(|e| e.text.clone())
+            .collect();
+        assert!(words.iter().any(|w| w == "Update available"), "{words:?}");
+        let update = rect(&rt, "settings-version-update");
+        assert!(update[2] >= 28.0 && update[3] >= 28.0, "update {update:?}");
     }
 
     #[test]

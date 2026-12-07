@@ -511,6 +511,20 @@ pub const TOP_BAR_CAPSULE_H: f32 = 36.0;
 pub const TOP_BAR_CAPSULE_Y: f32 = (TOP_BAR_H - TOP_BAR_CAPSULE_H) * 0.5;
 pub const TOP_BAR_X: f32 = 14.0;
 pub const PAGE_X: f32 = 40.0;
+
+pub fn page_x(window_w: f32) -> f32 {
+    if !window_w.is_finite() {
+        return PAGE_X;
+    }
+    let x = window_w.max(640.0) - 1280.0;
+    let curve = 24.0 + 0.00625 * x + 0.000009765625 * x * x;
+    if curve.is_finite() {
+        curve.clamp(24.0, 48.0)
+    } else {
+        PAGE_X
+    }
+}
+
 pub const PAGE_TOP: f32 = 88.0;
 pub const PAGE_BOTTOM: f32 = 36.0;
 pub const SECTION_GAP: f32 = 52.0;
@@ -534,10 +548,22 @@ pub const GAP: f32 = 10.0;
 pub const CHIP_PAD_X: f32 = 15.0;
 pub const CHIP_MIN_W: f32 = 48.0;
 pub const SETTINGS_SHEET_W: f32 = 1000.0;
+pub const SETTINGS_SHEET_W_MAX: f32 = 1080.0;
 pub const SETTINGS_SHEET_H: f32 = 740.0;
+pub const SETTINGS_SHEET_H_MAX: f32 = 720.0;
+pub const SETTINGS_SHEET_GROWTH: f32 = 0.55;
+pub const SETTINGS_SHEET_COMPACT_W: f32 = 720.0;
+pub const SETTINGS_HEAD_H: f32 = 40.0;
+pub const SETTINGS_SIDEBAR_PAD_LEFT: f32 = 18.0;
+pub const SETTINGS_SIDEBAR_PAD_RIGHT: f32 = 14.0;
+pub const SETTINGS_SIDEBAR_PAD_TOP: f32 = 22.0;
+pub const SETTINGS_SIDEBAR_PAD_BOTTOM: f32 = 22.0;
+pub const SETTINGS_SIDEBAR_GAP: f32 = 14.0;
+pub const SETTINGS_CONTROL_COL_W: f32 = 176.0;
 pub const SETTINGS_SHEET_TOP: f32 = 76.0;
 pub const SETTINGS_SHEET_BOTTOM: f32 = 36.0;
 pub const SETTINGS_SHEET_SIDE: f32 = 60.0;
+pub const SETTINGS_SHEET_SIDE_COMPACT: f32 = 24.0;
 pub const SETTINGS_NAV_H: f32 = 40.0;
 pub const SETTINGS_SEARCH_H: f32 = 38.0;
 pub const SETTINGS_FIELD_W: f32 = 280.0;
@@ -546,7 +572,7 @@ pub const SETTINGS_HOURS_FIELD_W: f32 = 120.0;
 pub const ACCOUNT_SHEET_W: f32 = 480.0;
 pub const QR_TILE: f32 = 160.0;
 pub const CAPTURE_MENU_W: f32 = 264.0;
-pub const NOTICE_W: f32 = 340.0;
+pub const NOTICE_W: f32 = 380.0;
 pub const NOTICE_AVATAR: f32 = 32.0;
 pub const SHEET_HEAD_X: f32 = 28.0;
 pub const SHEET_HEAD_TOP: f32 = 24.0;
@@ -654,13 +680,17 @@ pub const TOAST_H: f32 = 46.0;
 pub const PENDING_BAR_H: f32 = 52.0;
 pub const PALETTE_QUERY_H: f32 = 50.0;
 pub const PALETTE_W: f32 = 560.0;
+pub const PALETTE_W_MAX: f32 = 720.0;
+pub const PALETTE_GROWTH: f32 = 0.28;
 pub const PALETTE_DETAIL_SHARE: f32 = 0.4;
 pub const CHIP_STRIP_FADE: f32 = 24.0;
 pub const PALETTE_MAX_H: f32 = 560.0;
+pub const PALETTE_MAX_H_MAX: f32 = 720.0;
 pub const PALETTE_TOP_GAP: f32 = 36.0;
 pub const PALETTE_TILE: f32 = 24.0;
 pub const RADIUS_PALETTE_TILE: f32 = 7.0;
 pub const DIALOG_MAX_W: f32 = 400.0;
+pub const UPDATE_SHEET_W: f32 = 420.0;
 
 pub const NAV_PILL_H: f32 = 32.0;
 pub const NAV_PILL_PAD_START: f32 = 10.0;
@@ -939,6 +969,30 @@ pub fn pill_pad_x(height: f32, base_pad: f32) -> f32 {
 mod tests {
     use super::*;
     use rune::color::srgb_encode;
+
+    #[test]
+    fn page_gutter_follows_the_window_and_lands_on_the_three_numbers() {
+        for (w, want) in [
+            (640.0, 24.0),
+            (1280.0, 24.0),
+            (1920.0, 32.0),
+            (2560.0, 48.0),
+            (3440.0, 48.0),
+            (3840.0, 48.0),
+        ] {
+            assert!(
+                (page_x(w) - want).abs() <= 0.5,
+                "page_x({w}) = {}",
+                page_x(w)
+            );
+        }
+        let mut last = 0.0;
+        for w in (400..=3840).step_by(40) {
+            let gutter = page_x(w as f32);
+            assert!(gutter + 0.01 >= last, "the gutter shrinks at {w}");
+            last = gutter;
+        }
+    }
 
     #[test]
     fn embedded_fonts_resolve_regular_italic_weights_and_mono() {
