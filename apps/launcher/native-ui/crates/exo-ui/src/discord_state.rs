@@ -4,7 +4,8 @@ use crate::discord_settings::DiscordSettingsState;
 use crate::discord_voice_state::DiscordVoiceUiState;
 use crate::state::{AppState, ContextMenuTarget, HostStatus, Room};
 use exo_rpc::discord_types::{
-    DISCORD_SNAPSHOT_VERSION, DiscordDiskSnapshot, DiscordGuildRows, DiscordRestricted,
+    DISCORD_SNAPSHOT_VERSION, DiscordDecoration, DiscordDiskSnapshot, DiscordGuildRows,
+    DiscordGuildTag, DiscordLook, DiscordNameStyle, DiscordNameplate, DiscordRestricted,
     DiscordRoleBrief, DiscordThreadSummary,
 };
 use exo_rpc::{
@@ -402,6 +403,27 @@ impl DiscordState {
                 current: false,
             },
         ];
+        let ada_look = Some(DiscordLook {
+            decoration: Some(DiscordDecoration {
+                asset: "a_ada".into(),
+                sku_id: None,
+            }),
+            nameplate: Some(DiscordNameplate {
+                sku_id: "np_ada".into(),
+                asset: None,
+                palette: Some("violet".into()),
+            }),
+            name_style: Some(DiscordNameStyle {
+                font: 3,
+                effect: 1,
+                colors: vec![0xf4_7fff],
+            }),
+            tag: Some(DiscordGuildTag {
+                guild_id: "g-exo".into(),
+                tag: "EXO".into(),
+                badge: None,
+            }),
+        });
         s.home = DiscordHome {
             me: Some(DiscordMe {
                 id: "100001".into(),
@@ -417,7 +439,7 @@ impl DiscordState {
                     avatar: None,
                     last_at: Some(1_760_000_000_000),
                     line: Some("Queueing Premier in 5?".into()),
-                    look: None,
+                    look: ada_look.clone(),
                     group: false,
                     owner_id: None,
                     members: None,
@@ -427,7 +449,8 @@ impl DiscordState {
                     status: Some("online".into()),
                     user_id: Some("200001".into()),
                     username: Some("ada".into()),
-                    subtitle: Some("Playing Counter-Strike 2".into()),
+                    subtitle: Some("Counter-Strike 2".into()),
+                    activity_type: Some(0),
                     call: None,
                     request: false,
                     spam: false,
@@ -470,7 +493,8 @@ impl DiscordState {
                     status: None,
                     user_id: None,
                     username: None,
-                    subtitle: Some("4 members".into()),
+                    subtitle: None,
+                    activity_type: None,
                     call: Some(vec![
                         DiscordVoiceMember {
                             id: "200001".into(),
@@ -502,7 +526,8 @@ impl DiscordState {
                     status: Some("dnd".into()),
                     user_id: Some("200003".into()),
                     username: Some("mina".into()),
-                    subtitle: Some("Playing Cyberpunk 2077".into()),
+                    subtitle: Some("Cyberpunk 2077".into()),
+                    activity_type: Some(0),
                     call: None,
                     request: false,
                     spam: false,
@@ -523,7 +548,8 @@ impl DiscordState {
                     status: Some("idle".into()),
                     user_id: Some("200004".into()),
                     username: Some("sol".into()),
-                    subtitle: Some("Listening to Spotify".into()),
+                    subtitle: Some("Midnight City — M83".into()),
+                    activity_type: Some(2),
                     call: None,
                     request: false,
                     spam: false,
@@ -851,13 +877,14 @@ impl DiscordState {
                         name: "Ada".into(),
                         color: Some("#64d2ff".into()),
                         status: "online".into(),
-                        activity: Some("Playing Counter-Strike 2".into()),
+                        activity: Some("Counter-Strike 2".into()),
                         in_voice: Some("vc-lounge".into()),
+                        look: ada_look.clone().map(Box::new),
                         ..Default::default()
                     })),
                     Some(DiscordMemberItem::Group {
                         group: "Online".into(),
-                        count: 2,
+                        count: 3,
                     }),
                     Some(DiscordMemberItem::Member(DiscordMember {
                         id: "200002".into(),
@@ -873,7 +900,15 @@ impl DiscordState {
                         name: "Mina".into(),
                         color: Some("#ff9f0a".into()),
                         status: "dnd".into(),
-                        activity: Some("Playing Cyberpunk 2077".into()),
+                        activity: Some("Cyberpunk 2077".into()),
+                        ..Default::default()
+                    })),
+                    Some(DiscordMemberItem::Member(DiscordMember {
+                        id: "200008".into(),
+                        name: "Exo Helper".into(),
+                        bot: true,
+                        status: "online".into(),
+                        activity: Some("Helper".into()),
                         ..Default::default()
                     })),
                     Some(DiscordMemberItem::Group {
@@ -884,6 +919,7 @@ impl DiscordState {
                         id: "200006".into(),
                         name: "Exo Bot".into(),
                         bot: true,
+                        verified: true,
                         status: "offline".into(),
                         ..Default::default()
                     })),

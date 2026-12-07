@@ -952,6 +952,7 @@ internal sealed partial class DiscordCache
                     recipients = c.Recipients.ToArray(),
                     subtitle = c.Recipients.Count > 1 ? $"{c.Recipients.Count + 1} Members" : _presence.GetValueOrDefault(c.Recipients.FirstOrDefault() ?? "")?.Activity,
                     status = c.Recipients.Count == 1 ? _presence.GetValueOrDefault(c.Recipients[0])?.Status ?? "offline" : null,
+                    activityType = c.Recipients.Count == 1 ? _presence.GetValueOrDefault(c.Recipients[0])?.Kind : null,
                     look = c.Recipients.Count == 1 ? LookOf(c.Recipients[0]) : null,
                     avatar = c.Recipients.Count == 1 ? Avatar(c.Recipients[0]) : c.Icon is null ? null : $"https://cdn.discordapp.com/channel-icons/{c.Id}/{c.Icon}.webp?size=256&quality=lossless",
                     group = c.Recipients.Count > 1,
@@ -1445,6 +1446,8 @@ internal sealed partial class DiscordCache
 
     private const int SuppressNotifications = 1 << 12;
 
+    private const int VerifiedBotPublicFlag = 1 << 16;
+
     // An opt-in server (its "Show all channels" off) notifies only from the channels, or their categories, opted in.
     private bool OptedInOrOpen(Channel c, string guildId) =>
         !OptInMode(guildId) || OptedIn(c.Id) || (c.ParentId is { } p && OptedIn(p))
@@ -1868,6 +1871,7 @@ internal sealed partial class DiscordCache
                         roleIcon = RoleIconOf(guild, roles),
                         look = LookOf(user.Id, ReadLook(member)),
                         bot = Bool(u, "bot"),
+                        verified = (Int(u, "public_flags") & VerifiedBotPublicFlag) != 0,
                         status = presence.ValueKind == JsonValueKind.Object ? Str(presence, "status") ?? "offline" : "offline",
                         activity = mine is not null ? mine.Activity
                             : presence.ValueKind == JsonValueKind.Object ? Array(presence, "activities").Select(a => Int(a, "type") == 4 ? Str(a, "state") : Str(a, "name")).FirstOrDefault(a => a is not null) : null,
