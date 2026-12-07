@@ -277,8 +277,8 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 return true;
             }
             state::Room::Discord => {
-                s.discord.chat.drawer = discord_chat_state::ChatDrawer::Search;
-                tx.focus("dc-chat-search-input", false);
+                s.open_discord_search_filters();
+                tx.focus_when_shown("dc-hdr-search-input", false);
                 return true;
             }
             _ => {}
@@ -5409,7 +5409,7 @@ mod motion_audit {
     }
 
     #[test]
-    fn discord_ctrl_f_focuses_dc_chat_search_input_and_gamepad_if_skips_ignored() {
+    fn discord_ctrl_f_focuses_the_header_search_input_and_gamepad_if_skips_ignored() {
         let mut s = AppState::with_demo_games();
         s.room = Room::Discord;
         s.discord.place = discord_state::DiscordPlace::Servers;
@@ -5428,9 +5428,15 @@ mod motion_audit {
             },
         });
         rt.frame(0.016);
+        rt.settle_all();
+        rt.frame(0.032);
+        assert!(
+            rt.state.discord.chat.search.header_filters_open,
+            "Ctrl+F focuses the header field and drops its filter menu"
+        );
         assert_eq!(
             rt.state.discord.chat.drawer,
-            discord_chat_state::ChatDrawer::Search
+            discord_chat_state::ChatDrawer::None
         );
         rt.key(KeyEvent {
             key: Key::Text("h".into()),

@@ -1,0 +1,135 @@
+{
+  "surface": "threads-popover",
+  "scene": "discord-server",
+  "phoenix": "22-threads",
+  "phoenixOffsetY": 28,
+  "notes": [
+    "The scene is scripted: a tap on the header's Threads button (dc-hdr-threads) opens the popover, which no static scene exposes.",
+    "Phoenix's popover is a fixed 600x448 window with its title, a 'Search for Thread Name' field and a Create button on one row, then the empty state 'There are no threads.', a caption and a 'Create Thread' button; Exo carries the same parts in the same 600x448 box and its empty state carries no Discord illustration, in Exo's own words.",
+    "Exo's field box is the same 254x30 as Phoenix's ComboBox edit and sits on the title row beside Create; only its x follows the header anchor."
+  ],
+  "allowed": [
+    {
+      "id": "exo-title-gutter",
+      "axes": [
+        "dx",
+        "dw"
+      ],
+      "reason": "Phoenix insets its search field 165 px into a 600 px window (behind a 40 px title gutter) and puts Create at 522; Exo starts the field at the popover's 12 px padding and puts Create after it at the right edge, so both boxes carry different x and width."
+    },
+    {
+      "id": "exo-empty-state",
+      "axes": [
+        "dx",
+        "dy",
+        "dw",
+        "dh"
+      ],
+      "reason": "Phoenix's empty state is its own illustration, a 462 px caption and a 124x40 Create Thread button; Exo draws the sentence and a quiet Create thread button in its own words without the illustration, so the block cannot match."
+    },
+    {
+      "id": "exo-header-anchor",
+      "axes": [
+        "dx",
+        "dy"
+      ],
+      "reason": "Phoenix anchors the popover under its 32 px title row's Threads button; Exo anchors it under the channel header's Threads button (D8), which ends 18 px further left and 3 px higher, so the window and its rows carry that offset."
+    },
+    {
+      "id": "exo-primary-button",
+      "axes": [
+        "dy",
+        "dh"
+      ],
+      "reason": "Exo's primary button is 34 px tall against Phoenix's 32, so its box sits 1 px higher and 2 px taller inside the same header row."
+    }
+  ],
+  "elements": [
+    {
+      "key": "dc-threads-popover",
+      "phoenix": {
+        "index": 2,
+        "role": "Window",
+        "rect": [
+          1576,
+          81,
+          600,
+          448
+        ]
+      },
+      "allowed": [
+        "exo-header-anchor"
+      ]
+    },
+    {
+      "key": "dc-threads-field",
+      "phoenix": {
+        "index": 6,
+        "role": "Edit",
+        "rect": [
+          1741,
+          89,
+          254,
+          30
+        ]
+      },
+      "allowed": [
+        "exo-title-gutter"
+      ]
+    },
+    {
+      "key": "dc-threads-create",
+      "phoenix": {
+        "index": 7,
+        "role": "Button",
+        "rect": [
+          2098,
+          88,
+          62,
+          32
+        ]
+      },
+      "allowed": [
+        "exo-title-gutter",
+        "exo-header-anchor",
+        "exo-primary-button"
+      ]
+    },
+    {
+      "key": "dc-thr-empty-create",
+      "phoenix": {
+        "index": 10,
+        "role": "Button",
+        "rect": [
+          1814,
+          427,
+          124,
+          40
+        ]
+      },
+      "allowed": [
+        "exo-empty-state"
+      ]
+    }
+  ],
+  "colours": [
+    {
+      "name": "threads ground",
+      "exo": [
+        1600,
+        120
+      ],
+      "phoenix": [
+        1600,
+        120
+      ]
+    }
+  ],
+  "script": [
+    {
+      "t": 0.2,
+      "type": "tap",
+      "key": "dc-hdr-threads"
+    }
+  ]
+}

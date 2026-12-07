@@ -20,10 +20,10 @@ use exo_kit::{
     icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_right, icon_chevron_up,
     icon_close, icon_copy, icon_download, icon_edit, icon_external, icon_hash, icon_inbox,
     icon_more_horiz, icon_paperclip, icon_phone, icon_pin, icon_play, icon_plus, icon_reply,
-    icon_search, icon_smile, icon_sparkles, icon_sticker, icon_user_plus, icon_users, material,
-    placeholder_fill, popover_transition_from, pressed_fill, primary_button, quiet_button, raised,
-    scrim_fill, selected_fill, text_scale, type_body, type_control, type_detail, type_label,
-    type_page_title, type_section,
+    icon_search, icon_smile, icon_sparkles, icon_sticker, icon_thread, icon_thread_filled,
+    icon_user_plus, icon_users, material, placeholder_fill, popover_transition_from, pressed_fill,
+    primary_button, quiet_button, raised, scrim_fill, selected_fill, text_scale, type_body,
+    type_control, type_detail, type_label, type_page_title, type_section,
 };
 use exo_kit::{
     BtnKind, CONTROL_H, RADIUS_TAG, TAG_H, control_fill, control_pressed, hairline_strong,
@@ -5180,6 +5180,12 @@ pub fn timeline_and_composer(
     if let Some(picker) = discord_pickers::expression_picker_popover(s, scale) {
         stage = stage.child(picker);
     }
+    if let Some(filters) = discord_search::search_filters_popover(s, scale) {
+        stage = stage.child(filters);
+    }
+    if let Some(threads) = discord_search::threads_popover(s, scale) {
+        stage = stage.child(threads);
+    }
 
     stage
 }
@@ -6106,6 +6112,7 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
     let search_open = s.discord.chat.drawer == ChatDrawer::Search;
     let pins_open = s.discord.chat.drawer == ChatDrawer::Pins;
     let narrow = s.discord.main_width > 1.0 && s.discord.main_width < crate::discord::NARROW_HEAD_W;
+    let search_w = HEADER_SEARCH_W;
     let search = if narrow {
         IconBtn::quiet(
             "dc-hdr-search",
@@ -6116,13 +6123,43 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
         .checked(search_open)
         .size_px(HEADER_TOOL)
         .on_press(|s: &mut AppState| s.toggle_discord_search_drawer())
+    } else if s.discord.chat.search.header_filters_open {
+        row()
+            .key("dc-hdr-search")
+            .w(search_w + 120.0)
+            .h(crate::discord_look::HEADER_SEARCH_H)
+            .child(
+                exo_kit::search_field(
+                    "dc-hdr-search-input",
+                    &s.discord.chat.search_input,
+                    search_label.to_string(),
+                )
+                .placeholder(search_label.to_string())
+                .height(crate::discord_look::HEADER_SEARCH_H)
+                .on_edit_with_key(
+                    |s: &mut AppState| &mut s.discord.chat.search_input,
+                    |s: &mut AppState, ev, _| match ev.key {
+                        Key::Escape => {
+                            s.discord.chat.search.header_filters_open = false;
+                            true
+                        }
+                        Key::Enter => {
+                            s.discord.chat.search.header_filters_open = false;
+                            s.discord.chat.search.offset = 0;
+                            s.run_discord_search();
+                            true
+                        }
+                        _ => false,
+                    },
+                ),
+            )
     } else {
         row()
             .key("dc-hdr-search")
             .role("button")
             .label(search_label.to_string())
             .checked(search_open)
-            .w(HEADER_SEARCH_W)
+            .w(search_w)
             .h(crate::discord_look::HEADER_SEARCH_H)
             .pl(10.0)
             .pr(10.0)
@@ -6138,21 +6175,28 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
             .press(control_pressed())
             .hover_motion(MOTION_IN, MOTION_OUT)
             .dc_focus(RADIUS_PILL)
-            .on_press(|s: &mut AppState| s.toggle_discord_search_drawer())
+            .on_press_tx(|s: &mut AppState, tx| {
+                s.open_discord_search_filters();
+                tx.focus_when_shown("dc-hdr-search-input", false);
+            })
             .child(icon_search(
                 16.0,
                 if search_open { FG } else { fg_tertiary() },
             ))
             .child(
-                text(search_label.to_string())
-                    .font(rune::TextStyle {
-                        weight: 400.0,
-                        ..type_control()
-                    })
-                    .color(if search_open { FG } else { fg_tertiary() })
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .truncate(),
+                text(if s.discord.chat.search_input.text.trim().is_empty() {
+                    search_label.to_string()
+                } else {
+                    s.discord.chat.search_input.text.clone()
+                })
+                .font(rune::TextStyle {
+                    weight: 400.0,
+                    ..type_control()
+                })
+                .color(if search_open { FG } else { fg_tertiary() })
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
             )
     };
     let dm = s.discord.place == crate::discord_state::DiscordPlace::Messages;
@@ -6169,13 +6213,24 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
             if s.discord.inbox_open {
                 s.discord.inbox_open = false;
             } else {
-                s.open_discord_inbox(crate::discord_chat_state::InboxTab::ForYou);
+                s.open_discord_inbox(crate::discord_chat_state::InboxTab::Unreads);
             }
         });
     let pins = header_tool("dc-hdr-pins", "Pinned messages", icon_pin(16.0, FG))
         .checked_icon(exo_kit::icon_pin_filled(16.0, FG))
         .checked(pins_open)
         .on_press(|s: &mut AppState| s.toggle_discord_pins_drawer());
+    let threads_open = s.discord.threads_open;
+    let threads = header_tool("dc-hdr-threads", "Threads", icon_thread(16.0, FG))
+        .checked_icon(icon_thread_filled(16.0, FG))
+        .checked(threads_open)
+        .on_press(|s: &mut AppState| {
+            if s.discord.threads_open {
+                s.close_discord_threads();
+            } else if let Some(gid) = s.discord.active_guild_id.clone() {
+                s.toggle_discord_threads(&gid);
+            }
+        });
     let mut tools = row().gap(HEADER_TOOL_PITCH - HEADER_TOOL).center_y();
     if dm {
         let profile_hidden = s.discord.chat.dm_profile_hidden;
@@ -6203,10 +6258,10 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
                 .on_press(|s: &mut AppState| {
                     s.discord.chat.dm_profile_hidden = !s.discord.chat.dm_profile_hidden
                 }),
-            )
-            .child(inbox);
+            );
     } else {
         tools = tools
+            .child(threads)
             .child(
                 header_tool(
                     "dc-hdr-notify",
@@ -6235,10 +6290,14 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
                     },
                 )
                 .on_press(|s: &mut AppState| s.toggle_discord_members()),
-            )
-            .child(inbox);
+            );
     }
-    row().gap(8.0).center_y().child(tools).child(search)
+    row()
+        .gap(8.0)
+        .center_y()
+        .child(tools)
+        .child(search)
+        .child(inbox)
 }
 
 fn channel_menu_target(s: &AppState) -> Option<crate::state::ContextMenuTarget> {

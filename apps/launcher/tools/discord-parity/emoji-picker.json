@@ -7,7 +7,8 @@
     "Phoenix lays the category tabs as a horizontal row across the picker top; Exo keys one tab in a vertical strip, so the tab mapping compares the Emoji tab to Phoenix's Emoji tab even though the strip direction differs.",
     "The unicode emoji grid is not mapped cell for cell: Phoenix's reference grid is scrolled to the guild emoji page, and the two grids differ in cell size (48 vs 34), which the container rows already show.",
     "The scene is scripted: a tap on the composer's emoji button (2179,1403) opens the picker over a server text channel with the member list, the state Phoenix captured.",
-    "The search is matched to the keyed field box (dc-exp-search-field), not the inner text input: Phoenix's ComboBox is the 262x38 field."
+    "The search is matched to the keyed field box (dc-exp-search-field), not the inner text field: Phoenix's ComboBox is the 262x38 field.",
+    "The category strip is not mapped: Phoenix's reference capture is scrolled past it, so no UIA node exists for the 48 px rail; the picker window and the grid rows to its right carry the comparison."
   ],
   "allowed": [
     {
@@ -63,6 +64,13 @@
         "dh"
       ],
       "reason": "Phoenix's capture is scrolled to the guild emoji section, where the section label is a 133x16 button and the cells are 48 px guild emoji; Exo's scene has no guild emoji loaded and starts at the unicode groups, so those two rows describe different sections of the grid."
+    },
+    {
+      "id": "grid-whole-emoji-rows",
+      "axes": [
+        "dh"
+      ],
+      "reason": "Exo sizes the emoji grid to a whole number of 48 px cells so the last row is never cut mid-cell, where Phoenix's 486 px picker leaves a partial row, so the picker and its grid are up to 27 px shorter."
     }
   ],
   "elements": [
@@ -79,7 +87,8 @@
         ]
       },
       "allowed": [
-        "picker-above-composer"
+        "picker-above-composer",
+        "grid-whole-emoji-rows"
       ]
     },
     {

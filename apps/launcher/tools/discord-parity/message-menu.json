@@ -1,0 +1,344 @@
+{
+  "surface": "message-menu",
+  "scene": "discord-server",
+  "phoenix": "19-message-context",
+  "phoenixOffsetY": 28,
+  "notes": [
+    "The scene is scripted: a secondary click on the first message row (dc-msg-row-1309000000000000001) opens the message menu, which no static scene exposes.",
+    "Phoenix's menu carries the four frequent reaction tiles across the top, Add Reaction with a submenu arrow, then the copy/pin/bookmark/reminder group, Apps, Mark Unread, Copy Message Link, Share Link, Speak Message, Delete and Report, and Copy Message ID.",
+    "Exo carries the same tiles at 44 px with Phoenix's 48 px pitch, leaves out Apps, Share Link and Speak Message (no surface behind them) and adds View reactions only when the message has reactions, so rows below the first group sit at Exo's own y.",
+    "Exo opens the menu at the pointer it was summoned from, which in this script is Exo's own first message row, so the menu's origin is not Phoenix's 1200,300; row width and height are still enforced."
+  ],
+  "allowed": [
+    {
+      "id": "menu-follows-pointer",
+      "axes": [
+        "dx",
+        "dy"
+      ],
+      "reason": "Exo anchors a message context menu at the pointer that opened it; the scripted secondary click lands on Exo's own message row, not on Phoenix's message at 1200,300, so the whole menu and its rows carry the pointer offset while their width and height are enforced."
+    },
+    {
+      "id": "exo-row-set",
+      "axes": [
+        "dy"
+      ],
+      "reason": "Phoenix's menu lists Apps, Share Link and Speak Message between Mark Unread and Delete Message; Exo has no surface behind those rows and adds View reactions only when a message has reactions, so the rows after the first group sit at a different y in the same order."
+    },
+    {
+      "id": "exo-menu-height",
+      "axes": [
+        "dh"
+      ],
+      "reason": "Exo draws 14 rows where Phoenix draws 21 (the three omitted surfaces, the Edit row, and Phoenix's extra separators), so the menu box is shorter and its height cannot match."
+    },
+    {
+      "id": "exo-tile-set",
+      "axes": [
+        "dx",
+        "dw"
+      ],
+      "reason": "Exo's quick tiles come from the account's own frequent reaction emoji and use Phoenix's 44 px tile at the 48 px pitch, so which emoji sit where, and their label widths, differ while the tile box stays enforced."
+    },
+    {
+      "id": "exo-menu-width",
+      "axes": [
+        "dw"
+      ],
+      "reason": "Phoenix's message menu is 222 px wide and its rows 204, sized to four 48 px reaction tiles; Exo draws every Discord context menu at its shared 220 px (Phoenix's own server menu is 220), so the menu and each row are 2 px narrower while their height, pitch and labels' left edge stay enforced."
+    }
+  ],
+  "elements": [
+    {
+      "key": "exo-ctx-menu",
+      "phoenix": {
+        "index": 7,
+        "role": "Menu",
+        "rect": [
+          1200,
+          300,
+          222,
+          722
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-menu-height",
+        "exo-menu-width"
+      ]
+    },
+    {
+      "key": "dc-qrx-thumbsup",
+      "phoenix": {
+        "index": 8,
+        "role": "MenuItem",
+        "rect": [
+          1217,
+          317,
+          44,
+          44
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-tile-set"
+      ]
+    },
+    {
+      "key": "dc-qrx-joy",
+      "phoenix": {
+        "index": 9,
+        "role": "MenuItem",
+        "rect": [
+          1265,
+          317,
+          44,
+          44
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-tile-set"
+      ]
+    },
+    {
+      "key": "dc-qrx-heart",
+      "phoenix": {
+        "index": 10,
+        "role": "MenuItem",
+        "rect": [
+          1313,
+          317,
+          44,
+          44
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-tile-set"
+      ]
+    },
+    {
+      "key": "dc-qrx-tada",
+      "phoenix": {
+        "index": 11,
+        "role": "MenuItem",
+        "rect": [
+          1361,
+          317,
+          44,
+          44
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-tile-set"
+      ]
+    },
+    {
+      "key": "dc-msg-react",
+      "phoenix": {
+        "index": 12,
+        "role": "MenuItem",
+        "rect": [
+          1209,
+          369,
+          204,
+          36
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-menu-width"
+      ]
+    },
+    {
+      "key": "dc-msg-reply",
+      "phoenix": {
+        "index": 14,
+        "role": "MenuItem",
+        "rect": [
+          1209,
+          422,
+          204,
+          36
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-row-set",
+        "exo-menu-width"
+      ]
+    },
+    {
+      "key": "dc-msg-forward",
+      "phoenix": {
+        "index": 15,
+        "role": "MenuItem",
+        "rect": [
+          1209,
+          458,
+          204,
+          36
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-row-set",
+        "exo-menu-width"
+      ]
+    },
+    {
+      "key": "dc-msg-thread",
+      "phoenix": {
+        "index": 16,
+        "role": "MenuItem",
+        "rect": [
+          1209,
+          494,
+          204,
+          36
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-row-set",
+        "exo-menu-width"
+      ]
+    },
+    {
+      "key": "dc-msg-copy-text",
+      "phoenix": {
+        "index": 18,
+        "role": "MenuItem",
+        "rect": [
+          1209,
+          547,
+          204,
+          36
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-row-set",
+        "exo-menu-width"
+      ]
+    },
+    {
+      "key": "dc-msg-pin",
+      "phoenix": {
+        "index": 19,
+        "role": "MenuItem",
+        "rect": [
+          1209,
+          583,
+          204,
+          36
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-row-set",
+        "exo-menu-width"
+      ]
+    },
+    {
+      "key": "dc-msg-bookmark",
+      "phoenix": {
+        "index": 20,
+        "role": "MenuItem",
+        "rect": [
+          1209,
+          619,
+          204,
+          36
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-row-set",
+        "exo-menu-width"
+      ]
+    },
+    {
+      "key": "dc-msg-remind",
+      "phoenix": {
+        "index": 21,
+        "role": "MenuItem",
+        "rect": [
+          1209,
+          655,
+          204,
+          36
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-row-set",
+        "exo-menu-width"
+      ]
+    },
+    {
+      "key": "dc-msg-unread",
+      "phoenix": {
+        "index": 23,
+        "role": "MenuItem",
+        "rect": [
+          1209,
+          727,
+          204,
+          36
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-row-set",
+        "exo-menu-width"
+      ]
+    },
+    {
+      "key": "dc-msg-copy-link",
+      "phoenix": {
+        "index": 24,
+        "role": "MenuItem",
+        "rect": [
+          1209,
+          763,
+          204,
+          36
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-row-set",
+        "exo-menu-width"
+      ]
+    },
+    {
+      "key": "dc-msg-copy-id",
+      "phoenix": {
+        "index": 31,
+        "role": "MenuItem",
+        "rect": [
+          1209,
+          977,
+          204,
+          36
+        ]
+      },
+      "allowed": [
+        "menu-follows-pointer",
+        "exo-row-set",
+        "exo-menu-width"
+      ]
+    }
+  ],
+  "colours": [],
+  "script": [
+    {
+      "t": 0.2,
+      "type": "secondary-click",
+      "key": "dc-msg-row-1309000000000000001"
+    }
+  ]
+}

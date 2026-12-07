@@ -12,10 +12,10 @@ use exo_kit::IdlePlaceholder;
 use exo_kit::{
     BG, Btn, Chip, DISABLED_ALPHA, ExoScrollBar, FG, Ground, IconBtn, MOTION_IN, MOTION_OUT,
     Material, PRESS_SCALE, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT, bad, chip_row,
-    fg_secondary, good, hairline, hover_fill, icon_close, icon_hash, icon_plus, icon_star,
-    icon_star_filled, icon_trash, material, modal_host, placeholder_fill, pressed_fill, scaled,
-    selected_fill, switch_pill_keyed, type_body, type_control, type_detail, type_label,
-    type_section,
+    compact_scroll_fade, fg_secondary, good, hairline, hover_fill, icon_clock, icon_close,
+    icon_hash, icon_plus, icon_star, icon_star_filled, icon_trash, material, modal_host,
+    placeholder_fill, pressed_fill, scaled, selected_fill, switch_pill_keyed, type_body,
+    type_control, type_detail, type_label, type_section,
 };
 use exo_rpc::{DiscordGif, DiscordMessage, DiscordReaction};
 use rune::{
@@ -34,7 +34,9 @@ const PICKER_TAB_H: f32 = 30.0;
 const PICKER_SEARCH_W: f32 = 262.0;
 const PICKER_SEARCH_H: f32 = 38.0;
 const EMOJI_CELL: f32 = 48.0;
-const EMOJI_GLYPH: f32 = 40.0;
+const NEW_EMOJI_FALLBACK: &str = "grinning";
+const PICKER_FOOTER_H: f32 = 30.0;
+const EMOJI_GLYPH: f32 = 34.0;
 
 fn picker_pop_transition() -> Transition {
     let enter = Transition::offset(0.0, 6.0).combined(Transition::opacity());
@@ -47,109 +49,1946 @@ pub const UNICODE_EMOJI_GROUPS: &[(&str, &[(&str, &str)])] = &[
         "Smileys and people",
         &[
             ("grinning", "😀"),
-            ("joy", "😂"),
-            ("rofl", "🤣"),
+            ("smiley", "😃"),
             ("smile", "😄"),
+            ("grin", "😁"),
+            ("laughing", "😆"),
+            ("sweat_smile", "😅"),
+            ("rofl", "🤣"),
+            ("face_with_tears_of_joy", "😂"),
+            ("slightly_smiling_face", "🙂"),
+            ("upside_down", "🙃"),
+            ("melting_face", "🫠"),
             ("wink", "😉"),
             ("blush", "😊"),
-            ("heart_eyes", "😍"),
-            ("sunglasses", "😎"),
+            ("innocent", "😇"),
+            ("smiling_face_with_3_hearts", "🥰"),
+            ("smiling_face_with_heart_eyes", "😍"),
+            ("star_struck", "🤩"),
+            ("kissing_heart", "😘"),
+            ("kissing", "😗"),
+            ("relaxed", "☺️"),
+            ("kissing_closed_eyes", "😚"),
+            ("kissing_smiling_eyes", "😙"),
+            ("smiling_face_with_tear", "🥲"),
+            ("face_savoring_food", "😋"),
+            ("face_with_tongue", "😛"),
+            ("stuck_out_tongue_winking_eye", "😜"),
+            ("zany_face", "🤪"),
+            ("stuck_out_tongue_closed_eyes", "😝"),
+            ("money_mouth", "🤑"),
+            ("hugging", "🤗"),
+            ("face_with_hand_over_mouth", "🤭"),
+            ("face_with_open_eyes_and_hand_over_mouth", "🫢"),
+            ("face_with_peeking_eye", "🫣"),
+            ("shushing_face", "🤫"),
             ("thinking", "🤔"),
+            ("saluting_face", "🫡"),
+            ("zipper_mouth", "🤐"),
+            ("face_with_raised_eyebrow", "🤨"),
             ("neutral_face", "😐"),
+            ("expressionless_face", "😑"),
+            ("face_without_mouth", "😶"),
+            ("dotted_line_face", "🫥"),
+            ("face_in_clouds", "😶‍🌫️"),
+            ("smirk", "😏"),
+            ("unamused", "😒"),
             ("rolling_eyes", "🙄"),
-            ("sweat_smile", "😅"),
+            ("grimacing", "😬"),
+            ("face_exhaling", "😮‍💨"),
+            ("lying_face", "🤥"),
+            ("shaking_face", "🫨"),
+            ("head_shaking_horizontally", "🙂‍↔️"),
+            ("head_shaking_vertically", "🙂‍↕️"),
+            ("relieved", "😌"),
+            ("pensive", "😔"),
+            ("sleepy", "😪"),
+            ("drooling_face", "🤤"),
+            ("sleeping", "😴"),
+            ("face_with_bags_under_eyes", "🫩"),
+            ("face_with_medical_mask", "😷"),
+            ("face_with_thermometer", "🤒"),
+            ("head_bandage", "🤕"),
+            ("nauseated_face", "🤢"),
+            ("face_vomiting", "🤮"),
+            ("sneezing_face", "🤧"),
+            ("hot_face", "🥵"),
+            ("cold_face", "🥶"),
+            ("woozy_face", "🥴"),
+            ("face_with_crossed_out_eyes", "😵"),
+            ("face_with_spiral_eyes", "😵‍💫"),
+            ("exploding_head", "🤯"),
+            ("cowboy", "🤠"),
+            ("partying_face", "🥳"),
+            ("disguised_face", "🥸"),
+            ("sunglasses", "😎"),
+            ("nerd_face", "🤓"),
+            ("face_with_monocle", "🧐"),
+            ("confused", "😕"),
+            ("face_with_diagonal_mouth", "🫤"),
+            ("worried", "😟"),
+            ("slight_frown", "🙁"),
+            ("frowning2", "☹️"),
+            ("open_mouth", "😮"),
+            ("hushed_face", "😯"),
+            ("astonished_face", "😲"),
+            ("flushed", "😳"),
+            ("pleading_face", "🥺"),
+            ("face_holding_back_tears", "🥹"),
+            ("frowning", "😦"),
+            ("anguished", "😧"),
+            ("fearful", "😨"),
+            ("anxious_face_with_sweat", "😰"),
+            ("sad_but_relieved_face", "😥"),
+            ("cry", "😢"),
             ("sob", "😭"),
             ("scream", "😱"),
+            ("confounded", "😖"),
+            ("persevere", "😣"),
+            ("disappointed", "😞"),
+            ("downcast_face_with_sweat", "😓"),
+            ("weary_face", "😩"),
+            ("tired_face", "😫"),
+            ("yawning_face", "🥱"),
+            ("triumph", "😤"),
             ("rage", "😡"),
+            ("angry", "😠"),
+            ("face_with_symbols_over_mouth", "🤬"),
+            ("smiling_face_with_horns", "😈"),
+            ("angry_face_with_horns", "👿"),
             ("skull", "💀"),
+            ("skull_crossbones", "☠️"),
+            ("poop", "💩"),
             ("clown", "🤡"),
-            ("saluting_face", "🫡"),
+            ("japanese_ogre", "👹"),
+            ("japanese_goblin", "👺"),
+            ("ghost", "👻"),
+            ("alien", "👽"),
+            ("space_invader", "👾"),
+            ("robot", "🤖"),
+            ("smiley_cat", "😺"),
+            ("smile_cat", "😸"),
+            ("joy_cat", "😹"),
+            ("heart_eyes_cat", "😻"),
+            ("cat_with_wry_smile", "😼"),
+            ("kissing_cat", "😽"),
+            ("scream_cat", "🙀"),
+            ("crying_cat_face", "😿"),
+            ("pouting_cat", "😾"),
+            ("see_no_evil", "🙈"),
+            ("hear_no_evil", "🙉"),
+            ("speak_no_evil", "🙊"),
+            ("love_letter", "💌"),
+            ("heart_with_arrow", "💘"),
+            ("gift_heart", "💝"),
+            ("sparkling_heart", "💖"),
+            ("heartpulse", "💗"),
+            ("heartbeat", "💓"),
+            ("revolving_hearts", "💞"),
+            ("two_hearts", "💕"),
+            ("heart_decoration", "💟"),
+            ("heart_exclamation", "❣️"),
+            ("broken_heart", "💔"),
+            ("heart_on_fire", "❤️‍🔥"),
+            ("mending_heart", "❤️‍🩹"),
+            ("heart", "❤️"),
+            ("pink_heart", "🩷"),
+            ("orange_heart", "🧡"),
+            ("yellow_heart", "💛"),
+            ("green_heart", "💚"),
+            ("blue_heart", "💙"),
+            ("light_blue_heart", "🩵"),
+            ("purple_heart", "💜"),
+            ("brown_heart", "🤎"),
+            ("black_heart", "🖤"),
+            ("grey_heart", "🩶"),
+            ("white_heart", "🤍"),
+            ("kiss_mark", "💋"),
+            ("100", "💯"),
+            ("anger", "💢"),
+            ("boom", "💥"),
+            ("dizzy", "💫"),
+            ("sweat_drops", "💦"),
+            ("dash", "💨"),
+            ("hole", "🕳️"),
+            ("speech_balloon", "💬"),
+            ("eye_in_speech_bubble", "👁️‍🗨️"),
+            ("speech_left", "🗨️"),
+            ("anger_right", "🗯️"),
+            ("thought_balloon", "💭"),
+            ("zzz", "💤"),
+            ("wave", "👋"),
+            ("raised_back_of_hand", "🤚"),
+            ("hand_with_fingers_splayed", "🖐️"),
+            ("raised_hand", "✋"),
+            ("vulcan", "🖖"),
+            ("rightwards_hand", "🫱"),
+            ("leftwards_hand", "🫲"),
+            ("palm_down_hand", "🫳"),
+            ("palm_up_hand", "🫴"),
+            ("leftwards_pushing_hand", "🫷"),
+            ("rightwards_pushing_hand", "🫸"),
+            ("ok_hand", "👌"),
+            ("pinched_fingers", "🤌"),
+            ("pinching_hand", "🤏"),
+            ("victory_hand", "✌️"),
+            ("fingers_crossed", "🤞"),
+            ("hand_with_index_finger_and_thumb_crossed", "🫰"),
+            ("love_you_gesture", "🤟"),
+            ("sign_of_the_horns", "🤘"),
+            ("call_me", "🤙"),
+            ("point_left", "👈"),
+            ("point_right", "👉"),
+            ("point_up_2", "👆"),
+            ("middle_finger", "🖕"),
+            ("point_down", "👇"),
+            ("index_pointing_up", "☝️"),
+            ("index_pointing_at_the_viewer", "🫵"),
             ("thumbsup", "👍"),
             ("thumbsdown", "👎"),
-            ("clap", "👏"),
+            ("fist", "✊"),
+            ("punch", "👊"),
+            ("left_facing_fist", "🤛"),
+            ("right_facing_fist", "🤜"),
+            ("clapping_hands", "👏"),
+            ("raising_hands", "🙌"),
+            ("heart_hands", "🫶"),
+            ("open_hands", "👐"),
+            ("palms_up_together", "🤲"),
+            ("handshake", "🤝"),
             ("pray", "🙏"),
-            ("wave", "👋"),
-            ("ok_hand", "👌"),
-            ("point_up", "☝️"),
-            ("eyes", "👀"),
+            ("writing_hand", "✍️"),
+            ("nail_polish", "💅"),
+            ("selfie", "🤳"),
             ("muscle", "💪"),
+            ("mechanical_arm", "🦾"),
+            ("mechanical_leg", "🦿"),
+            ("leg", "🦵"),
+            ("foot", "🦶"),
+            ("ear", "👂"),
+            ("ear_with_hearing_aid", "🦻"),
+            ("nose", "👃"),
             ("brain", "🧠"),
+            ("anatomical_heart", "🫀"),
+            ("lungs", "🫁"),
+            ("tooth", "🦷"),
+            ("bone", "🦴"),
+            ("eyes", "👀"),
+            ("eye", "👁️"),
+            ("tongue", "👅"),
+            ("lips", "👄"),
+            ("biting_lip", "🫦"),
+            ("baby", "👶"),
+            ("child", "🧒"),
+            ("boy", "👦"),
+            ("girl", "👧"),
+            ("person", "🧑"),
+            ("person_blond_hair", "👱"),
+            ("man", "👨"),
+            ("bearded_person", "🧔"),
+            ("man_beard", "🧔‍♂️"),
+            ("woman_beard", "🧔‍♀️"),
+            ("man_red_haired", "👨‍🦰"),
+            ("man_curly_haired", "👨‍🦱"),
+            ("man_white_hair", "👨‍🦳"),
+            ("man_bald", "👨‍🦲"),
+            ("woman", "👩"),
+            ("woman_red_haired", "👩‍🦰"),
+            ("person_red_hair", "🧑‍🦰"),
+            ("woman_curly_haired", "👩‍🦱"),
+            ("person_curly_hair", "🧑‍🦱"),
+            ("woman_white_haired", "👩‍🦳"),
+            ("person_white_hair", "🧑‍🦳"),
+            ("woman_bald", "👩‍🦲"),
+            ("person_bald", "🧑‍🦲"),
+            ("blond_haired_woman", "👱‍♀️"),
+            ("blond_haired_man", "👱‍♂️"),
+            ("older_adult", "🧓"),
+            ("older_man", "👴"),
+            ("older_woman", "👵"),
+            ("person_frowning", "🙍"),
+            ("man_frowning", "🙍‍♂️"),
+            ("woman_frowning", "🙍‍♀️"),
+            ("person_pouting", "🙎"),
+            ("man_pouting", "🙎‍♂️"),
+            ("woman_pouting", "🙎‍♀️"),
+            ("person_gesturing_no", "🙅"),
+            ("man_gesturing_no", "🙅‍♂️"),
+            ("woman_gesturing_no", "🙅‍♀️"),
+            ("person_gesturing_ok", "🙆"),
+            ("man_gesturing_ok", "🙆‍♂️"),
+            ("woman_gesturing_ok", "🙆‍♀️"),
+            ("person_tipping_hand", "💁"),
+            ("man_tipping_hand", "💁‍♂️"),
+            ("woman_tipping_hand", "💁‍♀️"),
+            ("person_raising_hand", "🙋"),
+            ("man_raising_hand", "🙋‍♂️"),
+            ("woman_raising_hand", "🙋‍♀️"),
+            ("deaf_person", "🧏"),
+            ("deaf_man", "🧏‍♂️"),
+            ("deaf_woman", "🧏‍♀️"),
+            ("person_bowing", "🙇"),
+            ("man_bowing", "🙇‍♂️"),
+            ("woman_bowing", "🙇‍♀️"),
+            ("person_facepalming", "🤦"),
+            ("man_facepalming", "🤦‍♂️"),
+            ("woman_facepalming", "🤦‍♀️"),
+            ("person_shrugging", "🤷"),
+            ("man_shrugging", "🤷‍♂️"),
+            ("woman_shrugging", "🤷‍♀️"),
+            ("health_worker", "🧑‍⚕️"),
+            ("man_health_worker", "👨‍⚕️"),
+            ("woman_health_worker", "👩‍⚕️"),
+            ("student", "🧑‍🎓"),
+            ("man_student", "👨‍🎓"),
+            ("woman_student", "👩‍🎓"),
+            ("teacher", "🧑‍🏫"),
+            ("man_teacher", "👨‍🏫"),
+            ("woman_teacher", "👩‍🏫"),
+            ("judge", "🧑‍⚖️"),
+            ("man_judge", "👨‍⚖️"),
+            ("woman_judge", "👩‍⚖️"),
+            ("farmer", "🧑‍🌾"),
+            ("man_farmer", "👨‍🌾"),
+            ("woman_farmer", "👩‍🌾"),
+            ("cook", "🧑‍🍳"),
+            ("man_cook", "👨‍🍳"),
+            ("woman_cook", "👩‍🍳"),
+            ("mechanic", "🧑‍🔧"),
+            ("man_mechanic", "👨‍🔧"),
+            ("woman_mechanic", "👩‍🔧"),
+            ("factory_worker", "🧑‍🏭"),
+            ("man_factory_worker", "👨‍🏭"),
+            ("woman_factory_worker", "👩‍🏭"),
+            ("office_worker", "🧑‍💼"),
+            ("man_office_worker", "👨‍💼"),
+            ("woman_office_worker", "👩‍💼"),
+            ("scientist", "🧑‍🔬"),
+            ("man_scientist", "👨‍🔬"),
+            ("woman_scientist", "👩‍🔬"),
+            ("technologist", "🧑‍💻"),
+            ("man_technologist", "👨‍💻"),
+            ("woman_technologist", "👩‍💻"),
+            ("singer", "🧑‍🎤"),
+            ("man_singer", "👨‍🎤"),
+            ("woman_singer", "👩‍🎤"),
+            ("artist", "🧑‍🎨"),
+            ("man_artist", "👨‍🎨"),
+            ("woman_artist", "👩‍🎨"),
+            ("pilot", "🧑‍✈️"),
+            ("man_pilot", "👨‍✈️"),
+            ("woman_pilot", "👩‍✈️"),
+            ("astronaut", "🧑‍🚀"),
+            ("man_astronaut", "👨‍🚀"),
+            ("woman_astronaut", "👩‍🚀"),
+            ("firefighter", "🧑‍🚒"),
+            ("man_firefighter", "👨‍🚒"),
+            ("woman_firefighter", "👩‍🚒"),
+            ("police_officer", "👮"),
+            ("man_police_officer", "👮‍♂️"),
+            ("woman_police_officer", "👮‍♀️"),
+            ("detective", "🕵️"),
+            ("man_detective", "🕵️‍♂️"),
+            ("woman_detective", "🕵️‍♀️"),
+            ("guard", "💂"),
+            ("man_guard", "💂‍♂️"),
+            ("woman_guard", "💂‍♀️"),
+            ("ninja", "🥷"),
+            ("construction_worker", "👷"),
+            ("man_construction_worker", "👷‍♂️"),
+            ("woman_construction_worker", "👷‍♀️"),
+            ("person_with_crown", "🫅"),
+            ("prince", "🤴"),
+            ("princess", "👸"),
+            ("person_wearing_turban", "👳"),
+            ("man_wearing_turban", "👳‍♂️"),
+            ("woman_wearing_turban", "👳‍♀️"),
+            ("person_with_skullcap", "👲"),
+            ("woman_with_headscarf", "🧕"),
+            ("person_in_tuxedo", "🤵"),
+            ("man_in_tuxedo", "🤵‍♂️"),
+            ("woman_in_tuxedo", "🤵‍♀️"),
+            ("person_with_veil", "👰"),
+            ("man_with_veil", "👰‍♂️"),
+            ("woman_with_veil", "👰‍♀️"),
+            ("pregnant_woman", "🤰"),
+            ("pregnant_man", "🫃"),
+            ("pregnant_person", "🫄"),
+            ("breast_feeding", "🤱"),
+            ("woman_feeding_baby", "👩‍🍼"),
+            ("man_feeding_baby", "👨‍🍼"),
+            ("person_feeding_baby", "🧑‍🍼"),
+            ("baby_angel", "👼"),
+            ("santa_claus", "🎅"),
+            ("mrs_claus", "🤶"),
+            ("mx_claus", "🧑‍🎄"),
+            ("superhero", "🦸"),
+            ("man_superhero", "🦸‍♂️"),
+            ("woman_superhero", "🦸‍♀️"),
+            ("supervillain", "🦹"),
+            ("man_supervillain", "🦹‍♂️"),
+            ("woman_supervillain", "🦹‍♀️"),
+            ("mage", "🧙"),
+            ("man_mage", "🧙‍♂️"),
+            ("woman_mage", "🧙‍♀️"),
+            ("fairy", "🧚"),
+            ("man_fairy", "🧚‍♂️"),
+            ("woman_fairy", "🧚‍♀️"),
+            ("vampire", "🧛"),
+            ("man_vampire", "🧛‍♂️"),
+            ("woman_vampire", "🧛‍♀️"),
+            ("merperson", "🧜"),
+            ("merman", "🧜‍♂️"),
+            ("mermaid", "🧜‍♀️"),
+            ("elf", "🧝"),
+            ("man_elf", "🧝‍♂️"),
+            ("woman_elf", "🧝‍♀️"),
+            ("genie", "🧞"),
+            ("man_genie", "🧞‍♂️"),
+            ("woman_genie", "🧞‍♀️"),
+            ("zombie", "🧟"),
+            ("man_zombie", "🧟‍♂️"),
+            ("woman_zombie", "🧟‍♀️"),
+            ("troll", "🧌"),
+            ("person_getting_massage", "💆"),
+            ("man_getting_massage", "💆‍♂️"),
+            ("woman_getting_face_massage", "💆‍♀️"),
+            ("person_getting_haircut", "💇"),
+            ("man_getting_haircut", "💇‍♂️"),
+            ("woman_getting_haircut", "💇‍♀️"),
+            ("person_walking", "🚶"),
+            ("man_walking", "🚶‍♂️"),
+            ("woman_walking", "🚶‍♀️"),
+            ("person_walking_facing_right", "🚶‍➡️"),
+            ("woman_walking_facing_right", "🚶‍♀️‍➡️"),
+            ("man_walking_facing_right", "🚶‍♂️‍➡️"),
+            ("person_standing", "🧍"),
+            ("man_standing", "🧍‍♂️"),
+            ("woman_standing", "🧍‍♀️"),
+            ("person_kneeling", "🧎"),
+            ("man_kneeling", "🧎‍♂️"),
+            ("woman_kneeling", "🧎‍♀️"),
+            ("person_kneeling_facing_right", "🧎‍➡️"),
+            ("woman_kneeling_facing_right", "🧎‍♀️‍➡️"),
+            ("man_kneeling_facing_right", "🧎‍♂️‍➡️"),
+            ("person_with_probing_cane", "🧑‍🦯"),
+            ("person_with_white_cane_facing_right", "🧑‍🦯‍➡️"),
+            ("man_with_white_cane", "👨‍🦯"),
+            ("man_with_white_cane_facing_right", "👨‍🦯‍➡️"),
+            ("woman_with_white_cane", "👩‍🦯"),
+            ("woman_with_white_cane_facing_right", "👩‍🦯‍➡️"),
+            ("person_in_motorized_wheelchair", "🧑‍🦼"),
+            ("person_in_motorized_wheelchair_facing_right", "🧑‍🦼‍➡️"),
+            ("man_in_motorized_wheelchair", "👨‍🦼"),
+            ("man_in_motorized_wheelchair_facing_right", "👨‍🦼‍➡️"),
+            ("woman_in_motorized_wheelchair", "👩‍🦼"),
+            ("woman_in_motorized_wheelchair_facing_right", "👩‍🦼‍➡️"),
+            ("person_in_manual_wheelchair", "🧑‍🦽"),
+            ("person_in_manual_wheelchair_facing_right", "🧑‍🦽‍➡️"),
+            ("man_in_manual_wheelchair", "👨‍🦽"),
+            ("man_in_manual_wheelchair_facing_right", "👨‍🦽‍➡️"),
+            ("woman_in_manual_wheelchair", "👩‍🦽"),
+            ("woman_in_manual_wheelchair_facing_right", "👩‍🦽‍➡️"),
+            ("person_running", "🏃"),
+            ("man_running", "🏃‍♂️"),
+            ("woman_running", "🏃‍♀️"),
+            ("person_running_facing_right", "🏃‍➡️"),
+            ("woman_running_facing_right", "🏃‍♀️‍➡️"),
+            ("man_running_facing_right", "🏃‍♂️‍➡️"),
+            ("dancer", "💃"),
+            ("man_dancing", "🕺"),
+            ("levitate", "🕴️"),
+            ("people_with_bunny_ears_partying", "👯"),
+            ("men_with_bunny_ears_partying", "👯‍♂️"),
+            ("women_with_bunny_ears", "👯‍♀️"),
+            ("person_in_steamy_room", "🧖"),
+            ("man_in_steamy_room", "🧖‍♂️"),
+            ("woman_in_steamy_room", "🧖‍♀️"),
+            ("person_climbing", "🧗"),
+            ("man_climbing", "🧗‍♂️"),
+            ("woman_climbing", "🧗‍♀️"),
+            ("person_fencing", "🤺"),
+            ("horse_racing", "🏇"),
+            ("skier", "⛷️"),
+            ("snowboarder", "🏂"),
+            ("person_golfing", "🏌️"),
+            ("man_golfing", "🏌️‍♂️"),
+            ("woman_golfing", "🏌️‍♀️"),
+            ("person_surfing", "🏄"),
+            ("man_surfing", "🏄‍♂️"),
+            ("woman_surfing", "🏄‍♀️"),
+            ("person_rowing_boat", "🚣"),
+            ("man_rowing_boat", "🚣‍♂️"),
+            ("woman_rowing_boat", "🚣‍♀️"),
+            ("person_swimming", "🏊"),
+            ("man_swimming", "🏊‍♂️"),
+            ("woman_swimming", "🏊‍♀️"),
+            ("person_bouncing_ball", "⛹️"),
+            ("man_bouncing_ball", "⛹️‍♂️"),
+            ("woman_bouncing_ball", "⛹️‍♀️"),
+            ("person_lifting_weights", "🏋️"),
+            ("man_lifting_weights", "🏋️‍♂️"),
+            ("woman_lifting_weights", "🏋️‍♀️"),
+            ("person_biking", "🚴"),
+            ("man_biking", "🚴‍♂️"),
+            ("woman_biking", "🚴‍♀️"),
+            ("person_mountain_biking", "🚵"),
+            ("man_mountain_biking", "🚵‍♂️"),
+            ("woman_mountain_biking", "🚵‍♀️"),
+            ("person_doing_cartwheel", "🤸"),
+            ("man_cartwheeling", "🤸‍♂️"),
+            ("woman_cartwheeling", "🤸‍♀️"),
+            ("people_wrestling", "🤼"),
+            ("men_wrestling", "🤼‍♂️"),
+            ("women_wrestling", "🤼‍♀️"),
+            ("person_playing_water_polo", "🤽"),
+            ("man_playing_water_polo", "🤽‍♂️"),
+            ("woman_playing_water_polo", "🤽‍♀️"),
+            ("person_playing_handball", "🤾"),
+            ("man_playing_handball", "🤾‍♂️"),
+            ("woman_playing_handball", "🤾‍♀️"),
+            ("person_juggling", "🤹"),
+            ("man_juggling", "🤹‍♂️"),
+            ("woman_juggling", "🤹‍♀️"),
+            ("person_in_lotus_position", "🧘"),
+            ("man_in_lotus_position", "🧘‍♂️"),
+            ("woman_in_lotus_position", "🧘‍♀️"),
+            ("bath", "🛀"),
+            ("sleeping_accommodation", "🛌"),
+            ("people_holding_hands", "🧑‍🤝‍🧑"),
+            ("women_holding_hands", "👭"),
+            ("woman_and_man_holding_hands", "👫"),
+            ("two_men_holding_hands", "👬"),
+            ("couplekiss", "💏"),
+            ("kiss_woman_man", "👩‍❤️‍💋‍👨"),
+            ("kiss_mm", "👨‍❤️‍💋‍👨"),
+            ("kiss_ww", "👩‍❤️‍💋‍👩"),
+            ("couple_with_heart", "💑"),
+            ("couple_with_heart_woman_man", "👩‍❤️‍👨"),
+            ("couple_with_heart_man_man", "👨‍❤️‍👨"),
+            ("couple_ww", "👩‍❤️‍👩"),
+            ("family_man_woman_boy", "👨‍👩‍👦"),
+            ("family_mwg", "👨‍👩‍👧"),
+            ("family_mwgb", "👨‍👩‍👧‍👦"),
+            ("family_mwbb", "👨‍👩‍👦‍👦"),
+            ("family_mwgg", "👨‍👩‍👧‍👧"),
+            ("family_man_man_boy", "👨‍👨‍👦"),
+            ("family_man_man_girl", "👨‍👨‍👧"),
+            ("family_mmgb", "👨‍👨‍👧‍👦"),
+            ("family_mmbb", "👨‍👨‍👦‍👦"),
+            ("family_mmgg", "👨‍👨‍👧‍👧"),
+            ("family_wwb", "👩‍👩‍👦"),
+            ("family_wwg", "👩‍👩‍👧"),
+            ("family_wwgb", "👩‍👩‍👧‍👦"),
+            ("family_woman_woman_boy_boy", "👩‍👩‍👦‍👦"),
+            ("family_woman_woman_girl_girl", "👩‍👩‍👧‍👧"),
+            ("family_man_boy", "👨‍👦"),
+            ("family_man_boy_boy", "👨‍👦‍👦"),
+            ("family_man_girl", "👨‍👧"),
+            ("family_man_girl_boy", "👨‍👧‍👦"),
+            ("family_man_girl_girl", "👨‍👧‍👧"),
+            ("family_woman_boy", "👩‍👦"),
+            ("family_woman_boy_boy", "👩‍👦‍👦"),
+            ("family_woman_girl", "👩‍👧"),
+            ("family_woman_girl_boy", "👩‍👧‍👦"),
+            ("family_woman_girl_girl", "👩‍👧‍👧"),
+            ("speaking_head", "🗣️"),
+            ("bust_in_silhouette", "👤"),
+            ("busts_in_silhouette", "👥"),
+            ("people_hugging", "🫂"),
+            ("family", "👪"),
+            ("family_adult_adult_child", "🧑‍🧑‍🧒"),
+            ("family_adult_adult_child_child", "🧑‍🧑‍🧒‍🧒"),
+            ("family_adult_child", "🧑‍🧒"),
+            ("family_adult_child_child", "🧑‍🧒‍🧒"),
+            ("footprints", "👣"),
+            ("fingerprint", "🫆"),
         ],
     ),
     (
-        "Nature and animals",
+        "Animals and nature",
         &[
-            ("fire", "🔥"),
-            ("sparkles", "✨"),
-            ("star", "⭐"),
-            ("zap", "⚡"),
-            ("rainbow", "🌈"),
-            ("sun", "☀️"),
-            ("moon", "🌙"),
-            ("snowflake", "❄️"),
-            ("cat", "🐱"),
+            ("monkey_face", "🐵"),
+            ("monkey", "🐒"),
+            ("gorilla", "🦍"),
+            ("orangutan", "🦧"),
             ("dog", "🐶"),
+            ("dog2", "🐕"),
+            ("guide_dog", "🦮"),
+            ("service_dog", "🐕‍🦺"),
+            ("poodle", "🐩"),
+            ("wolf", "🐺"),
             ("fox", "🦊"),
-            ("owl", "🦉"),
-            ("frog", "🐸"),
+            ("raccoon", "🦝"),
+            ("cat", "🐱"),
+            ("cat2", "🐈"),
+            ("black_cat", "🐈‍⬛"),
+            ("lion", "🦁"),
+            ("tiger", "🐯"),
+            ("tiger2", "🐅"),
+            ("leopard", "🐆"),
+            ("horse", "🐴"),
+            ("moose", "🫎"),
+            ("donkey", "🫏"),
+            ("horse_2", "🐎"),
+            ("unicorn", "🦄"),
+            ("zebra", "🦓"),
+            ("deer", "🦌"),
+            ("bison", "🦬"),
+            ("cow", "🐮"),
+            ("ox", "🐂"),
+            ("water_buffalo", "🐃"),
+            ("cow_2", "🐄"),
+            ("pig_face", "🐷"),
+            ("pig2", "🐖"),
+            ("boar", "🐗"),
+            ("pig_nose", "🐽"),
+            ("ram", "🐏"),
+            ("sheep", "🐑"),
+            ("goat", "🐐"),
+            ("camel", "🐪"),
+            ("two_hump_camel", "🐫"),
+            ("llama", "🦙"),
+            ("giraffe", "🦒"),
+            ("elephant", "🐘"),
+            ("mammoth", "🦣"),
+            ("rhino", "🦏"),
+            ("hippopotamus", "🦛"),
+            ("mouse_face", "🐭"),
+            ("mouse", "🐁"),
+            ("rat", "🐀"),
+            ("hamster", "🐹"),
+            ("rabbit", "🐰"),
+            ("rabbit2", "🐇"),
+            ("chipmunk", "🐿️"),
+            ("beaver", "🦫"),
+            ("hedgehog", "🦔"),
+            ("bat", "🦇"),
+            ("bear", "🐻"),
+            ("polar_bear", "🐻‍❄️"),
+            ("koala", "🐨"),
+            ("panda_face", "🐼"),
+            ("sloth", "🦥"),
+            ("otter", "🦦"),
+            ("skunk", "🦨"),
+            ("kangaroo", "🦘"),
+            ("badger", "🦡"),
+            ("feet", "🐾"),
+            ("turkey", "🦃"),
+            ("chicken", "🐔"),
+            ("rooster", "🐓"),
+            ("hatching_chick", "🐣"),
+            ("baby_chick", "🐤"),
+            ("front_facing_baby_chick", "🐥"),
+            ("bird", "🐦"),
             ("penguin", "🐧"),
+            ("dove", "🕊️"),
+            ("eagle", "🦅"),
+            ("duck", "🦆"),
+            ("swan", "🦢"),
+            ("owl", "🦉"),
+            ("dodo", "🦤"),
+            ("feather", "🪶"),
+            ("flamingo", "🦩"),
+            ("peacock", "🦚"),
+            ("parrot", "🦜"),
+            ("wing", "🪽"),
+            ("black_bird", "🐦‍⬛"),
+            ("goose", "🪿"),
+            ("phoenix", "🐦‍🔥"),
+            ("frog", "🐸"),
+            ("crocodile", "🐊"),
+            ("turtle", "🐢"),
+            ("lizard", "🦎"),
+            ("snake", "🐍"),
+            ("dragon_face", "🐲"),
+            ("dragon", "🐉"),
+            ("sauropod", "🦕"),
+            ("t_rex", "🦖"),
+            ("whale", "🐳"),
+            ("whale2", "🐋"),
+            ("dolphin", "🐬"),
+            ("seal", "🦭"),
+            ("fish", "🐟"),
+            ("tropical_fish", "🐠"),
+            ("blowfish", "🐡"),
+            ("shark", "🦈"),
+            ("octopus", "🐙"),
+            ("shell", "🐚"),
+            ("coral", "🪸"),
+            ("jellyfish", "🪼"),
+            ("crab", "🦀"),
+            ("lobster", "🦞"),
+            ("shrimp", "🦐"),
+            ("squid", "🦑"),
+            ("oyster", "🦪"),
+            ("snail", "🐌"),
             ("butterfly", "🦋"),
+            ("bug", "🐛"),
+            ("ant", "🐜"),
+            ("bee", "🐝"),
+            ("beetle", "🪲"),
+            ("lady_beetle", "🐞"),
+            ("cricket", "🦗"),
+            ("cockroach", "🪳"),
+            ("spider", "🕷️"),
+            ("spider_web", "🕸️"),
+            ("scorpion", "🦂"),
+            ("mosquito", "🦟"),
+            ("fly", "🪰"),
+            ("worm", "🪱"),
+            ("microbe", "🦠"),
+            ("bouquet", "💐"),
             ("cherry_blossom", "🌸"),
+            ("white_flower", "💮"),
+            ("lotus", "🪷"),
+            ("rosette", "🏵️"),
+            ("rose", "🌹"),
+            ("wilted_flower", "🥀"),
+            ("hibiscus", "🌺"),
+            ("sunflower", "🌻"),
+            ("blossom", "🌼"),
+            ("tulip", "🌷"),
+            ("hyacinth", "🪻"),
+            ("seedling", "🌱"),
+            ("potted_plant", "🪴"),
+            ("evergreen_tree", "🌲"),
+            ("deciduous_tree", "🌳"),
+            ("palm_tree", "🌴"),
+            ("cactus", "🌵"),
+            ("ear_of_rice", "🌾"),
+            ("herb", "🌿"),
+            ("shamrock", "☘️"),
+            ("four_leaf_clover", "🍀"),
+            ("maple_leaf", "🍁"),
+            ("fallen_leaf", "🍂"),
+            ("leaves", "🍃"),
+            ("empty_nest", "🪹"),
+            ("nest_with_eggs", "🪺"),
+            ("mushroom", "🍄"),
+            ("leafless_tree", "🪾"),
         ],
     ),
     (
         "Food and drink",
         &[
-            ("pizza", "🍕"),
+            ("grapes", "🍇"),
+            ("melon", "🍈"),
+            ("watermelon", "🍉"),
+            ("tangerine", "🍊"),
+            ("lemon", "🍋"),
+            ("lime", "🍋‍🟩"),
+            ("banana", "🍌"),
+            ("pineapple", "🍍"),
+            ("mango", "🥭"),
+            ("apple", "🍎"),
+            ("green_apple", "🍏"),
+            ("pear", "🍐"),
+            ("peach", "🍑"),
+            ("cherries", "🍒"),
+            ("strawberry", "🍓"),
+            ("blueberries", "🫐"),
+            ("kiwi", "🥝"),
+            ("tomato", "🍅"),
+            ("olive", "🫒"),
+            ("coconut", "🥥"),
+            ("avocado", "🥑"),
+            ("eggplant", "🍆"),
+            ("potato", "🥔"),
+            ("carrot", "🥕"),
+            ("corn", "🌽"),
+            ("hot_pepper", "🌶️"),
+            ("bell_pepper", "🫑"),
+            ("cucumber", "🥒"),
+            ("leafy_green", "🥬"),
+            ("broccoli", "🥦"),
+            ("garlic", "🧄"),
+            ("onion", "🧅"),
+            ("peanuts", "🥜"),
+            ("beans", "🫘"),
+            ("chestnut", "🌰"),
+            ("ginger_root", "🫚"),
+            ("pea_pod", "🫛"),
+            ("brown_mushroom", "🍄‍🟫"),
+            ("root_vegetable", "🫜"),
+            ("bread", "🍞"),
+            ("croissant", "🥐"),
+            ("french_bread", "🥖"),
+            ("flatbread", "🫓"),
+            ("pretzel", "🥨"),
+            ("bagel", "🥯"),
+            ("pancakes", "🥞"),
+            ("waffle", "🧇"),
+            ("cheese", "🧀"),
+            ("meat_on_bone", "🍖"),
+            ("poultry_leg", "🍗"),
+            ("cut_of_meat", "🥩"),
+            ("bacon", "🥓"),
             ("hamburger", "🍔"),
-            ("fries", "🍟"),
+            ("french_fries", "🍟"),
+            ("pizza", "🍕"),
+            ("hotdog", "🌭"),
+            ("sandwich", "🥪"),
             ("taco", "🌮"),
-            ("sushi", "🍣"),
+            ("burrito", "🌯"),
+            ("tamale", "🫔"),
+            ("stuffed_flatbread", "🥙"),
+            ("falafel", "🧆"),
+            ("egg", "🥚"),
+            ("cooking", "🍳"),
+            ("shallow_pan_of_food", "🥘"),
+            ("stew", "🍲"),
+            ("fondue", "🫕"),
+            ("bowl_with_spoon", "🥣"),
+            ("green_salad", "🥗"),
+            ("popcorn", "🍿"),
+            ("butter", "🧈"),
+            ("salt", "🧂"),
+            ("canned_food", "🥫"),
+            ("bento", "🍱"),
+            ("rice_cracker", "🍘"),
+            ("rice_ball", "🍙"),
+            ("cooked_rice", "🍚"),
+            ("curry_rice", "🍛"),
             ("ramen", "🍜"),
-            ("cake", "🎂"),
+            ("spaghetti", "🍝"),
+            ("sweet_potato", "🍠"),
+            ("oden", "🍢"),
+            ("sushi", "🍣"),
+            ("fried_shrimp", "🍤"),
+            ("fish_cake_with_swirl", "🍥"),
+            ("moon_cake", "🥮"),
+            ("dango", "🍡"),
+            ("dumpling", "🥟"),
+            ("fortune_cookie", "🥠"),
+            ("takeout_box", "🥡"),
+            ("icecream", "🍦"),
+            ("shaved_ice", "🍧"),
+            ("ice_cream", "🍨"),
+            ("doughnut", "🍩"),
             ("cookie", "🍪"),
+            ("birthday", "🎂"),
+            ("cake", "🍰"),
+            ("cupcake", "🧁"),
+            ("pie", "🥧"),
+            ("chocolate_bar", "🍫"),
+            ("candy", "🍬"),
+            ("lollipop", "🍭"),
+            ("custard", "🍮"),
+            ("honey_pot", "🍯"),
+            ("baby_bottle", "🍼"),
+            ("milk", "🥛"),
             ("coffee", "☕"),
-            ("beer", "🍺"),
+            ("teapot", "🫖"),
+            ("teacup_without_handle", "🍵"),
+            ("sake", "🍶"),
             ("champagne", "🍾"),
-            ("boba", "🧋"),
+            ("wine_glass", "🍷"),
+            ("cocktail", "🍸"),
+            ("tropical_drink", "🍹"),
+            ("beer", "🍺"),
+            ("beers", "🍻"),
+            ("clinking_glasses", "🥂"),
+            ("tumbler_glass", "🥃"),
+            ("pouring_liquid", "🫗"),
+            ("cup_with_straw", "🥤"),
+            ("bubble_tea", "🧋"),
+            ("beverage_box", "🧃"),
+            ("mate", "🧉"),
+            ("ice_cube", "🧊"),
+            ("chopsticks", "🥢"),
+            ("fork_and_knife_with_plate", "🍽️"),
+            ("fork_and_knife", "🍴"),
+            ("spoon", "🥄"),
+            ("knife", "🔪"),
+            ("jar", "🫙"),
+            ("amphora", "🏺"),
         ],
     ),
     (
-        "Activities and objects",
+        "Travel and places",
         &[
-            ("video_game", "🎮"),
-            ("trophy", "🏆"),
-            ("medal", "🏅"),
-            ("soccer", "⚽"),
-            ("basketball", "🏀"),
+            ("earth_africa", "🌍"),
+            ("earth_americas", "🌎"),
+            ("earth_asia", "🌏"),
+            ("globe_with_meridians", "🌐"),
+            ("world_map", "🗺️"),
+            ("map_of_japan", "🗾"),
+            ("compass", "🧭"),
+            ("mountain_snow", "🏔️"),
+            ("mountain", "⛰️"),
+            ("volcano", "🌋"),
+            ("mount_fuji", "🗻"),
+            ("camping", "🏕️"),
+            ("beach_with_umbrella", "🏖️"),
+            ("desert", "🏜️"),
+            ("island", "🏝️"),
+            ("park", "🏞️"),
+            ("stadium", "🏟️"),
+            ("classical_building", "🏛️"),
+            ("construction_site", "🏗️"),
+            ("bricks", "🧱"),
+            ("rock", "🪨"),
+            ("wood", "🪵"),
+            ("hut", "🛖"),
+            ("homes", "🏘️"),
+            ("house_abandoned", "🏚️"),
+            ("house", "🏠"),
+            ("house_with_garden", "🏡"),
+            ("office", "🏢"),
+            ("japanese_post_office", "🏣"),
+            ("post_office", "🏤"),
+            ("hospital", "🏥"),
+            ("bank", "🏦"),
+            ("hotel", "🏨"),
+            ("love_hotel", "🏩"),
+            ("convenience_store", "🏪"),
+            ("school", "🏫"),
+            ("department_store", "🏬"),
+            ("factory", "🏭"),
+            ("japanese_castle", "🏯"),
+            ("european_castle", "🏰"),
+            ("wedding", "💒"),
+            ("tokyo_tower", "🗼"),
+            ("statue_of_liberty", "🗽"),
+            ("church", "⛪"),
+            ("mosque", "🕌"),
+            ("hindu_temple", "🛕"),
+            ("synagogue", "🕍"),
+            ("shinto_shrine", "⛩️"),
+            ("kaaba", "🕋"),
+            ("fountain", "⛲"),
+            ("tent", "⛺"),
+            ("foggy", "🌁"),
+            ("night_with_stars", "🌃"),
+            ("cityscape", "🏙️"),
+            ("sunrise_over_mountains", "🌄"),
+            ("sunrise", "🌅"),
+            ("city_dusk", "🌆"),
+            ("city_sunset", "🌇"),
+            ("bridge_at_night", "🌉"),
+            ("hotsprings", "♨️"),
+            ("carousel_horse", "🎠"),
+            ("playground_slide", "🛝"),
+            ("ferris_wheel", "🎡"),
+            ("roller_coaster", "🎢"),
+            ("barber", "💈"),
+            ("circus_tent", "🎪"),
+            ("steam_locomotive", "🚂"),
+            ("railway_car", "🚃"),
+            ("high_speed_train", "🚄"),
+            ("bullet_train", "🚅"),
+            ("train2", "🚆"),
+            ("metro", "🚇"),
+            ("light_rail", "🚈"),
+            ("station", "🚉"),
+            ("tram", "🚊"),
+            ("monorail", "🚝"),
+            ("mountain_railway", "🚞"),
+            ("tram_car", "🚋"),
+            ("bus", "🚌"),
+            ("oncoming_bus", "🚍"),
+            ("trolleybus", "🚎"),
+            ("minibus", "🚐"),
+            ("ambulance", "🚑"),
+            ("fire_engine", "🚒"),
+            ("police_car", "🚓"),
+            ("oncoming_police_car", "🚔"),
+            ("taxi", "🚕"),
+            ("oncoming_taxi", "🚖"),
+            ("red_car", "🚗"),
+            ("oncoming_automobile", "🚘"),
+            ("blue_car", "🚙"),
+            ("pickup_truck", "🛻"),
+            ("delivery_truck", "🚚"),
+            ("articulated_lorry", "🚛"),
+            ("tractor", "🚜"),
+            ("race_car", "🏎️"),
+            ("motorcycle", "🏍️"),
+            ("motor_scooter", "🛵"),
+            ("manual_wheelchair", "🦽"),
+            ("motorized_wheelchair", "🦼"),
+            ("auto_rickshaw", "🛺"),
+            ("bicycle", "🚲"),
+            ("scooter", "🛴"),
+            ("skateboard", "🛹"),
+            ("roller_skate", "🛼"),
+            ("busstop", "🚏"),
+            ("motorway", "🛣️"),
+            ("railway_track", "🛤️"),
+            ("oil_drum", "🛢️"),
+            ("fuel_pump", "⛽"),
+            ("wheel", "🛞"),
+            ("rotating_light", "🚨"),
+            ("traffic_light", "🚥"),
+            ("vertical_traffic_light", "🚦"),
+            ("octagonal_sign", "🛑"),
+            ("construction", "🚧"),
+            ("anchor", "⚓"),
+            ("ring_buoy", "🛟"),
+            ("sailboat", "⛵"),
+            ("canoe", "🛶"),
+            ("speedboat", "🚤"),
+            ("cruise_ship", "🛳️"),
+            ("ferry", "⛴️"),
+            ("motorboat", "🛥️"),
+            ("ship", "🚢"),
+            ("airplane", "✈️"),
+            ("airplane_small", "🛩️"),
+            ("airplane_departure", "🛫"),
+            ("airplane_arriving", "🛬"),
+            ("parachute", "🪂"),
+            ("seat", "💺"),
+            ("helicopter", "🚁"),
+            ("suspension_railway", "🚟"),
+            ("mountain_cableway", "🚠"),
+            ("aerial_tramway", "🚡"),
+            ("satellite_orbital", "🛰️"),
+            ("rocket", "🚀"),
+            ("flying_saucer", "🛸"),
+            ("bellhop", "🛎️"),
+            ("luggage", "🧳"),
+            ("hourglass_done", "⌛"),
+            ("hourglass_not_done", "⏳"),
+            ("watch", "⌚"),
+            ("alarm_clock", "⏰"),
+            ("stopwatch", "⏱️"),
+            ("timer", "⏲️"),
+            ("clock", "🕰️"),
+            ("clock12", "🕛"),
+            ("twelve_thirty", "🕧"),
+            ("one_oclock", "🕐"),
+            ("clock130", "🕜"),
+            ("clock2", "🕑"),
+            ("clock230", "🕝"),
+            ("clock3", "🕒"),
+            ("clock330", "🕞"),
+            ("clock4", "🕓"),
+            ("four_thirty", "🕟"),
+            ("five_oclock", "🕔"),
+            ("clock530", "🕠"),
+            ("clock6", "🕕"),
+            ("clock630", "🕡"),
+            ("clock7", "🕖"),
+            ("clock730", "🕢"),
+            ("clock8", "🕗"),
+            ("eight_thirty", "🕣"),
+            ("nine_oclock", "🕘"),
+            ("clock930", "🕤"),
+            ("clock10", "🕙"),
+            ("clock1030", "🕥"),
+            ("clock11", "🕚"),
+            ("clock1130", "🕦"),
+            ("new_moon", "🌑"),
+            ("waxing_crescent_moon", "🌒"),
+            ("first_quarter_moon", "🌓"),
+            ("waxing_gibbous_moon", "🌔"),
+            ("full_moon", "🌕"),
+            ("waning_gibbous_moon", "🌖"),
+            ("last_quarter_moon", "🌗"),
+            ("waning_crescent_moon", "🌘"),
+            ("crescent_moon", "🌙"),
+            ("new_moon_face", "🌚"),
+            ("first_quarter_moon_face", "🌛"),
+            ("last_quarter_moon_with_face", "🌜"),
+            ("thermometer", "🌡️"),
+            ("sunny", "☀️"),
+            ("full_moon_with_face", "🌝"),
+            ("sun_with_face", "🌞"),
+            ("ringed_planet", "🪐"),
+            ("star", "⭐"),
+            ("glowing_star", "🌟"),
+            ("stars", "🌠"),
+            ("milky_way", "🌌"),
+            ("cloud", "☁️"),
+            ("partly_sunny", "⛅"),
+            ("thunder_cloud_rain", "⛈️"),
+            ("white_sun_small_cloud", "🌤️"),
+            ("sun_behind_large_cloud", "🌥️"),
+            ("sun_behind_rain_cloud", "🌦️"),
+            ("cloud_rain", "🌧️"),
+            ("cloud_snow", "🌨️"),
+            ("cloud_lightning", "🌩️"),
+            ("cloud_tornado", "🌪️"),
+            ("fog", "🌫️"),
+            ("wind_blowing_face", "🌬️"),
+            ("cyclone", "🌀"),
+            ("rainbow", "🌈"),
+            ("closed_umbrella", "🌂"),
+            ("umbrella2", "☂️"),
+            ("umbrella", "☔"),
+            ("beach_umbrella", "⛱️"),
+            ("zap", "⚡"),
+            ("snowflake", "❄️"),
+            ("snowman", "☃️"),
+            ("snowman_without_snow", "⛄"),
+            ("comet", "☄️"),
+            ("fire", "🔥"),
+            ("droplet", "💧"),
+            ("ocean", "🌊"),
+        ],
+    ),
+    (
+        "Activities",
+        &[
+            ("jack_o_lantern", "🎃"),
+            ("christmas_tree", "🎄"),
+            ("fireworks", "🎆"),
+            ("sparkler", "🎇"),
+            ("firecracker", "🧨"),
+            ("sparkles", "✨"),
+            ("balloon", "🎈"),
             ("tada", "🎉"),
             ("confetti_ball", "🎊"),
-            ("rocket", "🚀"),
-            ("headphones", "🎧"),
-            ("microphone", "🎤"),
+            ("tanabata_tree", "🎋"),
+            ("pine_decoration", "🎍"),
+            ("dolls", "🎎"),
+            ("flags", "🎏"),
+            ("wind_chime", "🎐"),
+            ("rice_scene", "🎑"),
+            ("red_envelope", "🧧"),
+            ("ribbon", "🎀"),
+            ("wrapped_gift", "🎁"),
+            ("reminder_ribbon", "🎗️"),
+            ("tickets", "🎟️"),
+            ("ticket", "🎫"),
+            ("military_medal", "🎖️"),
+            ("trophy", "🏆"),
+            ("medal", "🏅"),
+            ("first_place", "🥇"),
+            ("2nd_place_medal", "🥈"),
+            ("3rd_place_medal", "🥉"),
+            ("soccer", "⚽"),
+            ("baseball", "⚾"),
+            ("softball", "🥎"),
+            ("basketball", "🏀"),
+            ("volleyball", "🏐"),
+            ("football", "🏈"),
+            ("rugby_football", "🏉"),
+            ("tennis", "🎾"),
+            ("flying_disc", "🥏"),
+            ("bowling", "🎳"),
+            ("cricket_game", "🏏"),
+            ("field_hockey", "🏑"),
+            ("hockey", "🏒"),
+            ("lacrosse", "🥍"),
+            ("ping_pong", "🏓"),
+            ("badminton", "🏸"),
+            ("boxing_glove", "🥊"),
+            ("martial_arts_uniform", "🥋"),
+            ("goal", "🥅"),
+            ("golf", "⛳"),
+            ("ice_skate", "⛸️"),
+            ("fishing_pole_and_fish", "🎣"),
+            ("diving_mask", "🤿"),
+            ("running_shirt", "🎽"),
+            ("ski", "🎿"),
+            ("sled", "🛷"),
+            ("curling_stone", "🥌"),
+            ("dart", "🎯"),
+            ("yo_yo", "🪀"),
+            ("kite", "🪁"),
+            ("water_pistol", "🔫"),
+            ("pool_8_ball", "🎱"),
+            ("crystal_ball", "🔮"),
+            ("magic_wand", "🪄"),
+            ("video_game", "🎮"),
+            ("joystick", "🕹️"),
+            ("slot_machine", "🎰"),
+            ("game_die", "🎲"),
+            ("puzzle_piece", "🧩"),
+            ("teddy_bear", "🧸"),
+            ("piñata", "🪅"),
+            ("mirror_ball", "🪩"),
+            ("nesting_dolls", "🪆"),
+            ("spades", "♠️"),
+            ("hearts", "♥️"),
+            ("diamonds", "♦️"),
+            ("club_suit", "♣️"),
+            ("chess_pawn", "♟️"),
+            ("black_joker", "🃏"),
+            ("mahjong", "🀄"),
+            ("flower_playing_cards", "🎴"),
+            ("performing_arts", "🎭"),
+            ("frame_photo", "🖼️"),
+            ("art", "🎨"),
+            ("thread", "🧵"),
+            ("sewing_needle", "🪡"),
+            ("yarn", "🧶"),
+            ("knot", "🪢"),
+        ],
+    ),
+    (
+        "Objects",
+        &[
+            ("eyeglasses", "👓"),
+            ("dark_sunglasses", "🕶️"),
+            ("goggles", "🥽"),
+            ("lab_coat", "🥼"),
+            ("safety_vest", "🦺"),
+            ("necktie", "👔"),
+            ("shirt", "👕"),
+            ("jeans", "👖"),
+            ("scarf", "🧣"),
+            ("gloves", "🧤"),
+            ("coat", "🧥"),
+            ("socks", "🧦"),
+            ("dress", "👗"),
+            ("kimono", "👘"),
+            ("sari", "🥻"),
+            ("one_piece_swimsuit", "🩱"),
+            ("briefs", "🩲"),
+            ("shorts", "🩳"),
+            ("bikini", "👙"),
+            ("womans_clothes", "👚"),
+            ("folding_hand_fan", "🪭"),
+            ("purse", "👛"),
+            ("handbag", "👜"),
+            ("pouch", "👝"),
+            ("shopping_bags", "🛍️"),
+            ("school_satchel", "🎒"),
+            ("thong_sandal", "🩴"),
+            ("mans_shoe", "👞"),
+            ("athletic_shoe", "👟"),
+            ("hiking_boot", "🥾"),
+            ("womans_flat_shoe", "🥿"),
+            ("high_heel", "👠"),
+            ("sandal", "👡"),
+            ("ballet_shoes", "🩰"),
+            ("womans_boot", "👢"),
+            ("hair_pick", "🪮"),
+            ("crown", "👑"),
+            ("womans_hat", "👒"),
+            ("tophat", "🎩"),
+            ("mortar_board", "🎓"),
+            ("billed_cap", "🧢"),
+            ("military_helmet", "🪖"),
+            ("rescue_workers_helmet", "⛑️"),
+            ("prayer_beads", "📿"),
+            ("lipstick", "💄"),
+            ("ring", "💍"),
+            ("gem", "💎"),
+            ("mute", "🔇"),
+            ("speaker", "🔈"),
+            ("sound", "🔉"),
+            ("speaker_high_volume", "🔊"),
+            ("loudspeaker", "📢"),
+            ("mega", "📣"),
+            ("postal_horn", "📯"),
+            ("bell", "🔔"),
+            ("no_bell", "🔕"),
+            ("musical_score", "🎼"),
             ("musical_note", "🎵"),
+            ("musical_notes", "🎶"),
+            ("studio_microphone", "🎙️"),
+            ("level_slider", "🎚️"),
+            ("control_knobs", "🎛️"),
+            ("microphone", "🎤"),
+            ("headphones", "🎧"),
+            ("radio", "📻"),
+            ("saxophone", "🎷"),
+            ("accordion", "🪗"),
+            ("guitar", "🎸"),
+            ("musical_keyboard", "🎹"),
+            ("trumpet", "🎺"),
+            ("violin", "🎻"),
+            ("banjo", "🪕"),
+            ("drum", "🥁"),
+            ("long_drum", "🪘"),
+            ("maracas", "🪇"),
+            ("flute", "🪈"),
+            ("harp", "🪉"),
+            ("mobile_phone", "📱"),
+            ("calling", "📲"),
+            ("telephone", "☎️"),
+            ("telephone_receiver", "📞"),
+            ("pager", "📟"),
+            ("fax", "📠"),
+            ("battery", "🔋"),
+            ("low_battery", "🪫"),
+            ("electric_plug", "🔌"),
             ("computer", "💻"),
+            ("desktop", "🖥️"),
+            ("printer", "🖨️"),
             ("keyboard", "⌨️"),
+            ("mouse_three_button", "🖱️"),
+            ("trackball", "🖲️"),
+            ("computer_disk", "💽"),
+            ("floppy_disk", "💾"),
+            ("optical_disk", "💿"),
+            ("dvd", "📀"),
+            ("abacus", "🧮"),
+            ("movie_camera", "🎥"),
+            ("film_frames", "🎞️"),
+            ("film_projector", "📽️"),
+            ("clapper_board", "🎬"),
+            ("television", "📺"),
             ("camera", "📷"),
+            ("camera_with_flash", "📸"),
+            ("video_camera", "📹"),
+            ("vhs", "📼"),
+            ("mag", "🔍"),
+            ("magnifying_glass_tilted_right", "🔎"),
+            ("candle", "🕯️"),
             ("bulb", "💡"),
+            ("flashlight", "🔦"),
+            ("izakaya_lantern", "🏮"),
+            ("diya_lamp", "🪔"),
+            ("notebook_with_decorative_cover", "📔"),
+            ("closed_book", "📕"),
+            ("open_book", "📖"),
+            ("green_book", "📗"),
+            ("blue_book", "📘"),
+            ("orange_book", "📙"),
+            ("books", "📚"),
+            ("notebook", "📓"),
+            ("ledger", "📒"),
+            ("page_with_curl", "📃"),
+            ("scroll", "📜"),
+            ("page_facing_up", "📄"),
+            ("newspaper", "📰"),
+            ("newspaper2", "🗞️"),
+            ("bookmark_tabs", "📑"),
+            ("bookmark", "🔖"),
+            ("label", "🏷️"),
+            ("money_bag", "💰"),
+            ("coin", "🪙"),
+            ("yen_banknote", "💴"),
+            ("dollar", "💵"),
+            ("euro", "💶"),
+            ("pound", "💷"),
+            ("money_with_wings", "💸"),
+            ("credit_card", "💳"),
+            ("receipt", "🧾"),
+            ("chart_increasing_with_yen", "💹"),
+            ("envelope", "✉️"),
+            ("e_mail", "📧"),
+            ("incoming_envelope", "📨"),
+            ("envelope_with_arrow", "📩"),
+            ("outbox_tray", "📤"),
+            ("inbox_tray", "📥"),
+            ("package", "📦"),
+            ("closed_mailbox_with_raised_flag", "📫"),
+            ("closed_mailbox_with_lowered_flag", "📪"),
+            ("mailbox_with_mail", "📬"),
+            ("mailbox_with_no_mail", "📭"),
+            ("postbox", "📮"),
+            ("ballot_box", "🗳️"),
+            ("pencil2", "✏️"),
+            ("black_nib", "✒️"),
+            ("fountain_pen", "🖋️"),
+            ("pen", "🖊️"),
+            ("paintbrush", "🖌️"),
+            ("crayon", "🖍️"),
+            ("pencil", "📝"),
+            ("briefcase", "💼"),
+            ("file_folder", "📁"),
+            ("open_file_folder", "📂"),
+            ("card_index_dividers", "🗂️"),
+            ("calendar", "📅"),
+            ("tear_off_calendar", "📆"),
+            ("notepad_spiral", "🗒️"),
+            ("calendar_spiral", "🗓️"),
+            ("card_index", "📇"),
+            ("chart_with_upwards_trend", "📈"),
+            ("chart_with_downwards_trend", "📉"),
+            ("bar_chart", "📊"),
+            ("clipboard", "📋"),
+            ("pushpin", "📌"),
+            ("round_pushpin", "📍"),
+            ("paperclip", "📎"),
+            ("paperclips", "🖇️"),
+            ("straight_ruler", "📏"),
+            ("triangular_ruler", "📐"),
+            ("scissors", "✂️"),
+            ("card_file_box", "🗃️"),
+            ("file_cabinet", "🗄️"),
+            ("wastebasket", "🗑️"),
             ("lock", "🔒"),
+            ("unlock", "🔓"),
+            ("lock_with_ink_pen", "🔏"),
+            ("closed_lock_with_key", "🔐"),
+            ("key", "🔑"),
+            ("old_key", "🗝️"),
+            ("hammer", "🔨"),
+            ("axe", "🪓"),
+            ("pick", "⛏️"),
+            ("hammer_pick", "⚒️"),
+            ("tools", "🛠️"),
+            ("dagger", "🗡️"),
+            ("crossed_swords", "⚔️"),
+            ("bomb", "💣"),
+            ("boomerang", "🪃"),
+            ("bow_and_arrow", "🏹"),
+            ("shield", "🛡️"),
+            ("carpentry_saw", "🪚"),
+            ("wrench", "🔧"),
+            ("screwdriver", "🪛"),
+            ("nut_and_bolt", "🔩"),
+            ("gear", "⚙️"),
+            ("compression", "🗜️"),
+            ("scales", "⚖️"),
+            ("probing_cane", "🦯"),
+            ("link", "🔗"),
+            ("broken_chain", "⛓️‍💥"),
+            ("chains", "⛓️"),
+            ("hook", "🪝"),
+            ("toolbox", "🧰"),
+            ("magnet", "🧲"),
+            ("ladder", "🪜"),
+            ("shovel", "🪏"),
+            ("alembic", "⚗️"),
+            ("test_tube", "🧪"),
+            ("petri_dish", "🧫"),
+            ("dna", "🧬"),
+            ("microscope", "🔬"),
+            ("telescope", "🔭"),
+            ("satellite_antenna", "📡"),
+            ("syringe", "💉"),
+            ("drop_of_blood", "🩸"),
+            ("pill", "💊"),
+            ("adhesive_bandage", "🩹"),
+            ("crutch", "🩼"),
+            ("stethoscope", "🩺"),
+            ("x_ray", "🩻"),
+            ("door", "🚪"),
+            ("elevator", "🛗"),
+            ("mirror", "🪞"),
+            ("window", "🪟"),
+            ("bed", "🛏️"),
+            ("couch", "🛋️"),
+            ("chair", "🪑"),
+            ("toilet", "🚽"),
+            ("plunger", "🪠"),
+            ("shower", "🚿"),
+            ("bathtub", "🛁"),
+            ("mouse_trap", "🪤"),
+            ("razor", "🪒"),
+            ("squeeze_bottle", "🧴"),
+            ("safety_pin", "🧷"),
+            ("broom", "🧹"),
+            ("basket", "🧺"),
+            ("roll_of_paper", "🧻"),
+            ("bucket", "🪣"),
+            ("soap", "🧼"),
+            ("bubbles", "🫧"),
+            ("toothbrush", "🪥"),
+            ("sponge", "🧽"),
+            ("fire_extinguisher", "🧯"),
+            ("shopping_cart", "🛒"),
+            ("smoking", "🚬"),
+            ("coffin", "⚰️"),
+            ("headstone", "🪦"),
+            ("urn", "⚱️"),
+            ("nazar_amulet", "🧿"),
+            ("hamsa", "🪬"),
+            ("moai", "🗿"),
+            ("placard", "🪧"),
+            ("identification_card", "🪪"),
         ],
     ),
     (
         "Symbols",
         &[
-            ("heart", "❤️"),
-            ("sparkling_heart", "💖"),
-            ("broken_heart", "💔"),
-            ("100", "💯"),
-            ("white_check_mark", "✅"),
-            ("x", "❌"),
+            ("atm", "🏧"),
+            ("put_litter_in_its_place", "🚮"),
+            ("potable_water", "🚰"),
+            ("wheelchair", "♿"),
+            ("mens", "🚹"),
+            ("womens_room", "🚺"),
+            ("restroom", "🚻"),
+            ("baby_symbol", "🚼"),
+            ("water_closet", "🚾"),
+            ("passport_control", "🛂"),
+            ("customs", "🛃"),
+            ("baggage_claim", "🛄"),
+            ("left_luggage", "🛅"),
             ("warning", "⚠️"),
-            ("question", "❓"),
+            ("children_crossing", "🚸"),
+            ("no_entry", "⛔"),
+            ("no_entry_sign", "🚫"),
+            ("no_bicycles", "🚳"),
+            ("no_smoking", "🚭"),
+            ("do_not_litter", "🚯"),
+            ("non_potable_water", "🚱"),
+            ("no_pedestrians", "🚷"),
+            ("no_mobile_phones", "📵"),
+            ("underage", "🔞"),
+            ("radioactive", "☢️"),
+            ("biohazard", "☣️"),
+            ("arrow_up", "⬆️"),
+            ("arrow_upper_right", "↗️"),
+            ("arrow_right", "➡️"),
+            ("down_right_arrow", "↘️"),
+            ("down_arrow", "⬇️"),
+            ("arrow_lower_left", "↙️"),
+            ("arrow_left", "⬅️"),
+            ("arrow_upper_left", "↖️"),
+            ("arrow_up_down", "↕️"),
+            ("left_right_arrow", "↔️"),
+            ("leftwards_arrow_with_hook", "↩️"),
+            ("left_arrow_curving_right", "↪️"),
+            ("right_arrow_curving_up", "⤴️"),
+            ("arrow_heading_down", "⤵️"),
+            ("arrows_clockwise", "🔃"),
+            ("arrows_counterclockwise", "🔄"),
+            ("back", "🔙"),
+            ("end", "🔚"),
+            ("on_arrow", "🔛"),
+            ("soon_arrow", "🔜"),
+            ("top_arrow", "🔝"),
+            ("place_of_worship", "🛐"),
+            ("atom", "⚛️"),
+            ("om_symbol", "🕉️"),
+            ("star_of_david", "✡️"),
+            ("wheel_of_dharma", "☸️"),
+            ("yin_yang", "☯️"),
+            ("latin_cross", "✝️"),
+            ("orthodox_cross", "☦️"),
+            ("star_and_crescent", "☪️"),
+            ("peace", "☮️"),
+            ("menorah", "🕎"),
+            ("six_pointed_star", "🔯"),
+            ("khanda", "🪯"),
+            ("aries", "♈"),
+            ("taurus", "♉"),
+            ("gemini", "♊"),
+            ("cancer", "♋"),
+            ("leo", "♌"),
+            ("virgo", "♍"),
+            ("libra", "♎"),
+            ("scorpius", "♏"),
+            ("sagittarius", "♐"),
+            ("capricorn", "♑"),
+            ("aquarius", "♒"),
+            ("pisces", "♓"),
+            ("ophiuchus", "⛎"),
+            ("twisted_rightwards_arrows", "🔀"),
+            ("repeat", "🔁"),
+            ("repeat_one", "🔂"),
+            ("arrow_forward", "▶️"),
+            ("fast_forward_button", "⏩"),
+            ("next_track_button", "⏭️"),
+            ("play_pause", "⏯️"),
+            ("arrow_backward", "◀️"),
+            ("rewind", "⏪"),
+            ("track_previous", "⏮️"),
+            ("arrow_up_small", "🔼"),
+            ("arrow_double_up", "⏫"),
+            ("downwards_button", "🔽"),
+            ("fast_down_button", "⏬"),
+            ("pause_button", "⏸️"),
+            ("stop_button", "⏹️"),
+            ("record_button", "⏺️"),
+            ("eject", "⏏️"),
+            ("cinema", "🎦"),
+            ("low_brightness", "🔅"),
+            ("bright_button", "🔆"),
+            ("antenna_bars", "📶"),
+            ("wireless", "🛜"),
+            ("vibration_mode", "📳"),
+            ("mobile_phone_off", "📴"),
+            ("female_sign", "♀️"),
+            ("male_sign", "♂️"),
+            ("transgender_symbol", "⚧️"),
+            ("multiply", "✖️"),
+            ("plus", "➕"),
+            ("heavy_minus_sign", "➖"),
+            ("heavy_division_sign", "➗"),
+            ("heavy_equals_sign", "🟰"),
+            ("infinity", "♾️"),
+            ("bangbang", "‼️"),
+            ("interrobang", "⁉️"),
+            ("red_question_mark", "❓"),
+            ("white_question_mark", "❔"),
+            ("grey_exclamation", "❕"),
             ("exclamation", "❗"),
-            ("bell", "🔔"),
-            ("pin", "📌"),
-            ("link", "🔗"),
+            ("wavy_dash", "〰️"),
+            ("currency_exchange", "💱"),
+            ("heavy_dollar_sign", "💲"),
+            ("medical_symbol", "⚕️"),
+            ("recycling_symbol", "♻️"),
+            ("fleur_de_lis", "⚜️"),
+            ("trident", "🔱"),
+            ("name_badge", "📛"),
+            ("beginner", "🔰"),
+            ("o", "⭕"),
+            ("white_check_mark", "✅"),
+            ("ballot_box_with_check", "☑️"),
+            ("check_mark", "✔️"),
+            ("cross_mark", "❌"),
+            ("negative_squared_cross_mark", "❎"),
+            ("curly_loop", "➰"),
+            ("loop", "➿"),
+            ("part_alternation_mark", "〽️"),
+            ("eight_spoked_asterisk", "✳️"),
+            ("eight_pointed_black_star", "✴️"),
+            ("sparkle", "❇️"),
+            ("copyright", "©️"),
+            ("registered", "®️"),
+            ("trade_mark", "™️"),
+            ("splatter", "🫟"),
+            ("hash", "#️⃣"),
+            ("asterisk", "*️⃣"),
+            ("zero", "0️⃣"),
+            ("one", "1️⃣"),
+            ("keycap_2", "2️⃣"),
+            ("keycap_3", "3️⃣"),
+            ("four", "4️⃣"),
+            ("five", "5️⃣"),
+            ("six", "6️⃣"),
+            ("seven", "7️⃣"),
+            ("eight", "8️⃣"),
+            ("nine", "9️⃣"),
+            ("keycap_10", "🔟"),
+            ("input_latin_uppercase", "🔠"),
+            ("abcd", "🔡"),
+            ("1234", "🔢"),
+            ("symbols", "🔣"),
+            ("abc", "🔤"),
+            ("a", "🅰️"),
+            ("ab", "🆎"),
+            ("b_button_blood_type", "🅱️"),
+            ("cl_button", "🆑"),
+            ("cool", "🆒"),
+            ("free", "🆓"),
+            ("information_source", "ℹ️"),
+            ("id", "🆔"),
+            ("circled_m", "Ⓜ️"),
+            ("new", "🆕"),
+            ("ng_button", "🆖"),
+            ("o_button_blood_type", "🅾️"),
+            ("ok", "🆗"),
+            ("parking", "🅿️"),
+            ("sos", "🆘"),
+            ("up", "🆙"),
+            ("vs", "🆚"),
+            ("koko", "🈁"),
+            ("japanese_service_charge_button", "🈂️"),
+            ("japanese_monthly_amount_button", "🈷️"),
+            ("u6709", "🈶"),
+            ("u6307", "🈯"),
+            ("ideograph_advantage", "🉐"),
+            ("u5272", "🈹"),
+            ("u7121", "🈚"),
+            ("u7981", "🈲"),
+            ("japanese_acceptable_button", "🉑"),
+            ("japanese_application_button", "🈸"),
+            ("u5408", "🈴"),
+            ("u7a7a", "🈳"),
+            ("congratulations", "㊗️"),
+            ("secret", "㊙️"),
+            ("u55b6", "🈺"),
+            ("u6e80", "🈵"),
+            ("red_circle", "🔴"),
+            ("orange_circle", "🟠"),
+            ("yellow_circle", "🟡"),
+            ("green_circle", "🟢"),
+            ("blue_circle", "🔵"),
+            ("purple_circle", "🟣"),
+            ("brown_circle", "🟤"),
+            ("black_circle", "⚫"),
+            ("white_circle", "⚪"),
+            ("red_square", "🟥"),
+            ("orange_square", "🟧"),
+            ("yellow_square", "🟨"),
+            ("green_square", "🟩"),
+            ("blue_square", "🟦"),
+            ("purple_square", "🟪"),
+            ("brown_square", "🟫"),
+            ("black_large_square", "⬛"),
+            ("white_large_square", "⬜"),
+            ("black_medium_square", "◼️"),
+            ("white_medium_square", "◻️"),
+            ("black_medium_small_square", "◾"),
+            ("white_medium_small_square", "◽"),
+            ("black_small_square", "▪️"),
+            ("white_small_square", "▫️"),
+            ("large_orange_diamond", "🔶"),
+            ("large_blue_diamond", "🔷"),
+            ("small_orange_diamond", "🔸"),
+            ("small_blue_diamond", "🔹"),
+            ("small_red_triangle", "🔺"),
+            ("small_red_triangle_down", "🔻"),
+            ("diamond_shape_with_a_dot_inside", "💠"),
+            ("radio_button", "🔘"),
+            ("white_square_button", "🔳"),
+            ("black_square_button", "🔲"),
+        ],
+    ),
+    (
+        "Flags",
+        &[
+            ("checkered_flag", "🏁"),
+            ("triangular_flag_on_post", "🚩"),
+            ("crossed_flags", "🎌"),
+            ("flag_black", "🏴"),
+            ("flag_white", "🏳️"),
+            ("rainbow_flag", "🏳️‍🌈"),
+            ("transgender_flag", "🏳️‍⚧️"),
+            ("pirate_flag", "🏴‍☠️"),
+            ("flag_ac", "🇦🇨"),
+            ("flag_ad", "🇦🇩"),
+            ("flag_ae", "🇦🇪"),
+            ("flag_af", "🇦🇫"),
+            ("flag_ag", "🇦🇬"),
+            ("flag_ai", "🇦🇮"),
+            ("flag_albania", "🇦🇱"),
+            ("flag_armenia", "🇦🇲"),
+            ("flag_ao", "🇦🇴"),
+            ("flag_aq", "🇦🇶"),
+            ("flag_ar", "🇦🇷"),
+            ("flag_as", "🇦🇸"),
+            ("flag_at", "🇦🇹"),
+            ("flag_au", "🇦🇺"),
+            ("flag_aruba", "🇦🇼"),
+            ("flag_land_islands", "🇦🇽"),
+            ("flag_az", "🇦🇿"),
+            ("flag_ba", "🇧🇦"),
+            ("flag_bb", "🇧🇧"),
+            ("flag_bd", "🇧🇩"),
+            ("flag_be", "🇧🇪"),
+            ("flag_bf", "🇧🇫"),
+            ("flag_bulgaria", "🇧🇬"),
+            ("flag_bahrain", "🇧🇭"),
+            ("flag_bi", "🇧🇮"),
+            ("flag_bj", "🇧🇯"),
+            ("flag_bl", "🇧🇱"),
+            ("flag_bm", "🇧🇲"),
+            ("flag_bn", "🇧🇳"),
+            ("flag_bo", "🇧🇴"),
+            ("flag_caribbean_netherlands", "🇧🇶"),
+            ("flag_brazil", "🇧🇷"),
+            ("flag_bs", "🇧🇸"),
+            ("flag_bt", "🇧🇹"),
+            ("flag_bv", "🇧🇻"),
+            ("flag_bw", "🇧🇼"),
+            ("flag_by", "🇧🇾"),
+            ("flag_bz", "🇧🇿"),
+            ("flag_canada", "🇨🇦"),
+            ("flag_cocos_keeling_islands", "🇨🇨"),
+            ("flag_cd", "🇨🇩"),
+            ("flag_cf", "🇨🇫"),
+            ("flag_cg", "🇨🇬"),
+            ("flag_ch", "🇨🇭"),
+            ("flag_ci", "🇨🇮"),
+            ("flag_ck", "🇨🇰"),
+            ("flag_chile", "🇨🇱"),
+            ("flag_cameroon", "🇨🇲"),
+            ("flag_cn", "🇨🇳"),
+            ("flag_co", "🇨🇴"),
+            ("flag_cp", "🇨🇵"),
+            ("flag_sark", "🇨🇶"),
+            ("flag_cr", "🇨🇷"),
+            ("flag_cu", "🇨🇺"),
+            ("flag_cv", "🇨🇻"),
+            ("flag_cura_ao", "🇨🇼"),
+            ("flag_christmas_island", "🇨🇽"),
+            ("flag_cy", "🇨🇾"),
+            ("flag_cz", "🇨🇿"),
+            ("flag_de", "🇩🇪"),
+            ("flag_dg", "🇩🇬"),
+            ("flag_dj", "🇩🇯"),
+            ("flag_dk", "🇩🇰"),
+            ("flag_dominica", "🇩🇲"),
+            ("flag_dominican_republic", "🇩🇴"),
+            ("flag_dz", "🇩🇿"),
+            ("flag_ea", "🇪🇦"),
+            ("flag_ec", "🇪🇨"),
+            ("flag_ee", "🇪🇪"),
+            ("flag_eg", "🇪🇬"),
+            ("flag_eh", "🇪🇭"),
+            ("flag_eritrea", "🇪🇷"),
+            ("flag_spain", "🇪🇸"),
+            ("flag_et", "🇪🇹"),
+            ("flag_eu", "🇪🇺"),
+            ("flag_fi", "🇫🇮"),
+            ("flag_fj", "🇫🇯"),
+            ("flag_fk", "🇫🇰"),
+            ("flag_fm", "🇫🇲"),
+            ("flag_faroe_islands", "🇫🇴"),
+            ("flag_france", "🇫🇷"),
+            ("flag_ga", "🇬🇦"),
+            ("flag_gb", "🇬🇧"),
+            ("flag_gd", "🇬🇩"),
+            ("flag_ge", "🇬🇪"),
+            ("flag_gf", "🇬🇫"),
+            ("flag_gg", "🇬🇬"),
+            ("flag_ghana", "🇬🇭"),
+            ("flag_gibraltar", "🇬🇮"),
+            ("flag_gl", "🇬🇱"),
+            ("flag_gm", "🇬🇲"),
+            ("flag_gn", "🇬🇳"),
+            ("flag_gp", "🇬🇵"),
+            ("flag_gq", "🇬🇶"),
+            ("flag_gr", "🇬🇷"),
+            ("flag_south_georgia_south_sandwich_islands", "🇬🇸"),
+            ("flag_guatemala", "🇬🇹"),
+            ("flag_gu", "🇬🇺"),
+            ("flag_gw", "🇬🇼"),
+            ("flag_gy", "🇬🇾"),
+            ("flag_hk", "🇭🇰"),
+            ("flag_hm", "🇭🇲"),
+            ("flag_hn", "🇭🇳"),
+            ("flag_croatia", "🇭🇷"),
+            ("flag_haiti", "🇭🇹"),
+            ("flag_hu", "🇭🇺"),
+            ("flag_ic", "🇮🇨"),
+            ("flag_id", "🇮🇩"),
+            ("flag_ie", "🇮🇪"),
+            ("flag_il", "🇮🇱"),
+            ("flag_im", "🇮🇲"),
+            ("flag_india", "🇮🇳"),
+            ("flag_british_indian_ocean_territory", "🇮🇴"),
+            ("flag_iq", "🇮🇶"),
+            ("flag_ir", "🇮🇷"),
+            ("flag_is", "🇮🇸"),
+            ("flag_it", "🇮🇹"),
+            ("flag_je", "🇯🇪"),
+            ("flag_jm", "🇯🇲"),
+            ("flag_jordan", "🇯🇴"),
+            ("flag_japan", "🇯🇵"),
+            ("flag_ke", "🇰🇪"),
+            ("flag_kg", "🇰🇬"),
+            ("flag_kh", "🇰🇭"),
+            ("flag_ki", "🇰🇮"),
+            ("flag_km", "🇰🇲"),
+            ("flag_kn", "🇰🇳"),
+            ("flag_north_korea", "🇰🇵"),
+            ("flag_south_korea", "🇰🇷"),
+            ("flag_kw", "🇰🇼"),
+            ("flag_ky", "🇰🇾"),
+            ("flag_kz", "🇰🇿"),
+            ("flag_la", "🇱🇦"),
+            ("flag_lb", "🇱🇧"),
+            ("flag_lc", "🇱🇨"),
+            ("flag_liechtenstein", "🇱🇮"),
+            ("flag_sri_lanka", "🇱🇰"),
+            ("flag_lr", "🇱🇷"),
+            ("flag_ls", "🇱🇸"),
+            ("flag_lt", "🇱🇹"),
+            ("flag_lu", "🇱🇺"),
+            ("flag_lv", "🇱🇻"),
+            ("flag_ly", "🇱🇾"),
+            ("flag_morocco", "🇲🇦"),
+            ("flag_monaco", "🇲🇨"),
+            ("flag_md", "🇲🇩"),
+            ("flag_me", "🇲🇪"),
+            ("flag_mf", "🇲🇫"),
+            ("flag_mg", "🇲🇬"),
+            ("flag_mh", "🇲🇭"),
+            ("flag_mk", "🇲🇰"),
+            ("flag_mali", "🇲🇱"),
+            ("flag_myanmar_burma", "🇲🇲"),
+            ("flag_mn", "🇲🇳"),
+            ("flag_mo", "🇲🇴"),
+            ("flag_mp", "🇲🇵"),
+            ("flag_mq", "🇲🇶"),
+            ("flag_mr", "🇲🇷"),
+            ("flag_ms", "🇲🇸"),
+            ("flag_malta", "🇲🇹"),
+            ("flag_mauritius", "🇲🇺"),
+            ("flag_mv", "🇲🇻"),
+            ("flag_mw", "🇲🇼"),
+            ("flag_mx", "🇲🇽"),
+            ("flag_my", "🇲🇾"),
+            ("flag_mz", "🇲🇿"),
+            ("flag_na", "🇳🇦"),
+            ("flag_new_caledonia", "🇳🇨"),
+            ("flag_niger", "🇳🇪"),
+            ("flag_nf", "🇳🇫"),
+            ("flag_ng", "🇳🇬"),
+            ("flag_ni", "🇳🇮"),
+            ("flag_nl", "🇳🇱"),
+            ("flag_no", "🇳🇴"),
+            ("flag_np", "🇳🇵"),
+            ("flag_nauru", "🇳🇷"),
+            ("flag_niue", "🇳🇺"),
+            ("flag_nz", "🇳🇿"),
+            ("flag_om", "🇴🇲"),
+            ("flag_pa", "🇵🇦"),
+            ("flag_pe", "🇵🇪"),
+            ("flag_pf", "🇵🇫"),
+            ("flag_pg", "🇵🇬"),
+            ("flag_philippines", "🇵🇭"),
+            ("flag_pakistan", "🇵🇰"),
+            ("flag_pl", "🇵🇱"),
+            ("flag_pm", "🇵🇲"),
+            ("flag_pn", "🇵🇳"),
+            ("flag_pr", "🇵🇷"),
+            ("flag_ps", "🇵🇸"),
+            ("flag_pt", "🇵🇹"),
+            ("flag_palau", "🇵🇼"),
+            ("flag_paraguay", "🇵🇾"),
+            ("flag_qa", "🇶🇦"),
+            ("flag_re", "🇷🇪"),
+            ("flag_ro", "🇷🇴"),
+            ("flag_rs", "🇷🇸"),
+            ("flag_ru", "🇷🇺"),
+            ("flag_rw", "🇷🇼"),
+            ("flag_saudi_arabia", "🇸🇦"),
+            ("flag_solomon_islands", "🇸🇧"),
+            ("flag_sc", "🇸🇨"),
+            ("flag_sd", "🇸🇩"),
+            ("flag_se", "🇸🇪"),
+            ("flag_sg", "🇸🇬"),
+            ("flag_sh", "🇸🇭"),
+            ("flag_si", "🇸🇮"),
+            ("flag_svalbard_jan_mayen", "🇸🇯"),
+            ("flag_slovakia", "🇸🇰"),
+            ("flag_sl", "🇸🇱"),
+            ("flag_sm", "🇸🇲"),
+            ("flag_sn", "🇸🇳"),
+            ("flag_so", "🇸🇴"),
+            ("flag_sr", "🇸🇷"),
+            ("flag_ss", "🇸🇸"),
+            ("flag_s_o_tom_pr_ncipe", "🇸🇹"),
+            ("flag_el_salvador", "🇸🇻"),
+            ("flag_sx", "🇸🇽"),
+            ("flag_sy", "🇸🇾"),
+            ("flag_sz", "🇸🇿"),
+            ("flag_ta", "🇹🇦"),
+            ("flag_tc", "🇹🇨"),
+            ("flag_td", "🇹🇩"),
+            ("flag_french_southern_territories", "🇹🇫"),
+            ("flag_togo", "🇹🇬"),
+            ("flag_th", "🇹🇭"),
+            ("flag_tj", "🇹🇯"),
+            ("flag_tk", "🇹🇰"),
+            ("flag_tl", "🇹🇱"),
+            ("flag_tm", "🇹🇲"),
+            ("flag_tn", "🇹🇳"),
+            ("flag_tonga", "🇹🇴"),
+            ("flag_t_rkiye", "🇹🇷"),
+            ("flag_tt", "🇹🇹"),
+            ("flag_tv", "🇹🇻"),
+            ("flag_tw", "🇹🇼"),
+            ("flag_tz", "🇹🇿"),
+            ("flag_ua", "🇺🇦"),
+            ("flag_ug", "🇺🇬"),
+            ("flag_u_s_outlying_islands", "🇺🇲"),
+            ("flag_united_nations", "🇺🇳"),
+            ("flag_us", "🇺🇸"),
+            ("flag_uy", "🇺🇾"),
+            ("flag_uz", "🇺🇿"),
+            ("flag_va", "🇻🇦"),
+            ("flag_vc", "🇻🇨"),
+            ("flag_ve", "🇻🇪"),
+            ("flag_british_virgin_islands", "🇻🇬"),
+            ("flag_u_s_virgin_islands", "🇻🇮"),
+            ("flag_vn", "🇻🇳"),
+            ("flag_vu", "🇻🇺"),
+            ("flag_wf", "🇼🇫"),
+            ("flag_ws", "🇼🇸"),
+            ("flag_xk", "🇽🇰"),
+            ("flag_ye", "🇾🇪"),
+            ("flag_mayotte", "🇾🇹"),
+            ("flag_south_africa", "🇿🇦"),
+            ("flag_zm", "🇿🇲"),
+            ("flag_zw", "🇿🇼"),
+            ("england", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"),
+            ("scotland", "🏴󠁧󠁢󠁳󠁣󠁴󠁿"),
+            ("wales", "🏴󠁧󠁢󠁷󠁬󠁳󠁿"),
         ],
     ),
 ];
@@ -160,6 +1999,15 @@ pub fn unicode_char_by_name(name: &str) -> Option<&'static str> {
             if n == name {
                 return Some(ch);
             }
+        }
+    }
+    for chunk in UNICODE_EMOJI_SHORTCODE_TABLE.split([';', '\n']) {
+        let trimmed = chunk.trim();
+        if let Some((glyph, shortcode)) = trimmed.split_once('=')
+            && shortcode.trim() == name
+            && !glyph.is_empty()
+        {
+            return Some(glyph);
         }
     }
     None
@@ -1104,7 +2952,11 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
 
     let (avail_w, avail_h) = dc_window_bounds(s);
     let picker_w = scaled(498.0).min(avail_w);
-    let picker_h = scaled(486.0).min((avail_h - 64.0).max(260.0));
+    let fixed_h =
+        2.0 * PICKER_PAD + PICKER_TAB_H + 3.0 * PICKER_GAP + PICKER_SEARCH_H + PICKER_FOOTER_H;
+    let grid_h = (((scaled(486.0) - fixed_h) / EMOJI_CELL).floor() * EMOJI_CELL).max(EMOJI_CELL);
+    let picker_h = (fixed_h + grid_h).min((avail_h - 64.0).max(260.0));
+    let body_h = (picker_h - fixed_h).max(EMOJI_CELL);
     let inner_w = (picker_w - 32.0).max(200.0);
 
     let dialog_label = if for_reaction.is_some() {
@@ -1212,7 +3064,13 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
 
     match tab {
         ExpressionTab::Emoji => {
-            box_el = box_el.child(emoji_tab_body(s, for_reaction.as_deref(), inner_w, scale));
+            box_el = box_el.child(emoji_tab_body(
+                s,
+                for_reaction.as_deref(),
+                inner_w,
+                body_h,
+                scale,
+            ));
             box_el = box_el.child(emoji_footer_bar(s, scale));
         }
         ExpressionTab::Gif => {
@@ -1242,12 +3100,12 @@ enum EmojiVirtualRow {
     },
     Unicode {
         key: String,
-        is_fav_section: bool,
+        section: &'static str,
         items: Vec<(&'static str, &'static str)>,
     },
     Custom {
         key: String,
-        is_fav_section: bool,
+        section: &'static str,
         items: Vec<CustomEmojiRowItem>,
     },
 }
@@ -1365,52 +3223,93 @@ fn emoji_footer_bar(s: &AppState, scale: f32) -> El {
         )
 }
 
-fn build_emoji_virtual_rows(s: &AppState, cols: usize) -> Vec<EmojiVirtualRow> {
-    let q = s.discord.chat.picker.query.text.trim().to_lowercase();
-    let mut rows = Vec::new();
+fn frequent_keys(s: &AppState, reacting: bool) -> Vec<String> {
+    let list = if reacting {
+        &s.discord.chat.picker.emoji_reactions
+    } else {
+        &s.discord.chat.picker.emoji_frequent
+    };
+    list.iter().take(42).cloned().collect()
+}
 
-    if q.is_empty() && !s.discord.chat.picker.emoji_favorites.is_empty() {
-        let mut fav_uni = Vec::new();
-        let mut fav_custom = Vec::new();
-        for key in &s.discord.chat.picker.emoji_favorites {
-            if let Some(ch) = unicode_char_by_name(key) {
-                fav_uni.push((
-                    UNICODE_EMOJI_GROUPS
-                        .iter()
-                        .flat_map(|(_, list)| list.iter())
-                        .find(|&&(n, _)| n == key)
-                        .map(|&(n, _)| n)
-                        .unwrap_or("star"),
-                    ch,
-                ));
-            } else if let Some(em) = find_custom_emoji_by_id(s, key) {
-                fav_custom.push(em);
-            }
+fn emoji_rows_for_keys(
+    s: &AppState,
+    keys: &[String],
+    rows: &mut Vec<EmojiVirtualRow>,
+    key_tag: &str,
+    section: &'static str,
+) {
+    let mut uni = Vec::new();
+    let mut custom = Vec::new();
+    for key in keys {
+        if let Some(ch) = unicode_char_by_name(key) {
+            let bare = |s: &str| s.replace('\u{FE0F}', "");
+            let wanted = bare(ch);
+            let name = UNICODE_EMOJI_GROUPS
+                .iter()
+                .flat_map(|(_, list)| list.iter())
+                .find(|&&(_, c)| bare(c) == wanted)
+                .map(|&(n, _)| n)
+                .unwrap_or(NEW_EMOJI_FALLBACK);
+            uni.push((name, ch));
+        } else if let Some(em) = find_custom_emoji_by_id(s, key) {
+            custom.push(em);
         }
-        if !fav_uni.is_empty() || !fav_custom.is_empty() {
+    }
+    for (ci, chunk) in uni.chunks(4).enumerate() {
+        rows.push(EmojiVirtualRow::Unicode {
+            key: format!("dc-erow-{key_tag}-u-{ci}"),
+            section,
+            items: chunk.to_vec(),
+        });
+    }
+    for (ci, chunk) in custom.chunks(4).enumerate() {
+        rows.push(EmojiVirtualRow::Custom {
+            key: format!("dc-erow-{key_tag}-c-{ci}"),
+            section,
+            items: chunk.to_vec(),
+        });
+    }
+}
+
+fn build_emoji_virtual_rows(s: &AppState, cols: usize, reacting: bool) -> Vec<EmojiVirtualRow> {
+    let q = s.discord.chat.picker.query.text.trim().to_lowercase();
+    let rail = s.discord.chat.picker.emoji_rail.clone();
+    let mut rows = Vec::new();
+    let show = |want: &str| rail.as_deref().is_none_or(|r| r == want);
+
+    if q.is_empty() && show("frequent") {
+        let keys = frequent_keys(s, reacting);
+        let mut frequent = Vec::new();
+        emoji_rows_for_keys(s, &keys, &mut frequent, "freq", "freq");
+        if !frequent.is_empty() {
+            rows.push(EmojiVirtualRow::Header {
+                key: "dc-erow-hdr-freq".into(),
+                title: "Frequently used".into(),
+            });
+            let _ = cols;
+            rows.extend(frequent);
+        }
+    }
+
+    if q.is_empty() && show("favorites") && !s.discord.chat.picker.emoji_favorites.is_empty() {
+        let keys = s.discord.chat.picker.emoji_favorites.clone();
+        let mut fav = Vec::new();
+        emoji_rows_for_keys(s, &keys, &mut fav, "fav", "fav");
+        if !fav.is_empty() {
             rows.push(EmojiVirtualRow::Header {
                 key: "dc-erow-hdr-fav".into(),
                 title: "Favorites".into(),
             });
-            for (ci, chunk) in fav_uni.chunks(cols).enumerate() {
-                rows.push(EmojiVirtualRow::Unicode {
-                    key: format!("dc-erow-fav-u-{ci}"),
-                    is_fav_section: true,
-                    items: chunk.to_vec(),
-                });
-            }
-            for (ci, chunk) in fav_custom.chunks(cols).enumerate() {
-                rows.push(EmojiVirtualRow::Custom {
-                    key: format!("dc-erow-fav-c-{ci}"),
-                    is_fav_section: true,
-                    items: chunk.to_vec(),
-                });
-            }
+            rows.extend(fav);
         }
     }
 
     if let Some(ref data) = s.discord.chat.picker.emojis {
         for (gi, guild) in data.guilds.iter().enumerate() {
+            if !show(&format!("g-{gi}")) {
+                continue;
+            }
             let matching: Vec<CustomEmojiRowItem> = guild
                 .emojis
                 .iter()
@@ -1427,12 +3326,16 @@ fn build_emoji_virtual_rows(s: &AppState, cols: usize) -> Vec<EmojiVirtualRow> {
             }
             rows.push(EmojiVirtualRow::Header {
                 key: format!("dc-erow-hdr-g-{gi}-{}", guild.id),
-                title: guild.name.clone(),
+                title: if gi == 0 {
+                    format!("Top emoji in {}", guild.name)
+                } else {
+                    guild.name.clone()
+                },
             });
             for (ci, chunk) in matching.chunks(cols).enumerate() {
                 rows.push(EmojiVirtualRow::Custom {
                     key: format!("dc-erow-g-{gi}-{ci}"),
-                    is_fav_section: false,
+                    section: "custom",
                     items: chunk.to_vec(),
                 });
             }
@@ -1440,6 +3343,9 @@ fn build_emoji_virtual_rows(s: &AppState, cols: usize) -> Vec<EmojiVirtualRow> {
     }
 
     for (gi, (group_name, emojis)) in UNICODE_EMOJI_GROUPS.iter().enumerate() {
+        if !show(&format!("o-{gi}")) {
+            continue;
+        }
         let matching: Vec<(&'static str, &'static str)> = emojis
             .iter()
             .copied()
@@ -1455,7 +3361,7 @@ fn build_emoji_virtual_rows(s: &AppState, cols: usize) -> Vec<EmojiVirtualRow> {
         for (ci, chunk) in matching.chunks(cols).enumerate() {
             rows.push(EmojiVirtualRow::Unicode {
                 key: format!("dc-erow-u-{gi}-{ci}"),
-                is_fav_section: false,
+                section: "uni",
                 items: chunk.to_vec(),
             });
         }
@@ -1481,7 +3387,7 @@ fn render_emoji_virtual_row(
             .child(text(title.clone()).font(type_label()).color(fg_secondary())),
         EmojiVirtualRow::Unicode {
             key,
-            is_fav_section,
+            section,
             items,
         } => {
             let mut r = row().key(key.clone()).w_full().h(EMOJI_CELL);
@@ -1498,7 +3404,7 @@ fn render_emoji_virtual_row(
                     ch,
                     reacting_msg_id,
                     active_cid,
-                    *is_fav_section,
+                    section,
                     is_fav,
                 ));
             }
@@ -1506,7 +3412,7 @@ fn render_emoji_virtual_row(
         }
         EmojiVirtualRow::Custom {
             key,
-            is_fav_section,
+            section,
             items,
         } => {
             let mut r = row().key(key.clone()).w_full().h(EMOJI_CELL);
@@ -1523,7 +3429,7 @@ fn render_emoji_virtual_row(
                     em,
                     reacting_msg_id,
                     active_cid,
-                    *is_fav_section,
+                    section,
                     is_fav,
                     scale,
                 ));
@@ -1538,7 +3444,7 @@ fn custom_emoji_tile(
     em: &CustomEmojiRowItem,
     reacting_msg_id: Option<&str>,
     active_cid: &str,
-    is_fav_section: bool,
+    section: &'static str,
     is_fav: bool,
     scale: f32,
 ) -> El {
@@ -1555,7 +3461,7 @@ fn custom_emoji_tile(
     let reaction_key = format!("{}:{}", em.name, em.id);
     let reacting = reacting_msg_id.map(str::to_string);
     let cid_c = active_cid.to_string();
-    let prefix = if is_fav_section { "fav" } else { "custom" };
+    let prefix = section;
 
     let mut btn = el()
         .key(format!("dc-cem-{prefix}-{}", em.id))
@@ -1657,21 +3563,129 @@ fn custom_emoji_tile(
     btn
 }
 
-fn emoji_tab_body(s: &AppState, reacting_msg_id: Option<&str>, inner_w: f32, scale: f32) -> El {
-    let cols = (inner_w / EMOJI_CELL).floor().clamp(4.0, 10.0) as usize;
-    let rows = Rc::new(build_emoji_virtual_rows(s, cols));
+const EMOJI_RAIL_W: f32 = 48.0;
+
+fn rail_button(id: &str, glyph: El, label: &str, active: bool) -> El {
+    let target = id.to_string();
+    row()
+        .key(format!("dc-exp-rail-{id}"))
+        .role("button")
+        .label(label.to_string())
+        .checked(active)
+        .focusable(true)
+        .dc_focus(8.0)
+        .size(36.0, 36.0)
+        .radius(8.0)
+        .fill(if active {
+            placeholder_fill()
+        } else {
+            rune::Color::TRANSPARENT
+        })
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
+        .center()
+        .hit()
+        .cursor(Cursor::Pointer)
+        .press_on_down()
+        .press_scale(PRESS_SCALE)
+        .on_press(move |s: &mut AppState| {
+            let current = s.discord.chat.picker.emoji_rail.clone();
+            s.discord.chat.picker.emoji_rail = if current.as_deref() == Some(target.as_str()) {
+                None
+            } else {
+                Some(target.clone())
+            };
+        })
+        .child(glyph)
+}
+
+fn emoji_rail(s: &AppState) -> El {
+    let mut rail = col().w(EMOJI_RAIL_W).gap(4.0).items_center();
+    let selected = s.discord.chat.picker.emoji_rail.clone();
+    rail = rail.child(rail_button(
+        "frequent",
+        icon_clock(18.0, fg_secondary()),
+        "Frequently used",
+        selected.as_deref() == Some("frequent"),
+    ));
+    rail = rail.child(rail_button(
+        "favorites",
+        icon_star(18.0, fg_secondary()),
+        "Favorites",
+        selected.as_deref() == Some("favorites"),
+    ));
+    if let Some(ref data) = s.discord.chat.picker.emojis {
+        for (gi, guild) in data.guilds.iter().enumerate() {
+            if guild.emojis.is_empty() {
+                continue;
+            }
+            let id = format!("g-{gi}");
+            let initial: String = guild
+                .name
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().collect())
+                .unwrap_or_default();
+            rail = rail.child(rail_button(
+                &id,
+                text(initial).font(type_label()).color(fg_secondary()),
+                &guild.name,
+                selected.as_deref() == Some(id.as_str()),
+            ));
+        }
+    }
+    for (gi, (group_name, emojis)) in UNICODE_EMOJI_GROUPS.iter().enumerate() {
+        let id = format!("o-{gi}");
+        let glyph_char = emojis.first().map(|&(_, ch)| ch).unwrap_or("😀");
+        rail = rail.child(rail_button(
+            &id,
+            text(glyph_char.to_string())
+                .font(TextStyle::new(16.0, 400.0))
+                .color(FG),
+            group_name,
+            selected.as_deref() == Some(id.as_str()),
+        ));
+    }
+    col()
+        .key("dc-exp-rail")
+        .w(EMOJI_RAIL_W)
+        .min_h(0.0)
+        .gap(4.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(compact_scroll_fade())
+        .child(rail)
+}
+
+fn emoji_tab_body(
+    s: &AppState,
+    reacting_msg_id: Option<&str>,
+    inner_w: f32,
+    body_h: f32,
+    scale: f32,
+) -> El {
+    let grid_w = inner_w - EMOJI_RAIL_W - 8.0;
+    let cols = (grid_w / EMOJI_CELL).floor().clamp(4.0, 12.0) as usize;
+    let reacting = reacting_msg_id.is_some();
+    let rows = Rc::new(build_emoji_virtual_rows(s, cols, reacting));
+    let whole_h = ((body_h / EMOJI_CELL).floor() * EMOJI_CELL).max(EMOJI_CELL);
+
     if rows.is_empty() {
-        return el()
+        return row()
             .key("dc-exp-scroll")
             .grow(1.0)
             .w_full()
             .min_h(0.0)
-            .py(24.0)
-            .center()
+            .child(emoji_rail(s))
             .child(
-                text("No emoji match.")
-                    .font(type_detail())
-                    .color(fg_secondary()),
+                el().grow(1.0).min_h(0.0).py(24.0).center().child(
+                    text("No emoji match.")
+                        .font(type_detail())
+                        .color(fg_secondary()),
+                ),
             );
     }
 
@@ -1681,33 +3695,42 @@ fn emoji_tab_body(s: &AppState, reacting_msg_id: Option<&str>, inner_w: f32, sca
     let reacting_owned = reacting_msg_id.map(str::to_string);
     let active_cid = s.active_chat_channel_id().unwrap_or_default();
 
-    col()
+    row()
         .key("dc-exp-scroll")
         .grow(1.0)
         .w_full()
         .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .scroll_fade(dc_scroll_fade())
+        .child(emoji_rail(s))
         .child(
             col()
-                .key("dc-exp-emoji-rows")
-                .w_full()
-                .growth(GrowthSpec::default())
-                .virtual_rows(
-                    count,
-                    EMOJI_CELL,
-                    move |_: &AppState, i| Cow::Owned(rows_for_keys[i].key().to_string()),
-                    move |s: &AppState, i| {
-                        render_emoji_virtual_row(
-                            s,
-                            &rows_for_build[i],
-                            reacting_owned.as_deref(),
-                            &active_cid,
-                            scale,
-                        )
-                    },
+                .key("dc-exp-grid")
+                .grow(1.0)
+                .min_w(0.0)
+                .min_h(0.0)
+                .h(whole_h)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .scroll_fade(dc_scroll_fade())
+                .child(
+                    col()
+                        .key("dc-exp-emoji-rows")
+                        .w_full()
+                        .growth(GrowthSpec::default())
+                        .virtual_rows(
+                            count,
+                            EMOJI_CELL,
+                            move |_: &AppState, i| Cow::Owned(rows_for_keys[i].key().to_string()),
+                            move |s: &AppState, i| {
+                                render_emoji_virtual_row(
+                                    s,
+                                    &rows_for_build[i],
+                                    reacting_owned.as_deref(),
+                                    &active_cid,
+                                    scale,
+                                )
+                            },
+                        ),
                 ),
         )
 }
@@ -1717,10 +3740,10 @@ fn unicode_emoji_tile(
     ch: &str,
     reacting_msg_id: Option<&str>,
     active_cid: &str,
-    is_fav_section: bool,
+    section: &'static str,
     is_fav: bool,
 ) -> El {
-    let key_prefix = if is_fav_section { "fav" } else { "uni" };
+    let key_prefix = section;
     let name_s = name.to_string();
     let hover_s = name.to_string();
     let ch_s = ch.to_string();
@@ -4129,6 +6152,325 @@ mod tests {
                     n.role() == rune::accesskit::Role::Button && n.label() == Some(expected)
                 }),
                 "missing reaction button with accessible label {expected:?}"
+            );
+        }
+    }
+
+    fn picker_scene(w: f32, h: f32) -> AppState {
+        let mut s = AppState::default();
+        s.chrome.top_bar_width = w;
+        s.chrome.window_height = h;
+        s.settings.reduce_motion = true;
+        s.discord.chat.picker.open_for_composer = true;
+        s.discord.chat.picker.emoji_frequent = vec![
+            "joy".to_string(),
+            "tada".to_string(),
+            "grinning".to_string(),
+        ];
+        s
+    }
+
+    fn picker_rt(s: AppState, w: f32, h: f32) -> rune::Runtime<AppState> {
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| {
+                el().w_full()
+                    .h_full()
+                    .fill(BG)
+                    .children(expression_picker_popover(st, 1.0))
+            },
+            (w, h),
+            rune::Env::new(true, 1.0),
+        );
+        rt.set_system_reduced_motion(true);
+        for step in 0..4 {
+            rt.frame(f64::from(step) / 60.0);
+            rt.settle_all();
+        }
+        rt
+    }
+
+    #[test]
+    fn the_picker_leads_with_frequently_used_behind_a_vertical_category_strip() {
+        for (w, h) in [(1920.0f32, 1080.0f32), (2560.0, 1440.0)] {
+            let tag = format!("{w}x{h}");
+            let rt = picker_rt(picker_scene(w, h), w, h);
+
+            let (picker, _) = rt
+                .presented("dc-expr-picker")
+                .unwrap_or_else(|| panic!("{tag}: the picker"));
+            assert!(
+                (picker[2] - 498.0).abs() <= 0.5,
+                "{tag}: the picker is {} wide, not Phoenix's 498",
+                picker[2]
+            );
+
+            let (rail, _) = rt
+                .presented("dc-exp-rail")
+                .unwrap_or_else(|| panic!("{tag}: the emoji category strip is missing"));
+            assert!(
+                (rail[2] - 48.0).abs() <= 1.0,
+                "{tag}: the rail is {} wide, not Phoenix's 48 px strip",
+                rail[2]
+            );
+            for key in [
+                "dc-exp-rail-frequent",
+                "dc-exp-rail-favorites",
+                "dc-exp-rail-o-0",
+            ] {
+                let (button, _) = rt
+                    .presented(key)
+                    .unwrap_or_else(|| panic!("{tag}: {key} is missing from the strip"));
+                assert!(
+                    (button[2] - 36.0).abs() <= 0.5 && (button[3] - 36.0).abs() <= 0.5,
+                    "{tag}: {key} is {}x{}, not 36x36",
+                    button[2],
+                    button[3]
+                );
+                assert!(
+                    button[0] >= rail[0] - 0.5,
+                    "{tag}: {key} sits left of the strip: {button:?} strip {rail:?}"
+                );
+            }
+
+            let (frequent, _) = rt
+                .presented("dc-erow-hdr-freq")
+                .unwrap_or_else(|| panic!("{tag}: the Frequently used heading is missing"));
+            let (first_group, _) = rt
+                .presented("dc-erow-hdr-u-0")
+                .unwrap_or_else(|| panic!("{tag}: the first unicode group heading is missing"));
+            assert!(
+                frequent[1] < first_group[1],
+                "{tag}: Frequently used ({}) must come before the groups ({})",
+                frequent[1],
+                first_group[1]
+            );
+
+            let (tile, _) = rt
+                .presented("dc-uem-freq-face_with_tears_of_joy")
+                .unwrap_or_else(|| panic!("{tag}: a frequently used tile is missing"));
+            assert!(
+                (tile[2] - EMOJI_CELL).abs() <= 0.5 && (tile[3] - EMOJI_CELL).abs() <= 0.5,
+                "{tag}: a frequent tile is {}x{}, not {EMOJI_CELL}",
+                tile[2],
+                tile[3]
+            );
+            assert!(
+                tile[1] >= frequent[1] - 0.5 && tile[1] <= first_group[1],
+                "{tag}: the frequent tile belongs under its heading: tile {tile:?} heading {frequent:?}"
+            );
+
+            let (grid, _) = rt
+                .presented("dc-exp-grid")
+                .unwrap_or_else(|| panic!("{tag}: the emoji grid is missing"));
+            let rows = grid[3] / EMOJI_CELL;
+            assert!(
+                (rows - rows.round()).abs() < 0.02,
+                "{tag}: the grid is {} tall, not a whole number of {EMOJI_CELL} px cells",
+                grid[3]
+            );
+        }
+    }
+
+    #[test]
+    fn the_category_strip_filters_the_grid_and_toggles_off() {
+        let rt = picker_rt(picker_scene(2560.0, 1440.0), 2560.0, 1440.0);
+        let (rail, _) = rt.presented("dc-exp-rail").expect("the rail");
+        let (button, _) = rt.presented("dc-exp-rail-o-3").expect("the travel group");
+        assert!(
+            button[0] >= rail[0] - 0.5,
+            "the travel button is inside the strip"
+        );
+
+        let mut rt = rt;
+        rt.update(|s, _| s.discord.chat.picker.emoji_rail = Some("o-3".into()));
+        for step in 0..3 {
+            rt.frame(f64::from(step) / 60.0);
+            rt.settle_all();
+        }
+        assert!(
+            rt.presented("dc-erow-hdr-freq").is_none(),
+            "filtering to one group hides the frequent section"
+        );
+        let (grid, _) = rt.presented("dc-exp-grid").expect("the grid");
+        let (header, _) = rt
+            .presented("dc-erow-hdr-u-3")
+            .expect("the travel group heading stays");
+        assert!(
+            (header[1] - grid[1]).abs() <= 1.0,
+            "the filtered grid starts at its first row: header {} grid {}",
+            header[1],
+            grid[1]
+        );
+
+        let (frequent_rail, _) = rt
+            .presented("dc-exp-rail-frequent")
+            .expect("the frequently used rail button");
+        let point = (
+            frequent_rail[0] + frequent_rail[2] * 0.5,
+            frequent_rail[1] + frequent_rail[3] * 0.5,
+        );
+        rt.pointer_move(point.0, point.1);
+        rt.pointer_down(point.0, point.1);
+        rt.pointer_up(point.0, point.1);
+        for step in 0..4 {
+            rt.frame(f64::from(step) / 60.0);
+            rt.settle_all();
+        }
+        assert_eq!(
+            rt.state.discord.chat.picker.emoji_rail.as_deref(),
+            Some("frequent"),
+            "the rail button switches the grid to the frequently used section"
+        );
+        assert!(
+            rt.presented("dc-erow-hdr-freq").is_some(),
+            "the frequently used section carries its heading"
+        );
+        assert!(
+            rt.presented("dc-erow-hdr-u-3").is_none(),
+            "the travel group is filtered out while frequently used is selected"
+        );
+    }
+
+    #[test]
+    fn the_emoji_picker_clamps_inside_every_window_and_re_columns_with_its_width() {
+        use crate::menus::fit::{CASES, assert_fits};
+        for &(w, h, scale) in CASES {
+            let wf = w as f32;
+            let hf = h as f32;
+            let s = picker_scene(wf / scale, hf / scale);
+            let mut rt = rune::Runtime::new(
+                s,
+                |st: &AppState, _cx| {
+                    el().w_full()
+                        .h_full()
+                        .fill(BG)
+                        .children(expression_picker_popover(st, 1.0))
+                },
+                (wf, hf),
+                rune::Env::new(true, scale),
+            );
+            rt.set_system_reduced_motion(true);
+            for step in 0..4 {
+                rt.frame(f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            assert_fits(&rt, "dc-expr-picker", w, h, scale);
+
+            let (body, _) = rt
+                .presented("dc-exp-scroll")
+                .unwrap_or_else(|| panic!("{w}x{h} @{scale}: the grid body is missing"));
+            let (picker, _) = rt
+                .presented("dc-expr-picker")
+                .unwrap_or_else(|| panic!("{w}x{h} @{scale}: the picker is missing"));
+            assert!(
+                body[0] >= picker[0] && body[0] + body[2] <= picker[0] + picker[2],
+                "{w}x{h} @{scale}: the grid body sits outside the picker"
+            );
+            let all: Vec<[f32; 4]> = rt
+                .elements()
+                .into_iter()
+                .filter(|e| {
+                    e.key
+                        .as_deref()
+                        .is_some_and(|k| k.starts_with("dc-uem-") || k.starts_with("dc-cem-"))
+                })
+                .map(|e| e.rect)
+                .collect();
+            let grid_w = rt
+                .elements()
+                .into_iter()
+                .find(|e| {
+                    e.key
+                        .as_deref()
+                        .is_some_and(|k| k.starts_with("dc-erow-u-"))
+                })
+                .map(|e| e.rect[2])
+                .unwrap_or(body[2]);
+            let expected = ((grid_w / EMOJI_CELL).floor() as usize).clamp(4, 12);
+            let mut per_row: std::collections::BTreeMap<i32, usize> =
+                std::collections::BTreeMap::new();
+            for tile in &all {
+                *per_row.entry(tile[1].round() as i32).or_insert(0) += 1;
+            }
+            let full = per_row.values().copied().filter(|n| *n >= 4).max();
+            if let Some(cols) = full {
+                assert_eq!(
+                    cols, expected,
+                    "{w}x{h} @{scale}: {cols} emoji columns, but {expected} fit in {body:?}"
+                );
+            }
+            assert!(
+                !all.is_empty(),
+                "{w}x{h} @{scale}: the grid draws no emoji at all (body {body:?})"
+            );
+        }
+    }
+
+    #[test]
+    fn picks_from_the_frequent_section_land_in_the_composer() {
+        let mut rt = picker_rt(picker_scene(2560.0, 1440.0), 2560.0, 1440.0);
+        let (tile, _) = rt.presented("dc-uem-freq-tada").expect("a frequent tile");
+        rt.pointer_move(tile[0] + tile[2] * 0.5, tile[1] + tile[3] * 0.5);
+        rt.pointer_down(tile[0] + tile[2] * 0.5, tile[1] + tile[3] * 0.5);
+        rt.pointer_up(tile[0] + tile[2] * 0.5, tile[1] + tile[3] * 0.5);
+        for step in 0..3 {
+            rt.frame(f64::from(step) / 60.0);
+        }
+        assert!(
+            rt.state.discord.chat.composer.text.contains('\u{1F389}'),
+            "tapping a frequent emoji writes it into the composer: {:?}",
+            rt.state.discord.chat.composer.text
+        );
+        assert!(
+            !rt.state.discord.chat.picker.open_for_composer,
+            "picking an emoji closes the picker"
+        );
+    }
+
+    #[test]
+    #[ignore = "writes GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_discord_picker_proof() {
+        std::thread::Builder::new()
+            .name("discord-picker-proof".into())
+            .stack_size(256 * 1024 * 1024)
+            .spawn(render_discord_picker_proof_inner)
+            .expect("spawn proof thread")
+            .join()
+            .expect("proof thread panicked");
+    }
+
+    fn render_discord_picker_proof_inner() {
+        let Ok(out_dir) = std::env::var("EXO_PROOF_DIR") else {
+            return;
+        };
+        let out_dir = std::path::PathBuf::from(out_dir);
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let mut proof = exo_kit::proof::Proof::new();
+        for (w, h, tag) in [
+            (1920u32, 1080u32, "1920x1080"),
+            (2560u32, 1440u32, "2560x1440"),
+        ] {
+            let mut rt = exo_kit::proof::Proof::runtime(
+                picker_scene(w as f32, h as f32),
+                |st: &AppState, _cx| {
+                    el().w_full()
+                        .h_full()
+                        .fill(BG)
+                        .children(expression_picker_popover(st, 1.0))
+                },
+                (w as f32, h as f32),
+                1.0,
+            );
+            rt.set_system_reduced_motion(true);
+            for step in 0..4 {
+                rt.frame(f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            proof.save(
+                &mut rt,
+                (w, h),
+                &out_dir.join(format!("discord-emoji-picker-{tag}.png")),
             );
         }
     }
