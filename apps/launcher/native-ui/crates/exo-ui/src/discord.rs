@@ -5730,10 +5730,7 @@ fn floating_side_frame(panel: El) -> El {
         .child(panel.h_full())
 }
 
-fn chat_side(s: &AppState, sc: f32, scale: f32, allow: bool) -> Option<(El, bool)> {
-    if !allow {
-        return right_members_panel(s, sc, scale).map(|panel| (panel, true));
-    }
+fn chat_side(s: &AppState, sc: f32, scale: f32) -> Option<(El, bool)> {
     if let Some(drawer) = discord_chat::chat_drawer_panel(s, scale) {
         return Some((drawer, false));
     }
@@ -5775,19 +5772,21 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .active_channel()
             .is_some_and(|c| matches!(c.kind.as_str(), "voice" | "stage"));
         let (header, pane) = channel_or_dm_stage(s, sc, scale);
-        let side = chat_side(
-            s,
-            sc,
-            scale,
-            !(on_voice && s.discord.voice_ui.show_voice_chat),
-        );
+        // A voice channel's pane already lists who is in it: no member column beside it.
+        let side = if on_voice {
+            discord_chat::chat_drawer_panel(s, scale).map(|panel| (panel, false))
+        } else {
+            chat_side(s, sc, scale)
+        };
         body = body
             .child(server_left_rail(s, guild, sc, scale))
-            .child(main_frame(Some(header), pane, framed_side(side, 0.0)))
-            .children(compact_members_overlay(s, sc, scale));
+            .child(main_frame(Some(header), pane, framed_side(side, 0.0)));
+        if !on_voice {
+            body = body.children(compact_members_overlay(s, sc, scale));
+        }
     } else if s.discord.place == DiscordPlace::Messages {
         let (header, pane) = channel_or_dm_stage(s, sc, scale);
-        let side = chat_side(s, sc, scale, true);
+        let side = chat_side(s, sc, scale);
         body = body
             .child(dm_sidebar(s, sc, scale))
             .child(main_frame(Some(header), pane, framed_side(side, 0.0)))

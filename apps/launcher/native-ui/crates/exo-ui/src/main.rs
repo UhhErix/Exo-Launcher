@@ -5114,6 +5114,7 @@ mod motion_audit {
             ("discord-voice-audio-only", |s| {
                 s.discord = crate::discord_state::DiscordState::demo();
                 s.discord.voice_ui.watching_stream = None;
+                s.discord.voice_ui.stream_phase = crate::discord_voice_state::StreamPhase::Off;
                 s.switch_room(Room::Discord);
                 s.discord.place = crate::discord_state::DiscordPlace::Servers;
                 s.discord.active_guild_id = Some("g-exo".into());

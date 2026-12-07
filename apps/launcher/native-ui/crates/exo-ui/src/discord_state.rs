@@ -1,7 +1,7 @@
 use crate::discord_admin::DiscordAdminState;
 use crate::discord_chat_state::{ChatDrawer, DiscordChatState};
 use crate::discord_settings::DiscordSettingsState;
-use crate::discord_voice_state::DiscordVoiceUiState;
+use crate::discord_voice_state::{DiscordVoiceUiState, StreamPhase};
 use crate::state::{AppState, ContextMenuTarget, HostStatus, Room};
 use exo_rpc::discord_types::{
     DISCORD_SNAPSHOT_VERSION, DiscordDecoration, DiscordDiskSnapshot, DiscordGuildRows,
@@ -2186,6 +2186,8 @@ impl AppState {
 
     pub fn leave_discord_voice(&mut self) {
         self.discord.voice_ui.watching_stream = None;
+        self.discord.voice_ui.stream_phase = StreamPhase::Off;
+        self.discord.voice_ui.stream_overlay = false;
         self.discord.voice_ui.fullscreen_stream = false;
         self.discord.voice_ui.decoders.clear();
         self.discord.voice_ui.golive_state = "off".into();
@@ -2714,6 +2716,8 @@ impl AppState {
         if voice.state == "off" {
             self.discord.voice_ui.voice_connected_since = None;
             self.discord.voice_ui.watching_stream = None;
+            self.discord.voice_ui.stream_phase = StreamPhase::Off;
+            self.discord.voice_ui.stream_overlay = false;
             self.discord.voice_ui.fullscreen_stream = false;
             if prev_state != "off"
                 && let Some(ref msg) = voice.message

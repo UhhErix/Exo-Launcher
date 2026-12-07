@@ -4772,7 +4772,12 @@ pub fn timeline_and_composer(
                 .pt(22.0)
                 .pb(12.0)
                 .gap(4.0)
-                .child(text(welcome_title).font(type_page_title()).color(FG))
+                .child(
+                    text(welcome_title)
+                        .font(type_page_title())
+                        .color(FG)
+                        .truncate(),
+                )
                 .child(
                     text(welcome_sub)
                         .font(type_body())
