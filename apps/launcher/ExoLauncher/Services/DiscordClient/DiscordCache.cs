@@ -164,6 +164,7 @@ internal sealed partial class DiscordCache
     private List<string> _order = [];
     // Friends and requests: user id -> type (1 friend, 3 incoming, 4 outgoing; blocked users are left out).
     private readonly Dictionary<string, int> _relationships = [];
+    private readonly Dictionary<string, long> _relationshipSince = [];
     // People the user blocked (relationship type 2) or ignored (a relationship's user_ignored): they never notify, as in Discord.
     private readonly HashSet<string> _blocked = [], _ignored = [];
     // Presence of friends and DM people: user id -> (status, what they're doing).
@@ -234,7 +235,7 @@ internal sealed partial class DiscordCache
                 _read[Str(entry, "id") ?? ""] = (Str(entry, "last_message_id"), Int(entry, "mention_count"));
             }
             foreach (var entry in Entries(d, "user_guild_settings")) ApplyGuildSettings(entry);
-            _relationships.Clear(); _blocked.Clear(); _ignored.Clear(); _presence.Clear(); _notes.Clear();
+            _relationships.Clear(); _relationshipSince.Clear(); _blocked.Clear(); _ignored.Clear(); _presence.Clear(); _notes.Clear();
             if (d.TryGetProperty("notes", out var readyNotes) && readyNotes.ValueKind == JsonValueKind.Object)
             {
                 foreach (var entry in readyNotes.EnumerateObject())
@@ -248,6 +249,7 @@ internal sealed partial class DiscordCache
                 if (r.TryGetProperty("user", out var ru) && ru.ValueKind == JsonValueKind.Object) Remember(ReadUser(ru));
                 var type = Int(r, "type");
                 if (Str(r, "id") is { } rid && type is 1 or 3 or 4) _relationships[rid] = type;
+                if (type == 1 && Str(r, "id") is { } friendId && RelationshipSince(r) is { } sinceAt) _relationshipSince[friendId] = sinceAt;
                 if (type == 2 && Str(r, "id") is { } blockedId) _blocked.Add(blockedId);
                 if (Bool(r, "user_ignored") && Str(r, "id") is { } ignoredId) _ignored.Add(ignoredId);
             }
@@ -560,6 +562,7 @@ internal sealed partial class DiscordCache
                 case "RELATIONSHIP_UPDATE":
                     if (d.TryGetProperty("user", out var addedUser) && addedUser.ValueKind == JsonValueKind.Object) Remember(ReadUser(addedUser));
                     if (Str(d, "id") is { } added && Int(d, "type") is var t && t is 1 or 3 or 4) _relationships[added] = t;
+                    if (Int(d, "type") == 1 && Str(d, "id") is { } newFriend && RelationshipSince(d) is { } newSince) _relationshipSince[newFriend] = newSince; else if (Int(d, "type") != 1 && Str(d, "id") is { } notFriend) _relationshipSince.Remove(notFriend);
                     if (Str(d, "id") is { } relId) { if (Int(d, "type") == 2) { _blocked.Add(relId); _relationships.Remove(relId); } else _blocked.Remove(relId); }
                     if (Str(d, "id") is { } ignoredRel && d.TryGetProperty("user_ignored", out _)) { if (Bool(d, "user_ignored")) _ignored.Add(ignoredRel); else _ignored.Remove(ignoredRel); }
                     events.Add(("discord.changed", new { guildId = (string?)null, friends = true }));
@@ -1742,6 +1745,7 @@ internal sealed partial class DiscordCache
                 voice = VoiceOf(userId, guildId),
                 // Discord's relationship with you: 0 none, 1 friends, 2 blocked, 3 their request, 4 yours (the profile's friend button).
                 relationship = _blocked.Contains(userId) ? 2 : _relationships.GetValueOrDefault(userId),
+                friendSince = _relationships.GetValueOrDefault(userId) == 1 && _relationshipSince.TryGetValue(userId, out var sinceMs) ? sinceMs : (long?)null,
             };
         }
     }
@@ -1758,6 +1762,11 @@ internal sealed partial class DiscordCache
         }
         return null;
     }
+
+    private static long? RelationshipSince(JsonElement r) =>
+        Str(r, "since") is { Length: > 0 } raw
+            ? DateTimeOffset.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at.ToUnixTimeMilliseconds() : null
+            : Int(r, "since") is var ms && ms > 0 ? (long)ms : null;
 
     // A member's presence as the server's member list last sent it.
     private static Presence? ListedPresence(Guild? guild, string userId)

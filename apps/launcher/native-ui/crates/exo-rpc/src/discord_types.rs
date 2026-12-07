@@ -101,14 +101,14 @@ pub struct DiscordAccountsReply {
 pub struct DiscordDecoration {
     #[serde(default)]
     pub asset: String,
-    #[serde(default)]
+    #[serde(default, alias = "sku_id")]
     pub sku_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscordNameplate {
-    #[serde(default)]
+    #[serde(default, alias = "sku_id")]
     pub sku_id: String,
     #[serde(default)]
     pub asset: Option<String>,
@@ -119,9 +119,9 @@ pub struct DiscordNameplate {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscordNameStyle {
-    #[serde(default)]
+    #[serde(default, alias = "font_id")]
     pub font: i32,
-    #[serde(default)]
+    #[serde(default, alias = "effect_id")]
     pub effect: i32,
     #[serde(default)]
     pub colors: Vec<u32>,
