@@ -1,0 +1,40 @@
+{
+  "surface": "profile-sidebar",
+  "scene": "discord-profile-sidebar",
+  "phoenix": "04-dm",
+  "phoenixOffsetY": 27,
+  "notes": [
+    "Reference is the existing 04-dm DM frame; only the right-hand profile panel and its avatar are mapped, by geometry only.",
+    "The panel runs from the header to the window's bottom edge, so it is anchored at its bottom; the avatar carries a dy allowance for the same reason."
+  ],
+  "allowed": [
+    {
+      "id": "anchor",
+      "reason": "The dialog is centred in the room or anchored to the pointer, so its vertical placement drifts by the top-bar height; x, width and height are compared strictly.",
+      "axes": [
+        "dy"
+      ]
+    }
+  ],
+  "elements": [
+    {
+      "key": "dc-dm-profile",
+      "phoenix": {
+        "index": 432,
+        "role": "Group"
+      },
+      "anchor": "bottom"
+    },
+    {
+      "key": "dc-side-avatar",
+      "phoenix": {
+        "index": 434,
+        "role": "Button"
+      },
+      "allowed": [
+        "anchor"
+      ]
+    }
+  ],
+  "colours": []
+}
