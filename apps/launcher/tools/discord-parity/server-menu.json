@@ -7,12 +7,12 @@
     {
       "t": 0.1,
       "type": "tap",
-      "x": 203,
-      "y": 85
+      "x": 130,
+      "y": 84
     }
   ],
   "notes": [
-    "The scene is scripted: a tap at the centre of the server head button (203,85) opens the server menu, which no static scene exposes.",
+    "The scene is scripted: a tap at the centre of the server head button (130,84, the button's own 81..178 x 68..100 box) opens the server menu, which no static scene exposes.",
     "Phoenix's menu carries 15 rows in six groups (boost, settings, insights, channels, apps, security); Exo's carries 9, so rows after Invite are matched by role and order and their y reflects the different row set.",
     "Rows are matched to Phoenix's own rows: Notification settings to Notification Settings, Hide muted channels to Hide Muted Channels, Show all channels to Show All Channels, Privacy settings to Privacy Settings, Edit per-server profile to Edit Per-server Profile.",
     "Exo anchors the menu centred on the sidebar header with Phoenix's 9 px padding, 36 px rows and 17 px group separators, which is where Phoenix's menu lands; only rows displaced by Phoenix's larger item set differ in y."
