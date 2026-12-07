@@ -13,9 +13,26 @@
   ],
   "notes": [
     "The scene is scripted: a tap at the centre of the server head button (203,85) opens the server menu, which no static scene exposes.",
-    "Phoenix's menu carries 15 rows in six groups (boost, settings, insights, channels, apps, security); Exo's carries 9, so rows after Invite are matched by role and order and their y reflects the different row set."
+    "Phoenix's menu carries 15 rows in six groups (boost, settings, insights, channels, apps, security); Exo's carries 9, so rows after Invite are matched by role and order and their y reflects the different row set.",
+    "Rows are matched to Phoenix's own rows: Notification settings to Notification Settings, Hide muted channels to Hide Muted Channels, Show all channels to Show All Channels, Privacy settings to Privacy Settings, Edit per-server profile to Edit Per-server Profile.",
+    "Exo anchors the menu centred on the sidebar header with Phoenix's 9 px padding, 36 px rows and 17 px group separators, which is where Phoenix's menu lands; only rows displaced by Phoenix's larger item set differ in y."
   ],
-  "allowed": [],
+  "allowed": [
+    {
+      "id": "phoenix-more-items",
+      "axes": [
+        "dh"
+      ],
+      "reason": "Phoenix's Server Actions menu carries 15 rows in six groups; Exo's carries 9 in four, because the owner removed the boost, insights, app-directory and security rows, so the menu box is shorter and its height cannot match."
+    },
+    {
+      "id": "phoenix-group-order",
+      "axes": [
+        "dy"
+      ],
+      "reason": "Rows after the first group sit at different y because Phoenix's extra rows and Exo's own Mark as read, Mute server and Move to rows fill the groups between them; row width, height and left edge match."
+    }
+  ],
   "elements": [
     {
       "key": "exo-ctx-menu",
@@ -28,7 +45,10 @@
           220,
           715
         ]
-      }
+      },
+      "allowed": [
+        "phoenix-more-items"
+      ]
     },
     {
       "key": "dc-srv-read",
@@ -41,7 +61,8 @@
           202,
           36
         ]
-      }
+      },
+      "allowed": []
     },
     {
       "key": "dc-srv-invite",
@@ -54,7 +75,10 @@
           202,
           36
         ]
-      }
+      },
+      "allowed": [
+        "phoenix-group-order"
+      ]
     },
     {
       "key": "dc-srv-notify",
@@ -67,7 +91,26 @@
           202,
           36
         ]
-      }
+      },
+      "allowed": [
+        "phoenix-group-order"
+      ]
+    },
+    {
+      "key": "dc-srv-hide-muted",
+      "phoenix": {
+        "index": 585,
+        "role": "CheckBox",
+        "rect": [
+          123,
+          614,
+          202,
+          36
+        ]
+      },
+      "allowed": [
+        "phoenix-group-order"
+      ]
     },
     {
       "key": "dc-srv-show-all",
@@ -80,7 +123,42 @@
           202,
           36
         ]
-      }
+      },
+      "allowed": [
+        "phoenix-group-order"
+      ]
+    },
+    {
+      "key": "dc-srv-privacy",
+      "phoenix": {
+        "index": 582,
+        "role": "MenuItem",
+        "rect": [
+          123,
+          525,
+          202,
+          36
+        ]
+      },
+      "allowed": [
+        "phoenix-group-order"
+      ]
+    },
+    {
+      "key": "dc-srv-profile",
+      "phoenix": {
+        "index": 584,
+        "role": "MenuItem",
+        "rect": [
+          123,
+          578,
+          202,
+          36
+        ]
+      },
+      "allowed": [
+        "phoenix-group-order"
+      ]
     }
   ],
   "colours": [

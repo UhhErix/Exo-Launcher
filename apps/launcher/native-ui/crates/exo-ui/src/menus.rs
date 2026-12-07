@@ -1,4 +1,5 @@
 use crate::discord_admin::{MemberDialogKind, ReportTarget, ServerSection, TIMEOUT_DURATIONS};
+use crate::discord_look;
 use crate::discord_state::DiscordSettingsPage;
 use crate::discord_voice_state::VoicePanel;
 use crate::shell::room_icon;
@@ -15,6 +16,8 @@ use exo_kit::{
 use rune::{Align, El, Side, TextEdit, Tx};
 use serde_json::json;
 use std::rc::Rc;
+
+const DISCORD_SERVER_HEAD: &str = "dc-server-head";
 
 fn room_submenu(current: Room) -> Vec<MenuEntry<AppState>> {
     Room::NAV_TABS
@@ -455,23 +458,35 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
         _ => (
             "exo-ctx".to_string(),
             match cm.anchor_key.clone() {
-                Some(key) => {
-                    let align = if key == "dc-server-head" {
-                        Align::Start
-                    } else {
-                        Align::End
-                    };
+                Some(key) if key == DISCORD_SERVER_HEAD => cx.window_layout(&key).map_or(
                     MenuAnchor::Element {
-                        key,
+                        key: key.clone(),
                         side: Side::Bottom,
-                        align,
-                        gap: 6.0,
-                    }
-                }
+                        align: Align::Start,
+                        gap: discord_look::MENU_HEAD_GAP,
+                    },
+                    |[x, y, _, h]| {
+                        MenuAnchor::Point(
+                            x + discord_look::MENU_HEAD_DX,
+                            y + h + discord_look::MENU_HEAD_GAP,
+                        )
+                    },
+                ),
+                Some(key) => MenuAnchor::Element {
+                    key,
+                    side: Side::Bottom,
+                    align: Align::End,
+                    gap: 6.0,
+                },
                 None => MenuAnchor::Point(cm.x, cm.y),
             },
             240.0,
         ),
+    };
+    let width = if discord_menu {
+        discord_look::MENU_W
+    } else {
+        width
     };
 
     let entries = match cm.target.clone() {
