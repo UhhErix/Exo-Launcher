@@ -770,11 +770,12 @@ pub(crate) mod tests {
             );
             assert!(
                 ((d_sheet[0] + d_sheet[2] * 0.5) - size.0 * 0.5).abs() <= 1.0
-                    && ((d_sheet[1] + d_sheet[3] * 0.5)
-                        - (exo_kit::TOP_BAR_H + (size.1 - exo_kit::TOP_BAR_H) * 0.5))
+                    && (d_sheet[1]
+                        - (exo_kit::TOP_BAR_H + (size.1 - exo_kit::TOP_BAR_H - d_sheet[3]) * 0.5
+                            - 2.0))
                         .abs()
                         <= 1.0,
-                "discord sheet centered {d_sheet:?}"
+                "discord sheet sits like Phoenix's window-centred sheet, 2 above the room centre: {d_sheet:?}"
             );
             let sidebar = rect(&dc, "dc-set-sidebar");
             assert!((sidebar[2] - 253.0).abs() <= 0.5, "sidebar {sidebar:?}");
@@ -796,8 +797,11 @@ pub(crate) mod tests {
                 "{d_column:?}"
             );
 
-            let head = rel(rect(&dc, "set-sec-head-Devices"), d_sheet);
-            assert!((head[0] - 277.0).abs() <= 1.0, "row inset {head:?}");
+            let head = rect(&dc, "set-sec-head-Devices");
+            assert!(
+                (head[0] - d_column[0]).abs() <= 1.0,
+                "row inset {head:?} in {d_column:?}"
+            );
             let select = rect(&dc, "dc-in-select");
             assert!(
                 (select[3] - 34.0).abs() <= 0.5

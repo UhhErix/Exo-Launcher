@@ -1,4 +1,5 @@
 use crate::discord::{avatar_box, status_color, status_label};
+use crate::discord_look::{divider, page, sheet_line};
 use crate::discord_state::DiscordSettingsPage;
 use crate::discord_threads::{
     dc_finish_modal, dc_modal_footer, dc_modal_header_bar, dc_modal_size,
@@ -13,7 +14,7 @@ use crate::state::{AppState, HostStatus, InputMode, Room};
 use exo_kit::{
     BG, Btn, Chip, ExoScrollBar, FG, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRIMARY_FG,
     RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y,
-    SelectMenuSpec, SelectOption, SelectTrigger, TOP_BAR_H, TRANSPARENT, bad, close_group,
+    SelectMenuSpec, SelectOption, SelectTrigger, Shape, TOP_BAR_H, TRANSPARENT, bad, close_group,
     fg_secondary, good, hex, hover_fill, icon_bell, icon_chat, icon_check, icon_close, icon_edit,
     icon_keyboard, icon_link, icon_mic, icon_shield, icon_user, material, modal_card_transition,
     modal_host, pressed_fill, scaled, scrim_fill, select_menu_layers, select_trigger,
@@ -2839,18 +2840,25 @@ const DC_SHEET_H: f32 = 1296.0;
 const DC_SHEET_MARGIN: f32 = 24.0;
 const DC_SHEET_SIDEBAR_W: f32 = 253.0;
 const DC_SHEET_PAD: f32 = 16.0;
+const DC_SHEET_INSET: f32 = 1.0;
+const DC_SHEET_LIFT: f32 = 2.0;
 const DC_NAV_ROW_H: f32 = 36.0;
 const DC_NAV_GAP: f32 = 4.0;
 const DC_NAV_RADIUS: f32 = 6.0;
 const DC_NAV_PAD_X: f32 = 10.0;
+const DC_LABEL_PAD_X: f32 = 8.0;
 const DC_SECTION_LABEL_H: f32 = 18.0;
-const DC_HEAD_H: f32 = 40.0;
+const DC_GROUP_GAP: f32 = 25.0;
+const DC_SECTION_GAP: f32 = 8.0;
+const DC_HEAD_H: f32 = 48.0;
+const DC_HEAD_PAD_X: f32 = 16.0;
+const DC_HEAD_PAD_END: f32 = 8.0;
+const DC_TITLE_H: f32 = 20.0;
+const DC_CLOSE: f32 = 32.0;
 const DC_AVATAR: f32 = 48.0;
-const DC_SEARCH_H: f32 = 38.0;
-
-fn dc_sheet_sidebar() -> Color {
-    hex(0x161616, 1.0)
-}
+const DC_SEARCH_H: f32 = 40.0;
+const DC_ME_GAP: f32 = 8.0;
+const DC_COLUMN_W: f32 = 696.0;
 
 fn dc_nav_selected() -> Color {
     hex(0x232325, 1.0)
@@ -2999,20 +3007,22 @@ fn dc_sidebar_header(s: &AppState) -> El {
 
 fn dc_nav(page: DiscordSettingsPage) -> El {
     let mut groups = col().w_full().gap(0.0);
-    for (label, pages) in dc_nav_groups() {
-        groups = groups
-            .child(
+    for (index, (label, pages)) in dc_nav_groups().iter().enumerate() {
+        if index > 0 {
+            groups = groups.child(el().w_full().h(DC_GROUP_GAP)).child(
                 el().w_full()
                     .h(DC_SECTION_LABEL_H)
-                    .pl(DC_NAV_PAD_X)
-                    .child(text(label).font(type_label()).color(fg_secondary())),
-            )
-            .child(
-                col()
-                    .w_full()
-                    .gap(DC_NAV_GAP)
-                    .children(pages.iter().map(|p| dc_nav_row(*p, *p == page))),
+                    .pl(DC_LABEL_PAD_X)
+                    .child(text(*label).font(type_label()).color(fg_secondary())),
             );
+        }
+        groups = groups.child(
+            col()
+                .w_full()
+                .gap(DC_NAV_GAP)
+                .pt(if index == 0 { 0.0 } else { DC_SECTION_GAP })
+                .children(pages.iter().map(|p| dc_nav_row(*p, *p == page))),
+        );
     }
     let orphans: Vec<DiscordSettingsPage> = DiscordSettingsPage::ALL
         .iter()
@@ -3021,16 +3031,18 @@ fn dc_nav(page: DiscordSettingsPage) -> El {
         .collect();
     if !orphans.is_empty() {
         groups = groups
+            .child(el().w_full().h(DC_GROUP_GAP))
             .child(
                 el().w_full()
                     .h(DC_SECTION_LABEL_H)
-                    .pl(DC_NAV_PAD_X)
+                    .pl(DC_LABEL_PAD_X)
                     .child(text("Other").font(type_label()).color(fg_secondary())),
             )
             .child(
                 col()
                     .w_full()
                     .gap(DC_NAV_GAP)
+                    .pt(DC_SECTION_GAP)
                     .children(orphans.into_iter().map(|p| dc_nav_row(p, p == page))),
             );
     }
@@ -3072,7 +3084,8 @@ fn dc_sheet(
     escape: impl Fn(&mut AppState) + 'static,
 ) -> El {
     let (w, h) = dc_sheet_size(s);
-    let close_btn = close_group("dc-set-close", "Close Discord settings", close.clone());
+    let close_btn = close_group("dc-set-close", "Close Discord settings", close.clone())
+        .size(DC_CLOSE, DC_CLOSE);
     let sidebar = col()
         .key("dc-set-sidebar")
         .w(scaled(DC_SHEET_SIDEBAR_W))
@@ -3081,31 +3094,33 @@ fn dc_sheet(
         .pt(DC_SHEET_PAD)
         .pb(DC_SHEET_PAD)
         .pl(DC_SHEET_PAD)
-        .pr(DC_SHEET_PAD)
-        .gap(12.0)
-        .fill(dc_sheet_sidebar())
+        .pr(DC_SHEET_PAD + DC_SHEET_INSET)
+        .gap(0.0)
+        .fill(page())
+        .border_sides([0.0, DC_SHEET_INSET, 0.0, 0.0], sheet_line())
         .child(
             el().w_full()
                 .h(DC_AVATAR + 16.0)
                 .child(dc_sidebar_header(s)),
         )
-        .child(spec.search)
+        .child(el().w_full().pt(DC_ME_GAP).child(spec.search))
         .child(spec.nav);
     let header = row()
-        .key("dc-set-page-title")
         .w_full()
         .h(DC_HEAD_H)
-        .pl(24.0)
-        .pr(DC_SHEET_PAD)
-        .gap(12.0)
+        .pl(DC_HEAD_PAD_X)
+        .pr(DC_HEAD_PAD_END)
+        .gap(0.0)
         .center_y()
         .child(
-            el().key(format!("dc-set-page-title-{}", spec.pane))
+            el().key("dc-set-page-title")
                 .grow(1.0)
                 .min_w(0.0)
+                .h(DC_TITLE_H)
+                .center_y()
                 .child(
                     text(spec.title)
-                        .key("dc-set-page-title-text")
+                        .key(format!("dc-set-page-title-{}", spec.pane))
                         .font(type_title())
                         .color(FG)
                         .truncate(),
@@ -3123,22 +3138,20 @@ fn dc_sheet(
         })
         .scroll_fade(rune::ScrollFade::strength(16.0).with_end(rune::ScrollFade::strength(28.0)))
         .child(
-            col().w_full().pl(24.0).pr(24.0).pt(12.0).pb(30.0).child(
+            row().w_full().justify_center().pt(12.0).pb(30.0).child(
                 col()
                     .key("dc-set-column")
                     .w_full()
-                    .max_w(scaled(exo_kit::SETTINGS_COLUMN_MAX_W))
+                    .max_w(scaled(DC_COLUMN_W))
                     .child(spec.body),
             ),
         )
         .exo_scroll_bar();
     let pane = col()
         .key("dc-set-pane")
+        .w_full()
         .grow(1.0)
-        .min_w(0.0)
-        .h_full()
         .min_h(0.0)
-        .child(el().w_full().pt(12.0).child(header))
         .child(
             col()
                 .key(format!("dc-set-pane-{}", spec.pane))
@@ -3147,6 +3160,16 @@ fn dc_sheet(
                 .min_h(0.0)
                 .child(scroll),
         );
+    let right = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .gap(0.0)
+        .fill(page())
+        .child(header)
+        .child(el().w_full().h(DC_SHEET_INSET).fill(sheet_line()))
+        .child(pane);
     let sheet = row()
         .key("dc-settings-modal")
         .role("dialog")
@@ -3159,11 +3182,13 @@ fn dc_sheet(
         .on_press(|_: &mut AppState| {})
         .cursor(rune::Cursor::Default)
         .child(sidebar)
-        .child(pane);
+        .child(right);
     let catcher = close;
     el().key("dc-set-layer")
         .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
-        .padding(DC_SHEET_MARGIN)
+        .px(DC_SHEET_MARGIN)
+        .pt(DC_SHEET_MARGIN - DC_SHEET_LIFT)
+        .pb(DC_SHEET_MARGIN + DC_SHEET_LIFT)
         .center()
         .modal(false, escape)
         .modal_live(["top-bar"])
@@ -3176,7 +3201,16 @@ fn dc_sheet(
                 .hit()
                 .on_press(move |s: &mut AppState| catcher(s)),
         )
-        .child(material(sheet, Material::Raised, Ground::Void))
+        .child(
+            material(
+                sheet,
+                Material::Dialog.shaped(Shape::Radius(scaled(crate::discord_look::RADIUS))),
+                Ground::Void,
+            )
+            .fill(page())
+            .border(DC_SHEET_INSET, divider())
+            .padding(DC_SHEET_INSET),
+        )
 }
 
 pub fn settings_layers(s: &AppState) -> Vec<El> {
