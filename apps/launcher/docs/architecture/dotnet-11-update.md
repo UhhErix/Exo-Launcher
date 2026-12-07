@@ -115,10 +115,9 @@ Follow-ups, each to be measured in the installed app:
   framework with them. Weigh the start on AVX2 PCs against the start on PCs without it, and the size.
 - **`Process.TryGetProcessById`** at the forty lookups: no first-chance exception per vanished process in the
   polling loops.
-- **`ProcessStartInfo.InheritedHandles`** for Exo Shaders and Exo Capture: each add-on gets its pipes and nothing
+- **`ProcessStartInfo.InheritedHandles`** for Exo Capture: the add-on gets its pipes and nothing
   else of Exo's.
-- **Source-generated JSON for the host**, then trimming Exo's own assembly or Native AOT for the headless host
-  (`RejectUnsupportedPublishAot` in `ExoLauncher.Host.csproj` waits on it).
+- **Source-generated JSON for the host**, then trimming Exo's own assembly or Native AOT for the headless host.
 - **Discord's gateway on `zstd-stream`** with `ZstandardDecoder` in place of `GatewayZlibInflater`.
 
 ## What players could get from it
@@ -143,9 +142,8 @@ Follow-ups, each to be measured in the installed app:
 - HTTP clients now also accept zstd: store pages, Discord REST, covers, the update feed.
 - Timers no longer count sleep: after the PC wakes, waits timed with `Environment.TickCount64` count only awake time.
 - Stricter `Uri` parsing (IPv6 hosts, `UriBuilder.Host`) for links and store URLs; ZIP entries are checked against
-  their CRC32 (`BiosPrep` reads a zip); float to small-integer casts saturate (Exo's sample conversions
+  their CRC32; float to small-integer casts saturate (Exo's sample conversions
   already clamp).
-- The add-ons on .NET 11: Exo Shaders (scan, compile, the board), Exo Capture (record, replay, snip) and the Steam
-  helper (install, update, uninstall).
+- The add-ons on .NET 11: Exo Capture (record, replay, snip) and the Steam helper (install, update, uninstall).
 - Windows 11 build 22000 is Exo's minimum, but .NET 11's support list starts at 24H2 for Windows 11 (it still lists
   Windows 10 1607 Enterprise, so the runtime runs there); only a run on 22000 shows it.

@@ -92,13 +92,13 @@ and playing another source's audio is the pattern Exo should not copy.
 
 ## 3. Licensing: what is legally shippable
 
-- Exo's `LICENSE` is source-available (read and check only); Exo Mouse is a separate AGPL-3.0-or-later program
+- Exo's `LICENSE` is source-available (read and check only), and its add-ons keep their own terms
   (`AGENTS.md`) **solid**.
 - **MIT/BSD code** (librespot, ncspot, Spotifast, ytmusicapi, pear-desktop) may be bundled or ported with its notice in
   `THIRD_PARTY_NOTICES.md` **solid** (license texts). Legal to ship is not the same as safe to ship: see ToS above.
 - **AGPL code** (Spotube): do not copy into Exo. Anything derived would have to be offered under AGPL, which the
-  source-available Exo license does not allow. Exo Mouse shows the safe shape: a separate program, talking by postMessage
-  **inferred** (not legal advice).
+  source-available Exo license does not allow. A separate program reached only by a narrow message bridge is the safe
+  shape **inferred** (not legal advice).
 - **LGPL** (projectM, the MilkDrop engine; LGPL-2.1, ships no presets, needs OpenGL, Windows frontends exist; its
   README) **solid**. As a replaceable DLL it could ship with the notice. Presets are separate packs with their own
   licenses **unknown** per pack.

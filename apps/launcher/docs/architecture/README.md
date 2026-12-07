@@ -61,7 +61,7 @@ snips.
 | Music | `ExoLauncher/Services/MusicEngineService.cs`, `ExoLauncher/Helpers/SpotifyNative.cs`, `YouTubeMusicNative.cs`, `AppleMusicNative.cs` | Exo player over service-owned web engines. |
 | Discord | `ExoLauncher/Services/DiscordClient/`, `native-ui/crates/exo-ui/src/discord.rs` | Exo's own native Discord client. |
 | Capture integration | `ExoLauncher/Services/CaptureAddon.cs`, `capture/` | Controls the separate capture program. |
-| Relay | `relay/src/worker.js`, `relay/README.md` | Worker/Durable Object topics forward opaque, end-to-end encrypted Exo messages for calls and friend links. |
+| Relay | `relay/src/worker.js`, `relay/README.md` | Worker/Durable Object topics forward opaque, end-to-end encrypted Exo messages in a Discord call. |
 | Voice dependencies | `voice/build.ps1`, `voice/apm/`, `voice/deepfilter/` | Builds native Discord voice dependencies, including DAVE, Opus and audio processing. |
 
 Steam install, update and uninstall go through `ExoLauncher.SteamIpc`; Epic uses

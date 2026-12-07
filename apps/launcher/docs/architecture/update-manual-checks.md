@@ -36,8 +36,8 @@ anything else is a fail. Write down the date, the build and the result of each s
 1. During step 1.2 (Setup's window up), double-click Exo's Start menu shortcut three times.
 2. Seen: nothing else opens; Setup's window stays; Exo N opens once at the end. app.log of the new build has no second
    start in the middle.
-3. During step 1.2 again, open a text file with Exo (Open with, Exo) or a `exolauncher://pc` link.
-4. Seen: Exo N opens on Notes with that file, or on the PC room.
+3. During step 1.2 again, open a text file with Exo (Open with, Exo).
+4. Seen: Exo N opens with that file in Captures › Notes.
 
 ## 4. An update that does not take
 
@@ -97,7 +97,7 @@ anything else is a fail. Write down the date, the build and the result of each s
 ## 13. The update from an Exo that hosted Lucid
 
 1. On Exo 3.25 or earlier with Lucid on, update to 3.26 or later.
-2. Seen: the installer closes the hosted Lucid (`Close-ExoLauncher.ps1`), the new Exo starts without `addons\lucid`, Lucid's settings show on the audio page as Exo EQ, and no Lucid runs from Exo's folders.
+2. Seen: the installer closes the hosted Lucid (`Close-ExoLauncher.ps1`), the new Exo starts without `addons\lucid`, and no Lucid runs from Exo's folders.
 
 ## 14. Not enough free space
 
@@ -106,7 +106,7 @@ anything else is a fail. Write down the date, the build and the result of each s
 
 ## 15. The release script against staging
 
-1. Run `tools\publish-release.ps1` against the staging bucket as a dry run. Seen: it lists what it would upload and uploads
+1. Run `cloud\updates\publish-release.ps1` against the staging bucket as a dry run. Seen: it lists what it would upload and uploads
    nothing; it checks the served files before it would upload `latest.json`.
 2. Run it again with `-Publish`. Seen: the files, then `latest.json`; run it a third time for the same tag and it refuses
    to overwrite that tag's files.
