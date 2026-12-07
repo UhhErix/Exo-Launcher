@@ -1563,6 +1563,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             }
         })
         .on_pointer_move_local(|s: &mut AppState, p, tx| {
+            s.discord.chat.profile_pointer = Some([p.window_x, p.window_y]);
             s.note_top_bar_pointer_move(p.window_y, tx);
         })
         .on_key(|s: &mut AppState, _, _| {

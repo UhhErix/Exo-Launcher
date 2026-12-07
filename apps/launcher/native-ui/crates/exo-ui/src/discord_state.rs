@@ -265,8 +265,6 @@ pub struct DiscordState {
     pub friends_badge_count: i32,
     pub profiles_by_user: HashMap<String, DiscordProfileReply>,
     pub mutual_friends_by_user: HashMap<String, Vec<DiscordUser>>,
-    pub profile_note_user: Option<String>,
-    pub profile_note_input: TextEdit,
     pub loaded: bool,
     pub warmed: bool,
     pub snapshot_hydrated: bool,
@@ -357,8 +355,6 @@ impl DiscordState {
             friends_badge_count: 0,
             profiles_by_user: HashMap::new(),
             mutual_friends_by_user: HashMap::new(),
-            profile_note_user: None,
-            profile_note_input: TextEdit::default(),
             loaded: false,
             warmed: false,
             snapshot_hydrated: false,
@@ -1745,16 +1741,6 @@ impl AppState {
     }
 
     pub fn load_discord_profile(&mut self, user_id: &str, guild_id: Option<&str>) {
-        if self.discord.profile_note_user.as_deref() != Some(user_id) {
-            self.discord.profile_note_user = Some(user_id.to_string());
-            let existing = self
-                .discord
-                .profiles_by_user
-                .get(user_id)
-                .and_then(|p| p.note.as_deref())
-                .unwrap_or("");
-            self.discord.profile_note_input = TextEdit::new(existing);
-        }
         if self.status != HostStatus::Connected {
             return;
         }
@@ -1773,11 +1759,6 @@ impl AppState {
                     if let Ok(rep) = res
                         && rep.ok
                     {
-                        if s.discord.profile_note_user.as_deref() == Some(uid.as_str())
-                            && let Some(ref note) = rep.note
-                        {
-                            s.discord.profile_note_input = TextEdit::new(note);
-                        }
                         s.discord
                             .chat
                             .dm_profile_cache
@@ -1798,23 +1779,6 @@ impl AppState {
                 },
             );
         }
-    }
-
-    pub fn save_discord_profile_note(&mut self, user_id: &str) {
-        let note = self.discord.profile_note_input.text.to_string();
-        if let Some(prof) = self.discord.profiles_by_user.get_mut(user_id) {
-            prof.note = Some(note.clone());
-        }
-        if self.status != HostStatus::Connected {
-            return;
-        }
-        let uid = user_id.to_string();
-        #[cfg(windows)]
-        self.call_host_async(
-            METHOD_DISCORD_PROFILE,
-            json!({ "userId": uid, "note": note }),
-            |_s, _res: Result<ActionResult, String>| {},
-        );
     }
 
     pub fn open_discord_place(&mut self, place: DiscordPlace) {

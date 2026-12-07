@@ -11,6 +11,7 @@ mod discord_cosmetics;
 mod discord_look;
 mod discord_md;
 mod discord_pickers;
+mod discord_profile;
 mod discord_search;
 mod discord_settings;
 mod discord_state;
@@ -42,6 +43,8 @@ mod music_pages;
 mod music_sound;
 mod notice;
 mod palette;
+#[cfg(test)]
+mod profile_look_tests;
 mod report;
 mod select_bar;
 mod settings;
@@ -1172,9 +1175,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                                 )
                                 && prof.ok
                             {
-                                state.discord.profile_note_user = Some(uid.clone());
-                                state.discord.profile_note_input =
-                                    rune::TextEdit::new(prof.note.as_deref().unwrap_or(""));
                                 state
                                     .discord
                                     .chat
@@ -1366,6 +1366,244 @@ fn add_square_icon_guild(s: &mut AppState) {
             guild_ids: vec!["g-square".into()],
         });
     }
+}
+
+fn parity_profile_fixture() -> exo_rpc::DiscordProfile {
+    let mut p = exo_rpc::DiscordProfile::default();
+    p.user.id = "u-kira".into();
+    p.user.username = "kira".into();
+    p.user.global_name = Some("Kira".into());
+    p.user.bot = false;
+    p.user_profile = Some(exo_rpc::DiscordProfileBio {
+        bio: Some("Building quiet things at night.".into()),
+        pronouns: Some("they/them".into()),
+        theme_colors: Some(vec![0x2b2d31, 0x5865f2]),
+        widgets: vec![
+            exo_rpc::discord_chat_types::DiscordProfileWidget {
+                kind: "game".into(),
+                title: "Favorite Game".into(),
+                cover: Some("https://cdn.discordapp.com/app-assets/1/cover.png".into()),
+                lines: vec!["Played 42 hours".into()],
+                more: Some("Show more".into()),
+                ..Default::default()
+            },
+            exo_rpc::discord_chat_types::DiscordProfileWidget {
+                kind: "games".into(),
+                title: "Games in Rotation".into(),
+                covers: vec![
+                    "https://cdn.discordapp.com/app-assets/2/a.png".into(),
+                    "https://cdn.discordapp.com/app-assets/3/a.png".into(),
+                ],
+                lines: vec!["Hades II".into(), "Balatro".into()],
+                more: Some("Show more".into()),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
+    p.badges = vec![
+        exo_rpc::DiscordBadge {
+            icon: "verified_developer".into(),
+            description: "Early Verified Bot Developer".into(),
+            ..Default::default()
+        },
+        exo_rpc::DiscordBadge {
+            icon: "active_developer".into(),
+            description: "Active Developer".into(),
+            ..Default::default()
+        },
+    ];
+    p.connected_accounts = vec![exo_rpc::DiscordConnection {
+        kind: "steam".into(),
+        id: "76561198000000000".into(),
+        name: "Kira".into(),
+        verified: true,
+        created_at: Some("2019-03-04T05:06:07+00:00".into()),
+    }];
+    p.mutual_friends_count = Some(3);
+    p.mutual_guilds = vec![exo_rpc::DiscordMutualGuild {
+        id: "g-demo".into(),
+        nick: None,
+    }];
+    p
+}
+
+fn parity_profile_extras() -> exo_rpc::DiscordProfileExtras {
+    exo_rpc::DiscordProfileExtras {
+        relationship: Some(0),
+        presence: Some(exo_rpc::DiscordProfilePresence {
+            status: "online".into(),
+            activity: Some("Listening to Night Drive".into()),
+            activity_type: Some(0),
+        }),
+        friend_since: Some(1_600_000_000_000),
+        ..Default::default()
+    }
+}
+
+fn parity_profile_plain_fixture() -> exo_rpc::DiscordProfile {
+    let mut p = exo_rpc::DiscordProfile::default();
+    p.user.id = "u-kira".into();
+    p.user.username = "kira".into();
+    p.user.global_name = Some("Kira".into());
+    p
+}
+
+fn parity_profile_plain_scene(s: &mut AppState) {
+    s.switch_room(state::Room::Discord);
+    s.open_user_profile_dialog(discord_chat_state::ProfileOpenRequest {
+        user_id: "u-kira",
+        guild_id: Some("g-demo"),
+        fallback_name: "Kira",
+        fallback_username: "kira",
+        fallback_avatar: None,
+        tab: discord_chat_state::ProfileTab::Board,
+    });
+    if let Some(dlg) = s.discord.chat.profile_dialog.as_mut() {
+        dlg.profile = Some(parity_profile_plain_fixture());
+        dlg.extras = None;
+        dlg.loading = false;
+    }
+}
+
+fn parity_own_scene(s: &mut AppState) {
+    s.switch_room(state::Room::Discord);
+    s.discord.chat.profile_pointer = Some([1500.0, 900.0]);
+    let uid = s
+        .discord
+        .home
+        .me
+        .as_ref()
+        .map(|m| m.id.clone())
+        .unwrap_or_else(|| "100001".into());
+    s.open_user_profile_dialog(discord_chat_state::ProfileOpenRequest {
+        user_id: &uid,
+        guild_id: None,
+        fallback_name: "Erix",
+        fallback_username: "erix",
+        fallback_avatar: None,
+        tab: discord_chat_state::ProfileTab::About,
+    });
+    if let Some(dlg) = s.discord.chat.profile_dialog.as_mut() {
+        let mut p = exo_rpc::DiscordProfile::default();
+        p.user.id = uid.clone();
+        p.user.username = "erix".into();
+        p.user.global_name = Some("Erix".into());
+        p.user_profile = Some(exo_rpc::DiscordProfileBio {
+            bio: Some("Launcher, music, and the occasional late-night raid.".into()),
+            theme_colors: Some(vec![0x2b2d31, 0x5865f2]),
+            ..Default::default()
+        });
+        dlg.profile = Some(p);
+        dlg.extras = Some(parity_profile_extras());
+        dlg.loading = false;
+    }
+}
+
+fn parity_bot_profile() -> exo_rpc::DiscordProfile {
+    let mut p = exo_rpc::DiscordProfile::default();
+    p.user.id = "1563884833996800000".into();
+    p.user.username = "exo".into();
+    p.user.global_name = Some("Exo Bot".into());
+    p.user.bot = true;
+    p.user_profile = Some(exo_rpc::DiscordProfileBio {
+        bio: Some("Exo product help · ExoLauncher · ExoBrowser".into()),
+        ..Default::default()
+    });
+    p.badges = vec![exo_rpc::DiscordBadge {
+        icon: "bot".into(),
+        description: "Supports Commands".into(),
+        ..Default::default()
+    }];
+    p.mutual_friends_count = Some(0);
+    p.mutual_guilds = vec![exo_rpc::DiscordMutualGuild {
+        id: "g-exo".into(),
+        nick: None,
+    }];
+    p
+}
+
+fn parity_bot_extras() -> exo_rpc::DiscordProfileExtras {
+    exo_rpc::DiscordProfileExtras {
+        roles: vec![exo_rpc::discord_chat_types::DiscordProfileRole {
+            id: "r-bot".into(),
+            name: "Bot".into(),
+            color: None,
+        }],
+        presence: Some(exo_rpc::DiscordProfilePresence {
+            status: "online".into(),
+            activity: None,
+            activity_type: None,
+        }),
+        relationship: Some(0),
+        ..Default::default()
+    }
+}
+
+fn parity_bot_scene(s: &mut AppState) {
+    s.switch_room(state::Room::Discord);
+    s.discord.chat.profile_pointer = Some([2304.0, 176.0]);
+    s.open_user_profile_dialog(discord_chat_state::ProfileOpenRequest {
+        user_id: "1563884833996800000",
+        guild_id: Some("g-exo"),
+        fallback_name: "Exo Bot",
+        fallback_username: "exo",
+        fallback_avatar: None,
+        tab: discord_chat_state::ProfileTab::Board,
+    });
+    if let Some(dlg) = s.discord.chat.profile_dialog.as_mut() {
+        dlg.profile = Some(parity_bot_profile());
+        dlg.extras = Some(parity_bot_extras());
+        dlg.mutual_friends = Some(vec![]);
+        dlg.loading = false;
+    }
+}
+
+fn parity_profile_scene(s: &mut AppState) {
+    s.switch_room(state::Room::Discord);
+    s.discord.chat.profile_pointer = Some([1500.0, 420.0]);
+    s.open_user_profile_dialog(discord_chat_state::ProfileOpenRequest {
+        user_id: "u-kira",
+        guild_id: Some("g-demo"),
+        fallback_name: "Kira",
+        fallback_username: "kira",
+        fallback_avatar: None,
+        tab: discord_chat_state::ProfileTab::Board,
+    });
+    if let Some(dlg) = s.discord.chat.profile_dialog.as_mut() {
+        dlg.profile = Some(parity_profile_fixture());
+        dlg.extras = Some(parity_profile_extras());
+        dlg.mutual_friends = Some(vec![]);
+        dlg.loading = false;
+    }
+}
+
+fn parity_sidebar_scene(s: &mut AppState) {
+    s.switch_room(state::Room::Discord);
+    let dm_id = s
+        .discord
+        .home
+        .dms
+        .iter()
+        .find(|d| !d.group && d.user_id.is_some())
+        .map(|d| d.id.clone());
+    if let Some(id) = dm_id {
+        s.open_discord_dm(&id);
+    }
+    let uid = s
+        .discord
+        .active_dm()
+        .and_then(|d| d.user_id.clone())
+        .unwrap_or_else(|| "u-kira".into());
+    s.discord.profiles_by_user.insert(
+        uid,
+        exo_rpc::DiscordProfileReply {
+            ok: true,
+            profile: Some(parity_profile_fixture()),
+            extras: Some(parity_profile_extras()),
+            ..Default::default()
+        },
+    );
 }
 
 const PARITY_SCENES: &[(&str, SceneSetter)] = &[
@@ -1943,9 +2181,24 @@ const PARITY_SCENES: &[(&str, SceneSetter)] = &[
             fallback_name: &name,
             fallback_username: &name,
             fallback_avatar: av.as_deref(),
-            full: false,
             tab: discord_chat_state::ProfileTab::About,
         });
+    }),
+    ("discord-profile-full", |s: &mut AppState| {
+        parity_bot_scene(s);
+    }),
+    ("discord-profile-themed", |s: &mut AppState| {
+        parity_profile_scene(s);
+    }),
+    ("discord-profile-sidebar", |s: &mut AppState| {
+        s.discord.show_members = true;
+        parity_sidebar_scene(s);
+    }),
+    ("discord-profile-full-plain", |s: &mut AppState| {
+        parity_profile_plain_scene(s);
+    }),
+    ("discord-profile-own", |s: &mut AppState| {
+        parity_own_scene(s);
     }),
     ("discord-create-dm", |s: &mut AppState| {
         s.switch_room(state::Room::Discord);

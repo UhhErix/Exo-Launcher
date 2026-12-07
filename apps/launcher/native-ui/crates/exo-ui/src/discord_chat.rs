@@ -3820,7 +3820,6 @@ fn message_row(
                     fallback_name: &pf_name,
                     fallback_username: &pf_uname,
                     fallback_avatar: pf_av.as_deref(),
-                    full: false,
                     tab: ProfileTab::About,
                 });
             })
@@ -4587,7 +4586,6 @@ fn message_row(
                                 fallback_name: &pf_name,
                                 fallback_username: &pf_uname,
                                 fallback_avatar: pf_av.as_deref(),
-                                full: false,
                                 tab: ProfileTab::About,
                             });
                         })

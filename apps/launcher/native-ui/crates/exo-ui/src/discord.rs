@@ -59,7 +59,7 @@ use exo_kit::{
     BG, ExoScrollBar, FG, FOCUS_RING_OFFSET, Ground, IconBtn, MENU_PAD, MENU_ROW_H, MENU_ROW_PAD_X,
     MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED,
     RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT, avatar_fill, bad, fg_secondary,
-    fg_tertiary, good, hairline, hex, hover_fill, icon_bookmark, icon_chat, icon_check,
+    fg_tertiary, good, hairline, hover_fill, icon_bookmark, icon_chat, icon_check,
     icon_chevron_down, icon_chevron_right, icon_close, icon_folder, icon_gamepad, icon_grid,
     icon_hash, icon_headphones, icon_headphones_off, icon_home, icon_lock, icon_mic, icon_mic_off,
     icon_more_horiz, icon_music, icon_phone, icon_phone_off, icon_plus, icon_refresh, icon_search,
@@ -152,7 +152,6 @@ const VOICE_AVATAR: f32 = 24.0;
 const SERVER_BANNER_H: f32 = 104.0;
 const SPEAKING_RING_GAP: f32 = 2.0;
 const STAGE_TITLE_MAX_W: f32 = 360.0;
-const PROFILE_BANNER_H: f32 = 104.0;
 pub(crate) const NARROW_HEAD_W: f32 = 760.0;
 const MEMBER_ROW_H: f32 = discord_look::MEMBER_ROW_H;
 const MEMBER_HEAD_H: f32 = discord_look::MEMBER_HEAD_H;
@@ -160,7 +159,6 @@ const MEMBER_PAD: f32 = 8.0;
 const MEMBER_AVATAR: f32 = discord_look::MEMBER_AVATAR;
 const MEMBER_NAME_GAP: f32 = 12.0;
 const DM_HEAD_AVATAR: f32 = 24.0;
-const DM_PROFILE_W: f32 = discord_look::DM_PROFILE_W;
 
 pub(crate) trait DcFocus {
     fn dc_focus(self, radius: f32) -> El;
@@ -458,6 +456,23 @@ pub(crate) fn avatar_box_animated(
 ) -> El {
     avatar_with_look_motion(
         s, url, None, name, size, radius, status, speaking, BG, animate, scale,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn avatar_box_decorated(
+    s: &AppState,
+    url: Option<&str>,
+    look: Option<&DiscordLook>,
+    name: &str,
+    size: f32,
+    radius: f32,
+    status: Option<&str>,
+    ring_bg: Color,
+    scale: f32,
+) -> El {
+    avatar_with_look(
+        s, url, look, name, size, radius, status, false, ring_bg, scale,
     )
 }
 
@@ -2494,7 +2509,6 @@ fn guild_voice_member_row(
             && s.discord.voice_ui.golive_state == "live");
     let mem_key = format!("dc-vc-mem-{ch_id}-{}", m.id);
     let mem_key_press = mem_key.clone();
-    let gid_p = guild_id.to_string();
     let uid_p = m.id.clone();
     let name_p = m.name.clone();
     let gid_ctx = guild_id.to_string();
@@ -2536,16 +2550,7 @@ fn guild_voice_member_row(
         false,
     )
     .on_press(move |s: &mut AppState| {
-        s.open_context_menu_at_element(
-            ContextMenuTarget::DiscordMember {
-                guild_id: Some(gid_p.clone()),
-                user_id: uid_p.clone(),
-                name: name_p.clone(),
-                username: None,
-                in_voice: true,
-            },
-            &mem_key_press,
-        );
+        crate::discord_profile::open_profile(s, &uid_p, &name_p, "", None);
     })
     .on_secondary_press(move |s: &mut AppState, p, _| {
         s.open_context_menu(
@@ -3347,9 +3352,27 @@ fn friend_row(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El {
         card = card.child(plate);
     }
 
+    let face_uid = friend.id.clone();
+    let face_name = friend.name.clone();
+    let face_handle = friend.username.clone().unwrap_or_default();
+    let face_avatar = friend.avatar.clone();
+    let open_profile_on = |target: El| {
+        let uid = face_uid.clone();
+        let name = face_name.clone();
+        let handle = face_handle.clone();
+        let avatar = face_avatar.clone();
+        target
+            .hit()
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut AppState| {
+                crate::discord_profile::open_profile(s, &uid, &name, &handle, avatar.as_deref());
+            })
+    };
+
     card = card
-        .child(
-            el().opacity(if offline { OFFLINE_ALPHA } else { 1.0 })
+        .child(open_profile_on(
+            el().key(format!("dc-friend-face-{}", friend.id))
+                .opacity(if offline { OFFLINE_ALPHA } else { 1.0 })
                 .child(avatar_with_look(
                     s,
                     friend.avatar.as_deref(),
@@ -3362,14 +3385,14 @@ fn friend_row(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El {
                     BG,
                     scale,
                 )),
-        )
+        ))
         .child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(2.0)
                 .opacity(if offline { OFFLINE_ALPHA } else { 1.0 })
-                .child(name_row)
+                .child(open_profile_on(name_row))
                 .child(sub),
         );
 
@@ -4450,23 +4473,50 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> (El, El) {
                 let count = dm.members.as_ref().map(|m| m.len() + 1).unwrap_or(2);
                 format!("{count} {}", if count == 1 { "member" } else { "members" })
             });
+            let head_uid = if dm.group { None } else { dm.user_id.clone() };
+            let head_name = dm.name.clone();
+            let head_handle = dm.username.clone();
+            let head_avatar = dm.avatar.clone();
+            let head_press = |target: El| {
+                if let Some(uid) = head_uid.clone() {
+                    let name = head_name.clone();
+                    let handle = head_handle.clone().unwrap_or_default();
+                    let avatar = head_avatar.clone();
+                    target
+                        .hit()
+                        .cursor(Cursor::Pointer)
+                        .on_press(move |s: &mut AppState| {
+                            crate::discord_profile::open_profile(
+                                s,
+                                &uid,
+                                &name,
+                                &handle,
+                                avatar.as_deref(),
+                            );
+                        })
+                } else {
+                    target
+                }
+            };
             let title =
                 row()
                     .gap(8.0)
                     .center_y()
-                    .child(avatar_with_look(
-                        s,
-                        dm.avatar.as_deref(),
-                        dm.look.as_ref(),
-                        &dm.name,
-                        DM_HEAD_AVATAR,
-                        DM_HEAD_AVATAR * 0.5,
-                        if dm.group { None } else { dm.status.as_deref() },
-                        false,
-                        BG,
-                        scale,
-                    ))
-                    .child(
+                    .child(head_press(el().key("dc-dm-head-face").child(
+                        avatar_with_look(
+                            s,
+                            dm.avatar.as_deref(),
+                            dm.look.as_ref(),
+                            &dm.name,
+                            DM_HEAD_AVATAR,
+                            DM_HEAD_AVATAR * 0.5,
+                            if dm.group { None } else { dm.status.as_deref() },
+                            false,
+                            BG,
+                            scale,
+                        ),
+                    )))
+                    .child(head_press(
                         col()
                             .min_w(0.0)
                             .max_w(STAGE_TITLE_MAX_W)
@@ -4487,7 +4537,7 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> (El, El) {
                                         .truncate()
                                 },
                             )),
-                    );
+                    ));
             let middle = el();
             let dm_id_vid = dm.id.clone();
             let call = if in_call {
@@ -4876,7 +4926,6 @@ fn member_row(s: &AppState, gid: &str, m: &exo_rpc::DiscordMember, sc: f32, scal
                 fallback_name: &name,
                 fallback_username: "",
                 fallback_avatar: av.as_deref(),
-                full: false,
                 tab: crate::discord_chat_state::ProfileTab::About,
             });
         }
@@ -4965,7 +5014,6 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
 }
 
 fn members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
-    let people_w = DM_PROFILE_W;
     match s.discord.place {
         DiscordPlace::Servers => {
             let gid = s.discord.active_guild_id.as_deref()?;
@@ -5157,439 +5205,7 @@ fn members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                 panel = panel.child(list);
                 Some(panel)
             } else {
-                let uid_opt = dm.user_id.as_deref();
-                let loaded = uid_opt.and_then(|u| s.discord.profiles_by_user.get(u));
-                let prof = loaded.and_then(|r| r.profile.as_ref());
-                let banner_url = prof.and_then(|p| {
-                    p.user_profile
-                        .as_ref()
-                        .and_then(|up| up.banner.as_deref())
-                        .or(p.user.banner.as_deref())
-                        .filter(|b| !b.is_empty())
-                        .map(|hash| {
-                            if hash.starts_with("http") {
-                                hash.to_string()
-                            } else {
-                                format!(
-                                    "https://cdn.discordapp.com/banners/{}/{hash}.png?size=600",
-                                    p.user.id
-                                )
-                            }
-                        })
-                });
-                let accent_color = prof
-                    .and_then(|p| {
-                        p.user_profile
-                            .as_ref()
-                            .and_then(|up| up.accent_color)
-                            .or(p.user.accent_color)
-                            .or_else(|| {
-                                p.user_profile
-                                    .as_ref()
-                                    .and_then(|up| up.theme_colors.as_ref())
-                                    .and_then(|tc| tc.first().copied())
-                            })
-                    })
-                    .filter(|&c| c != 0)
-                    .map(|c| hex(c, 1.0))
-                    .or_else(|| {
-                        prof.and_then(|p| p.user.banner_color.as_deref())
-                            .and_then(parse_hex_color)
-                    });
-                let banner_img = banner_url
-                    .as_ref()
-                    .and_then(|burl| s.discord_remote_image_sized(burl, 600.0, scale));
-                let has_banner = banner_img.is_some() || accent_color.is_some();
-                let banner_corner = RADIUS_COVER + 1.0;
-                let banner_shape = [banner_corner, banner_corner, 0.0, 0.0];
-                let banner_el = match banner_img {
-                    Some(img) => el()
-                        .w_full()
-                        .h(PROFILE_BANNER_H)
-                        .clip_corners(banner_shape)
-                        .pixels_fit(img.pixels(), SurfaceFit::Fill),
-                    None => match accent_color {
-                        Some(c) => el()
-                            .w_full()
-                            .h(PROFILE_BANNER_H)
-                            .clip_corners(banner_shape)
-                            .fill(c),
-                        None => el(),
-                    },
-                };
-
-                let avatar_wrap = el().w_full().h(if has_banner { 46.0 } else { 90.0 }).child(
-                    el().pin(
-                        Some(16.0),
-                        Some(if has_banner { -42.0 } else { 0.0 }),
-                        None,
-                        None,
-                    )
-                    .size(86.0, 86.0)
-                    .radius(43.0)
-                    .fill(BG)
-                    .center()
-                    .child(avatar_with_look(
-                        s,
-                        dm.avatar.as_deref(),
-                        dm.look.as_ref(),
-                        &dm.name,
-                        78.0,
-                        39.0,
-                        dm.status.as_deref(),
-                        false,
-                        BG,
-                        scale,
-                    )),
-                );
-
-                let pronouns = prof
-                    .and_then(|p| p.user_profile.as_ref())
-                    .and_then(|up| up.pronouns.as_deref())
-                    .filter(|s| !s.is_empty());
-                let handle_str = dm
-                    .username
-                    .as_deref()
-                    .or_else(|| prof.map(|p| p.user.username.as_str()))
-                    .unwrap_or("");
-                let sub_handle = match (handle_str.is_empty(), pronouns) {
-                    (false, Some(pr)) => format!("{handle_str} · {pr}"),
-                    (false, None) => handle_str.to_string(),
-                    (true, Some(pr)) => pr.to_string(),
-                    (true, None) => String::new(),
-                };
-                let custom_st = loaded
-                    .and_then(|r| r.extras.as_ref())
-                    .and_then(|e| e.presence.as_ref())
-                    .filter(|pr| pr.activity_type == Some(4))
-                    .and_then(|pr| pr.activity.as_deref())
-                    .filter(|t| !t.is_empty());
-
-                let mut body =
-                    col().w_full().px(16.0).pb(18.0).gap(12.0).child(
-                        col()
-                            .gap(2.0)
-                            .child(cosmetics::name(
-                                text(dm.name.clone()).font(type_title()),
-                                dm.look.as_ref(),
-                                accent_color
-                                    .map(discord_md::lift_accent_color)
-                                    .unwrap_or(FG),
-                            ))
-                            .children((!sub_handle.is_empty()).then(|| {
-                                text(sub_handle).font(type_detail()).color(fg_secondary())
-                            }))
-                            .children(custom_st.map(|ct| {
-                                text(ct.to_string())
-                                    .font(type_detail())
-                                    .color(FG)
-                                    .pt(4.0)
-                                    .w_full()
-                                    .wrap()
-                            })),
-                    );
-
-                if let Some(p) = prof {
-                    if !p.badges.is_empty() {
-                        let mut badge_row = row().gap(6.0).wrap().center_y();
-                        for b in &p.badges {
-                            let url = if b.icon.starts_with("http") {
-                                b.icon.clone()
-                            } else {
-                                format!("https://cdn.discordapp.com/badge-icons/{}.png", b.icon)
-                            };
-                            if let Some(img) = s.discord_remote_image_sized(&url, 48.0, scale) {
-                                badge_row = badge_row.child(
-                                    el().size(22.0, 22.0)
-                                        .label(b.description.clone())
-                                        .pixels_fit(img.pixels(), SurfaceFit::Fit),
-                                );
-                            }
-                        }
-                        body = body.child(badge_row);
-                    }
-
-                    let bio = p
-                        .user_profile
-                        .as_ref()
-                        .and_then(|up| up.bio.as_deref())
-                        .filter(|t| !t.trim().is_empty())
-                        .or_else(|| p.user.bio.as_deref().filter(|t| !t.trim().is_empty()));
-                    if let Some(bio_txt) = bio {
-                        let no_ch = |_: &str| None;
-                        let no_role = |_: &str| None;
-                        let sc_lookup = |name: &str| {
-                            crate::discord_pickers::lookup_guild_emoji_by_name(s, name)
-                        };
-                        let em_res = |eid: &str, animated: bool, px: f32| {
-                            crate::discord_pickers::emoji_inline_pixels(
-                                s, eid, animated, false, px, scale,
-                            )
-                        };
-                        body = body.child(discord_md::render_markdown_full(
-                            bio_txt,
-                            &[],
-                            &no_ch,
-                            &no_role,
-                            &sc_lookup,
-                            &em_res,
-                            &p.user.id,
-                            true,
-                        ));
-                    }
-
-                    if let Some(since) = format_snowflake_date(&p.user.id) {
-                        body = body.child(el().w_full().h(1.0).fill(hairline())).child(
-                            col()
-                                .gap(4.0)
-                                .child(
-                                    text("Member since")
-                                        .font(type_label())
-                                        .color(fg_secondary()),
-                                )
-                                .child(text(since).font(type_detail()).color(FG)),
-                        );
-                    }
-
-                    if !p.connected_accounts.is_empty() {
-                        let mut conns = col()
-                            .w_full()
-                            .gap(6.0)
-                            .child(text("Connections").font(type_label()).color(fg_secondary()));
-                        for acc in &p.connected_accounts {
-                            let mut crow = row()
-                                .w_full()
-                                .px(10.0)
-                                .py(7.0)
-                                .gap(8.0)
-                                .center_y()
-                                .radius(RADIUS_SMALL)
-                                .fill(placeholder_fill())
-                                .child(
-                                    text(acc.name.clone())
-                                        .font(type_detail())
-                                        .color(FG)
-                                        .grow(1.0)
-                                        .truncate(),
-                                );
-                            if acc.verified {
-                                crow = crow.child(icon_check(16.0, FG));
-                            }
-                            conns = conns.child(crow);
-                        }
-                        body = body
-                            .child(el().w_full().h(1.0).fill(hairline()))
-                            .child(conns);
-                    }
-                } else if let Some(ref sub) = dm.subtitle {
-                    body = body.child(
-                        col()
-                            .gap(4.0)
-                            .child(text("Activity").font(type_label()).color(fg_secondary()))
-                            .child(
-                                text(sub.clone())
-                                    .font(type_detail())
-                                    .color(FG)
-                                    .w_full()
-                                    .wrap(),
-                            ),
-                    );
-                }
-
-                if let Some(uid_s) = uid_opt.map(str::to_string) {
-                    let uid_save = uid_s.clone();
-                    body = body.child(el().w_full().h(1.0).fill(hairline())).child(
-                        col()
-                            .w_full()
-                            .gap(4.0)
-                            .child(text("Note").font(type_label()).color(fg_secondary()))
-                            .child(
-                                text_input(&s.discord.profile_note_input, type_detail())
-                                    .key("dc-dm-profile-note")
-                                    .label("Note")
-                                    .placeholder_when_idle(
-                                        &s.discord.profile_note_input,
-                                        "Add a note",
-                                        fg_tertiary(),
-                                    )
-                                    .w_full()
-                                    .min_h(32.0)
-                                    .px(8.0)
-                                    .py(6.0)
-                                    .radius(RADIUS_SMALL)
-                                    .fill(placeholder_fill())
-                                    .color(FG)
-                                    .single_line()
-                                    .on_edit(edit_access(|s: &mut AppState| {
-                                        &mut s.discord.profile_note_input
-                                    }))
-                                    .on_submit(move |s: &mut AppState, _| {
-                                        s.save_discord_profile_note(&uid_save);
-                                    }),
-                            ),
-                    );
-                }
-
-                if let Some(p) = prof {
-                    let mutual_g: Vec<&DiscordGuild> = p
-                        .mutual_guilds
-                        .iter()
-                        .filter_map(|mg| s.discord.home.guilds.iter().find(|g| g.id == mg.id))
-                        .collect();
-                    if !mutual_g.is_empty() {
-                        let mg_count = mutual_g.len();
-                        let mut mlist = col().w_full().gap(4.0).child(
-                            text(format!(
-                                "{} · {mg_count}",
-                                if mg_count == 1 {
-                                    "Mutual server"
-                                } else {
-                                    "Mutual servers"
-                                }
-                            ))
-                            .font(type_label())
-                            .color(fg_secondary()),
-                        );
-                        for g in mutual_g.into_iter().take(6) {
-                            let gid_open = g.id.clone();
-                            mlist = mlist.child(
-                                apply_sidebar_row(
-                                    row()
-                                        .key(format!("dc-pf-mg-{}", g.id))
-                                        .role("button")
-                                        .label(g.name.clone())
-                                        .w_full()
-                                        .h(34.0)
-                                        .px(6.0)
-                                        .gap(8.0)
-                                        .center_y(),
-                                    false,
-                                )
-                                .on_press(move |s: &mut AppState| {
-                                    s.open_discord_guild(&gid_open);
-                                })
-                                .child(avatar_box(
-                                    s,
-                                    g.icon.as_deref(),
-                                    &g.name,
-                                    24.0,
-                                    6.0,
-                                    None,
-                                    false,
-                                    scale,
-                                ))
-                                .child(
-                                    text(g.name.clone())
-                                        .font(type_detail())
-                                        .color(FG)
-                                        .truncate(),
-                                ),
-                            );
-                        }
-                        body = body
-                            .child(el().w_full().h(1.0).fill(hairline()))
-                            .child(mlist);
-                    }
-
-                    let mf_list = uid_opt.and_then(|u| s.discord.mutual_friends_by_user.get(u));
-                    let mf_count = p
-                        .mutual_friends_count
-                        .unwrap_or_else(|| mf_list.map(|v| v.len() as u32).unwrap_or(0));
-                    if mf_count > 0 || mf_list.is_some_and(|v| !v.is_empty()) {
-                        let mut flist = col().w_full().gap(4.0).child(
-                            text(format!(
-                                "{} · {mf_count}",
-                                if mf_count == 1 {
-                                    "Mutual friend"
-                                } else {
-                                    "Mutual friends"
-                                }
-                            ))
-                            .font(type_label())
-                            .color(fg_secondary()),
-                        );
-                        if let Some(friends) = mf_list {
-                            for f in friends.iter().take(6) {
-                                let fname = f
-                                    .global_name
-                                    .as_deref()
-                                    .filter(|n| !n.is_empty())
-                                    .unwrap_or(&f.username);
-                                let fav = f.avatar_url();
-                                let fid = f.id.clone();
-                                let show_handle = !f.username.is_empty() && f.username != fname;
-                                flist = flist.child(
-                                    apply_sidebar_row(
-                                        row()
-                                            .key(format!("dc-pf-mf-{}", f.id))
-                                            .role("button")
-                                            .label(fname.to_string())
-                                            .w_full()
-                                            .h(if show_handle { 40.0 } else { 34.0 })
-                                            .px(6.0)
-                                            .gap(8.0)
-                                            .center_y(),
-                                        false,
-                                    )
-                                    .on_press(move |s: &mut AppState| {
-                                        s.open_dm_with_friend(&fid);
-                                    })
-                                    .child(avatar_box(
-                                        s,
-                                        fav.as_deref(),
-                                        fname,
-                                        26.0,
-                                        13.0,
-                                        None,
-                                        false,
-                                        scale,
-                                    ))
-                                    .child(
-                                        col()
-                                            .grow(1.0)
-                                            .min_w(0.0)
-                                            .child(
-                                                text(fname.to_string())
-                                                    .font(type_detail())
-                                                    .color(FG)
-                                                    .truncate(),
-                                            )
-                                            .children(show_handle.then(|| {
-                                                text(f.username.clone())
-                                                    .font(type_label())
-                                                    .color(fg_secondary())
-                                                    .truncate()
-                                            })),
-                                    ),
-                                );
-                            }
-                        }
-                        body = body
-                            .child(el().w_full().h(1.0).fill(hairline()))
-                            .child(flist);
-                    }
-                }
-
-                Some(
-                    col()
-                        .key("dc-dm-info")
-                        .role("complementary")
-                        .label(format!("Profile of {}", dm.name))
-                        .w(people_w)
-                        .h_full()
-                        .child(
-                            col()
-                                .grow(1.0)
-                                .w_full()
-                                .min_h(0.0)
-                                .scroll(ScrollSpec {
-                                    stick_bottom: false,
-                                })
-                                .child(banner_el)
-                                .child(avatar_wrap)
-                                .child(body),
-                        ),
-                )
+                crate::discord_profile::dm_sidebar(s, scale)
             }
         }
         DiscordPlace::Home => None,
@@ -8190,8 +7806,8 @@ mod tests {
         Run::tap(&mut rt, "dc-vc-mem-vc-lounge-200001");
         rt.frame(10.0 / 60.0);
         assert!(
-            rt.state.context_menu.is_some(),
-            "activating a voice member row should open its context menu"
+            rt.state.discord.chat.profile_dialog.is_some(),
+            "activating a voice member row opens their full profile"
         );
     }
 
@@ -10151,7 +9767,7 @@ mod tests {
         for size in [(1280u32, 800u32), (1920, 1080), (2560, 1440)] {
             let mut s = demo_discord_state(true);
             s.open_discord_dm("dm-ada");
-            let url = "https://cdn.discordapp.com/banners/200001/ban1.png?size=600";
+            let url = "https://cdn.discordapp.com/banners/200001/ban1.webp?size=600";
             s.discord.profiles_by_user.insert(
                 "200001".into(),
                 exo_rpc::DiscordProfileReply {
@@ -10179,7 +9795,8 @@ mod tests {
             }
             let img = cache.rgba(bw, bh, art);
             let _ = img.wait();
-            for dim in [600.0f32, 720.0, 1080.0, 1440.0].map(crate::image_cache::bucket_dim) {
+            for dim in [300.0f32, 600.0, 720.0, 1080.0, 1440.0].map(crate::image_cache::bucket_dim)
+            {
                 s.images.borrow_mut().insert(
                     format!(
                         "rem:{}@{dim:.0}",
@@ -10210,7 +9827,7 @@ mod tests {
             let px = proof.render(&mut rt, size);
             let at = |x: u32, y: u32| exo_kit::proof::pixel(&px, size.0, x, y);
             let magenta = |c: [u8; 4]| c[0] > 180 && c[2] > 180 && c[1] < 80;
-            let r = (super::RADIUS_COVER).min(panel[2].min(panel[3]) * 0.5);
+            let r = (crate::discord_profile::PF_SIDE_RADIUS).min(panel[2].min(panel[3]) * 0.5);
             let inside = |x: f32, y: f32| {
                 let (l, t) = (panel[0], panel[1]);
                 let (right, b) = (panel[0] + panel[2], panel[1] + panel[3]);
@@ -10225,7 +9842,7 @@ mod tests {
             let mut outside = 0;
             let (mut min_x, mut max_x, mut min_y, mut max_y) = (u32::MAX, 0, u32::MAX, 0);
             let mut y = (panel[1] - 4.0).max(0.0) as u32;
-            while y <= (panel[1] + 140.0) as u32 && y < size.1 {
+            while y <= (panel[1] + crate::discord_profile::PF_SIDE_BANNER) as u32 && y < size.1 {
                 let mut x = (panel[0] - 4.0).max(0.0) as u32;
                 while x <= (panel[0] + panel[2] + 4.0) as u32 && x < size.0 {
                     let c = at(x, y);

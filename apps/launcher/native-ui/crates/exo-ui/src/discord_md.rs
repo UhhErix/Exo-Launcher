@@ -456,6 +456,7 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
                                 sp.color = Some(role_color.unwrap_or_else(md_mention_fg));
                                 sp.weight = Some(560.0);
                                 out.spans.push(sp);
+                                out.links.push((start, end, format!("exo-user:{uid}")));
                                 i = i + 2 + close_rel;
                                 continue;
                             }

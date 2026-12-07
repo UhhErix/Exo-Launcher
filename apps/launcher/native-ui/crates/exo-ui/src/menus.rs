@@ -375,6 +375,16 @@ fn discord_status_entries(s: &AppState) -> Vec<MenuEntry<AppState>> {
                 s.discord.custom_status_open = true;
             }),
         ),
+        MenuEntry::item(MenuItem::new("dc-view-profile", "View profile").on_select(
+            move |s: &mut AppState, _| {
+                let me = s.discord.home.me.as_ref();
+                let uid = me.map(|m| m.id.clone()).unwrap_or_default();
+                let name = me.map(|m| m.name.clone()).unwrap_or_default();
+                let avatar = me.and_then(|m| m.avatar.clone());
+                let handle = name.split(' ').next().unwrap_or_default().to_lowercase();
+                crate::discord_profile::open_profile(s, &uid, &name, &handle, avatar.as_deref());
+            },
+        )),
         MenuEntry::item(MenuItem::new("dc-edit-profile", "Edit profile").on_select(
             |s: &mut AppState, _| {
                 s.open_discord_settings(DiscordSettingsPage::Profiles);
@@ -1960,7 +1970,6 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                                         fallback_name: &nm,
                                         fallback_username: &un,
                                         fallback_avatar: None,
-                                        full: true,
                                         tab: crate::discord_chat_state::ProfileTab::About,
                                     },
                                 );

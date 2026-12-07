@@ -141,27 +141,54 @@ fn result_message_card(
     let jump_cid = m.channel_id.clone();
     let jump_mid = m.id.clone();
 
+    let author_uid = m.author.id.clone();
+    let author_name = m.display_name().to_string();
+    let author_handle = m.author.username.clone();
+    let author_avatar = av.clone();
+    let open_author = move |s: &mut AppState| {
+        crate::discord_profile::open_profile(
+            s,
+            &author_uid,
+            &author_name,
+            &author_handle,
+            author_avatar.as_deref(),
+        );
+    };
     let mut head = row()
         .w_full()
         .gap(8.0)
         .center_y()
-        .child(avatar_box(
-            s,
-            av.as_deref(),
-            m.display_name(),
-            22.0,
-            11.0,
-            None,
-            false,
-            scale,
-        ))
         .child(
-            text(m.display_name().to_string())
-                .font(type_detail())
-                .color(FG)
+            el().key(format!("dc-res-face-{}", m.id))
+                .hit()
+                .cursor(Cursor::Pointer)
+                .on_press(open_author.clone())
+                .child(avatar_box(
+                    s,
+                    av.as_deref(),
+                    m.display_name(),
+                    22.0,
+                    11.0,
+                    None,
+                    false,
+                    scale,
+                )),
+        )
+        .child(
+            el().key(format!("dc-res-name-{}", m.id))
                 .grow(1.0)
                 .min_w(0.0)
-                .truncate(),
+                .hit()
+                .cursor(Cursor::Pointer)
+                .on_press(open_author.clone())
+                .child(
+                    text(m.display_name().to_string())
+                        .font(type_detail())
+                        .color(FG)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                ),
         )
         .child(
             text(m.time_short())
