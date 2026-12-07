@@ -72,10 +72,6 @@ const flagBecomes = async (name, value) => {
   }
   return false
 }
-/**
- * The rate-limit stand-in counts in windows aligned to the wall clock, so a count that starts just before a minute turns
- * is split over two windows and never reaches its limit. Start such a count in a minute with room left.
- */
 const startOfAMinuteWithRoom = async () => {
   const left = 60_000 - (realNow() % 60_000)
   if (left < 10_000) await new Promise((resolve) => setTimeout(resolve, left + 50))
