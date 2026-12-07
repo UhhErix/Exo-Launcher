@@ -36,7 +36,7 @@ const PICKER_SEARCH_H: f32 = 38.0;
 const EMOJI_CELL: f32 = 48.0;
 const NEW_EMOJI_FALLBACK: &str = "grinning";
 const PICKER_FOOTER_H: f32 = 30.0;
-const EMOJI_GLYPH: f32 = 40.0;
+const EMOJI_GLYPH: f32 = 34.0;
 
 fn picker_pop_transition() -> Transition {
     let enter = Transition::offset(0.0, 6.0).combined(Transition::opacity());
@@ -3404,7 +3404,7 @@ fn render_emoji_virtual_row(
                     ch,
                     reacting_msg_id,
                     active_cid,
-                    *section,
+                    section,
                     is_fav,
                 ));
             }
@@ -3429,7 +3429,7 @@ fn render_emoji_virtual_row(
                     em,
                     reacting_msg_id,
                     active_cid,
-                    *section,
+                    section,
                     is_fav,
                     scale,
                 ));
@@ -6330,6 +6330,81 @@ mod tests {
             rt.presented("dc-erow-hdr-u-3").is_none(),
             "the travel group is filtered out while frequently used is selected"
         );
+    }
+
+    #[test]
+    fn the_emoji_picker_clamps_inside_every_window_and_re_columns_with_its_width() {
+        use crate::menus::fit::{CASES, assert_fits};
+        for &(w, h, scale) in CASES {
+            let wf = w as f32;
+            let hf = h as f32;
+            let s = picker_scene(wf / scale, hf / scale);
+            let mut rt = rune::Runtime::new(
+                s,
+                |st: &AppState, _cx| {
+                    el().w_full()
+                        .h_full()
+                        .fill(BG)
+                        .children(expression_picker_popover(st, 1.0))
+                },
+                (wf, hf),
+                rune::Env::new(true, scale),
+            );
+            rt.set_system_reduced_motion(true);
+            for step in 0..4 {
+                rt.frame(f64::from(step) / 60.0);
+                rt.settle_all();
+            }
+            assert_fits(&rt, "dc-expr-picker", w, h, scale);
+
+            let (body, _) = rt
+                .presented("dc-exp-scroll")
+                .unwrap_or_else(|| panic!("{w}x{h} @{scale}: the grid body is missing"));
+            let (picker, _) = rt
+                .presented("dc-expr-picker")
+                .unwrap_or_else(|| panic!("{w}x{h} @{scale}: the picker is missing"));
+            assert!(
+                body[0] >= picker[0] && body[0] + body[2] <= picker[0] + picker[2],
+                "{w}x{h} @{scale}: the grid body sits outside the picker"
+            );
+            let all: Vec<[f32; 4]> = rt
+                .elements()
+                .into_iter()
+                .filter(|e| {
+                    e.key
+                        .as_deref()
+                        .is_some_and(|k| k.starts_with("dc-uem-") || k.starts_with("dc-cem-"))
+                })
+                .map(|e| e.rect)
+                .collect();
+            let grid_w = rt
+                .elements()
+                .into_iter()
+                .find(|e| {
+                    e.key
+                        .as_deref()
+                        .is_some_and(|k| k.starts_with("dc-erow-u-"))
+                })
+                .map(|e| e.rect[2])
+                .unwrap_or(body[2]);
+            let expected = ((grid_w / EMOJI_CELL).floor() as usize).clamp(4, 12);
+            let mut per_row: std::collections::BTreeMap<i32, usize> =
+                std::collections::BTreeMap::new();
+            for tile in &all {
+                *per_row.entry(tile[1].round() as i32).or_insert(0) += 1;
+            }
+            let full = per_row.values().copied().filter(|n| *n >= 4).max();
+            if let Some(cols) = full {
+                assert_eq!(
+                    cols, expected,
+                    "{w}x{h} @{scale}: {cols} emoji columns, but {expected} fit in {body:?}"
+                );
+            }
+            assert!(
+                !all.is_empty(),
+                "{w}x{h} @{scale}: the grid draws no emoji at all (body {body:?})"
+            );
+        }
     }
 
     #[test]

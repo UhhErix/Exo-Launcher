@@ -21,9 +21,9 @@ use exo_kit::{
     icon_close, icon_copy, icon_download, icon_edit, icon_external, icon_hash, icon_inbox,
     icon_more_horiz, icon_paperclip, icon_phone, icon_pin, icon_play, icon_plus, icon_reply,
     icon_search, icon_smile, icon_sparkles, icon_sticker, icon_thread, icon_thread_filled,
-    icon_user_plus, icon_users, material, placeholder_fill, popover_transition_from,
-    pressed_fill, primary_button, quiet_button, raised, scrim_fill, selected_fill, text_scale,
-    type_body, type_control, type_detail, type_label, type_page_title, type_section,
+    icon_user_plus, icon_users, material, placeholder_fill, popover_transition_from, pressed_fill,
+    primary_button, quiet_button, raised, scrim_fill, selected_fill, text_scale, type_body,
+    type_control, type_detail, type_label, type_page_title, type_section,
 };
 use exo_kit::{
     BtnKind, CONTROL_H, RADIUS_TAG, TAG_H, control_fill, control_pressed, hairline_strong,
@@ -6258,8 +6258,7 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
                 .on_press(|s: &mut AppState| {
                     s.discord.chat.dm_profile_hidden = !s.discord.chat.dm_profile_hidden
                 }),
-            )
-            .child(inbox);
+            );
     } else {
         tools = tools
             .child(threads)

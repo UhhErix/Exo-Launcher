@@ -1409,8 +1409,8 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
                             .collect()
                     })
                     .unwrap_or_default();
-                let settings_item =
-                    MenuItem::new("dc-srv-settings", "Server settings").icon(icon_settings(16.0, FG));
+                let settings_item = MenuItem::new("dc-srv-settings", "Server settings")
+                    .icon(icon_settings(16.0, FG));
                 items.push(MenuEntry::item(if sec_entries.is_empty() {
                     settings_item.on_select({
                         let gid = guild_id.clone();
@@ -2682,6 +2682,76 @@ mod tests {
     }
 
     #[test]
+    fn every_discord_menu_clamps_inside_the_window_at_every_size_and_scale() {
+        use super::fit::{CASES, assert_fits, frame};
+        let channel = ContextMenuTarget::DiscordChannel {
+            guild_id: "g-exo".into(),
+            channel_id: "ch-general".into(),
+            name: "general".into(),
+            kind: "text".into(),
+            unread: false,
+            muted: false,
+            can_edit: true,
+            can_manage: true,
+        };
+        for &(w, h, scale) in CASES {
+            let mut s = AppState::with_demo_games();
+            open_discord(&mut s);
+            let message = message_target(&s);
+            let mut rt = frame(s, w, h, scale);
+            let mut at = 2.0;
+
+            rt.update(move |s, _| s.open_context_menu(message, 600.0, 200.0));
+            rt.frame(at / 60.0);
+            rt.settle_all();
+            assert_fits(&rt, "exo-ctx-menu", w, h, scale);
+
+            for menu in 0..3 {
+                rt.update(|s, _| s.close_context_menu());
+                at += 4.0;
+                for step in 0..4 {
+                    rt.frame(at / 60.0 + f64::from(step) / 60.0);
+                    rt.settle_all();
+                }
+                at += 4.0;
+                match menu {
+                    0 => {
+                        let head = ContextMenuTarget::DiscordServer {
+                            guild_id: "g-exo".into(),
+                            name: "Exo HQ".into(),
+                            muted: false,
+                            owner: false,
+                            icon: None,
+                        };
+                        rt.update(move |s, _| {
+                            s.open_context_menu_at_element(head, super::DISCORD_SERVER_HEAD)
+                        });
+                    }
+                    1 => {
+                        let icon = ContextMenuTarget::DiscordServer {
+                            guild_id: "g-exo".into(),
+                            name: "Exo HQ".into(),
+                            muted: false,
+                            owner: false,
+                            icon: None,
+                        };
+                        rt.update(move |s, _| {
+                            s.open_context_menu_at_element(icon, "dc-guild-tile-g-exo")
+                        });
+                    }
+                    _ => {
+                        let channel = channel.clone();
+                        rt.update(move |s, _| s.open_context_menu(channel, 400.0, 200.0));
+                    }
+                }
+                rt.frame(at / 60.0);
+                rt.settle_all();
+                assert_fits(&rt, "exo-ctx-menu", w, h, scale);
+            }
+        }
+    }
+
+    #[test]
     #[ignore = "writes GPU proof PNGs to EXO_PROOF_DIR when requested"]
     fn render_discord_menus_proof() {
         std::thread::Builder::new()
@@ -2839,9 +2909,9 @@ mod tests {
                 );
                 previous = rect[1];
                 let slot = format!("{key}-icon");
-                let (icon, _) = rt
-                    .presented(&slot)
-                    .unwrap_or_else(|| panic!("{tag}: {slot} is missing: the row leads with no icon"));
+                let (icon, _) = rt.presented(&slot).unwrap_or_else(|| {
+                    panic!("{tag}: {slot} is missing: the row leads with no icon")
+                });
                 assert!(
                     (icon[2] - 16.0).abs() <= 0.5 && (icon[3] - 16.0).abs() <= 0.5,
                     "{tag}: {slot} is {}x{}",
@@ -2860,83 +2930,83 @@ mod tests {
     #[test]
     fn the_server_header_menu_keeps_phoenix_rows_and_checks_its_toggles() {
         for (w, h) in [(1920.0f32, 1080.0f32), (2560.0, 1440.0)] {
-        let tag = format!("{w}x{h}");
-        let mut s = AppState::with_demo_games();
-        open_discord(&mut s);
-        let target = ContextMenuTarget::DiscordServer {
-            guild_id: "g-exo".into(),
-            name: "Exo HQ".into(),
-            muted: false,
-            owner: false,
-            icon: None,
-        };
-        let head = target.clone();
-        let mut rt = Runtime::new(s, shell::view, (w, h), Env::new(true, 1.0));
-        rt.frame(0.0);
-        rt.settle_all();
-        rt.update(move |s, _| s.open_context_menu_at_element(head, super::DISCORD_SERVER_HEAD));
-        rt.frame(2.0 / 60.0);
-        rt.settle_all();
+            let tag = format!("{w}x{h}");
+            let mut s = AppState::with_demo_games();
+            open_discord(&mut s);
+            let target = ContextMenuTarget::DiscordServer {
+                guild_id: "g-exo".into(),
+                name: "Exo HQ".into(),
+                muted: false,
+                owner: false,
+                icon: None,
+            };
+            let head = target.clone();
+            let mut rt = Runtime::new(s, shell::view, (w, h), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.update(move |s, _| s.open_context_menu_at_element(head, super::DISCORD_SERVER_HEAD));
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
 
-        for key in [
-            "dc-srv-invite",
-            "dc-srv-settings",
-            "dc-srv-threads",
-            "dc-srv-show-all",
-            "dc-srv-notify",
-            "dc-srv-privacy",
-            "dc-srv-profile",
-            "dc-srv-hide-muted",
-        ] {
+            for key in [
+                "dc-srv-invite",
+                "dc-srv-settings",
+                "dc-srv-threads",
+                "dc-srv-show-all",
+                "dc-srv-notify",
+                "dc-srv-privacy",
+                "dc-srv-profile",
+                "dc-srv-hide-muted",
+            ] {
+                assert!(
+                    rt.presented(key).is_some(),
+                    "{tag}: the server header menu carries {key}"
+                );
+                let slot = format!("{key}-icon");
+                assert!(
+                    rt.presented(&slot).is_some(),
+                    "the server header menu leads {key} with an icon"
+                );
+            }
+            for key in ["dc-srv-show-all-check", "dc-srv-hide-muted-check"] {
+                let (box_rect, _) = rt.presented(key).unwrap_or_else(|| {
+                    panic!("{key}: toggles are drawing a check glyph, not a checkbox")
+                });
+                assert!(
+                    (box_rect[2] - 16.0).abs() <= 0.5 && (box_rect[3] - 16.0).abs() <= 0.5,
+                    "{key} is {}x{}",
+                    box_rect[2],
+                    box_rect[3]
+                );
+            }
             assert!(
-                rt.presented(key).is_some(),
-                "{tag}: the server header menu carries {key}"
+                rt.presented("dc-srv-read").is_none(),
+                "Mark as read belongs on the server icon's menu, not the header's"
             );
-            let slot = format!("{key}-icon");
-            assert!(
-                rt.presented(&slot).is_some(),
-                "the server header menu leads {key} with an icon"
-            );
-        }
-        for key in ["dc-srv-show-all-check", "dc-srv-hide-muted-check"] {
-            let (box_rect, _) = rt.presented(key).unwrap_or_else(|| {
-                panic!("{key}: toggles are drawing a check glyph, not a checkbox")
-            });
-            assert!(
-                (box_rect[2] - 16.0).abs() <= 0.5 && (box_rect[3] - 16.0).abs() <= 0.5,
-                "{key} is {}x{}",
-                box_rect[2],
-                box_rect[3]
-            );
-        }
-        assert!(
-            rt.presented("dc-srv-read").is_none(),
-            "Mark as read belongs on the server icon's menu, not the header's"
-        );
 
-        rt.update(|s, _| s.close_context_menu());
-        rt.frame(3.0 / 60.0);
-        rt.settle_all();
-        let icon_menu = ContextMenuTarget::DiscordServer {
-            guild_id: "g-exo".into(),
-            name: "Exo HQ".into(),
-            muted: false,
-            owner: false,
-            icon: None,
-        };
-        rt.update(move |s, _| s.open_context_menu(icon_menu, 40.0, 300.0));
-        rt.frame(4.0 / 60.0);
-        rt.settle_all();
-        for key in ["dc-srv-read", "dc-srv-mute", "dc-srv-move"] {
+            rt.update(|s, _| s.close_context_menu());
+            rt.frame(3.0 / 60.0);
+            rt.settle_all();
+            let icon_menu = ContextMenuTarget::DiscordServer {
+                guild_id: "g-exo".into(),
+                name: "Exo HQ".into(),
+                muted: false,
+                owner: false,
+                icon: None,
+            };
+            rt.update(move |s, _| s.open_context_menu(icon_menu, 40.0, 300.0));
+            rt.frame(4.0 / 60.0);
+            rt.settle_all();
+            for key in ["dc-srv-read", "dc-srv-mute", "dc-srv-move"] {
+                assert!(
+                    rt.presented(key).is_some(),
+                    "the server icon's menu keeps {key}"
+                );
+            }
             assert!(
-                rt.presented(key).is_some(),
-                "the server icon's menu keeps {key}"
+                rt.presented("dc-srv-profile").is_none(),
+                "{tag}: the per-server profile row stays on the header menu"
             );
-        }
-        assert!(
-            rt.presented("dc-srv-profile").is_none(),
-            "{tag}: the per-server profile row stays on the header menu"
-        );
         }
     }
 
@@ -3128,5 +3198,94 @@ mod tests {
             "NavTab right-click menu must open below the bar capsules (bottom {bar_bottom}), got y={} (tab at {tx},{ty})",
             menu_rect[1]
         );
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod fit {
+    use crate::state::AppState;
+    use rune::{ElementInfo, Env, Runtime};
+
+    /// The window sizes and scales every Discord menu, picker and popover is held to: the
+    /// shell's own minimum (640x400), the desktop sizes, an ultrawide, 4K, a tall narrow window
+    /// and 125%/150% scale.
+    pub(crate) const CASES: &[(u32, u32, f32)] = &[
+        (640, 400, 1.0),
+        (1280, 720, 1.0),
+        (1366, 768, 1.0),
+        (1600, 900, 1.0),
+        (1920, 1080, 1.0),
+        (2560, 1440, 1.0),
+        (3440, 1440, 1.0),
+        (3840, 2160, 1.0),
+        (900, 1400, 1.0),
+        (1920, 1080, 1.25),
+        (1920, 1080, 1.5),
+    ];
+
+    pub(crate) fn frame(s: AppState, w: u32, h: u32, scale: f32) -> Runtime<AppState> {
+        let mut rt = Runtime::new(
+            s,
+            crate::shell::view,
+            (w as f32, h as f32),
+            Env::new(true, scale),
+        );
+        rt.set_system_reduced_motion(true);
+        for step in 0..4 {
+            rt.frame(f64::from(step) / 60.0);
+            rt.settle_all();
+        }
+        rt
+    }
+
+    fn inside(elements: &[ElementInfo], mut i: usize, root: usize) -> bool {
+        loop {
+            if i == root {
+                return true;
+            }
+            match elements[i].parent {
+                Some(p) => i = p,
+                None => return false,
+            }
+        }
+    }
+
+    /// The surface keeps every edge inside the window and never crosses the title row, and none
+    /// of its text is cut mid-glyph or drawn past the surface: text that does not fit truncates
+    /// with an ellipsis and stays in.
+    pub(crate) fn assert_fits(rt: &Runtime<AppState>, root_key: &str, w: u32, h: u32, scale: f32) {
+        let tag = format!("{root_key} at {w}x{h} @{scale}");
+        let win_w = w as f32;
+        let win_h = h as f32;
+        let _ = scale;
+        let elements = rt.elements();
+        let root = elements
+            .iter()
+            .position(|e| e.key.as_deref() == Some(root_key))
+            .unwrap_or_else(|| panic!("{tag}: the surface is not drawn"));
+        let r = elements[root].rect;
+        assert!(
+            r[0] >= -1.0 && r[1] >= 1.0 && r[0] + r[2] <= win_w + 1.0 && r[1] + r[3] <= win_h + 1.0,
+            "{tag}: {r:?} overflows the {win_w}x{win_h} window"
+        );
+        for (i, e) in elements.iter().enumerate() {
+            if !inside(&elements, i, root) {
+                continue;
+            }
+            let Some(t) = e.text.as_ref() else {
+                continue;
+            };
+            assert!(
+                e.visible[2] + 1.0 >= e.rect[2],
+                "{tag}: text {t:?} is clipped to {} of {} px without an ellipsis",
+                e.visible[2],
+                e.rect[2]
+            );
+            assert!(
+                e.rect[0] >= r[0] - 1.0 && e.rect[0] + e.rect[2] <= r[0] + r[2] + 1.0,
+                "{tag}: text {t:?} runs outside the surface: {:?} in {r:?}",
+                e.rect
+            );
+        }
     }
 }

@@ -4,7 +4,7 @@
   "phoenix": "19-message-context",
   "phoenixOffsetY": 28,
   "notes": [
-    "The scene is scripted: a secondary click on the first message row (dc-msg-row-m-1) opens the message menu, which no static scene exposes.",
+    "The scene is scripted: a secondary click on the first message row (dc-msg-row-1309000000000000001) opens the message menu, which no static scene exposes.",
     "Phoenix's menu carries the four frequent reaction tiles across the top, Add Reaction with a submenu arrow, then the copy/pin/bookmark/reminder group, Apps, Mark Unread, Copy Message Link, Share Link, Speak Message, Delete and Report, and Copy Message ID.",
     "Exo carries the same tiles at 44 px with Phoenix's 48 px pitch, leaves out Apps, Share Link and Speak Message (no surface behind them) and adds View reactions only when the message has reactions, so rows below the first group sit at Exo's own y.",
     "Exo opens the menu at the pointer it was summoned from, which in this script is Exo's own first message row, so the menu's origin is not Phoenix's 1200,300; row width and height are still enforced."
@@ -39,6 +39,13 @@
         "dw"
       ],
       "reason": "Exo's quick tiles come from the account's own frequent reaction emoji and use Phoenix's 44 px tile at the 48 px pitch, so which emoji sit where, and their label widths, differ while the tile box stays enforced."
+    },
+    {
+      "id": "exo-menu-width",
+      "axes": [
+        "dw"
+      ],
+      "reason": "Phoenix's message menu is 222 px wide and its rows 204, sized to four 48 px reaction tiles; Exo draws every Discord context menu at its shared 220 px (Phoenix's own server menu is 220), so the menu and each row are 2 px narrower while their height, pitch and labels' left edge stay enforced."
     }
   ],
   "elements": [
@@ -56,7 +63,8 @@
       },
       "allowed": [
         "menu-follows-pointer",
-        "exo-menu-height"
+        "exo-menu-height",
+        "exo-menu-width"
       ]
     },
     {
@@ -140,7 +148,8 @@
         ]
       },
       "allowed": [
-        "menu-follows-pointer"
+        "menu-follows-pointer",
+        "exo-menu-width"
       ]
     },
     {
@@ -157,7 +166,8 @@
       },
       "allowed": [
         "menu-follows-pointer",
-        "exo-row-set"
+        "exo-row-set",
+        "exo-menu-width"
       ]
     },
     {
@@ -174,7 +184,8 @@
       },
       "allowed": [
         "menu-follows-pointer",
-        "exo-row-set"
+        "exo-row-set",
+        "exo-menu-width"
       ]
     },
     {
@@ -191,7 +202,8 @@
       },
       "allowed": [
         "menu-follows-pointer",
-        "exo-row-set"
+        "exo-row-set",
+        "exo-menu-width"
       ]
     },
     {
@@ -208,7 +220,8 @@
       },
       "allowed": [
         "menu-follows-pointer",
-        "exo-row-set"
+        "exo-row-set",
+        "exo-menu-width"
       ]
     },
     {
@@ -225,7 +238,8 @@
       },
       "allowed": [
         "menu-follows-pointer",
-        "exo-row-set"
+        "exo-row-set",
+        "exo-menu-width"
       ]
     },
     {
@@ -242,7 +256,8 @@
       },
       "allowed": [
         "menu-follows-pointer",
-        "exo-row-set"
+        "exo-row-set",
+        "exo-menu-width"
       ]
     },
     {
@@ -259,7 +274,8 @@
       },
       "allowed": [
         "menu-follows-pointer",
-        "exo-row-set"
+        "exo-row-set",
+        "exo-menu-width"
       ]
     },
     {
@@ -276,7 +292,8 @@
       },
       "allowed": [
         "menu-follows-pointer",
-        "exo-row-set"
+        "exo-row-set",
+        "exo-menu-width"
       ]
     },
     {
@@ -293,7 +310,8 @@
       },
       "allowed": [
         "menu-follows-pointer",
-        "exo-row-set"
+        "exo-row-set",
+        "exo-menu-width"
       ]
     },
     {
@@ -310,7 +328,8 @@
       },
       "allowed": [
         "menu-follows-pointer",
-        "exo-row-set"
+        "exo-row-set",
+        "exo-menu-width"
       ]
     }
   ],
@@ -319,7 +338,7 @@
     {
       "t": 0.2,
       "type": "secondary-click",
-      "key": "dc-msg-row-m-1"
+      "key": "dc-msg-row-1309000000000000001"
     }
   ]
 }

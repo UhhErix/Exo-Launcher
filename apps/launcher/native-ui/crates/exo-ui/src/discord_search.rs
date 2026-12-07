@@ -595,6 +595,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
 
 const FILTER_ROW_H: f32 = 52.0;
 const THREADS_W: f32 = 600.0;
+const THREADS_H: f32 = 448.0;
 const INBOX_W: f32 = 560.0;
 
 fn search_filter_row(key: &str, icon: El, title: &str, detail: &str, prefix: &'static str) -> El {
@@ -725,8 +726,7 @@ pub fn search_filters_popover(s: &AppState, _scale: f32) -> Option<El> {
     list = list.child(more);
 
     Some(
-        el()
-            .key("dc-search-filters-layer")
+        el().key("dc-search-filters-layer")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .hit()
             .on_press(|s: &mut AppState| {
@@ -820,7 +820,7 @@ pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
             })
         },
     )
-    .height(38.0)
+    .height(34.0)
     .tab("unreads", "Unreads")
     .tab("mentions", "Mentions")
     .tab("bookmarks", "Bookmarks")
@@ -836,7 +836,7 @@ pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
 
     let (avail_w, avail_h) = dc_window_bounds(s);
     let panel_w = (INBOX_W * sc).min((avail_w - 2.0 * 24.0).max(320.0));
-    let panel_h = ((avail_h - 2.0 * 24.0).max(320.0)).min(720.0);
+    let panel_h = (avail_h - 2.0 * 24.0).clamp(180.0, 1008.0);
 
     material(
         col()
@@ -845,6 +845,7 @@ pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
             .label("Inbox")
             .w(panel_w)
             .h(panel_h)
+            .fill(crate::discord_look::popout())
             .px(14.0)
             .py(12.0)
             .gap(8.0)
@@ -893,7 +894,18 @@ pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
                     ),
             )
             .child(tabs)
-            .child(body),
+            .child(
+                col()
+                    .key("dc-inb-body")
+                    .grow(1.0)
+                    .w_full()
+                    .min_h(0.0)
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .scroll_fade(dc_scroll_fade())
+                    .child(body),
+            ),
         Material::Dialog,
         Ground::Void,
     )
@@ -1393,20 +1405,35 @@ pub fn threads_popover(s: &AppState, _scale: f32) -> Option<El> {
         );
     } else if rows.is_empty() {
         let searching = !query.is_empty();
-        body = body
+        body = col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(10.0)
+            .items_center()
+            .justify_center()
             .child(
                 text(if searching {
                     "No thread matches that name."
                 } else {
                     "There are no threads."
                 })
+                .font(type_label())
+                .color(FG),
+            )
+            .child(
+                text(if searching {
+                    "Try another name, or create a thread from this channel."
+                } else {
+                    "Threads started from a message in this channel show up here."
+                })
                 .font(type_detail())
                 .color(fg_secondary())
-                .w_full()
+                .max_w(440.0)
                 .wrap(),
             )
             .child(
-                Btn::quiet("dc-thr-empty-create", "Create thread")
+                Btn::primary("dc-thr-empty-create", "Create thread")
                     .on_press(|s: &mut AppState| s.start_thread_from_channel()),
             );
     } else {
@@ -1463,6 +1490,8 @@ pub fn threads_popover(s: &AppState, _scale: f32) -> Option<El> {
     }
 
     let create = |s: &mut AppState| s.start_thread_from_channel();
+    let (_, avail_h) = dc_window_bounds(s);
+    let threads_h = (avail_h - 60.0).clamp(160.0, THREADS_H);
 
     Some(
         material(
@@ -1471,21 +1500,23 @@ pub fn threads_popover(s: &AppState, _scale: f32) -> Option<El> {
                 .role("dialog")
                 .label("Threads")
                 .w(THREADS_W)
-                .max_h(520.0)
-                .padding(12.0)
+                .h(threads_h)
+                .padding(6.0)
                 .gap(10.0)
                 .transition(dc_drawer_transition())
+                .fill(crate::discord_look::popout())
                 .hit()
                 .cursor(Cursor::Default)
                 .modal(true, |s: &mut AppState| {
                     s.discord.threads_open = false;
                 })
                 .modal_live(["top-bar", "dc-hdr-threads"])
-                .anchored_fit("dc-hdr-threads", Side::Bottom, Align::End, 6.0)
+                .anchored_fit("dc-hdr-threads", Side::Bottom, Align::End, 9.0)
                 .child(
                     row()
                         .w_full()
                         .justify_between()
+                        .gap(8.0)
                         .center_y()
                         .child(
                             row()
@@ -1495,38 +1526,38 @@ pub fn threads_popover(s: &AppState, _scale: f32) -> Option<El> {
                                 .child(text("Threads").font(type_section()).color(FG)),
                         )
                         .child(
-                            tiny_btn(
-                                "dc-threads-close".to_string(),
-                                "Close threads",
-                                false,
-                                icon_close(16.0, fg_secondary()),
-                            )
-                            .on_press(|s: &mut AppState| s.close_discord_threads()),
+                            row()
+                                .gap(8.0)
+                                .center_y()
+                                .child(
+                                    el().key("dc-threads-field").w(254.0).h(30.0).child(
+                                        exo_kit::search_field(
+                                            "dc-threads-search",
+                                            &s.discord.threads_query,
+                                            "Search for thread name",
+                                        )
+                                        .placeholder("Search for thread name")
+                                        .width(254.0)
+                                        .height(30.0)
+                                        .on_edit(|s: &mut AppState| &mut s.discord.threads_query),
+                                    ),
+                                )
+                                .child(
+                                    Btn::primary("dc-threads-create", "Create").on_press(create),
+                                ),
                         ),
                 )
                 .child(
-                    row()
+                    col()
+                        .key("dc-threads-list")
+                        .grow(1.0)
                         .w_full()
-                        .gap(8.0)
-                        .center_y()
-                        .child(
-                            exo_kit::search_field(
-                                "dc-threads-search",
-                                &s.discord.threads_query,
-                                "Search for thread name",
-                            )
-                            .placeholder("Search for thread name")
-                            .width(420.0)
-                            .on_edit(|s: &mut AppState| &mut s.discord.threads_query),
-                        )
-                        .child(Btn::primary("dc-threads-create", "Create").on_press(create)),
-                )
-                .child(
-                    body.max_h(420.0)
+                        .min_h(0.0)
                         .scroll(ScrollSpec {
                             stick_bottom: false,
                         })
-                        .scroll_fade(dc_scroll_fade()),
+                        .scroll_fade(dc_scroll_fade())
+                        .child(body),
                 ),
             Material::Smoke,
             Ground::Void,
@@ -1534,7 +1565,6 @@ pub fn threads_popover(s: &AppState, _scale: f32) -> Option<El> {
         .raise(),
     )
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2182,6 +2212,35 @@ mod tests {
     }
 
     #[test]
+    fn the_search_filters_inbox_and_threads_surfaces_clamp_inside_every_window_and_scale() {
+        use crate::menus::fit::{CASES, assert_fits, frame};
+        for &(w, h, scale) in CASES {
+            let mut s = discord_scene(w as f32 / scale, h as f32 / scale);
+            s.open_discord_search_filters();
+            let rt = frame(s, w, h, scale);
+            assert_fits(&rt, "dc-search-filters", w, h, scale);
+
+            let mut s = discord_scene(w as f32 / scale, h as f32 / scale);
+            s.open_discord_inbox(crate::discord_chat_state::InboxTab::Unreads);
+            let rt = frame(s, w, h, scale);
+            assert_fits(&rt, "dc-inbox-panel", w, h, scale);
+            assert!(
+                rt.presented("dc-inb-body").is_some(),
+                "{w}x{h} @{scale}: the inbox scrolls its card list"
+            );
+
+            let mut s = discord_scene(w as f32 / scale, h as f32 / scale);
+            s.toggle_discord_threads("g-exo");
+            let rt = frame(s, w, h, scale);
+            assert_fits(&rt, "dc-threads-popover", w, h, scale);
+            assert!(
+                rt.presented("dc-threads-list").is_some(),
+                "{w}x{h} @{scale}: the threads popover scrolls its list"
+            );
+        }
+    }
+
+    #[test]
     #[ignore = "writes GPU proof PNGs to EXO_PROOF_DIR when requested"]
     fn render_discord_surfaces_proof() {
         std::thread::Builder::new()
@@ -2207,12 +2266,8 @@ mod tests {
             let mut s = discord_scene(w as f32, h as f32);
             seed_unread(&mut s);
             s.discord.inbox_open = true;
-            let mut rt = exo_kit::proof::Proof::runtime(
-                s,
-                crate::shell::view,
-                (w as f32, h as f32),
-                1.0,
-            );
+            let mut rt =
+                exo_kit::proof::Proof::runtime(s, crate::shell::view, (w as f32, h as f32), 1.0);
             rt.set_system_reduced_motion(true);
             for step in 0..4 {
                 rt.frame(f64::from(step) / 60.0);
