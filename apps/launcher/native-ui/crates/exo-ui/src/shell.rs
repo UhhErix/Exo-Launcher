@@ -908,10 +908,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let insets = cx.chrome_insets();
     let scale = cx.env().scale;
 
-    if let Some(driver_screen) = boot::driver_install_overlay(s) {
-        return el().w_full().h_full().fill(BG).child(driver_screen);
-    }
-
     if matches!(s.status, HostStatus::Error(_))
         && let Some(gate) = boot::boot_splash_if_needed(s)
     {
@@ -2023,18 +2019,6 @@ pub(crate) mod tests {
         if one_sided && ink_is(inst.border, exo_kit::FG) {
             return Some(AllowedLine::HairlineDivider);
         }
-        let sheet_line = ink_is(inst.border, crate::discord_look::divider())
-            || ink_is(inst.border, crate::discord_look::sheet_line());
-        let inside_sheet = elements.iter().any(|e| {
-            e.key.as_deref() == Some("dc-settings-modal")
-                && inst.rect[0] >= e.rect[0] - 1.5
-                && inst.rect[1] >= e.rect[1] - 1.5
-                && inst.rect[0] + inst.rect[2] <= e.rect[0] + e.rect[2] + 1.5
-                && inst.rect[1] + inst.rect[3] <= e.rect[1] + e.rect[3] + 1.5
-        });
-        if sheet_line && inside_sheet {
-            return Some(AllowedLine::HairlineDivider);
-        }
         let round = |e: &rune::ElementInfo| e.radius * 2.0 >= e.rect[2].min(e.rect[3]) - 1.0;
         let selection = |e: &rune::ElementInfo| {
             let s = e.scale.max(0.01);
@@ -2276,7 +2260,7 @@ pub(crate) mod tests {
         use crate::discord_voice_state::VoicePanel;
         use crate::media_state::{MusicNav, MusicPanel, MusicRoomState};
         const BROADCAST: [&str; 2] = ["dc-voice-cam", "dc-voice-share"];
-        const PICKS_THAT_ARE_NOT_KIT_BUTTONS: [&str; 3] = ["clip-spd-", "gp-source-", "kb-key-"];
+        const PICKS_THAT_ARE_NOT_KIT_BUTTONS: [&str; 2] = ["clip-spd-", "kb-key-"];
         fn demo() -> AppState {
             let mut s = AppState::with_demo_games();
             s.discord = crate::discord_state::DiscordState::demo();

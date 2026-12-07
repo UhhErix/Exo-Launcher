@@ -41,6 +41,20 @@
       "reason": "Exo draws its 30 px favourites footer under the grid, which Phoenix does not have, so the grid is 10 px shorter."
     },
     {
+      "id": "kit-search-field",
+      "axes": [
+        "colour"
+      ],
+      "reason": "Exo's picker search is the kit SearchField, whose fill is control_fill() #1e1e1e on a floating layer, where Phoenix's field is #111113; every search field in Exo takes the same kit fill."
+    },
+    {
+      "id": "smoke-picker-ground",
+      "axes": [
+        "colour"
+      ],
+      "reason": "Exo floats the picker as the kit's Smoke material over the chat, so its ground is the chat seen through one liquid-glass draw (#161615) where Phoenix paints a flat opaque #121214 panel."
+    },
+    {
       "id": "phoenix-grid-scrolled",
       "axes": [
         "dx",
@@ -163,17 +177,23 @@
       "phoenix": [
         1850,
         960
+      ],
+      "allowed": [
+        "kit-search-field"
       ]
     },
     {
       "name": "picker ground",
       "exo": [
         1810,
-        948
+        986
       ],
       "phoenix": [
         1770,
         933
+      ],
+      "allowed": [
+        "smoke-picker-ground"
       ]
     }
   ],

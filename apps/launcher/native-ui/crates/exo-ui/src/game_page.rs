@@ -6,15 +6,15 @@ use crate::game_actions::{
 use crate::game_props::properties_panel;
 use crate::state::{AppState, ContextMenuTarget, InputMode};
 use exo_kit::{
-    Ambient, Btn, CONTROL_GAP, CONTROL_H_HERO, DISABLED_ALPHA, FG, Ground, HeroHeight, IconBtn,
-    LABEL_VALUE_GAP, MOTION_IN, MOTION_OUT, PAGE_X, PANEL_GAP, PRESS_SCALE, PRIMARY_FG,
-    RADIUS_PILL, Reading, SECTION_GAP, TOP_BAR_H, Tone, divider, fg_on_art, fg_secondary,
-    hero_shade, icon_chevron_left, icon_download, icon_external, icon_pause, icon_play, icon_stop,
-    meta_spans, panel, panel_row_ground, progress_bar, progress_bar_fill, status_line, store_logo,
-    store_logo_mono, type_body, type_detail, type_display, type_metric_compact, type_metric_unit,
+    Ambient, Btn, CONTROL_GAP, CONTROL_H_HERO, FG, Ground, HeroHeight, IconBtn, LABEL_VALUE_GAP,
+    MOTION_IN, MOTION_OUT, PAGE_X, PANEL_GAP, PRIMARY_FG, Reading, SECTION_GAP, Segmented,
+    TOP_BAR_H, Tone, divider, fg_on_art, fg_secondary, hero_shade, icon_chevron_left,
+    icon_download, icon_external, icon_pause, icon_play, icon_stop, meta_spans, panel,
+    panel_row_ground, progress_bar, progress_bar_fill, status_line, type_body, type_detail,
+    type_display, type_metric_compact, type_metric_unit,
 };
 use exo_rpc::{Game, GameVariant, InstallProgress};
-use rune::{Align, Cursor, El, SpringPair, SurfaceFit, Transition, col, el, row, text};
+use rune::{Align, El, SpringPair, SurfaceFit, Transition, Tx, col, el, row, text};
 
 fn store_display_name(store: &str) -> String {
     match store.to_ascii_lowercase().as_str() {
@@ -55,93 +55,32 @@ fn sources_row(game: &Game, variants: &[GameVariant], locked: bool, ground: Grou
     if variants.len() < 2 {
         return None;
     }
-    let pills = variants.iter().map(|v| {
-        let is_on = v.id == game.id;
-        let vid = v.id.clone();
-        let interactive = !locked && !is_on;
-        let mut btn = row()
-            .key(format!("gp-source-{}", v.id))
-            .role("button")
-            .label(store_display_name(&v.store))
-            .checked(is_on)
-            .focus_selected(is_on)
-            .h(exo_kit::CONTROL_H_COMPACT - 2.0 * exo_kit::SEGMENT_PAD)
-            .px(10.0)
-            .gap(6.0)
-            .center_y()
-            .radius(RADIUS_PILL)
-            .fill(if is_on { FG } else { exo_kit::TRANSPARENT })
-            .hit()
-            .disabled(locked)
-            .focusable(!locked)
-            .cursor(if locked {
-                Cursor::NotAllowed
-            } else if is_on {
-                Cursor::Default
-            } else {
-                Cursor::Pointer
-            })
-            .motion(MOTION_OUT);
-        if !locked {
-            btn = exo_kit::focus_rings(btn, RADIUS_PILL);
+    let mut sources = Segmented::new(
+        "gp-sources",
+        "Game sources",
+        game.id.clone(),
+        |s: &mut AppState, id: &str, _: &mut Tx| s.select_game_source(id),
+    )
+    .disabled(locked);
+    for variant in variants {
+        let label = store_display_name(&variant.store);
+        let name = if variant.update_available {
+            format!("{label}, update available")
         } else {
-            btn = btn.opacity(DISABLED_ALPHA);
-        }
-        if interactive {
-            btn = btn
-                .press_on_down()
-                .press_scale(PRESS_SCALE)
-                .hover(Ground::Glass.row_hover())
-                .press(Ground::Glass.row_press())
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .on_press(move |st: &mut AppState| st.select_game_source(&vid));
-        }
-        let logo = if is_on {
-            store_logo_mono(&v.store, 14.0, PRIMARY_FG)
-        } else {
-            store_logo(&v.store, 14.0)
+            label.clone()
         };
-        if let Some(logo) = logo {
-            btn = btn.child(logo);
-        }
-        btn = btn.child(
-            text(store_display_name(&v.store))
-                .font(type_detail())
-                .color(if is_on { PRIMARY_FG } else { FG }),
-        );
-        if v.update_available {
-            btn = btn.child(
-                el().size(5.0, 5.0)
-                    .radius(RADIUS_PILL)
-                    .fill(if is_on { PRIMARY_FG } else { FG })
-                    .a11y_hidden(),
-            );
-        }
-        btn
-    });
-    let group = row()
-        .key("gp-sources-pill")
-        .role("tablist")
-        .label("Game sources")
-        .focus_group()
-        .h(exo_kit::CONTROL_H_COMPACT)
-        .px(exo_kit::SEGMENT_PAD)
-        .gap(2.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(exo_kit::quiet_on_glass())
-        .children(pills);
+        sources = sources.option_named(variant.id.clone(), label, name);
+    }
     Some(
         exo_kit::ListRow::new("Source")
             .key("gp-sources-row")
             .ground(ground)
             .divider(false)
             .detail(Some("Which store's copy Play starts"))
-            .control(group)
+            .control(sources.build())
             .build(),
     )
 }
-
 fn primary_action_view(
     s: &AppState,
     game: &Game,
@@ -1102,7 +1041,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         assert!(rt.presented("gp-shared-badge").is_some());
-        assert!(rt.presented("gp-sources-pill").is_some());
+        assert!(rt.presented("gp-sources").is_some());
         assert!(rt.presented("gp-props-cloud-sync").is_some());
         assert!(rt.presented("props-through-steam-switch").is_some());
         assert!(rt.presented("gp-anticheat-select").is_some());
@@ -1596,6 +1535,43 @@ mod tests {
             .logo_image(&s.games[0], 1.0, s.current_cache_room())
             .expect("resolved light logo");
         assert_eq!(resolved.id(), expected_id);
+    }
+
+    #[test]
+    #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_game_page_source_proof() {
+        use exo_kit::proof::{Proof, out_dir, settle};
+        let dir = out_dir("exo-game-page-proof");
+        let mut proof = Proof::new();
+        for (w, h) in [(1280u32, 800u32), (1920, 1080)] {
+            let mut s = AppState::with_demo_games();
+            s.chrome.top_bar_width = w as f32;
+            s.chrome.window_height = h as f32;
+            s.settings.reduce_motion = true;
+            s.games[0].variants = vec![
+                GameVariant {
+                    id: "demo:cyberpunk".into(),
+                    store: "steam".into(),
+                    installed: true,
+                    owned: true,
+                    ..Default::default()
+                },
+                GameVariant {
+                    id: "gog:cyberpunk".into(),
+                    store: "gog".into(),
+                    installed: false,
+                    owned: true,
+                    update_available: true,
+                    ..Default::default()
+                },
+            ];
+            s.open_game_page("demo:cyberpunk");
+            let mut rt = Proof::runtime(s, crate::shell::view, (w as f32, h as f32), 1.0);
+            settle(&mut rt);
+            rt.frame(1.0);
+            let path = dir.join(format!("game-page-source-{w}x{h}.png"));
+            proof.save(&mut rt, (w, h), &path);
+        }
     }
 
     #[test]

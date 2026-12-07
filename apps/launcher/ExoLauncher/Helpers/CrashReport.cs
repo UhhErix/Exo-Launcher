@@ -21,7 +21,7 @@ internal enum SendOutcome
 }
 
 /// <summary>
-/// Crash reports, sent only when the player turned them on (Settings › About › Privacy; PRIVACY.md; cloud/reports): a
+/// Crash reports, sent only when the player turned them on (Settings › About and privacy › Privacy; PRIVACY.md; cloud/reports): a
 /// <see cref="Payload"/> and nothing else, scrubbed on this PC before it leaves (paths, URLs, host and machine names, IP
 /// addresses, emails, ids and tokens; a line still personal is replaced whole), and with the diagnostic switch a log
 /// excerpt. The service refuses what this lets through (cloud/reports/src/validate.js), so the two lists match.
@@ -33,7 +33,7 @@ public static partial class CrashReport
     internal const int MaxScrubInput = MaxExcerpt * 8;
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(2);
 
-    /// <summary>Sent only when the player turned them on (Settings › About › Privacy, AppSettings.SendCrashReports); off until wired.</summary>
+    /// <summary>Sent only when the player turned them on (Settings › About and privacy › Privacy, AppSettings.SendCrashReports); off until wired.</summary>
     internal static Func<bool> Consent = static () => false;
     /// <summary>Whether a report may carry the scrubbed log lines around the error (AppSettings.SendDiagnosticLogs); off until wired.</summary>
     internal static Func<bool> DiagnosticLogsConsent = static () => false;

@@ -93,6 +93,7 @@ const RAIL_FOLDER_HEAD: f32 = 28.0;
 const RAIL_FOLDER_PAD: f32 = 6.0;
 const RAIL_LIST_KEY: &str = "dc-rail-list";
 const RAIL_BOTTOM_ROOM: f32 = 66.0;
+pub(crate) const CHAT_MIN_W: f32 = 560.0;
 pub(crate) const LIST_W: f32 = 302.0;
 const SIDE_W: f32 = LIST_W + 1.0;
 pub(crate) const COLUMN_TOP: f32 = 0.0;
@@ -1146,6 +1147,7 @@ fn rail_button(key: impl Into<String>, label: impl Into<String>, active: bool, s
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hit()
+        .help_side(rune::Side::Right)
         .hover_group()
         .press_on_down()
         .press_scale(PRESS_SCALE)
@@ -1875,7 +1877,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
     )
     .on_press(|s: &mut AppState| s.open_discord_settings(DiscordSettingsPage::Account));
 
-    stack.child(
+    stack.child(material(
         row()
             .key("dc-me-surface")
             .w(USER_PANEL_W)
@@ -1895,7 +1897,9 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
                     .child(deafen)
                     .child(settings),
             ),
-    )
+        Material::Raised.shaped(exo_kit::Shape::Radius(RADIUS_RAISED)),
+        Ground::Void,
+    ))
 }
 
 fn pinned_dm_ids(s: &AppState) -> Vec<String> {
@@ -2028,7 +2032,7 @@ fn dm_row(s: &AppState, dm: &DiscordDm, active: bool, sc: f32, scale: f32) -> El
         body = body.child(text(sub).font(type_detail()).color(sub_color).truncate());
     }
 
-    let mut meta = col().items_end().gap(6.0).self_start().pt(DM_TIME_TOP);
+    let mut meta = row().items_center().gap(6.0).self_start().pt(DM_TIME_TOP);
     if let Some(ts) = dm.last_at {
         meta = meta.child(
             text(format_row_time(ts))
@@ -2225,7 +2229,7 @@ fn voice_dock(s: &AppState) -> Option<El> {
     }
     let connected = s.discord.voice.state == "connected";
     let tone = if connected { good() } else { warn() };
-    Some(
+    Some(material(
         row()
             .key("dc-voice-panel")
             .w_full()
@@ -2264,7 +2268,17 @@ fn voice_dock(s: &AppState) -> Option<El> {
                 )
                 .on_press(|s: &mut AppState| s.leave_discord_voice()),
             ),
-    )
+        Material::Raised.shaped(exo_kit::Shape::Radius(RADIUS_RAISED)),
+        Ground::Void,
+    ))
+}
+
+fn list_bottom_push(s: &AppState) -> f32 {
+    if s.discord.voice.state == "off" {
+        RAIL_BOTTOM_ROOM
+    } else {
+        RAIL_BOTTOM_ROOM + discord_look::VOICE_DOCK_H + USER_PANEL_INSET
+    }
 }
 
 fn list_column(top: El, body: El, s: &AppState, sc: f32, scale: f32, key: &'static str) -> El {
@@ -2277,7 +2291,8 @@ fn list_column(top: El, body: El, s: &AppState, sc: f32, scale: f32, key: &'stat
             el().key("dc-side-rule")
                 .w(1.0)
                 .h_full()
-                .fill(crate::discord_look::divider()),
+                .fill(discord_look::divider())
+                .a11y_hidden(),
         )
         .child(
             col()
@@ -2787,14 +2802,6 @@ enum ChannelRailRow {
     Thread(usize),
 }
 
-fn list_bottom_push(s: &AppState) -> f32 {
-    if s.discord.voice.state == "off" {
-        RAIL_BOTTOM_ROOM
-    } else {
-        RAIL_BOTTOM_ROOM + discord_look::VOICE_DOCK_H + USER_PANEL_INSET
-    }
-}
-
 fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> El {
     let gid_str = guild.id.clone();
 
@@ -3040,9 +3047,9 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                     }
                                 })
                                 .child(
-                                    text(ch.name.to_uppercase())
+                                    text(ch.name.clone())
                                         .font(type_section())
-                                        .color(fg_tertiary())
+                                        .color(fg_secondary())
                                         .h(CATEGORY_LABEL_H)
                                         .truncate(),
                                 )
@@ -4326,12 +4333,12 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> (El, El) {
             .center_y()
             .radius(RADIUS_SMALL)
             .fill(if on_add {
-                exo_kit::primary_press_fill()
+                discord_look::row_selected()
             } else {
-                discord_look::accent()
+                TRANSPARENT
             })
-            .hover(exo_kit::primary_hover_fill())
-            .press(exo_kit::primary_press_fill())
+            .hover(hover_fill())
+            .press(pressed_fill())
             .hover_motion(MOTION_IN, MOTION_OUT)
             .dc_focus(RADIUS_SMALL)
             .cursor(Cursor::Pointer)
@@ -5162,8 +5169,17 @@ pub(crate) fn compact_window(s: &AppState, _sc: f32) -> bool {
     s.discord.main_width > 1.0 && s.discord.main_width < discord_look::COMPACT_MAIN_W
 }
 
+pub(crate) fn members_as_column(s: &AppState) -> bool {
+    let win_w = if s.chrome.top_bar_width > 1.0 {
+        s.chrome.top_bar_width
+    } else {
+        s.discord.main_width + RAIL_W + SIDE_W
+    };
+    win_w - RAIL_W - SIDE_W - (MEMBERS_W + 1.0) >= CHAT_MIN_W
+}
+
 fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
-    if !s.discord.show_members || compact_window(s, sc) {
+    if !s.discord.show_members || !members_as_column(s) {
         return None;
     }
     members_panel(s, sc, scale)
@@ -5871,7 +5887,7 @@ fn main_frame(header: Option<El>, main: El, side: Option<El>) -> El {
 }
 
 fn compact_members_overlay(s: &AppState, sc: f32, scale: f32) -> Option<El> {
-    if !compact_window(s, sc)
+    if members_as_column(s)
         || !s.discord.members_overlay
         || s.discord.inbox_open
         || s.discord.place == DiscordPlace::Home
@@ -5880,18 +5896,31 @@ fn compact_members_overlay(s: &AppState, sc: f32, scale: f32) -> Option<El> {
         return None;
     }
     Some(
-        row()
-            .key("dc-members-overlay")
-            .pin(None, Some(0.0), Some(0.0), Some(0.0))
-            .w(MEMBERS_W + 1.0)
-            .fill(discord_look::page())
+        el().key("dc-members-scrim")
+            .pin(Some(RAIL_W + SIDE_W), Some(0.0), Some(0.0), Some(0.0))
+            .fill(BG.alpha(0.55))
+            .hit()
+            .on_press(|s: &mut AppState| s.discord.members_overlay = false)
             .child(
-                el().w(1.0)
-                    .h_full()
-                    .fill(discord_look::divider())
-                    .a11y_hidden(),
-            )
-            .child(members_panel(s, sc, scale)?.h_full()),
+                row()
+                    .key("dc-members-overlay")
+                    .pin(
+                        None,
+                        Some(HEADER_H),
+                        Some(0.0),
+                        Some(discord_chat::picker_bottom(s)),
+                    )
+                    .w(MEMBERS_W + 1.0)
+                    .hit()
+                    .fill(discord_look::page())
+                    .child(
+                        el().w(1.0)
+                            .h_full()
+                            .fill(discord_look::divider())
+                            .a11y_hidden(),
+                    )
+                    .child(members_panel(s, sc, scale)?.h_full()),
+            ),
     )
 }
 
@@ -6849,10 +6878,10 @@ mod tests {
     }
 
     #[test]
-    fn a_nineteen_twenty_window_collapses_the_member_list_and_active_now() {
+    fn a_nineteen_twenty_window_keeps_the_member_column_and_collapses_active_now() {
         for (size, members, active_now) in [
             ((2560.0, 1440.0), true, true),
-            ((1920.0, 1080.0), false, false),
+            ((1920.0, 1080.0), true, false),
         ] {
             for place in [DiscordPlace::Servers, DiscordPlace::Home] {
                 let mut s = demo_discord_state(true);
@@ -6890,17 +6919,18 @@ mod tests {
     }
 
     #[test]
-    fn a_compact_window_opens_the_member_list_over_the_chat() {
+    fn a_narrow_window_opens_the_member_list_between_the_header_and_the_composer() {
         let mut s = demo_discord_state(true);
         s.open_discord_guild("g-exo");
-        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        s.open_discord_channel("ch-general");
+        let mut rt = Runtime::new(s, shell::view, (1100.0, 800.0), Env::new(true, 1.0));
         for frame in 0..4 {
             rt.frame(frame as f64 / 60.0);
             rt.settle_all();
         }
         assert!(
             rt.presented("dc-members-panel").is_none(),
-            "a compact window starts without the member list"
+            "a narrow window starts without the member list"
         );
         Run::tap(&mut rt, "dc-hdr-members");
         rt.frame(1.0);
@@ -6910,27 +6940,235 @@ mod tests {
             .presented("dc-members-panel")
             .expect("the header toggle shows the member list");
         let (overlay, _) = rt.presented("dc-members-overlay").expect("overlay");
+        let (scrim, _) = rt.presented("dc-members-scrim").expect("the overlay scrim");
+        let (header, _) = rt.presented("dc-channel-header").expect("channel header");
+        let (composer, _) = rt.presented("dc-composer").expect("composer");
         assert!(
             (panel[2] - super::MEMBERS_W).abs() <= 0.5,
             "the overlay member list is {} wide",
             panel[2]
         );
         assert!(
-            panel[0] + panel[2] >= 1920.0 - 8.0 && overlay[0] + overlay[2] >= 1920.0 - 8.0,
+            panel[0] + panel[2] >= 1100.0 - 8.0 && overlay[0] + overlay[2] >= 1100.0 - 8.0,
             "the overlay sits on the right edge: {panel:?} {overlay:?}"
         );
         assert!(
-            rt.presented("dc-active-now").is_none(),
-            "friends still hides Active now in a compact window"
+            (scrim[0] - (super::RAIL_W + super::SIDE_W)).abs() <= 0.5
+                && scrim[1] <= header[1] + 0.5
+                && scrim[1] + scrim[3] >= 800.0 - 0.5
+                && scrim[0] + scrim[2] >= 1100.0 - 0.5,
+            "the overlay scrim covers the chat area only: {scrim:?}"
         );
-        Run::tap(&mut rt, "dc-hdr-members");
+        assert!(
+            overlay[1] >= header[1] + header[3] - 0.5,
+            "the overlay starts below the channel header: {overlay:?} header {header:?}"
+        );
+        assert!(
+            overlay[1] + overlay[3] <= composer[1] + 0.5,
+            "the overlay stops above the composer: {overlay:?} composer {composer:?}"
+        );
+        let (x, y) = (scrim[0] + 120.0, scrim[1] + 120.0);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(1.15);
+        rt.pointer_up(x, y);
         rt.frame(1.2);
         rt.settle_all();
+        assert!(
+            rt.presented("dc-members-panel").is_none(),
+            "a press on the scrim closes the overlay"
+        );
+
+        Run::tap(&mut rt, "dc-hdr-members");
         rt.frame(1.3);
+        rt.settle_all();
+        rt.frame(1.4);
+        assert!(
+            rt.presented("dc-members-panel").is_some(),
+            "the toggle reopens the overlay"
+        );
+        Run::tap(&mut rt, "dc-hdr-members");
+        rt.frame(1.5);
+        rt.settle_all();
+        rt.frame(1.6);
         assert!(
             rt.presented("dc-members-panel").is_none(),
             "the toggle closes the overlay"
         );
+    }
+
+    #[test]
+    fn the_member_list_is_a_column_that_moves_the_chat_box_and_the_header_stays_whole() {
+        for (w, h) in [(2560.0, 1440.0), (1936.0, 1096.0), (1600.0, 900.0)] {
+            let mut s = demo_discord_state(true);
+            s.open_discord_guild("g-exo");
+            s.open_discord_channel("ch-general");
+            s.discord.show_members = true;
+            s.discord.members_overlay = false;
+            let mut rt = Runtime::new(s, shell::view, (w, h), Env::new(true, 1.0));
+            for frame in 0..4 {
+                rt.frame(frame as f64 / 60.0);
+                rt.settle_all();
+            }
+            let tag = format!("{w}x{h}");
+            let (members, _) = rt
+                .presented("dc-members-panel")
+                .unwrap_or_else(|| panic!("{tag}: the member list is a column"));
+            let (stage, _) = rt.presented("dc-channel-stage").expect("chat column");
+            let (header, _) = rt.presented("dc-channel-header").expect("header");
+            let (composer, _) = rt.presented("dc-composer").expect("composer");
+            let (chat_left, chat_right) = (stage[0], stage[0] + stage[2]);
+            assert!(
+                (members[0] - chat_right).abs() <= 1.5,
+                "{tag}: the member column starts where the chat column ends: chat ends {chat_right}, members {members:?}"
+            );
+            assert!(
+                composer[0] >= chat_left - 0.5 && composer[0] + composer[2] <= chat_right + 0.5,
+                "{tag}: the composer leaves the chat column: {composer:?} in {chat_left}..{chat_right}"
+            );
+            assert!(
+                header[0] <= chat_left + 0.5
+                    && header[0] + header[2] >= members[0] + members[2] - 0.5,
+                "{tag}: the channel header spans chat and member list like Phoenix's: {header:?}"
+            );
+            for key in [
+                "dc-hdr-notify",
+                "dc-hdr-pins",
+                "dc-hdr-members",
+                "dc-hdr-inbox",
+                "dc-hdr-search",
+            ] {
+                let (r, _) = rt
+                    .presented(key)
+                    .unwrap_or_else(|| panic!("{tag}: {key} is gone with the member list on"));
+                assert!(
+                    r[0] >= chat_left - 0.5 && r[0] + r[2] <= header[0] + header[2] - 4.0,
+                    "{tag}: {key} leaves the header: {r:?} header {header:?}"
+                );
+            }
+            for key in ["dc-composer-emoji", "dc-composer-send"] {
+                let (r, _) = rt
+                    .presented(key)
+                    .unwrap_or_else(|| panic!("{tag}: {key} is gone with the member list on"));
+                assert!(
+                    r[0] + r[2] <= chat_right + 0.5,
+                    "{tag}: {key} hides under the member column: {r:?} chat ends {chat_right}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_user_panel_paints_an_opaque_surface_at_the_foot_of_the_rail() {
+        for (w, h) in [(2560.0, 1440.0), (1936.0, 1096.0), (1280.0, 800.0)] {
+            for voice in [false, true] {
+                let mut s = demo_discord_state(true);
+                s.open_discord_place(DiscordPlace::Home);
+                if voice {
+                    s.discord.voice.state = "connected".into();
+                    s.discord.voice.channel_id = Some("dm-ada".into());
+                }
+                let mut rt = Runtime::new(s, shell::view, (w, h), Env::new(true, 1.0));
+                for frame in 0..4 {
+                    rt.frame(frame as f64 / 60.0);
+                    rt.settle_all();
+                }
+                let tag = format!("{w}x{h} voice={voice}");
+                let (dock, _) = rt.presented("dc-me-surface").expect("user panel");
+                let (list, _) = rt.presented("dc-dm-sidebar").expect("sidebar column");
+                let ground = rt
+                    .instances
+                    .iter()
+                    .filter(|inst| {
+                        inst.params[1] == 0.0
+                            && (inst.rect[0] - dock[0]).abs() < 1.0
+                            && (inst.rect[1] - dock[1]).abs() < 1.0
+                            && (inst.rect[2] - dock[2]).abs() < 1.0
+                            && (inst.rect[3] - dock[3]).abs() < 1.0
+                    })
+                    .map(|inst| inst.fill)
+                    .next_back()
+                    .unwrap_or_else(|| panic!("{tag}: the user panel paints no ground: {dock:?}"));
+                assert!(
+                    (ground[3] - 1.0).abs() < 0.01,
+                    "{tag}: the user panel ground is see-through: {ground:?}"
+                );
+                assert!(
+                    (dock[0] - super::USER_PANEL_INSET).abs() <= 0.5
+                        && (dock[2] - super::USER_PANEL_W).abs() <= 0.5,
+                    "{tag}: the user panel keeps Phoenix's 8 px inset and 359 px width: {dock:?} sidebar {list:?}"
+                );
+                assert!(
+                    (dock[1] + dock[3] - (h - super::USER_PANEL_INSET)).abs() <= 0.5,
+                    "{tag}: the user panel sits one inset above the window foot: {dock:?}"
+                );
+                if voice {
+                    let (vdock, _) = rt.presented("dc-voice-panel").expect("voice dock");
+                    assert!(
+                        vdock[1] + vdock[3] <= dock[1] + 0.5,
+                        "{tag}: the voice dock stacks above the user panel: {vdock:?} panel {dock:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_rail_opens_its_tooltips_beside_the_rail() {
+        let mut s = demo_discord_state(true);
+        s.open_discord_place(DiscordPlace::Home);
+        let mut rt = Runtime::new(s, shell::view, (1936.0, 1096.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let (home, _) = rt.presented("dc-place-home").expect("home");
+        rt.pointer_move(home[0] + home[2] * 0.5, home[1] + home[3] * 0.5);
+        for frame in 0..40 {
+            rt.frame(0.1 + f64::from(frame) * 0.05);
+        }
+        let (words, tip) = rt.help_tooltip().expect("the Home tooltip opens");
+        assert_eq!(words, "Home", "the rail tooltip names its control");
+        assert!(
+            tip[0] >= home[0] + home[2] - 0.5,
+            "the rail tooltip sits right of its control: {tip:?} control {home:?}"
+        );
+        let (next, _) = rt
+            .presented("dc-guild-tile-g-exo")
+            .expect("first server tile");
+        assert!(
+            tip[0] >= next[0] + next[2] || tip[3] <= next[1] || tip[1] >= next[1] + next[3],
+            "the rail tooltip covers the next server icon: {tip:?} next {next:?}"
+        );
+    }
+
+    #[test]
+    fn the_user_panel_paints_solid_ground_over_the_page() {
+        use exo_kit::proof::Proof;
+        let (w, h) = (1280u32, 800u32);
+        let mut s = demo_discord_state(true);
+        s.open_discord_place(DiscordPlace::Home);
+        let mut rt = Proof::runtime(s, shell::view, (w as f32, h as f32), 1.0);
+        exo_kit::proof::settle(&mut rt);
+        let (dock, _) = rt.presented("dc-me-surface").expect("user panel");
+        let mut proof = Proof::new();
+        let px = proof.render(&mut rt, (w, h));
+        for (x, y) in [
+            (dock[0] + 20.0, dock[1] + 3.0),
+            (dock[0] + dock[2] - 20.0, dock[1] + 3.0),
+            (dock[0] + 20.0, dock[1] + dock[3] - 3.0),
+        ] {
+            let p = exo_kit::proof::pixel(&px, w, x as u32, y as u32);
+            assert_eq!(
+                p[3], 255,
+                "the user panel ground is transparent at ({x}, {y})"
+            );
+            assert!(
+                (p[0] as i32 - 0x13).abs() <= 2
+                    && (p[1] as i32 - 0x13).abs() <= 2
+                    && (p[2] as i32 - 0x13).abs() <= 2,
+                "the page shows through the user panel at ({x}, {y}): {p:?}"
+            );
+        }
     }
 
     #[test]
@@ -8322,6 +8560,17 @@ mod tests {
                 &format!("discord-dock-live-{tag}.png"),
                 dims,
                 dock_state(),
+                &none,
+            );
+            capture_with(
+                &format!("discord-members-{tag}.png"),
+                dims,
+                {
+                    let mut s = channel_state();
+                    s.discord.show_members = true;
+                    s.discord.members_overlay = false;
+                    s
+                },
                 &none,
             );
             for (name, state) in [

@@ -10,7 +10,7 @@ namespace ExoLauncher.Helpers;
 
 /// <summary>
 /// App telemetry for the Launcher (misc/diagnostics/SPEC.md section 5), sent to reports.getexo.app only when the player
-/// turned usage data on (Settings › About › Privacy, PRIVACY.md). Events are checked against their schema (section 8.1)
+/// turned usage data on (Settings › About and privacy › Privacy, PRIVACY.md). Events are checked against their schema (section 8.1)
 /// and scrubbed (section 3) before they queue on this PC (<c>telemetry\queue.jsonl</c>) until a batch goes out, at most
 /// every five minutes, in requests of up to 64 KB; an event carries a random install ID, never an account or a hardware ID.
 /// </summary>
@@ -60,7 +60,7 @@ internal static partial class Telemetry
     private static readonly DateTime Started = DateTime.UtcNow;
     private static Timer? _ticks;
     private static bool _perfSampled;
-    /// <summary>Sent only when the player turned usage data on (Settings › About › Privacy, AppSettings.SendUsageData); off until wired.</summary>
+    /// <summary>Sent only when the player turned usage data on (Settings › About and privacy › Privacy, AppSettings.SendUsageData); off until wired.</summary>
     internal static Func<bool> Consent = static () => false;
     internal static bool Enabled => Consent();
 

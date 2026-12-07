@@ -228,22 +228,27 @@ fn discord_status_entries(s: &AppState) -> Vec<MenuEntry<AppState>> {
             .on_select(|s: &mut AppState, _| s.start_discord_signin()),
     ));
 
+    let current = s
+        .discord
+        .home
+        .me
+        .as_ref()
+        .and_then(|m| m.status.clone())
+        .unwrap_or_else(|| "online".into());
+    let status_row = |key: &'static str, label: &'static str, code: &'static str| {
+        MenuItem::new(key, label)
+            .checked(current == code)
+            .submenu(status_duration_submenu(code))
+    };
     vec![
-        MenuEntry::item(
-            MenuItem::new("dc-set-status-online", "Online")
-                .on_select(|s: &mut AppState, _| s.set_discord_status("online")),
-        ),
-        MenuEntry::item(
-            MenuItem::new("dc-set-status-idle", "Idle").submenu(status_duration_submenu("idle")),
-        ),
-        MenuEntry::item(
-            MenuItem::new("dc-set-status-dnd", "Do not disturb")
-                .submenu(status_duration_submenu("dnd")),
-        ),
-        MenuEntry::item(
-            MenuItem::new("dc-set-status-invisible", "Invisible")
-                .submenu(status_duration_submenu("invisible")),
-        ),
+        MenuEntry::item(status_row("dc-set-status-online", "Online", "online")),
+        MenuEntry::item(status_row("dc-set-status-idle", "Idle", "idle")),
+        MenuEntry::item(status_row("dc-set-status-dnd", "Do not disturb", "dnd")),
+        MenuEntry::item(status_row(
+            "dc-set-status-invisible",
+            "Invisible",
+            "invisible",
+        )),
         MenuEntry::Separator,
         MenuEntry::item(
             MenuItem::new(
@@ -2328,6 +2333,70 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn menu_labels_share_one_left_edge_with_and_without_icons() {
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::Discord);
+        s.open_discord_guild("g-exo");
+        s.open_discord_channel("ch-general");
+        let msg = s
+            .discord
+            .chat
+            .messages_by_channel
+            .get("ch-general")
+            .and_then(|l| l.first())
+            .cloned()
+            .expect("a demo message");
+        let target = ContextMenuTarget::DiscordMessage {
+            channel_id: "ch-general".into(),
+            guild_id: Some("g-exo".into()),
+            message_id: msg.id.clone(),
+            author_id: msg.author.id.clone(),
+            author_name: msg.display_name().to_string(),
+            content: msg.content.clone(),
+            mine: false,
+            pinned: msg.pinned,
+        };
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.update(move |s, _| s.open_context_menu(target, 400.0, 300.0));
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+
+        let elements = rt.elements();
+        let mut edges: Vec<(f32, String)> = Vec::new();
+        for e in elements.iter() {
+            if e.exiting || e.text.as_deref().is_none_or(|t| t.trim().is_empty()) {
+                continue;
+            }
+            let mut up = e.parent;
+            let mut in_menu = false;
+            while let Some(p) = up {
+                if elements[p].role == "menuitem" {
+                    in_menu = true;
+                    break;
+                }
+                up = elements[p].parent;
+            }
+            if in_menu {
+                edges.push((e.rect[0], e.text.clone().unwrap_or_default()));
+            }
+        }
+        assert!(
+            edges.len() >= 6,
+            "the message menu renders its rows: {edges:?}"
+        );
+        let first = edges[0].0;
+        for (x, words) in &edges {
+            assert!(
+                (x - first).abs() <= 0.5,
+                "menu row {words:?} starts at {x} but the first row starts at {first}"
+            );
+        }
     }
 
     #[test]

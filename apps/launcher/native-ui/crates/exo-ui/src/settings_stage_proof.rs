@@ -5,9 +5,11 @@ use crate::settings_state::SettingsSection;
 use crate::settings_state::{BackupOp, StoreNote};
 use crate::shell;
 use crate::state::{AppState, ContextMenuTarget, HostStatus, NoticeTone, OpenDropdown};
+use crate::whats_new::WhatsNewRelease;
 use exo_kit::proof::{Proof, out_dir, settle};
 use exo_rpc::remote_art;
 use rune::{ImageCache, Runtime};
+use serde_json::Value;
 
 type Act = dyn Fn(&mut Runtime<AppState>) + 'static;
 
@@ -271,6 +273,9 @@ fn update_sheet(kind: u8) -> AppState {
     s.whats_new.sheet_open = true;
     s.whats_new.latest = Some("4.2.0".into());
     s.whats_new.not_now = true;
+    let notes: Value = serde_json::from_str(include_str!("../../../../contracts/whats-new.json"))
+        .expect("contracts/whats-new.json parses");
+    s.whats_new.upcoming = WhatsNewRelease::from_json(&notes[0]);
     match kind {
         1 => {
             s.whats_new.host_state = "downloading".into();

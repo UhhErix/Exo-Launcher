@@ -124,10 +124,6 @@ public static partial class MainWindow
             .Take(top)
             .Select(g => FormattableString.Invariant($"{g.Name}{(g.Count > 1 ? " x" + g.Count : "")} {g.Bytes / 1e9:0.0} GB")));
 
-    internal static void ReloadAfterDriverChange() { }
-
-    internal static Task ReloadAfterDriverInstallAsync() => Task.CompletedTask;
-
     internal static void ClearPageCard(object? view) { }
 
     internal static void ShowPageError(object? view, string cause, Action retry) { }

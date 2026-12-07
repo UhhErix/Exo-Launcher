@@ -542,7 +542,6 @@
     "ExoLauncher/Services/DiscordClient/Voice/VoiceprintLearning.cs": 44,
     "ExoLauncher/Services/DiscordClient/Voice/WebRtcNoise.cs": 9,
     "ExoLauncher/Services/DownloadPolicy.cs": 26,
-    "ExoLauncher/Services/DriverInstallSignal.cs": 11,
     "ExoLauncher/Services/ElevatedSteps.cs": 6,
     "ExoLauncher/Services/EpicAuthService.cs": 23,
     "ExoLauncher/Services/EpicCatCacheArt.cs": 28,

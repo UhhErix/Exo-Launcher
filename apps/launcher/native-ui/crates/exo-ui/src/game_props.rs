@@ -363,7 +363,7 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
         let note = if overlay_on {
             "Kept on because this game uses Steam for purchases, friends or controller input."
         } else {
-            "Off. Exo’s own overlay shows instead."
+            "Off. Nothing in Exo needs it on for this game."
         };
         rows.push(props_row(
             "Steam overlay",

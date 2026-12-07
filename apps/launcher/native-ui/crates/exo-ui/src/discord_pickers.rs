@@ -10,11 +10,11 @@ use crate::discord_threads::{
 use crate::state::{AppState, HostStatus, RemoteImageStatus};
 use exo_kit::{
     BG, Btn, Chip, DISABLED_ALPHA, ExoScrollBar, FG, Ground, IconBtn, MOTION_IN, MOTION_OUT,
-    Material, PRESS_SCALE, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT,
-    bad, chip_row, fg_secondary, good, hairline, hex, hover_fill, icon_close, icon_hash, icon_plus,
-    icon_star, icon_star_filled, icon_trash, material, modal_host, on_art_fill, placeholder_fill,
-    pressed_fill, scaled, selected_fill, switch_pill_keyed, type_body, type_control, type_detail,
-    type_label, type_section,
+    Material, PRESS_SCALE, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT, bad, chip_row,
+    fg_secondary, good, hairline, hover_fill, icon_close, icon_hash, icon_plus, icon_star,
+    icon_star_filled, icon_trash, material, modal_host, placeholder_fill, pressed_fill, scaled,
+    selected_fill, switch_pill_keyed, type_body, type_control, type_detail, type_label,
+    type_section,
 };
 use exo_rpc::{DiscordGif, DiscordMessage, DiscordReaction};
 use rune::{
@@ -922,7 +922,7 @@ pub fn discord_emoji_el(
                     .key(format!("dc-ri-{letter}"))
                     .size(size, size)
                     .radius((size * 0.22).round().max(3.0))
-                    .fill(hex(0x3B88C3, 1.0))
+                    .fill(exo_kit::control_fill())
                     .center()
                     .child(
                         text(letter.to_string())
@@ -934,7 +934,7 @@ pub fn discord_emoji_el(
                     el().key(format!("dc-flag-{a}{b}"))
                         .size(badge_w, size)
                         .radius((size * 0.22).round().max(3.0))
-                        .fill(hex(0x2B4C7E, 1.0))
+                        .fill(exo_kit::control_fill_raised())
                         .center()
                         .child(
                             text(format!("{a}{b}"))
@@ -1056,72 +1056,30 @@ fn close_expression_picker(s: &mut AppState) {
 }
 
 fn picker_search_field(s: &AppState, tab: ExpressionTab, placeholder: &str) -> El {
-    let has_clear = !s.discord.chat.picker.query.text.trim().is_empty();
-    let mut bar = row()
-        .h(PICKER_SEARCH_H)
-        .pl(14.0)
-        .pr(if has_clear { 4.0 } else { 14.0 })
-        .gap(9.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(crate::discord_look::popout())
-        .hit()
-        .cursor(Cursor::Text)
-        .child(exo_kit::icon_search(16.0, fg_secondary()))
-        .child(
-            text_input(
-                &s.discord.chat.picker.query,
-                TextStyle {
-                    weight: 500.0,
-                    ..type_control()
-                },
-            )
-            .key("dc-exp-search")
-            .label(placeholder.to_string())
-            .grow(1.0)
-            .min_w(0.0)
-            .single_line()
-            .color(FG)
-            .placeholder(placeholder.to_string(), fg_secondary())
-            .autofocus()
-            .on_edit(move |s: &mut AppState| {
-                if tab == ExpressionTab::Gif {
-                    s.schedule_gif_search();
-                }
-                &mut s.discord.chat.picker.query
-            })
-            .on_submit(move |s: &mut AppState, _| {
-                if tab == ExpressionTab::Gif {
-                    let q = s.discord.chat.picker.query.text.trim().to_string();
-                    s.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
-                }
-            }),
-        );
-    if has_clear {
-        bar = bar.child(
-            IconBtn::new(
-                exo_kit::BtnKind::Plain,
-                "dc-exp-search-clear",
-                "Clear search",
-                icon_close(16.0, fg_secondary()),
-            )
-            .size_px(26.0)
-            .on_press(|s: &mut AppState| {
-                let edit = &mut s.discord.chat.picker.query;
-                edit.text.clear();
-                edit.sync_invariants();
-            }),
-        );
-    }
     row()
         .key("dc-exp-search-field")
         .w(PICKER_SEARCH_W)
         .h(PICKER_SEARCH_H)
-        .child(exo_kit::focus_within_rings(
-            row().w(PICKER_SEARCH_W).h(PICKER_SEARCH_H),
-            bar,
-            RADIUS_PILL,
-        ))
+        .child(
+            exo_kit::search_field("dc-exp-search", &s.discord.chat.picker.query, placeholder)
+                .placeholder(placeholder)
+                .clear_key("dc-exp-search-clear")
+                .width(PICKER_SEARCH_W)
+                .height(PICKER_SEARCH_H)
+                .autofocus()
+                .on_submit(move |s: &mut AppState| {
+                    if tab == ExpressionTab::Gif {
+                        let q = s.discord.chat.picker.query.text.trim().to_string();
+                        s.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
+                    }
+                })
+                .on_edit(move |s: &mut AppState| {
+                    if tab == ExpressionTab::Gif {
+                        s.schedule_gif_search();
+                    }
+                    &mut s.discord.chat.picker.query
+                }),
+        )
 }
 
 pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
@@ -1154,29 +1112,32 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
         "Expression picker"
     };
 
-    let mut box_el = col()
-        .key("dc-expr-picker")
-        .role("dialog")
-        .label(dialog_label)
-        .pin(
-            None,
-            None,
-            Some(crate::discord_chat::CHAT_PAD_R + PICKER_INSET_R),
-            Some(crate::discord_chat::picker_bottom(s)),
-        )
-        .w(picker_w)
-        .h(picker_h)
-        .padding(PICKER_PAD)
-        .gap(PICKER_GAP)
-        .radius(RADIUS_RAISED)
-        .fill(crate::discord_look::popout())
-        .continuous_corners()
-        .hit()
-        .cursor(Cursor::Default)
-        .transition(picker_pop_transition())
-        .raise()
-        .modal(true, close_expression_picker)
-        .modal_live(["top-bar", "dc-composer-emoji"]);
+    let mut box_el = material(
+        col()
+            .key("dc-expr-picker")
+            .role("dialog")
+            .label(dialog_label)
+            .w(picker_w)
+            .h(picker_h)
+            .padding(PICKER_PAD)
+            .gap(PICKER_GAP)
+            .hit(),
+        Material::Smoke,
+        Ground::Void,
+    )
+    .pin(
+        None,
+        None,
+        Some(crate::discord_chat::CHAT_PAD_R + PICKER_INSET_R),
+        Some(crate::discord_chat::picker_bottom(s)),
+    )
+    .continuous_corners()
+    .hit()
+    .cursor(Cursor::Default)
+    .transition(picker_pop_transition())
+    .raise()
+    .modal(true, close_expression_picker)
+    .modal_live(["top-bar", "dc-composer-emoji"]);
 
     if for_composer {
         let selected = match tab {
@@ -1387,11 +1348,6 @@ fn emoji_footer_bar(s: &AppState, scale: f32) -> El {
         .justify_between()
         .center_y()
         .child(left)
-        .child(
-            text("Press F to favorite")
-                .font(type_label())
-                .color(fg_secondary()),
-        )
         .child(
             IconBtn::plain(
                 "dc-exp-fav-toggle",
@@ -2334,11 +2290,7 @@ fn build_sticker_virtual_rows(s: &AppState, cols: usize) -> Vec<StickerVirtualRo
         if matching.is_empty() {
             continue;
         }
-        let header = if group.usable {
-            group.name.clone()
-        } else {
-            format!("{} · Nitro", group.name)
-        };
+        let header = group.name.clone();
         rows.push(StickerVirtualRow::Header {
             key: format!("dc-strow-hdr-{gi}-{}", group.id),
             title: header,
@@ -3205,14 +3157,11 @@ pub fn app_modal_overlay(s: &AppState) -> Option<El> {
                         .w_full()
                         .gap(4.0)
                         .child(text(label_str).font(type_detail()).color(fg_secondary()))
-                        .child(
-                            el().w_full()
-                                .px(10.0)
-                                .py(8.0)
-                                .radius(RADIUS_SMALL)
-                                .fill(on_art_fill())
-                                .child(input),
-                        ),
+                        .child(if is_para {
+                            exo_kit::text_field(input).py(8.0).items_start()
+                        } else {
+                            exo_kit::text_field(input)
+                        }),
                 );
             }
         }
@@ -3512,6 +3461,73 @@ mod tests {
             ..Default::default()
         });
         assert!(show_gif_picker_tab(&s));
+    }
+
+    #[test]
+    fn the_picker_hides_hints_and_shop_words_and_floats_on_smoke() {
+        use exo_rpc::{DiscordSticker, DiscordStickerGroup};
+
+        let mut s = AppState::default();
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        s.status = HostStatus::Connected;
+        s.discord.chat.picker.open_for_composer = true;
+        s.discord.chat.picker.tab = ExpressionTab::Sticker;
+        s.discord.chat.picker.stickers.push(DiscordStickerGroup {
+            id: "pack-locked".into(),
+            name: "Wumpus Pack".into(),
+            usable: false,
+            stickers: vec![DiscordSticker {
+                id: "st-locked".into(),
+                name: "Wave".into(),
+                format: 1,
+            }],
+            ..Default::default()
+        });
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| {
+                el().w_full()
+                    .h_full()
+                    .fill(BG)
+                    .children(expression_picker_popover(st, 1.0))
+            },
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let words = rt
+            .elements()
+            .iter()
+            .flat_map(|e| e.text.clone().into_iter().chain(e.label.clone()))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            !words.contains("Press F to favorite"),
+            "the picker carries a keyboard hint: {words}"
+        );
+        assert!(
+            !words.contains("Nitro"),
+            "the picker names a paid tier: {words}"
+        );
+        assert!(words.contains("Wumpus Pack"), "{words}");
+
+        let (picker, _) = rt.presented("dc-expr-picker").expect("the picker");
+        let glass = rt
+            .instances
+            .iter()
+            .filter(|i| i.params[1] == rune::render::KIND_LIQUID_GLASS)
+            .any(|i| {
+                (i.rect[0] - picker[0]).abs() <= 3.0
+                    && (i.rect[1] - picker[1]).abs() <= 3.0
+                    && (i.rect[2] - picker[2]).abs() <= 4.0
+                    && (i.rect[3] - picker[3]).abs() <= 4.0
+            });
+        assert!(glass, "the picker is a floating Smoke surface");
     }
 
     #[test]

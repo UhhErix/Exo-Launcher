@@ -8,7 +8,7 @@
     "Phoenix's rail rows are 72x40 columns keyed as TreeItem; Exo keys the 40x40 face inside the column, so rail tiles are not mapped and only the rail container is compared.",
     "Channel rows are matched by role and page order, not by their text: the reference server's channel list differs from Exo HQ's, so row y positions carry the channel-set allowance while x, width and height stay enforced.",
     "Phoenix's Add a Server and Discover sit at the rail foot; Exo keeps Add a server after the servers and Inbox at the rail foot.",
-    "dc-server-head, the category row and the two channel rows carry allowances for the button-in-ListItem gap, the owner's missing Server Boosts row and Phoenix's affordance-sized link boxes (see allowed); the user panel is plain black like Phoenix's."
+    "dc-server-head, the category row and the two channel rows carry allowances for the button-in-ListItem gap, the owner's missing Server Boosts row and Phoenix's affordance-sized link boxes (see allowed). The user panel keeps Phoenix's box and controls; its fill is the kit's raised surface so the panel is opaque, which is the one colour deviation (see opaque-user-panel)."
   ],
   "allowed": [
     {
@@ -61,6 +61,13 @@
         "dx"
       ],
       "reason": "Owner removed the mic and headset device menus: Phoenix's Input Options (241) and Output Options (298) buttons have no Exo counterpart, so those two elements are no longer mapped"
+    },
+    {
+      "id": "opaque-user-panel",
+      "axes": [
+        "colour"
+      ],
+      "reason": "Owner reported the user panel as see-through. Exo keeps Phoenix's 8 px inset, 359 px width and control positions exactly, but paints the surface with the kit's raised() fill so it reads as a panel over the page: the fill point therefore lands on #131313 where Phoenix's unfilled panel shows the page's black. Every rect and every other colour point stays enforced"
     }
   ],
   "elements": [
@@ -306,6 +313,9 @@
       "phoenix": [
         12,
         1392
+      ],
+      "allowed": [
+        "opaque-user-panel"
       ]
     },
     {
