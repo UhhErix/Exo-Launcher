@@ -7,7 +7,9 @@
     "13-user-settings is the Account page; Exo's scene is the Voice and video page. The shell (modal, sidebar column, profile row, first nav tab, content pane, close button, breadcrumb) is the same on every page, so only the shell is mapped.",
     "The selected-nav colour point is Phoenix's selected Account row against Exo's selected Voice and video row: the scene opens on Voice, so the same fill is compared on both sides.",
     "Phoenix's settings search is keyed as the 38 px Edit field; Exo keys the text line inside it, so the search field is not mapped.",
-    "Phoenix's nav lists Account/Data & Privacy/Messaging Permissions/Notifications/Billing/Experience/Games & Apps/Staff/Other; Exo's lists the headings it draws, so nav rows after the first are not mapped."
+    "Phoenix's nav lists Account/Data & Privacy/Messaging Permissions/Notifications/Billing/Experience/Games & Apps/Staff/Other; Exo's lists the headings it draws, so nav rows after the first are not mapped.",
+    "Exo draws no section label above the first nav group and gives later groups Phoenix's 25 px lead, 18 px label and 8 px gap; Phoenix's own first label ('General') is a 1x1 a11y-only node, so the first tab starts 12 px into the list on both sides.",
+    "The settings body column is 696 px wide and horizontally centred in the content pane, as Phoenix's 1058..1754 groups are; its rows are not mapped."
   ],
   "allowed": [],
   "elements": [
