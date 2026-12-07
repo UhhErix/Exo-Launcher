@@ -1450,6 +1450,51 @@ impl AppState {
     }
 
     pub fn open_message_link(&mut self, url: &str) {
+        if let Some(uid) = url.strip_prefix("exo-user:") {
+            let uid = uid.to_string();
+            let known = self
+                .discord
+                .home
+                .me
+                .iter()
+                .map(|m| {
+                    let handle = m.name.split(' ').next().unwrap_or_default().to_lowercase();
+                    (m.id.clone(), m.name.clone(), handle, m.avatar.clone())
+                })
+                .chain(self.discord.friends.iter().map(|f| {
+                    (
+                        f.id.clone(),
+                        f.name.clone(),
+                        f.username.clone().unwrap_or_default(),
+                        f.avatar.clone(),
+                    )
+                }))
+                .find(|(id, ..)| *id == uid)
+                .or_else(|| {
+                    self.discord
+                        .chat
+                        .messages_by_channel
+                        .values()
+                        .flatten()
+                        .find_map(|m| {
+                            (m.author.id == uid).then(|| {
+                                (
+                                    m.author.id.clone(),
+                                    m.author
+                                        .global_name
+                                        .clone()
+                                        .filter(|g| !g.is_empty())
+                                        .unwrap_or_else(|| m.author.username.clone()),
+                                    m.author.username.clone(),
+                                    m.author.avatar_url(),
+                                )
+                            })
+                        })
+                });
+            let (name, handle, avatar) = known.map(|(_, n, h, a)| (n, h, a)).unwrap_or_default();
+            crate::discord_profile::open_profile(self, &uid, &name, &handle, avatar.as_deref());
+            return;
+        }
         let confirmed = self.discord.link_confirm.as_deref() == Some(url);
         self.discord.link_confirm = None;
         if self.status == HostStatus::Standalone {

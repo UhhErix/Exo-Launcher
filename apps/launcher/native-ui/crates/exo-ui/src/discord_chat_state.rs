@@ -1586,6 +1586,8 @@ impl Default for InboxState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileTab {
+    Board,
+    Activity,
     About,
     Friends,
     Servers,
@@ -1595,7 +1597,6 @@ pub enum ProfileTab {
 pub struct ProfileDialogState {
     pub user_id: String,
     pub guild_id: Option<String>,
-    pub full: bool,
     pub tab: ProfileTab,
     pub fallback_name: String,
     pub fallback_username: String,
@@ -1613,6 +1614,32 @@ pub struct ProfileDialogState {
     pub role_error: Option<String>,
     pub loading: bool,
     pub error: Option<String>,
+}
+
+impl Default for ProfileDialogState {
+    fn default() -> Self {
+        Self {
+            user_id: String::new(),
+            guild_id: None,
+            tab: ProfileTab::About,
+            fallback_name: String::new(),
+            fallback_username: String::new(),
+            fallback_avatar: None,
+            profile: None,
+            extras: None,
+            note: TextEdit::default(),
+            saved_note: String::new(),
+            note_error: None,
+            mutual_friends: None,
+            role_person: None,
+            role_picker_open: false,
+            role_query: TextEdit::default(),
+            role_busy: false,
+            role_error: None,
+            loading: false,
+            error: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1774,7 +1801,6 @@ pub struct ProfileOpenRequest<'a> {
     pub fallback_name: &'a str,
     pub fallback_username: &'a str,
     pub fallback_avatar: Option<&'a str>,
-    pub full: bool,
     pub tab: ProfileTab,
 }
 
@@ -1834,6 +1860,7 @@ pub struct DiscordChatState {
     pub search: SearchState,
     pub inbox: InboxState,
     pub profile_dialog: Option<ProfileDialogState>,
+    pub profile_pointer: Option<[f32; 2]>,
     pub dm_profile_cache: HashMap<String, DiscordProfileReply>,
     pub dm_profile_hidden: bool,
     pub create_dm: Option<CreateDmState>,
@@ -1895,6 +1922,7 @@ impl DiscordChatState {
             search: SearchState::default(),
             inbox: InboxState::default(),
             profile_dialog: None,
+            profile_pointer: None,
             dm_profile_cache: HashMap::new(),
             dm_profile_hidden: false,
             create_dm: None,
@@ -6194,7 +6222,6 @@ impl AppState {
         self.discord.chat.profile_dialog = Some(ProfileDialogState {
             user_id: req.user_id.to_string(),
             guild_id: req.guild_id.map(str::to_string),
-            full: req.full,
             tab: req.tab,
             fallback_name: req.fallback_name.to_string(),
             fallback_username: req.fallback_username.to_string(),
@@ -6214,9 +6241,7 @@ impl AppState {
             error: None,
         });
         self.fetch_user_profile(req.user_id, req.guild_id);
-        if req.full {
-            self.fetch_mutual_friends(req.user_id);
-        }
+        self.fetch_mutual_friends(req.user_id);
         if let Some(gid) = req.guild_id {
             self.fetch_role_person(gid, req.user_id);
         }
@@ -8006,7 +8031,6 @@ mod tests {
             fallback_name: "Ada",
             fallback_username: "ada",
             fallback_avatar: None,
-            full: true,
             tab: ProfileTab::About,
         });
         assert!(s.discord.chat.profile_dialog.is_some());
@@ -8206,7 +8230,6 @@ mod tests {
         s.discord.chat.profile_dialog = Some(ProfileDialogState {
             user_id: "u1".into(),
             guild_id: Some("g1".into()),
-            full: true,
             tab: ProfileTab::About,
             fallback_name: "Ada".into(),
             fallback_username: "ada".into(),

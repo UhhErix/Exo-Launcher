@@ -1,0 +1,85 @@
+{
+  "surface": "profile-full",
+  "scene": "discord-profile-full",
+  "phoenix": "30-profile-full",
+  "phoenixOffsetY": 27,
+  "notes": [
+    "Captured from the owner's Exo server bot profile in Phoenix at 2560x1440; the fixture is the same bot, so both frames render one bot profile with no theme colours.",
+    "The modal is centred in the room, so dy is allowed; x, width and height are compared strictly.",
+    "Only the sheet, the avatar and the close button are mapped: every other part of the card is text whose Exo widths follow the profile's own copy.",
+    "Exo has no small profile popout: the owner decided on 2026-12-07 that every profile entry point opens this full modal, so there is no profile-popout surface to score."
+  ],
+  "allowed": [
+    {
+      "id": "no-popout-by-design",
+      "reason": "Owner decision 2026-12-07: Exo deliberately has no small member popout; a click on any author, member, friend, voice participant or mention opens this full profile instead, so the Phoenix popout has no Exo counterpart to match.",
+      "axes": [
+        "dx",
+        "dy"
+      ]
+    },
+    {
+      "id": "anchor",
+      "reason": "The dialog is centred in the room or anchored to the pointer, so its vertical placement drifts by the top-bar height; x, width and height are compared strictly.",
+      "axes": [
+        "dy"
+      ]
+    }
+  ],
+  "elements": [
+    {
+      "key": "dc-pf-sheet",
+      "phoenix": {
+        "index": 2,
+        "role": "ControlType.Window"
+      },
+      "allowed": [
+        "anchor"
+      ]
+    },
+    {
+      "key": "dc-pf-avatar",
+      "phoenix": {
+        "index": 4,
+        "role": "ControlType.Button"
+      },
+      "allowed": [
+        "anchor"
+      ]
+    },
+    {
+      "key": "dc-pf-close",
+      "phoenix": {
+        "index": 42,
+        "role": "ControlType.Button"
+      },
+      "allowed": [
+        "anchor"
+      ]
+    }
+  ],
+  "colours": [
+    {
+      "name": "left card ground",
+      "exo": [
+        900,
+        1000
+      ],
+      "phoenix": [
+        900,
+        1000
+      ]
+    },
+    {
+      "name": "sheet ground",
+      "exo": [
+        810,
+        900
+      ],
+      "phoenix": [
+        810,
+        900
+      ]
+    }
+  ]
+}

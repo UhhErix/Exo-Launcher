@@ -5,7 +5,6 @@ pub(crate) const COMPACT_W: f32 = 2400.0;
 pub(crate) const COMPACT_MAIN_W: f32 = 1600.0;
 pub(crate) const HEADER_H: f32 = 49.0;
 pub(crate) const MEMBERS_W: f32 = 264.0;
-pub(crate) const DM_PROFILE_W: f32 = 320.0;
 pub(crate) const ACTIVE_NOW_W: f32 = 420.0;
 pub(crate) const VOICE_DOCK_H: f32 = 46.0;
 pub(crate) const MEMBER_ROW_H: f32 = 40.0;

@@ -410,6 +410,9 @@ fn participant_tile(
     let speaking = s.discord.speaking.contains(&m.id) && !muted_by_you;
     let is_watching = s.discord.voice_ui.watching_stream.as_deref() == Some(m.id.as_str());
     let uid_watch = m.id.clone();
+    let uid_profile = m.id.clone();
+    let name_profile = m.name.clone();
+    let avatar_profile = m.avatar.clone();
     let ctx_target = ContextMenuTarget::DiscordMember {
         guild_id: guild_id.map(str::to_string),
         user_id: m.id.clone(),
@@ -445,6 +448,15 @@ fn participant_tile(
         .cursor(Cursor::Pointer)
         .on_secondary_press(move |s: &mut AppState, p, _| {
             s.open_context_menu(ctx_target.clone(), p.x, p.y);
+        })
+        .on_press(move |s: &mut AppState| {
+            crate::discord_profile::open_profile(
+                s,
+                &uid_profile,
+                &name_profile,
+                "",
+                avatar_profile.as_deref(),
+            );
         });
 
     if let Some(av_url) = m.avatar.as_deref()

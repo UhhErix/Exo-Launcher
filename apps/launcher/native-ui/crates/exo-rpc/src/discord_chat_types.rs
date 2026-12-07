@@ -1,5 +1,6 @@
 use crate::discord_types::{
-    DiscordAttachment, DiscordEmbed, DiscordMessage, DiscordReactionEmoji, DiscordUser,
+    DiscordAttachment, DiscordDecoration, DiscordEmbed, DiscordMessage, DiscordNameStyle,
+    DiscordNameplate, DiscordReactionEmoji, DiscordUser,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -424,6 +425,26 @@ pub struct DiscordConnection {
     pub name: String,
     #[serde(default)]
     pub verified: bool,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct DiscordProfileCollectibles {
+    #[serde(default)]
+    pub nameplate: Option<DiscordNameplate>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct DiscordPrimaryGuild {
+    #[serde(default)]
+    pub identity_guild_id: Option<String>,
+    #[serde(default)]
+    pub identity_enabled: bool,
+    #[serde(default)]
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub badge: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -446,6 +467,64 @@ pub struct DiscordProfileUser {
     pub banner: Option<String>,
     #[serde(default)]
     pub bot: bool,
+    #[serde(default, rename = "avatar_decoration_data")]
+    pub decoration: Option<DiscordDecoration>,
+    #[serde(default)]
+    pub collectibles: Option<DiscordProfileCollectibles>,
+    #[serde(default, rename = "display_name_styles")]
+    pub name_style: Option<DiscordNameStyle>,
+    #[serde(default, rename = "primary_guild")]
+    pub primary_guild: Option<DiscordPrimaryGuild>,
+}
+
+impl DiscordProfileUser {
+    pub fn look(&self) -> Option<crate::discord_types::DiscordLook> {
+        let decoration = self
+            .decoration
+            .clone()
+            .filter(|d| !d.asset.is_empty() || d.sku_id.is_some());
+        let nameplate = self
+            .collectibles
+            .as_ref()
+            .and_then(|c| c.nameplate.clone())
+            .filter(|p| !p.sku_id.is_empty());
+        let name_style = self.name_style.clone().filter(|s| !s.colors.is_empty());
+        let tag = self.primary_guild.as_ref().and_then(|g| {
+            let guild_id = g.identity_guild_id.clone().filter(|id| !id.is_empty())?;
+            let tag = g.tag.clone().filter(|t| !t.is_empty())?;
+            g.identity_enabled
+                .then_some(crate::discord_types::DiscordGuildTag {
+                    guild_id,
+                    tag,
+                    badge: g.badge.clone(),
+                })
+        });
+        if decoration.is_none() && nameplate.is_none() && name_style.is_none() && tag.is_none() {
+            return None;
+        }
+        Some(crate::discord_types::DiscordLook {
+            decoration,
+            nameplate,
+            name_style,
+            tag,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct DiscordProfileWidget {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub cover: Option<String>,
+    #[serde(default)]
+    pub covers: Vec<String>,
+    #[serde(default)]
+    pub lines: Vec<String>,
+    #[serde(default)]
+    pub more: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -460,6 +539,8 @@ pub struct DiscordProfileBio {
     pub banner: Option<String>,
     #[serde(default)]
     pub theme_colors: Option<Vec<u32>>,
+    #[serde(default)]
+    pub widgets: Vec<DiscordProfileWidget>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -559,6 +640,8 @@ pub struct DiscordProfileExtras {
     pub voice: Option<DiscordProfileVoice>,
     #[serde(default)]
     pub relationship: Option<i32>,
+    #[serde(default)]
+    pub friend_since: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
