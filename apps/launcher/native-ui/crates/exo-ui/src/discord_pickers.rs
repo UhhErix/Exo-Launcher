@@ -1055,6 +1055,75 @@ fn close_expression_picker(s: &mut AppState) {
     s.clear_picker_gif_player();
 }
 
+fn picker_search_field(s: &AppState, tab: ExpressionTab, placeholder: &str) -> El {
+    let has_clear = !s.discord.chat.picker.query.text.trim().is_empty();
+    let mut bar = row()
+        .h(PICKER_SEARCH_H)
+        .pl(14.0)
+        .pr(if has_clear { 4.0 } else { 14.0 })
+        .gap(9.0)
+        .center_y()
+        .radius(RADIUS_PILL)
+        .fill(crate::discord_look::popout())
+        .hit()
+        .cursor(Cursor::Text)
+        .child(exo_kit::icon_search(16.0, fg_secondary()))
+        .child(
+            text_input(
+                &s.discord.chat.picker.query,
+                TextStyle {
+                    weight: 500.0,
+                    ..type_control()
+                },
+            )
+            .key("dc-exp-search")
+            .label(placeholder.to_string())
+            .grow(1.0)
+            .min_w(0.0)
+            .single_line()
+            .color(FG)
+            .placeholder(placeholder.to_string(), fg_secondary())
+            .autofocus()
+            .on_edit(move |s: &mut AppState| {
+                if tab == ExpressionTab::Gif {
+                    s.schedule_gif_search();
+                }
+                &mut s.discord.chat.picker.query
+            })
+            .on_submit(move |s: &mut AppState, _| {
+                if tab == ExpressionTab::Gif {
+                    let q = s.discord.chat.picker.query.text.trim().to_string();
+                    s.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
+                }
+            }),
+        );
+    if has_clear {
+        bar = bar.child(
+            IconBtn::new(
+                exo_kit::BtnKind::Plain,
+                "dc-exp-search-clear",
+                "Clear search",
+                icon_close(16.0, fg_secondary()),
+            )
+            .size_px(26.0)
+            .on_press(|s: &mut AppState| {
+                let edit = &mut s.discord.chat.picker.query;
+                edit.text.clear();
+                edit.sync_invariants();
+            }),
+        );
+    }
+    row()
+        .key("dc-exp-search-field")
+        .w(PICKER_SEARCH_W)
+        .h(PICKER_SEARCH_H)
+        .child(exo_kit::focus_within_rings(
+            row().w(PICKER_SEARCH_W).h(PICKER_SEARCH_H),
+            bar,
+            RADIUS_PILL,
+        ))
+}
+
 pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
     let for_composer = s.discord.chat.picker.open_for_composer;
     let for_reaction = s.discord.chat.picker.open_for_reaction.clone();
@@ -1093,7 +1162,7 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
             None,
             None,
             Some(crate::discord_chat::CHAT_PAD_R + PICKER_INSET_R),
-            Some(crate::discord_chat::PICKER_BOTTOM),
+            Some(crate::discord_chat::picker_bottom(s)),
         )
         .w(picker_w)
         .h(picker_h)
@@ -1177,35 +1246,7 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
         ExpressionTab::Sticker => "Search stickers",
     };
 
-    box_el = box_el.child(
-        row()
-            .key("dc-exp-search-field")
-            .w(PICKER_SEARCH_W)
-            .h(PICKER_SEARCH_H)
-            .child(
-                exo_kit::search_field(
-                    "dc-exp-search",
-                    &s.discord.chat.picker.query,
-                    search_placeholder,
-                )
-                .width(PICKER_SEARCH_W)
-                .height(PICKER_SEARCH_H)
-                .autofocus()
-                .ground(Ground::Raised)
-                .on_submit(move |s: &mut AppState| {
-                    if tab == ExpressionTab::Gif {
-                        let q = s.discord.chat.picker.query.text.trim().to_string();
-                        s.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
-                    }
-                })
-                .on_edit(move |s: &mut AppState| {
-                    if tab == ExpressionTab::Gif {
-                        s.schedule_gif_search();
-                    }
-                    &mut s.discord.chat.picker.query
-                }),
-            ),
-    );
+    box_el = box_el.child(picker_search_field(s, tab, search_placeholder));
 
     match tab {
         ExpressionTab::Emoji => {
