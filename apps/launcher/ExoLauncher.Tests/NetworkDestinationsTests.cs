@@ -66,6 +66,8 @@ public sealed partial class NetworkDestinationsTests
         ["knowledgebase.frame.work"] = "browser",
         // The cover cache's Worker (cloud/covers) asks this store search itself; the PC never does.
         ["catalog.gog.com"] = "asked by the cover cache's Worker",
+        // The removed Store room's client (StoreService) still holds this address, and nothing starts it: no room or RPC reaches it.
+        ["www.cheapshark.com"] = "the Store room's leftover client, which nothing starts",
         // GIF hosts Discord's messages and picker point to: Exo's page loads them (Discord's row says so); native code requests none.
         ["klipy.com"] = "page loads GIFs",
         ["tenor.com"] = "page loads GIFs",
@@ -94,7 +96,6 @@ public sealed partial class NetworkDestinationsTests
         ["app.exo-launcher.local"] = "virtual host",
         ["covers.exo-launcher.local"] = "virtual host",
         ["thumbs.exo-launcher.local"] = "virtual host",
-        ["devices.exo-launcher.local"] = "virtual host",
     };
 
     private static IReadOnlyList<string> PrivacyRows()
@@ -137,8 +138,6 @@ public sealed partial class NetworkDestinationsTests
     {
         NetworkDestinations.CoverArt,         // "the image servers a store's own data points to": a class of hosts
         NetworkDestinations.MusicArtwork,     // the services' image servers
-        NetworkDestinations.StoreRoom,        // Steam store, Steam Web API and CheapShark by name
-        NetworkDestinations.StoreTags,        // IStoreService/GetTagList on the Steam Web API
         NetworkDestinations.SteamAccount,     // the Steam Web API: its host is in the row's own title
         NetworkDestinations.SpotifyShareLinks,
         NetworkDestinations.ExoRelay,         // "Cloudflare Workers": the Worker's address is not the player's to read
@@ -197,13 +196,12 @@ public sealed partial class NetworkDestinationsTests
     }
 
     /// <summary>
-    /// GitHub is contacted only for Exo EQ's AutoEq list and corrections (kept on the PC once fetched).
+    /// No code requests GitHub: its pages are licence credits and upstream paths in comments.
     /// </summary>
     [Fact]
-    public void GitHubIsAskedOnlyForAutoEq()
+    public void NoSourceRequestsGitHub()
     {
-        Assert.All(NetworkDestinations.Hosts.Where(host => host.Host.Contains("github", StringComparison.OrdinalIgnoreCase)),
-            host => Assert.Equal(NetworkDestinations.AutoEq, host.PrivacyRow));
+        Assert.DoesNotContain(NetworkDestinations.Hosts, host => host.Host.Contains("github", StringComparison.OrdinalIgnoreCase));
         var github = new Regex(@"https?://[A-Za-z0-9.-]*(github\.com|githubusercontent\.com|github\.io)", RegexOptions.IgnoreCase);
         var offenders = Repo.HostSources()
             .SelectMany(path => File.ReadLines(path).Select((line, index) => (path, line, index)))

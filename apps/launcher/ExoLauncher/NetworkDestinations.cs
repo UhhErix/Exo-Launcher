@@ -34,8 +34,6 @@ internal static class NetworkDestinations
     internal const string SteamProfile = "Steam public game list (steamcommunity.com)";
     internal const string CoverArt = "Cover art: Steam CDN and Steam store search, Epic store catalog, GOG, Microsoft Store catalog, and the image servers a store's own data points to";
     internal const string CoverCache = "Exo's cover cache (covers.getexo.app, on Exo's Cloudflare account): a game's title and Steam or GOG id, asked for its portrait when Exo has none";
-    internal const string StoreRoom = "Store room: Steam store and Steam Web API (store search, ranked lists, game pages), CheapShark (prices from official stores only, and a game's lowest price ever)";
-    internal const string StoreTags = "Store room: Steam tag names (IStoreService/GetTagList)";
     internal const string MusicArtwork = "Music artwork (Spotify, YouTube Music and Apple Music image servers)";
     internal const string CrashReports = "Crash, freeze and error reports (reports.getexo.app, on Exo's Cloudflare account)";
     internal const string AppTelemetry = "App telemetry (reports.getexo.app, on Exo's Cloudflare account)";
@@ -44,21 +42,16 @@ internal static class NetworkDestinations
     internal const string DiscordGifs = "GIF hosts Discord points to (*.klipy.com, *.tenor.com, *.giphy.com, i.imgur.com)";
     internal const string SteamAchievementStats = "Steam's global achievement percentages (api.steampowered.com)";
     internal const string DiscordPlayers = "Video and music players in Discord messages (YouTube, Twitch, Vimeo, TikTok, SoundCloud, Spotify, Apple Music)";
-    internal const string AutoEq = "Exo EQ's headphone list and corrections (AutoEq's results on GitHub, raw.githubusercontent.com/jaakkopasanen/AutoEq)";
-    internal const string EqualizerApo = "Equalizer APO's installer (SourceForge: downloads.sourceforge.net and the mirror it sends you to on *.dl.sourceforge.net)";
-    internal const string ControllerFirmware = "Sony's controller firmware versions (fwupdater.dl.playstation.net)";
     internal const string SpotifyShareLinks = "Spotify share links (spotify.link, spotify.app.link)";
     internal const string ExoRelay = "Exo's relay (Cloudflare Workers)";
     internal const string LrcLib = "Synced lyrics for YouTube Music (LRCLIB, lrclib.net)";
     internal const string NvidiaAudioEffects = "NVIDIA's noise removal (Audio Effects package: `us.download.nvidia.com`)";
-    internal const string Installers = "Game runtimes and app installers: Microsoft (Visual C++, DirectX, .NET and its release list, XNA, WebView2; GameInput from NuGet's `globalcdn.nuget.org`), Creative (OpenAL, `openal.org`), NVIDIA (PhysX, `us.download.nvidia.com`), Epic Games (its new launcher, `launcher-public-service-prod06.ol.epicgames.com` and `content-download-egs.distro.on.epicgames.com`)";
-    internal const string ModrinthMods = "Minecraft Fabric performance mods (Sodium, Lithium and FerriteCore, opt-in only, from Modrinth: `api.modrinth.com`, `cdn.modrinth.com`)";
-    internal const string DevicePictures = "Device pictures (the makers' own image servers: gmedia.playstation.com, cdn-dynmedia-1.microsoft.com, assets.nintendo.com, store.storeimages.cdn-apple.com, wooting-website.ams3.cdn.digitaloceanspaces.com, resource.logitechg.com, resource.logitech.com, images.ctfassets.net (SteelSeries), assets.corsair.com, dlcdnwebimgs.asus.com, `www.asus.com`, hyperx.com, a.storyblok.com (Cooler Master), `www.deluxworld.com`, ca.sennheiser-hearing.com, assets.sennheiser.com, api.beyerdynamic.de, `www.audio-technica.com`, images.philips.com, sony.scene7.com, assets.fractal-design.com, massdrop-s3.imgix.net (Drop), cdn.prod.website-files.com (Truthear), static.wixstatic.com (Dunu), tanchjim.com, intuaura.net, `www.cherry.de`, motospeed.cc, `www.vaxee.co`, and makers' stores on cdn.shopify.com; where a maker publishes no large or clean picture, an authorized store's copy of its official shot: Best Buy (`pisces.bbystatic.com`, `multimedia.bbycastatic.ca`), MaxGaming (`us.maxgaming.com`) and headphone and IEM stores on cdn.shopify.com; OpenMouse's img.openmouse.app)";
+    internal const string Installers = "Game runtimes and app installers: Microsoft (Visual C++, DirectX, .NET and its release list, XNA, WebView2; GameInput from NuGet's `globalcdn.nuget.org`), Creative (OpenAL, `openal.org`), NVIDIA (PhysX, `us.download.nvidia.com`)";
+    internal const string EpicNewLauncher = "Epic's new launcher (Epic Games: launcher-public-service-prod06.ol.epicgames.com and content-download-egs.distro.on.epicgames.com)";
 
     internal static readonly Destination[] Hosts =
     [
         // AppUpdateService: Exo's update address (cloud/updates); it sends a release's files from Exo's own copy on Cloudflare.
-        // DriverAdvisories: the signed driver advisories (/v1/advisories.json), at most once a day.
         new("updates.getexo.app", UpdateAddress),
         // CrashReport: only when the player turned crash reports on (Settings > About > Privacy); cloud/reports.
         new("reports.getexo.app", CrashReports),
@@ -77,8 +70,8 @@ internal static class NetworkDestinations
 
         // EpicNewLauncherInstaller: Epic's new launcher's installer, for the Game clients card's Fix and for Settings > Epic >
         // Switch to Epic's new launcher (the link sends the download on to Epic's download host).
-        new("launcher-public-service-prod06.ol.epicgames.com", Installers),
-        new("content-download-egs.distro.on.epicgames.com", Installers),
+        new("launcher-public-service-prod06.ol.epicgames.com", EpicNewLauncher),
+        new("content-download-egs.distro.on.epicgames.com", EpicNewLauncher),
 
         // EpicCdn: a game's manifest list (Legendary's own request before every install), then a 256 KB timing probe of that
         // manifest on each CDN host it names, so Legendary downloads from the fastest. Only these hosts are probed.
@@ -133,12 +126,6 @@ internal static class NetworkDestinations
         new("*.origin.com", CoverArt),
         new("*.blizzard.com", CoverArt),
         new("*.battle.net", CoverArt),
-        // StoreService.
-        new("store.steampowered.com", StoreRoom),
-        new("api.steampowered.com", StoreRoom),
-        new("www.cheapshark.com", StoreRoom),
-        new("api.steampowered.com", StoreTags),
-
         // MediaSessionService: the playing song's cover from a web player, for the mini player.
         new("*.googleusercontent.com", MusicArtwork),
         new("*.ggpht.com", MusicArtwork),
@@ -175,53 +162,8 @@ internal static class NetworkDestinations
         new("open.spotify.com", DiscordPlayers),
         new("embed.music.apple.com", DiscordPlayers),
 
-        // AutoEqCatalog: AutoEq's recommended list (at most weekly) and the one model's ParametricEQ.txt the player picks.
-        new("raw.githubusercontent.com", AutoEq),
-        // EqualizerApo.InstallAsync: the pinned installer, only on Install; SourceForge redirects to one of its mirrors.
-        new("downloads.sourceforge.net", EqualizerApo),
-        new("*.sourceforge.net", EqualizerApo),
-        new("fwupdater.dl.playstation.net", ControllerFirmware),
-        new("api.modrinth.com", ModrinthMods),
-        new("cdn.modrinth.com", ModrinthMods),
-
-        // DeviceImages: one product picture per device model, from the links in Assets/device-images.json (exact hosts only).
-        new("gmedia.playstation.com", DevicePictures),
-        new("cdn-dynmedia-1.microsoft.com", DevicePictures),
-        new("assets.nintendo.com", DevicePictures),
-        new("cdn.shopify.com", DevicePictures), // makers' own stores, and headphone and IEM stores' copies
-        new("hyperx.com", DevicePictures),
-        new("ca.sennheiser-hearing.com", DevicePictures),
-        new("api.beyerdynamic.de", DevicePictures),
-        new("images.ctfassets.net", DevicePictures), // SteelSeries' image server
-        new("resource.logitechg.com", DevicePictures),
-        new("cdn.prod.website-files.com", DevicePictures), // Truthear's site
-        new("img.openmouse.app", DevicePictures),
-        new("wooting-website.ams3.cdn.digitaloceanspaces.com", DevicePictures), // Wooting's site
-        new("assets.sennheiser.com", DevicePictures), // Sennheiser's pro site
-        new("www.audio-technica.com", DevicePictures),
-        new("images.philips.com", DevicePictures),
-        new("resource.logitech.com", DevicePictures),
-        new("dlcdnwebimgs.asus.com", DevicePictures),
-        new("www.asus.com", DevicePictures), // ASUS's own gallery files (TUF Gaming mice)
-        new("a.storyblok.com", DevicePictures), // Cooler Master's site
-        new("assets.corsair.com", DevicePictures),
-        new("www.deluxworld.com", DevicePictures),
-        new("us.maxgaming.com", DevicePictures), // makers' official shots it carries larger than the makers publish (IPI, G-Wolves, RAWM)
-        new("pisces.bbystatic.com", DevicePictures), // Best Buy's copies of makers' official shots (Razer's own are 500 px)
-        new("multimedia.bbycastatic.ca", DevicePictures),
-        new("store.storeimages.cdn-apple.com", DevicePictures),
-        new("static.wixstatic.com", DevicePictures), // Dunu's site
-        new("intuaura.net", DevicePictures),
-        new("massdrop-s3.imgix.net", DevicePictures), // Drop's
-        new("assets.fractal-design.com", DevicePictures),
-        new("sony.scene7.com", DevicePictures),
-        new("tanchjim.com", DevicePictures),
-        new("www.cherry.de", DevicePictures), // Cherry's own site
-        new("motospeed.cc", DevicePictures), // Motospeed's own site
-        new("www.vaxee.co", DevicePictures), // VAXEE's own site
-
-        // DependencyService: installers you chose, and their download redirects; .NET's release list
-        // (builds.dotnet.microsoft.com) when Game runtimes shows.
+        // DependencyService: a game's missing runtimes, after Exo asks, and their download redirects; .NET's release list
+        // (builds.dotnet.microsoft.com) when one is needed.
         new("aka.ms", Installers),
         new("*.microsoft.com", Installers),
         new("globalcdn.nuget.org", Installers),
