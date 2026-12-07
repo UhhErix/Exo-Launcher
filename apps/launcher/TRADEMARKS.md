@@ -1,11 +1,11 @@
 # Names and logos
 
-"Exo", "Exo Launcher", "Exo Mouse", "Exo Capture", "Exo Shaders" and the Exo logo name the official software made by Erix (UhhErix). The open-source licenses of Exo Mouse (AGPL) and Exo Shaders (GPL) give you rights to their code; they do not give you these names or the logo.
+"Exo", "Exo Launcher", "Exo Capture", "Exo Shield" and the Exo logo name the official software made by Erix (UhhErix). The open-source parts' licenses give you rights to their code; they do not give you these names or the logo.
 
 ## You may
 
 - Say that something works with, or is a review, guide, video or tutorial about, Exo Launcher, using its name as plain text.
-- Build an open-source add-on (Exo Mouse, Exo Shaders, Exo Shield) from its own source and run it.
+- Build the open-source add-on (Exo Shield) from its own source and run it.
 - Publish a fork or changed version of an add-on under its own license, if it carries a different name and logo and says plainly that it is not the official Exo.
 - Link to the official download: <https://getexo.app/download/launcher>.
 

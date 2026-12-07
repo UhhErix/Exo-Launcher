@@ -1,11 +1,10 @@
 # Runtime release readiness
 
-Exo runs on .NET 11. `global.json` (here and in `shaders/`) pins the stable 11.0.100 SDK with
+Exo runs on .NET 11. `global.json` pins the stable 11.0.100 SDK with
 `rollForward: latestFeature` and no prereleases, so any newer 11.0 SDK builds it too, and CI's
 `actions/setup-dotnet` installs the newest 11.0 SDK from it (`launcher-ci.yml`, `release-delta-sign.yml`).
-Every .NET project targets `net11.0` (`net11.0-windows10.0.26100.0` for the host, its tests and the headless
-host; `net11.0-windows` for the Steam helper, Exo Capture and Exo Shaders; `net11.0` for `tools/AppFiles`, the
-Linux build of `SCSKiller.Core` and `shaders/tools/keyscan`). The published app carries the .NET 11.0.0
+Every .NET project targets `net11.0` (`net11.0-windows10.0.26100.0` for the host and its tests;
+`net11.0-windows` for the Steam helper and Exo Capture; `net11.0` for `tools/AppFiles`). The published app carries the .NET 11.0.0
 runtime. What the move changed and what it opens up: `docs/architecture/dotnet-11-update.md`.
 
 This file is the checklist for the next runtime (.NET 12 is due in November 2027). A runtime comes in only as a
@@ -33,8 +32,7 @@ stable release, never as a preview or release candidate.
 
 Install the exact reviewed SDK, then change every `TargetFramework` (grep for the old `netN.0`) and every
 hard-coded output path (`git grep "net11.0-windows10.0.26100.0"`: `Run-ExoLauncher.ps1`, `tools/swap-dev.ps1`,
-`tools/stage-dev.ps1`, `tools/test-instance.ps1`, `tools/Build-Release.ps1`, `tools/Build-Exo.ps1`,
-`shaders/build/test.ps1` and the Exo Shaders protocol tests). Leave
+`tools/stage-dev.ps1`, `tools/test-instance.ps1`, `tools/Build-Release.ps1` and `tools/Build-Exo.ps1`). Leave
 `global.json` alone and run the gate from `apps/launcher`:
 
 ```powershell
@@ -51,16 +49,14 @@ OS build, CPU and GPU). It runs no tests and does not start the app. Preview SDK
 
 ## 3. Pin it and run every gate
 
-- `global.json` here and in `shaders/`: the new SDK, `rollForward: latestFeature`, `allowPrerelease: false`; the
-  launcher's keeps `test.runner: Microsoft.Testing.Platform`.
+- `global.json`: the new SDK, `rollForward: latestFeature`, `allowPrerelease: false`, and
+  `test.runner: Microsoft.Testing.Platform`.
 - `dotnet build ExoLauncher\ExoLauncher.csproj -c Release -p:Platform=x64` with no new warnings (fix the code;
   a new analyzer rule that cannot apply here goes off in `Directory.Build.props` with the reason beside it).
-- `dotnet test --project ExoLauncher.Tests -c Debug -p:Platform=x64`, `ExoLauncher.Host.Tests`,
-  `capture\ExoCapture.Tests`, Exo Shaders' protocol tests
-  (`dotnet test --project shaders\engine\tests\ExoShaders.Service.Tests -c Release` after building the service)
-  and SCSKiller's own tests (`shaders\build\test.ps1`).
+- `dotnet test --project ExoLauncher.Tests -c Debug -p:Platform=x64` and
+  `capture\ExoCapture.Tests`.
 - The full self-contained publish as AGENTS.md › Ship describes, with the Release `publish` and `R2R` folders
-  deleted first. `ExoLauncher.dll` and `Microsoft.WinUI.dll` must carry ReadyToRun code (a non-zero
+  deleted first. `ExoLauncher.dll` must carry ReadyToRun code (a non-zero
   `ManagedNativeHeader` in the CLI header, which is what E2E `shell.precompiled` reads). Compare the publish
   folder's size with the last one.
 - `dotnet list package --outdated` for every project: the runtime's own packages (`Microsoft.Data.Sqlite`,
@@ -79,5 +75,4 @@ OS build, CPU and GPU). It runs no tests and does not start the app. Preview SDK
 ## 5. Docs
 
 AGENTS.md › Stack, BUILDING.md, ARCHITECTURE.md, `docs/architecture/README.md`, THIRD_PARTY_NOTICES.md (the
-.NET runtime row), `.github/dependabot.yml` (no hold left behind), `shaders/ARCHITECTURE.md`,
-`shaders/engine/CHANGELOG.md`, this file, and a CHANGELOG entry.
+.NET runtime row), `.github/dependabot.yml` (no hold left behind), this file, and a CHANGELOG entry.

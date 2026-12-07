@@ -8,6 +8,6 @@ Exo is one window with three rooms along the Bar at the top — Library, Discord
 | [Discord](discord.md) | Exo's own Discord client: friends, DMs, servers and calls. |
 | [Music](music.md) | Exo's player for Spotify, Apple Music or YouTube Music. |
 | [Captures](captures.md) | Instant replay, recording, snips, notes and what you kept. |
-| [Settings](settings.md) | The gear: Exo's settings, your account and privacy. |
+| [Settings](settings.md) | The gear: Exo's settings, backups and privacy. |
 
 The full guide is [Getting started and help](../HELP.md). To report a problem, go to [getexo.app/help](https://getexo.app/help).
