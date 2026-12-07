@@ -5860,8 +5860,7 @@ pub fn apply_music_start_reply(
             if !in_music_room {
                 return MusicStartAction::Stop;
             }
-            let stalled = media.music_clock_s - media.music_start_time_s
-                >= MUSIC_START_TIMEOUT_S;
+            let stalled = media.music_clock_s - media.music_start_time_s >= MUSIC_START_TIMEOUT_S;
             if attempt >= MUSIC_START_MAX_ATTEMPTS || stalled {
                 if media.music_room_state != MusicRoomState::Running {
                     let msg = format!("{} didn’t open. Try again.", media.music_service.label());

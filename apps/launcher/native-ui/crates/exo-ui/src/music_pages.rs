@@ -278,12 +278,7 @@ fn top_pick_skeleton(f: Frame, prefix: &str) -> El {
     col()
         .key(format!("{prefix}-picks"))
         .w_full()
-        .child(
-            row()
-                .w_full()
-                .h(30.0)
-                .child(bone().w(150.0).h(11.0)),
-        )
+        .child(row().w_full().h(30.0).child(bone().w(150.0).h(11.0)))
         .child(divider_strong())
         .child(el().h(14.0))
         .child(tile_rows(columns, tiles))
@@ -337,12 +332,7 @@ pub(crate) fn wait_view(s: &AppState, f: Frame) -> El {
         .child(
             col()
                 .w_full()
-                .child(
-                    row()
-                        .w_full()
-                        .h(30.0)
-                        .child(bone().w(120.0).h(11.0)),
-                )
+                .child(row().w_full().h(30.0).child(bone().w(120.0).h(11.0)))
                 .child(divider_strong())
                 .child(el().h(10.0))
                 .child(list_rows(columns, rows)),
@@ -355,7 +345,9 @@ fn sidebar_skeleton(f: Frame) -> El {
     let rows: Vec<El> = widths
         .iter()
         .enumerate()
-        .map(|(i, w)| exo_kit::nav_bone(format!("music-wait-nav-{i}"), if rail { 16.0 } else { *w }))
+        .map(|(i, w)| {
+            exo_kit::nav_bone(format!("music-wait-nav-{i}"), if rail { 16.0 } else { *w })
+        })
         .collect();
     el().key("music-wait-sidebar")
         .w(f.sidebar_w)
@@ -432,30 +424,26 @@ pub(crate) fn music_wait_room(s: &AppState, f: Frame) -> El {
         .h_full()
         .fill(BG)
         .child(
-            row()
-                .w_full()
-                .h_full()
-                .child(sidebar_skeleton(f))
-                .child(
-                    el().key("music-wait-main")
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .h_full()
-                        .min_h(0.0)
-                        .clip_rounded(0.0)
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
-                        .child(
-                            col()
-                                .w_full()
-                                .pt(PAGE_TOP - 8.0)
-                                .px(PAGE_X)
-                                .pb(TRANSPORT_CLEARANCE)
-                                .child(head.sticky_top(TOP_BAR_H))
-                                .child(el().w_full().pt(30.0).child(wait_view(s, f))),
-                        ),
-                ),
+            row().w_full().h_full().child(sidebar_skeleton(f)).child(
+                el().key("music-wait-main")
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .h_full()
+                    .min_h(0.0)
+                    .clip_rounded(0.0)
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .child(
+                        col()
+                            .w_full()
+                            .pt(PAGE_TOP - 8.0)
+                            .px(PAGE_X)
+                            .pb(TRANSPORT_CLEARANCE)
+                            .child(head.sticky_top(TOP_BAR_H))
+                            .child(el().w_full().pt(30.0).child(wait_view(s, f))),
+                    ),
+            ),
         )
         .child(bar)
 }

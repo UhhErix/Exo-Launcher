@@ -78,7 +78,11 @@ pub fn nav_row<S: 'static>(row: NavRow, on_press: impl Fn(&mut S) + 'static) -> 
         .w_full()
         .min_h(NAV_ROW_H)
         .radius(RADIUS_SMALL)
-        .fill(if selected { selected_fill() } else { TRANSPARENT })
+        .fill(if selected {
+            selected_fill()
+        } else {
+            TRANSPARENT
+        })
         .hover(hover_fill())
         .press(pressed_fill())
         .hover_motion(MOTION_IN, MOTION_OUT)
