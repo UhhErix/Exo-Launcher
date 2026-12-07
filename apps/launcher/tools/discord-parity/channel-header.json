@@ -2,10 +2,12 @@
   "surface": "channel-header",
   "scene": "discord-server",
   "phoenix": "17-channel-general",
-  "phoenixOffsetY": 28,
+  "phoenixOffsetY": 27,
   "notes": [
+    "Phoenix draws a 32 px title row and a 1 px divider at y 32, so content that begins at Phoenix y 33 lands at Exo y 60: the offset is 27, not the 28 of the SPEC frame formula (which measures from y 32). Elements that start at Phoenix y 32 itself carry a dy allowance instead.",
     "Message rows are not mapped: the reference conversation and Exo's fixture are different messages, so row boxes carry no comparable geometry; the list container, header tools, search field and composer buttons are.",
-    "Phoenix moves the Inbox button into its title row (the header keeps four tools); Exo keeps Inbox in the header as a fifth tool, so it has no reference."
+    "Phoenix moves the Inbox button into its title row (the header keeps four tools); Exo keeps Inbox in the header as a fifth tool, so it has no reference.",
+    "dc-channel-title is placed 20 px in with a 16 px hash and an 8 px gap like Phoenix's, so only its Katagami width carries exo-font; the composer and timeline boxes below it are still the chat layout's."
   ],
   "allowed": [
     {
@@ -15,6 +17,20 @@
         "dh"
       ],
       "reason": "Exo keeps Katagami Sans/Mono, so a text box is not Phoenix's gg sans box; control boxes, positions and colours stay enforced"
+    },
+    {
+      "id": "extra-inbox-tool",
+      "axes": [
+        "dx"
+      ],
+      "reason": "Exo keeps Phoenix's title-row Inbox as a fourth header tool (this file's notes), so the three shared tools sit 18 px left of Phoenix's and the search field 17 px right; button sizes, the header row, the title and every colour stay enforced"
+    },
+    {
+      "id": "owner-no-dead-controls",
+      "axes": [
+        "dx"
+      ],
+      "reason": "Exo draws no Threads tool and no composer Apps button: both were removed as controls with no feature behind them (discord.rs keeps a test that they are absent), so those two elements are no longer mapped"
     }
   ],
   "elements": [
@@ -48,19 +64,6 @@
       ]
     },
     {
-      "key": "dc-hdr-threads",
-      "phoenix": {
-        "index": 296,
-        "role": "Button",
-        "rect": [
-          2144,
-          41,
-          32,
-          32
-        ]
-      }
-    },
-    {
       "key": "dc-hdr-notify",
       "phoenix": {
         "index": 297,
@@ -71,7 +74,10 @@
           32,
           32
         ]
-      }
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
     },
     {
       "key": "dc-hdr-pins",
@@ -84,7 +90,10 @@
           32,
           32
         ]
-      }
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
     },
     {
       "key": "dc-hdr-members",
@@ -97,7 +106,10 @@
           32,
           32
         ]
-      }
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
     },
     {
       "key": "dc-hdr-search",
@@ -110,7 +122,10 @@
           218,
           22
         ]
-      }
+      },
+      "allowed": [
+        "extra-inbox-tool"
+      ]
     },
     {
       "key": "dc-timeline-ch-general",
@@ -133,19 +148,6 @@
         "role": "Button",
         "rect": [
           396,
-          1387,
-          32,
-          32
-        ]
-      }
-    },
-    {
-      "key": "dc-composer-apps",
-      "phoenix": {
-        "index": 525,
-        "role": "Button",
-        "rect": [
-          2242,
           1387,
           32,
           32

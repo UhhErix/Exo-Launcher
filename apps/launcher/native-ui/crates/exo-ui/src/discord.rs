@@ -109,7 +109,8 @@ const LIST_LABEL_H: f32 = 24.0;
 const LIST_LABEL_TOP: f32 = 25.0;
 const USER_PANEL_W: f32 = 359.0;
 const USER_PANEL_INSET: f32 = 8.0;
-const USER_PANEL_LINE: u32 = 0x1e1e20;
+const ME_CONTROLS_PAD: f32 = 13.0;
+const ME_CONTROL_PITCH: f32 = 57.0;
 pub(crate) const LIST_ROW_PAD: f32 = 8.0;
 const DM_ROW_H: f32 = 44.0;
 const DM_AVATAR: f32 = 32.0;
@@ -1752,7 +1753,9 @@ fn pill_toggle(pill: MePill, icon: El, twin: Option<El>) -> El {
         Some(hint) => format!("{}. {hint}", pill.label),
         None => pill.label.to_string(),
     };
-    let mut btn = IconBtn::quiet(pill.key, pill.label, icon).tooltip(false);
+    let mut btn = IconBtn::quiet(pill.key, pill.label, icon)
+        .size_px(discord_look::ICON_BTN)
+        .tooltip(false);
     if let Some(twin) = twin {
         btn = btn.checked_icon(twin);
     }
@@ -1873,37 +1876,24 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
     .on_press(|s: &mut AppState| s.open_discord_settings(DiscordSettingsPage::Account));
 
     stack.child(
-        el().key("dc-me-surface")
+        row()
+            .key("dc-me-surface")
             .w(USER_PANEL_W)
             .h(ME_PANEL_H)
-            .px(1.0)
-            .py(1.0)
-            .radius(RADIUS_SMALL)
-            .fill(exo_kit::tokens::hex(USER_PANEL_LINE, 1.0))
-            .clip_rounded(RADIUS_SMALL)
+            .pl(USER_PANEL_INSET)
+            .pr(ME_CONTROLS_PAD)
+            .gap(0.0)
+            .center_y()
+            .child(identity)
+            .child(el().grow(1.0))
             .child(
                 row()
-                    .w(USER_PANEL_W - 2.0)
-                    .h(ME_PANEL_H - 2.0)
-                    .radius(RADIUS_SMALL)
-                    .fill(BG)
-                    .px(USER_PANEL_INSET - 1.0)
-                    .py(USER_PANEL_INSET - 1.0)
-                    .gap(0.0)
+                    .key("dc-me-controls")
+                    .gap(ME_CONTROL_PITCH - discord_look::ICON_BTN)
                     .center_y()
-                    .child(identity)
-                    .child(el().grow(1.0))
-                    .child(
-                        row()
-                            .key("dc-me-controls")
-                            .pl(8.0)
-                            .pr(13.0)
-                            .gap(23.0)
-                            .center_y()
-                            .child(mute)
-                            .child(deafen)
-                            .child(settings),
-                    ),
+                    .child(mute)
+                    .child(deafen)
+                    .child(settings),
             ),
     )
 }
@@ -3222,7 +3212,6 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
         .expanded(menu_open_on(s, "dc-server-head"))
         .focusable(true)
         .cursor(Cursor::Pointer)
-        .grow(1.0)
         .min_w(0.0)
         .h(32.0)
         .gap(6.0)
@@ -3266,6 +3255,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
         format!("Invite people to {}", guild.name),
         icon_user_plus(16.0, FG),
     )
+    .size_px(discord_look::ICON_BTN)
     .ground(Ground::from_media(on_art))
     .on_press(move |s: &mut AppState| {
         if let Some(ch) = s
@@ -3295,6 +3285,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
         .gap(CONTROL_GAP)
         .items_end()
         .child(name_btn)
+        .child(el().grow(1.0))
         .child(invite);
     let head = match banner {
         Some(img) => el()
@@ -3325,7 +3316,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
             .w_full()
             .h(HEADER_H)
             .px(LIST_ROW_PAD)
-            .pb(ME_PAD_TOP)
+            .pb(HEADER_H - 32.0 - LIST_ROW_PAD)
             .items_end()
             .child(head_row),
     };
@@ -4115,14 +4106,15 @@ fn active_now_column(s: &AppState, scale: f32) -> El {
         .w(ACTIVE_NOW_W)
         .h_full()
         .child(
-            text("Active now")
-                .key("dc-active-now-title")
-                .role("heading")
-                .font(type_title())
-                .color(FG)
-                .px(17.0)
-                .pt(14.0)
-                .pb(14.0),
+            row().w_full().pl(17.0).pr(16.0).pt(14.0).pb(12.0).child(
+                text("Active now")
+                    .key("dc-active-now-title")
+                    .role("heading")
+                    .font(type_title().lh(22.0))
+                    .color(FG)
+                    .grow(1.0)
+                    .min_w(0.0),
+            ),
         )
         .child(
             col()
@@ -4141,8 +4133,8 @@ fn friends_section(key: &'static str, title: String, aside: Option<String>) -> E
     row()
         .key(format!("{key}-row"))
         .w_full()
-        .pt(16.0)
-        .pb(16.0)
+        .pt(25.0)
+        .pb(17.0)
         .px(10.0)
         .justify_between()
         .center_y()
@@ -4151,6 +4143,7 @@ fn friends_section(key: &'static str, title: String, aside: Option<String>) -> E
                 .key(key)
                 .font(TextStyle {
                     weight: 600.0,
+                    line_height: 17.0,
                     ..type_detail()
                 })
                 .color(fg_secondary()),
@@ -4232,7 +4225,7 @@ fn add_friend_view(s: &AppState) -> El {
         .exo_page_scroll_bar()
 }
 
-fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
+fn friends_panel(s: &AppState, sc: f32, scale: f32) -> (El, El) {
     let tab = s.discord.friends_tab;
     let q = s.discord.search_query.text.trim().to_lowercase();
     let matches_name = |name: &str, username: Option<&str>| {
@@ -4384,7 +4377,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                     text("Friends")
                         .key("dc-friends-title")
                         .role("heading")
-                        .font(type_panel_title())
+                        .font(type_panel_title().lh(18.0))
                         .color(FG),
                 ),
         )
@@ -4399,20 +4392,22 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
     );
 
     if tab == DiscordFriendsTab::AddFriend {
-        return col()
-            .key("dc-friends-panel")
-            .grow(1.0)
-            .min_w(0.0)
-            .h_full()
-            .on_layout_tx(|s: &mut AppState, r, tx| {
-                if (s.discord.main_width - r[2]).abs() > 0.5 {
-                    s.discord.main_width = r[2];
-                } else {
-                    tx.live_only();
-                }
-            })
-            .child(header)
-            .child(add_friend_view(s));
+        return (
+            header,
+            col()
+                .key("dc-friends-panel")
+                .grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .on_layout_tx(|s: &mut AppState, r, tx| {
+                    if (s.discord.main_width - r[2]).abs() > 0.5 {
+                        s.discord.main_width = r[2];
+                    } else {
+                        tx.live_only();
+                    }
+                })
+                .child(add_friend_view(s)),
+        );
     }
 
     let has_query = !s.discord.search_query.text.trim().is_empty();
@@ -4425,7 +4420,6 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .gap(9.0)
         .center_y()
         .radius(RADIUS_SMALL)
-        .fill(discord_look::field())
         .hit()
         .cursor(Cursor::Text)
         .child(icon_search(16.0, fg_tertiary()))
@@ -4541,7 +4535,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
         ));
     }
 
-    col()
+    let body = col()
         .key("dc-friends-panel")
         .grow(1.0)
         .min_w(0.0)
@@ -4553,7 +4547,6 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                 tx.live_only();
             }
         })
-        .child(header)
         .child(
             col()
                 .w_full()
@@ -4577,7 +4570,8 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                         .pb(PAGE_BOTTOM),
                 )
                 .exo_page_scroll_bar(),
-        )
+        );
+    (header, body)
 }
 
 fn main_width_tracker(node: El) -> El {
@@ -4862,14 +4856,15 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> (El, El) {
                 el()
             };
             let title = row()
-                .gap(6.0)
+                .pl(discord_look::HEADER_TITLE_INSET - discord_chat::CHAT_PAD_L)
+                .gap(8.0)
                 .center_y()
                 .child(icon_hash(16.0, fg_tertiary()))
                 .child(
                     text(ch.name.clone())
                         .key("dc-channel-title")
                         .role("heading")
-                        .font(type_panel_title())
+                        .font(type_panel_title().lh(24.0))
                         .color(FG)
                         .max_w(STAGE_TITLE_MAX_W)
                         .truncate(),
@@ -4939,7 +4934,8 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> (El, El) {
 
 fn member_skeleton_row(sc: f32) -> El {
     row()
-        .w_full()
+        .w(MEMBERS_W - 2.0 * MEMBER_PAD)
+        .self_center()
         .h(44.0 * sc)
         .px(8.0)
         .gap(10.0)
@@ -5077,7 +5073,8 @@ fn member_row(s: &AppState, gid: &str, m: &exo_rpc::DiscordMember, sc: f32, scal
             .key(format!("dc-mem-{}", m.id))
             .role("button")
             .label(label)
-            .w_full()
+            .w(MEMBERS_W - 2.0 * MEMBER_PAD)
+            .self_center()
             .h(MEMBER_ROW_H * sc)
             .px(MEMBER_PAD)
             .gap(MEMBER_NAME_GAP)
@@ -5189,7 +5186,6 @@ fn members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                 col()
                     .key(format!("dc-members-vrows-{gid}"))
                     .w_full()
-                    .px(MEMBER_PAD)
                     .pb(PAGE_BOTTOM)
                     .growth(GrowthSpec::default())
                     .virtual_rows(
@@ -5222,9 +5218,11 @@ fn members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                             };
                             match item {
                                 DiscordMemberItem::Group { group, count } => row()
-                                    .w_full()
+                                    .w(MEMBERS_W - MEMBER_PAD)
+                                    .self_start()
                                     .h(MEMBER_HEAD_H * sc)
-                                    .px(MEMBER_PAD)
+                                    .pl(2.0 * MEMBER_PAD)
+                                    .pr(MEMBER_PAD)
                                     .gap(4.0)
                                     .pb(6.0)
                                     .center_y()
@@ -5968,10 +5966,11 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .children(compact_members_overlay(s, sc, scale));
     } else {
         let side = side.or_else(|| (!compact_window(s, sc)).then(|| active_now_column(s, scale)));
+        let (head, pane) = friends_panel(s, sc, scale);
         body = body.child(dm_sidebar(s, sc, scale)).child(main_frame(
-            None,
-            friends_panel(s, sc, scale),
-            side.map(|p| side_frame(p, discord_look::HEADER_H)),
+            Some(head),
+            pane,
+            side.map(|p| side_frame(p, 0.0)),
         ));
     }
 
