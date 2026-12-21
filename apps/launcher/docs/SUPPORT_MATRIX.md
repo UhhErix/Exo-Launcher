@@ -1,0 +1,17 @@
+# Supported features
+
+What Exo Launcher does in each area, and what it depends on. Windows 11 x64, on any screen: a 1440p or 4K screen gets the 1080p layout, drawn sharper.
+
+| Area | What Exo does | Depends on, and limits |
+| --- | --- | --- |
+| Steam | Owned, installed and Steam Family games, play time, achievements, install, update, uninstall and launch through Steam; Properties (launch options, language, betas, move, DLC on or off); cloud saves, updates, the overlay and Steam Input kept right per game; switching between the accounts Steam remembers; Steam's notifications and sounds off in one press | The official Steam client, signed in; without Exo's optional Steam sign-in, uninstalled family games read as owned |
+| Epic / GOG / Amazon | Library, play time, achievements, install, update, uninstall and launch; Properties (launch options, repair, Epic cloud saves and optional content); Epic games installed by Epic's own launcher or Heroic, and a game Epic's launcher installed updates in that launcher | Legendary, gogdl and Nile, which Exo downloads at fixed, checksummed versions; your sign-in in the store's own page; an Amazon game is removed through the Amazon Games app |
+| Riot | Installed games anywhere, update notices, exact sizes, launch; switching between saved Riot accounts | The official Riot Client; Riot games are never modified |
+| Xbox, EA app, Ubisoft Connect, Battle.net, Rockstar, itch.io, Minecraft, Roblox, Paradox, Wargaming | Find installed games, launch and uninstall them; Xbox games use their real names, Store art and sizes, in any folder the Xbox app installs to | The store's own client where it needs one; no remote ownership catalog unless the store offers one; an Xbox game is removed in the Xbox app |
+| Your own games | Add a game's .exe, or find one in a folder, and launch it | A valid executable; the files stay yours |
+| Library | Game list, folders, cover grid and game pages | Details and achievement history vary by game and store. |
+| Captures | Exo Capture: instant replay, recording and snips, trim and export, a storage limit that keeps favorites, and recordings re-saved at about a third of the size after a picture check | Ships with Exo; your graphics card's encoder (NVIDIA, AMD or Intel; making recordings smaller is tried only on NVIDIA, and leaves HDR recordings as they are); OBS Studio's game capture hook only for a game Windows can't capture, never in Riot games or with FACEIT or ESEA |
+| Discord | Hosts the official Discord desktop app in Exo's Discord tab | Install and sign in through the official Discord desktop app. |
+| Music | Exo's own player for Spotify, Apple Music and YouTube Music; mini player in the top bar; Spotify devices | The service's own account and subscription (Spotify Premium); all three play through their web players |
+
+Each changelog entry says how it was checked: on screen, end to end or in code only.

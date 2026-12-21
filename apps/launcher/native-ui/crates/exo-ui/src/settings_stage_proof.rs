@@ -1,0 +1,727 @@
+use crate::downloads::{DownloadLine, DownloadsList};
+use crate::image_cache::{CacheRoom, bucket_dim};
+use crate::settings_state::SettingsSection;
+use crate::settings_state::{BackupOp, StoreNote};
+use crate::shell;
+use crate::state::{AppState, ContextMenuTarget, HostStatus, OpenDropdown};
+use crate::whats_new::WhatsNewRelease;
+use exo_kit::proof::{Proof, out_dir, settle};
+use exo_rpc::remote_art;
+use rune::{ImageCache, Runtime};
+use serde_json::Value;
+
+type Act = dyn Fn(&mut Runtime<AppState>) + 'static;
+
+macro_rules! from {
+    ($value:expr) => {
+        serde_json::from_value($value).expect("proof fixture decodes")
+    };
+}
+
+const SIZES: [(u32, u32, f32); 9] = [
+    (640, 400, 1.0),
+    (1280, 720, 1.0),
+    (1366, 768, 1.0),
+    (1600, 900, 1.0),
+    (1920, 1080, 1.0),
+    (2560, 1440, 1.0),
+    (3440, 1440, 1.0),
+    (3840, 2160, 1.0),
+    (900, 1400, 1.0),
+];
+
+const SCALES: [(u32, u32, f32); 2] = [(1920, 1080, 1.25), (1920, 1080, 1.5)];
+
+const GAMES: [(&str, u32); 12] = [
+    ("Elden Ring", 1_245_620),
+    ("Sekiro: Shadows Die Twice", 814_380),
+    ("Cyberpunk 2077", 1_091_500),
+    ("Hades II", 1_145_350),
+    ("Baldur's Gate 3", 1_086_940),
+    ("Control", 870_780),
+    ("Death Stranding", 1_190_460),
+    ("Alan Wake 2", 1_332_010),
+    ("Ghost of Tsushima", 2_215_430),
+    ("Red Dead Redemption 2", 1_174_180),
+    ("The Witcher 3", 292_030),
+    ("Hogwarts Legacy", 990_080),
+];
+
+fn synthetic(cache: &ImageCache, w: u32, h: u32, seed: usize) -> rune::Image {
+    let base = [
+        [96, 62, 40],
+        [38, 74, 96],
+        [84, 40, 92],
+        [40, 90, 62],
+        [150, 120, 50],
+    ][seed % 5];
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let ty = y as f32 / h as f32;
+        for x in 0..w {
+            let tx = x as f32 / w as f32;
+            let glow = (1.0 - ((tx - 0.68).powi(2) + (ty - 0.34).powi(2)).sqrt() * 1.8).max(0.0);
+            let band = ((tx * 6.0 + ty * 4.0 + seed as f32).sin() * 0.5 + 0.5) * 24.0;
+            for c in base {
+                rgba.push((c as f32 * (1.2 - ty) + glow * 140.0 + band).min(255.0) as u8);
+            }
+            rgba.push(255);
+        }
+    }
+    let image = cache.rgba(w, h, rgba);
+    let _ = image.wait();
+    image
+}
+
+fn installed_art(cache: &ImageCache, name: &str, dim: f32) -> Option<rune::Image> {
+    let dir = std::env::var_os("LOCALAPPDATA")?;
+    let bytes = std::fs::read(
+        std::path::PathBuf::from(dir)
+            .join("ExoLauncher")
+            .join("covers")
+            .join(name),
+    )
+    .ok()?;
+    let image = cache.load_scaled(bytes, dim, 1.0);
+    image.wait().ok()?;
+    Some(image)
+}
+
+fn art(s: &mut AppState) {
+    let cache = ImageCache::new(std::sync::Arc::new(|| {}));
+    for (i, game) in s.games.iter_mut().enumerate() {
+        let (title, app) = GAMES[i % GAMES.len()];
+        if i < GAMES.len() {
+            game.title = title.into();
+        }
+        let cover_url = format!(
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app}/library_600x900_2x.jpg"
+        );
+        let hero_url = format!(
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app}/library_hero.jpg"
+        );
+        game.cover_url = Some(cover_url.clone());
+        game.hero_url = Some(hero_url.clone());
+        let cover = installed_art(&cache, &format!("{app}_2x.jpg"), 480.0)
+            .unwrap_or_else(|| synthetic(&cache, 300, 450, i));
+        let hero = (i < 2).then(|| {
+            installed_art(&cache, &format!("hero_steam_{app}.jpg"), 2048.0)
+                .unwrap_or_else(|| synthetic(&cache, 1920, 620, i))
+        });
+        let hero_buckets: &[f32] = if hero.is_some() { &[2048.0] } else { &[] };
+        let hero = hero.unwrap_or_else(|| cover.clone());
+        for (url, image, reqs) in [
+            (&cover_url, &cover, &[64.0_f32, 192.0, 256.0, 480.0][..]),
+            (&hero_url, &hero, hero_buckets),
+        ] {
+            for &req in reqs {
+                let dim = bucket_dim(req);
+                s.images.borrow_mut().insert(
+                    format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(url)),
+                    Some(image.clone()),
+                    CacheRoom::Library,
+                    dim,
+                    1.0,
+                );
+            }
+        }
+    }
+    s.image_cache = Some(cache);
+    s.bump_library_revision();
+}
+
+fn host() -> AppState {
+    let mut s = AppState::with_demo_games();
+    art(&mut s);
+    s.status = HostStatus::Connected;
+    s.settings.app_version = Some("0.1.0".into());
+    s.settings.start_with_windows = true;
+    s.settings.achievement_banners = true;
+    s.settings.achievement_volume = Some(60);
+    s.settings.auto_update_games = true;
+    s.settings.default_install_root = Some("D:\\Games".into());
+    s.settings.onboarding_complete = Some(true);
+    s.pc.update_check = Some(from!(serde_json::json!({
+        "ok": true, "alreadyLatest": true, "current": "0.1.0"
+    })));
+    s.pc.backup = Some(from!(serde_json::json!({
+        "ok": true, "last": { "day": "2026-11-30", "at": "2026-11-30T09:14:00Z" }
+    })));
+    s.wp4.stores = from!(serde_json::json!([
+        {"store": "steam", "displayName": "Steam", "clientPresent": true, "agentPresent": true, "signedIn": true},
+        {"store": "epic", "displayName": "Epic Games", "clientPresent": true, "backendPresent": true, "signedIn": false},
+        {"store": "gog", "displayName": "GOG", "clientPresent": true, "backendPresent": true, "signedIn": true},
+        {"store": "riot", "displayName": "Riot Games", "clientPresent": true, "signedIn": true}
+    ]));
+    s.wp4.store_accounts = Some(from!(serde_json::json!({
+        "ok": true,
+        "steam": {"current": "juniper", "canOffline": true, "offline": false, "accounts": [
+            {"key": "u1", "name": "juniper", "current": true, "remembered": true},
+            {"key": "u2", "name": "juniper_alt", "current": false, "remembered": true}
+        ]},
+        "riot": {"current": "Moonpetal", "accounts": [{"key": "r1", "name": "Moonpetal", "current": true, "saved": true}]},
+        "epic": {"signedIn": false, "canImport": true},
+        "gog": {"signedIn": true, "canSignOut": true},
+        "amazon": {"signedIn": false}
+    })));
+    s.media.capture_status = Some(from!(serde_json::json!({
+        "ok": true, "present": true, "folder": "D:\\Videos\\Exo Captures",
+        "state": {"present": true, "running": true, "buffering": true, "replayRetainedMs": 60000.0,
+                  "hotkeys": {"saveReplay": true, "record": true, "snip": true, "printScreen": true}},
+        "settings": {"replaySeconds": 60, "replayMode": "games", "saveReplayKeys": "Ctrl+Alt+F10",
+                     "recordKeys": "Ctrl+Alt+F9", "snipKeys": "Ctrl+Alt+F8", "printScreen": false,
+                     "folder": "D:\\Videos\\Exo Captures", "keepGb": 50, "keepDays": 0}
+    })));
+    s
+}
+
+fn at(section: SettingsSection) -> AppState {
+    let mut s = host();
+    s.pc.settings_section = section;
+    s.open_settings();
+    s.pc.settings_section = section;
+    s
+}
+
+fn no_stores() -> AppState {
+    let mut s = at(SettingsSection::Library);
+    s.wp4.stores.clear();
+    s.wp4.store_accounts = None;
+    s.wp4.store_check_copy = Some("Exo couldn’t check your stores. Try again.".into());
+    s
+}
+
+fn busy_general() -> AppState {
+    let mut s = at(SettingsSection::General);
+    s.wp4.backup_busy = Some(BackupOp::Export);
+    s
+}
+
+fn error_library() -> AppState {
+    let mut s = at(SettingsSection::Library);
+    s.wp4.store_notes.insert(
+        "epic".into(),
+        StoreNote {
+            text: "Epic didn’t finish signing in. Try again.".into(),
+            error: true,
+        },
+    );
+    s.wp4.folder_error = Some("That folder can’t be written to. Choose another.".into());
+    s
+}
+
+fn query(text: &str) -> AppState {
+    let mut s = at(SettingsSection::General);
+    s.pc.settings_query = rune::TextEdit::new(text);
+    s
+}
+
+fn downloads(kind: u8) -> AppState {
+    let mut s = host();
+    s.downloads.open = true;
+    let ids: Vec<String> = s.games.iter().map(|g| g.id.clone()).collect();
+    let lines = vec![
+        (ids[3].clone(), "Hades II", "steam", "running", true, true),
+        (
+            ids[4].clone(),
+            "Baldur’s Gate 3",
+            "steam",
+            "queued",
+            true,
+            true,
+        ),
+        (
+            ids[7].clone(),
+            "Alan Wake 2",
+            "epic",
+            "queued",
+            false,
+            false,
+        ),
+        (ids[5].clone(), "Control", "gog", "paused", false, true),
+    ];
+    let running = ids[3].clone();
+    let queued = ids[4].clone();
+    let list = DownloadsList {
+        lines: lines
+            .into_iter()
+            .map(
+                |(id, title, store, state, can_pause, auto_update)| DownloadLine {
+                    game_id: id,
+                    title: title.into(),
+                    store: store.into(),
+                    state: state.into(),
+                    can_pause,
+                    auto_update,
+                    ..Default::default()
+                },
+            )
+            .collect(),
+        paused_by_player: false,
+        held: None,
+    };
+    match kind {
+        0 => {
+            s.downloads.list = Some(list);
+            s.install_progress = Some(from!(serde_json::json!({
+                "gameId": running, "percent": 62.0, "phase": "downloading",
+                "status": "2.1 GB left", "bytesPerSecond": 44564480u64, "isActive": true
+            })));
+        }
+        1 => s.downloads.list = Some(DownloadsList::default()),
+        2 => s.downloads.loading = true,
+        _ => {
+            s.downloads.list = Some(list);
+            s.downloads.error = Some("Unable to change the download. Try again.".into());
+            s.downloads.busy_key = Some(queued);
+        }
+    }
+    s
+}
+
+fn update_sheet(kind: u8) -> AppState {
+    let mut s = host();
+    s.whats_new.sheet_open = true;
+    s.whats_new.latest = Some("0.1.0".into());
+    s.whats_new.not_now = true;
+    let notes: Value = serde_json::from_str(include_str!("../../../../contracts/whats-new.json"))
+        .expect("contracts/whats-new.json parses");
+    s.whats_new.upcoming = WhatsNewRelease::from_json(&notes[0]);
+    match kind {
+        1 => {
+            s.whats_new.host_state = "downloading".into();
+            s.whats_new.status = "Downloading".into();
+            s.whats_new.percent = Some(64.0);
+        }
+        2 => {
+            s.whats_new.host_state = "failed".into();
+            s.whats_new.message = Some("The update didn’t install. Try again.".into());
+        }
+        _ => {}
+    }
+    s
+}
+
+fn key_modal(kind: u8) -> AppState {
+    let mut s = host();
+    s.key_modal_open = true;
+    if kind > 0 {
+        s.key_input.text = "ABCDE-FGHIJ-KLMNO".into();
+        s.key_input.sync_invariants();
+    }
+    if kind == 2 {
+        s.key_modal.note = Some("Exo couldn’t open the redeem page. Try again.".into());
+    }
+    if kind == 3 {
+        s.key_submitting = true;
+    }
+    s
+}
+
+fn palette(text: &str) -> AppState {
+    let mut s = host();
+    s.palette_open = true;
+    s.palette_query.text = text.into();
+    s.palette_query.sync_invariants();
+    s
+}
+
+fn failed_download() -> AppState {
+    let mut s = host();
+    s.feedback.download_failed = true;
+    s
+}
+fn capture_saved() -> AppState {
+    let mut s = host();
+    s.clip_saved("Saved");
+    s
+}
+
+fn music(mut s: AppState) -> AppState {
+    s.media.playback = Some(from!(serde_json::json!({
+        "provider": "apple", "status": "playing", "title": "Nightcall", "artist": "Kavinsky",
+        "album": "OutRun", "positionMs": 64000, "durationMs": 258000,
+        "canPlay": true, "canPause": true, "canPrev": true, "canNext": true, "canSeek": true
+    })));
+    s
+}
+
+fn focus(key: &'static str) -> impl Fn(&mut Runtime<AppState>) {
+    move |rt| rt.update(|_, tx| tx.focus(key, true))
+}
+
+fn hover(key: &'static str) -> impl Fn(&mut Runtime<AppState>) {
+    move |rt| {
+        if let Some((x, y)) = rt.find(key) {
+            rt.pointer_move(x, y);
+        }
+    }
+}
+
+fn wheel(key: &'static str, by: f32) -> impl Fn(&mut Runtime<AppState>) {
+    move |rt| {
+        if let Some((r, _)) = rt.presented(key) {
+            let (x, y) = (r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
+            rt.pointer_move(x, y);
+            rt.wheel(x, y, -by);
+        }
+    }
+}
+
+fn none(_: &mut Runtime<AppState>) {}
+
+fn open_at(key: &'static str, open: fn(&mut AppState)) -> impl Fn(&mut Runtime<AppState>) {
+    move |rt| {
+        rt.update(|_, tx| tx.scroll_key_to(key, 420.0));
+        for i in 0..30 {
+            rt.frame(1.0 + f64::from(i) / 60.0);
+        }
+        rt.settle_all();
+        rt.update(move |s, _| open(s));
+    }
+}
+
+struct Sheet {
+    proof: Proof,
+    dir: std::path::PathBuf,
+    only: Option<String>,
+}
+
+impl Sheet {
+    fn render(&mut self, name: &str, size: (u32, u32), scale: f32, state: AppState, act: &Act) {
+        let logical = (size.0 as f32, size.1 as f32);
+        let mut state = state;
+        state.chrome.top_bar_width = logical.0;
+        state.chrome.window_height = logical.1;
+        state.settings.reduce_motion = true;
+        let mut rt = Proof::runtime(state, shell::view, logical, scale);
+        settle(&mut rt);
+        act(&mut rt);
+        for i in 4..90 {
+            rt.frame(f64::from(i) / 60.0);
+        }
+        rt.settle_all();
+        rt.frame(2.0);
+        let physical = (
+            (logical.0 * scale).round() as u32,
+            (logical.1 * scale).round() as u32,
+        );
+        let suffix = if scale > 1.0 {
+            format!("-{}pct", (scale * 100.0).round() as u32)
+        } else {
+            String::new()
+        };
+        let path = self
+            .dir
+            .join(format!("{name}-{}x{}{suffix}.png", size.0, size.1));
+        self.proof.save(&mut rt, physical, &path);
+    }
+
+    fn wanted(&self, name: &str) -> bool {
+        self.only
+            .as_deref()
+            .is_none_or(|only| only.split(',').any(|part| name.starts_with(part)))
+    }
+
+    fn shot(
+        &mut self,
+        name: &str,
+        state: impl Fn() -> AppState,
+        act: impl Fn(&mut Runtime<AppState>) + 'static,
+    ) {
+        if !self.wanted(name) {
+            return;
+        }
+        for (w, h, scale) in SIZES {
+            self.render(name, (w, h), scale, state(), &act);
+        }
+        for (w, h, scale) in SCALES {
+            self.render(name, (w, h), scale, state(), &act);
+        }
+    }
+
+    fn variants(&mut self, name: &str, state: impl Fn() -> AppState) {
+        let large = format!("{name}-large-text");
+        if self.wanted(&large) {
+            let mut s = state();
+            s.settings.text_size = Some("large".into());
+            self.render(&large, (1280, 800), 1.0, s, &none);
+        }
+        if self.wanted(name) {
+            self.render(name, (1280, 800), 1.25, state(), &none);
+        }
+    }
+}
+
+#[test]
+#[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
+fn render_settings_stage_proof() {
+    std::thread::Builder::new()
+        .name("settings-stage-proof".into())
+        .stack_size(32 * 1024 * 1024)
+        .spawn(render_all)
+        .expect("spawn settings proof thread")
+        .join()
+        .expect("settings proof render");
+}
+
+fn render_all() {
+    let mut sheet = Sheet {
+        proof: Proof::new(),
+        dir: out_dir("exo-settings-proof"),
+        only: std::env::var("EXO_PROOF_ONLY").ok(),
+    };
+    let general = || at(SettingsSection::General);
+    let library = || at(SettingsSection::Library);
+    let ingame = || at(SettingsSection::InGame);
+    let about = || at(SettingsSection::About);
+    sheet.shot("set-general", general, none);
+    sheet.shot(
+        "set-apple-lyrics",
+        || {
+            let mut s = general();
+            s.media.music_service = crate::media_state::MusicService::Apple;
+            s.wp4.web_prefs = Some(exo_rpc::WebClientOptions {
+                music_service: Some("apple".into()),
+                apple_lyrics: "allow".into(),
+                ..Default::default()
+            });
+            s
+        },
+        none,
+    );
+    sheet.shot("set-general-end", general, wheel("settings-scroll", 4000.0));
+    sheet.shot("set-general-hover", general, hover("set-backup-now"));
+    sheet.shot("set-general-focus", general, focus("set-start-win"));
+    sheet.shot("set-general-focus-nav", general, focus("set-sec-library"));
+    sheet.shot("set-general-hover-nav", general, hover("set-sec-library"));
+    sheet.shot("set-general-busy", busy_general, none);
+    sheet.shot("set-library", library, none);
+    sheet.shot("set-library-mid", library, wheel("settings-scroll", 420.0));
+    sheet.shot("set-library-end", library, wheel("settings-scroll", 4000.0));
+    sheet.shot("set-library-none", no_stores, none);
+    sheet.shot("set-library-error", error_library, none);
+    sheet.shot(
+        "set-library-steam-qr",
+        || {
+            let mut s = library();
+            s.wp4.steam_panel_open = true;
+            s.wp4.steam_step = Some(from!(serde_json::json!({
+                "state": "waiting", "challengeUrl": "https://s.team/q/1/1234567890123456"
+            })));
+            s
+        },
+        none,
+    );
+    sheet.shot(
+        "set-library-steam-password",
+        || {
+            let mut s = library();
+            s.wp4.steam_panel_open = true;
+            s.wp4.steam_mode = crate::settings_state::SteamSignInMode::Password;
+            s
+        },
+        none,
+    );
+    sheet.shot("set-ingame", ingame, none);
+    sheet.shot("set-ingame-mid", ingame, wheel("settings-scroll", 420.0));
+    sheet.shot("set-ingame-end", ingame, wheel("settings-scroll", 4000.0));
+    sheet.shot(
+        "set-ingame-disabled",
+        || {
+            let mut s = ingame();
+            if let Some(c) = s.media.capture_status.as_mut() {
+                c.settings = None;
+            }
+            s
+        },
+        wheel("settings-scroll", 4000.0),
+    );
+    sheet.shot("set-about", about, none);
+    sheet.shot("set-about-end", about, wheel("settings-scroll", 4000.0));
+    sheet.shot(
+        "set-about-updating",
+        || {
+            let mut s = about();
+            s.pc.update_check = Some(from!(serde_json::json!({
+                "ok": true, "updateAvailable": true, "current": "0.1.0", "latest": "0.1.1"
+            })));
+            s.wp4.privacy_viewing = true;
+            s.wp4.privacy_payloads = Some(vec![
+                "{\"event\":\"room.open\",\"room\":\"library\",\"install\":\"1f0c9d\"}".into(),
+            ]);
+            s
+        },
+        none,
+    );
+    sheet.shot("set-search", || query("update"), none);
+    sheet.shot("set-search-none", || query("zzzz"), none);
+    sheet.variants("set-general", general);
+    sheet.variants("set-library", library);
+    sheet.variants("set-ingame", ingame);
+    sheet.variants("set-about", about);
+
+    sheet.shot("sheet-downloads", || downloads(0), none);
+    sheet.shot("sheet-downloads-empty", || downloads(1), none);
+    sheet.shot("sheet-downloads-loading", || downloads(2), none);
+    sheet.shot("sheet-downloads-error", || downloads(3), none);
+    sheet.shot("sheet-update", || update_sheet(0), none);
+    sheet.shot("sheet-update", || update_sheet(0), none);
+    sheet.shot("sheet-update-busy", || update_sheet(1), none);
+    sheet.shot("sheet-update-failed", || update_sheet(2), none);
+    sheet.shot("sheet-key-empty", || key_modal(0), none);
+    sheet.shot("sheet-key", || key_modal(1), none);
+    sheet.shot("sheet-key-error", || key_modal(2), none);
+    sheet.shot("sheet-key-busy", || key_modal(3), none);
+    sheet.shot(
+        "sheet-report",
+        || {
+            let mut s = host();
+            s.wp4.report_open = true;
+            s.wp4.report_attach_logs = true;
+            s.wp4.report_showing_excerpt = true;
+            s.wp4.report_excerpt =
+                Some("2026-11-30 INFO Launcher started\n2026-11-30 INFO Connected to host".into());
+            s
+        },
+        none,
+    );
+
+    sheet.shot("bar-music", || music(host()), hover("mini-open-music"));
+    sheet.shot("bar-search-focus", host, focus("search-capsule"));
+    sheet.shot(
+        "menu-account",
+        || {
+            let mut s = library();
+            s.wp4.account_menu_store = Some("steam".into());
+            s
+        },
+        none,
+    );
+    sheet.shot(
+        "menu-account-confirm",
+        || {
+            let mut s = library();
+            s.wp4.account_menu_store = Some("steam".into());
+            s.wp4.account_menu_confirm_id = Some("forget:u2".into());
+            s
+        },
+        none,
+    );
+    for (name, dropdown, section) in [
+        (
+            "menu-text-size",
+            OpenDropdown::TextSize,
+            SettingsSection::General,
+        ),
+        (
+            "menu-music-service",
+            OpenDropdown::MusicService,
+            SettingsSection::General,
+        ),
+    ] {
+        sheet.shot(
+            name,
+            move || {
+                let mut s = at(section);
+                s.open_dropdown = Some(dropdown);
+                s
+            },
+            none,
+        );
+    }
+    for (name, target, x, y) in [
+        (
+            "menu-ctx-search",
+            ContextMenuTarget::SearchCapsule,
+            60.0,
+            30.0,
+        ),
+        (
+            "menu-ctx-capture",
+            ContextMenuTarget::CaptureButton,
+            1180.0,
+            30.0,
+        ),
+        (
+            "menu-ctx-settings",
+            ContextMenuTarget::SettingsButton,
+            1200.0,
+            30.0,
+        ),
+        (
+            "menu-ctx-nav",
+            ContextMenuTarget::NavTab(crate::state::Room::Library),
+            0.0,
+            0.0,
+        ),
+    ] {
+        sheet.shot(
+            name,
+            move || {
+                let mut s = host();
+                s.open_context_menu(target.clone(), x, y);
+                s
+            },
+            none,
+        );
+    }
+    sheet.shot("palette", || palette(""), none);
+    sheet.shot("palette-query", || palette("el"), none);
+    sheet.shot("palette-none", || palette("zzzz"), none);
+    sheet.shot(
+        "confirm-import",
+        || {
+            let mut s = at(SettingsSection::General);
+            s.wp4.backup_confirm_import = true;
+            s
+        },
+        none,
+    );
+    sheet.shot(
+        "confirm-delete-data",
+        || {
+            let mut s = at(SettingsSection::About);
+            s.wp4.privacy_confirming = true;
+            s
+        },
+        none,
+    );
+    sheet.shot(
+        "confirm-remove-epic",
+        || {
+            let mut s = at(SettingsSection::Library);
+            s.wp4.store_accounts = Some(from!(serde_json::json!({
+                "ok": true,
+                "epic": {"signedIn": true, "added": [{"key": "e1", "name": "juniper_epic"}]}
+            })));
+            s.wp4.epic_confirm_remove = Some("e1".into());
+            s
+        },
+        wheel("settings-scroll", 120.0),
+    );
+    sheet.shot(
+        "menu-download-hours",
+        library,
+        open_at("set-download-hours-select", |s| {
+            s.wp4.download_hours_open = true;
+        }),
+    );
+    sheet.shot(
+        "menu-capture-length",
+        ingame,
+        open_at("cap-set-ch-length", |s| {
+            s.media.captures_ui.settings_open_choice = Some("length".into());
+        }),
+    );
+    sheet.shot(
+        "menu-capture-days",
+        ingame,
+        open_at("cap-set-ch-days", |s| {
+            s.media.captures_ui.settings_open_choice = Some("days".into());
+        }),
+    );
+    sheet.shot("tooltip", || music(host()), hover("mini-toggle"));
+    sheet.shot("capture-saved", capture_saved, none);
+    sheet.shot("download-failed", failed_download, none);
+}

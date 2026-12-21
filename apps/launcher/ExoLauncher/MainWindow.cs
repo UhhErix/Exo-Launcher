@@ -1,0 +1,139 @@
+using ExoLauncher.Services;
+
+namespace ExoLauncher;
+
+public static partial class MainWindow
+{
+
+    internal static string CaptureData => Path.Combine(PathHelper.AppDataDir, "capture");
+    internal static string CaptureSettingsPath => Path.Combine(CaptureData, "settings.json");
+    internal static string DefaultCaptureFolder => Path.Combine(
+        string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(PathHelper.DataDirOverrideVariable))
+            ? Environment.GetFolderPath(Environment.SpecialFolder.MyVideos) : CaptureData, "Exo Captures");
+
+    internal sealed class CaptureSettings
+    {
+        public int ReplaySeconds { get; set; } = 60;
+        public string ReplayMode { get; set; } = "games";
+        public bool Cursor { get; set; } = true;
+        public string SaveReplayKeys { get; set; } = "Ctrl+Alt+F10";
+        public string RecordKeys { get; set; } = "Ctrl+Alt+F9";
+        public string SnipKeys { get; set; } = "Ctrl+Alt+F8";
+        public bool PrintScreen { get; set; }
+        public string? Folder { get; set; }
+        public int KeepGb { get; set; }
+        public int KeepDays { get; set; }
+        public bool CallVoices { get; set; }
+    }
+
+    internal static Dictionary<string, GameRunState> RunningLibraryGames()
+    {
+        var installed = App.Services.Library.PeekCachedLibrary()
+            .Where(g => g.Installed && !string.IsNullOrWhiteSpace(g.Path))
+            .ToArray();
+        return installed.Length == 0
+            ? new Dictionary<string, GameRunState>()
+            : App.Services.Launcher.GetGameRunStates(installed, underRootOnly: true)
+                .Where(row => row.Value.IsRunning)
+                .ToDictionary(row => row.Key, row => row.Value, StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal static string CaptureFont()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts", "ExoLauncherSans-Variable.ttf");
+        return File.Exists(path) ? path : "";
+    }
+
+    internal static string NormalizeCaptureKeys(string keys)
+    {
+        var parts = keys.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var modifiers = new[] { "Ctrl", "Alt", "Shift", "Win" };
+        var ordered = modifiers.Where(m => parts.Contains(m, StringComparer.OrdinalIgnoreCase));
+        return string.Join('+', ordered.Concat(parts.Where(p => !modifiers.Contains(p, StringComparer.OrdinalIgnoreCase))));
+    }
+
+    internal static string? CaptureHotkeyProblem(string keys)
+    {
+        if (keys.Length is 0 or > 40) return "Pick a key combination.";
+        var parts = keys.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var key = parts.LastOrDefault() ?? "";
+        bool ctrl = parts.Contains("Ctrl"), alt = parts.Contains("Alt"), shift = parts.Contains("Shift"), win = parts.Contains("Win");
+        if (parts.Length == 0 || key is "Ctrl" or "Alt" or "Shift" or "Win") return "That key can’t be a shortcut. Try another one.";
+        if (win) return "Windows keeps Win combinations for itself.";
+        if (!ctrl && !alt && !(key.Length > 1 && key[0] == 'F')) return "Use Ctrl or Alt with a letter or number, or an F key.";
+        var nvidia = new[] { "Alt+F10", "Alt+F9", "Alt+F1", "Alt+Z", "Alt+Shift+F10", "Alt+F2", "Alt+F3" };
+        var normalized = string.Join('+', new[] { ctrl ? "Ctrl" : null, alt ? "Alt" : null, shift ? "Shift" : null, key }.Where(x => x is not null));
+        if (nvidia.Contains(normalized, StringComparer.OrdinalIgnoreCase)) return normalized + " is NVIDIA's overlay key.";
+        var action = normalized.ToUpperInvariant() switch
+        {
+            "CTRL+ALT+F7" => "Screenshot",
+            "CTRL+K" => "Command palette",
+            "CTRL+F" => "Search library",
+            "CTRL+A" => "All games",
+            "CTRL+1" or "CTRL+2" or "CTRL+3" or "CTRL+4" => "Switch room",
+            _ => null,
+        };
+        if (action is not null) return "Already used for " + action + ".";
+        if (normalized is "F12") return "F12 is Steam's screenshot key.";
+        return null;
+    }
+
+    internal static string? CaptureFolderProblem(string folder)
+    {
+        try
+        {
+            if (folder.StartsWith(@"\\", StringComparison.Ordinal) || folder.StartsWith("//", StringComparison.Ordinal))
+                return "Pick a folder on this PC for captures.";
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+            if (!Path.IsPathFullyQualified(folder) || Path.GetPathRoot(full) is { } root && string.Equals(Path.TrimEndingDirectorySeparator(root), full, StringComparison.OrdinalIgnoreCase))
+                return "Pick a folder, not a whole drive.";
+            var guarded = new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            };
+            if (guarded.Any(g => !string.IsNullOrEmpty(g) && (string.Equals(full, g, StringComparison.OrdinalIgnoreCase) ||
+                g != Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) && full.StartsWith(g + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))))
+                return "Pick a folder of your own for captures.";
+            Directory.CreateDirectory(full);
+            return null;
+        }
+        catch { return "That folder can't be used."; }
+    }
+
+    internal static List<string> CapturesPastLimit(
+        IEnumerable<(string Relative, DateTime CreatedUtc, long Length)> files,
+        int keepDays,
+        int keepGb,
+        DateTime nowUtc)
+    {
+        var ours = files.OrderBy(f => f.CreatedUtc).ToList();
+        long total = ours.Sum(f => f.Length);
+        var cutoff = nowUtc.AddDays(-keepDays);
+        long limit = (long)keepGb * 1024 * 1024 * 1024;
+        var remove = new List<string>();
+        foreach (var f in ours.Take(Math.Max(0, ours.Count - 1)))
+        {
+            bool old = keepDays > 0 && f.CreatedUtc < cutoff;
+            bool over = keepGb > 0 && total > limit;
+            if (!old && !over) continue;
+            remove.Add(f.Relative);
+            total -= f.Length;
+        }
+        return remove;
+    }
+
+    internal static bool RecycleFile(string path) => DeletionNative.SendToRecycleBin(path);
+
+    internal static string CommitHolders(IEnumerable<(string Name, long Bytes)> processes, int top) =>
+        string.Join(", ", processes
+            .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (Name: g.Key, Count: g.Count(), Bytes: g.Sum(p => p.Bytes)))
+            .OrderByDescending(g => g.Bytes)
+            .Take(top)
+            .Select(g => FormattableString.Invariant($"{g.Name}{(g.Count > 1 ? " x" + g.Count : "")} {g.Bytes / 1e9:0.0} GB")));
+}

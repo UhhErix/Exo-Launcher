@@ -1,0 +1,365 @@
+use crate::types::null_as_default;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoreStatus {
+    #[serde(default)]
+    pub store: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub agent_present: bool,
+    #[serde(default)]
+    pub client_present: Option<bool>,
+    #[serde(default)]
+    pub backend_present: Option<bool>,
+    #[serde(default)]
+    pub signed_in: bool,
+    #[serde(default)]
+    pub cache_present: bool,
+    #[serde(default)]
+    pub detail: Option<String>,
+    #[serde(default)]
+    pub check_code: Option<String>,
+    #[serde(default)]
+    pub check_sequence: u64,
+    #[serde(default)]
+    pub checked_at_utc: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoreLocalCheck {
+    #[serde(default)]
+    pub check_sequence: u64,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub checked_at_utc: String,
+    #[serde(default)]
+    pub code: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoresAuthReply {
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub requires_user_action: bool,
+    #[serde(default)]
+    pub handoff: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamAccountEntry {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub current: bool,
+    #[serde(default)]
+    pub remembered: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamAccountsInfo {
+    #[serde(default)]
+    pub current: Option<String>,
+    #[serde(default)]
+    pub offline: bool,
+    #[serde(default)]
+    pub can_offline: bool,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub accounts: Vec<SteamAccountEntry>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RiotAccountEntry {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub current: bool,
+    #[serde(default)]
+    pub saved: bool,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub last_in: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RiotAccountsInfo {
+    #[serde(default)]
+    pub current: Option<String>,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub accounts: Vec<RiotAccountEntry>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpicAddedAccount {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpicAccountsInfo {
+    #[serde(default)]
+    pub signed_in: bool,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub launcher_differs: bool,
+    #[serde(default)]
+    pub can_import: bool,
+    #[serde(default)]
+    pub can_switch_launcher: bool,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub added: Vec<EpicAddedAccount>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GogAccountInfo {
+    #[serde(default)]
+    pub signed_in: bool,
+    #[serde(default)]
+    pub can_sign_out: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AmazonAccountInfo {
+    #[serde(default)]
+    pub signed_in: bool,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoreAccounts {
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub steam: Option<SteamAccountsInfo>,
+    #[serde(default)]
+    pub riot: Option<RiotAccountsInfo>,
+    #[serde(default)]
+    pub epic: EpicAccountsInfo,
+    #[serde(default)]
+    pub gog: GogAccountInfo,
+    #[serde(default)]
+    pub amazon: AmazonAccountInfo,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamAccountReply {
+    #[serde(default)]
+    pub signed_in: bool,
+    #[serde(default)]
+    pub account_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamSignInStep {
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub challenge_url: Option<String>,
+    #[serde(default)]
+    pub guard: Option<String>,
+    #[serde(default)]
+    pub account_name: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub interval_seconds: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeAuthProviderStatus {
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub flow: String,
+    #[serde(default)]
+    pub available: bool,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeAuthProvidersReply {
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub providers: Vec<NativeAuthProviderStatus>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupActionReply {
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub files: Option<u32>,
+    #[serde(default)]
+    pub cancelled: bool,
+    #[serde(default)]
+    pub restarting: bool,
+    #[serde(default)]
+    pub restored: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelemetrySentReply {
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub payloads: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportPreviewReply {
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub excerpt: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportSendReply {
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub issue: Option<u64>,
+    #[serde(default)]
+    pub r#ref: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebClientOptions {
+    #[serde(default)]
+    pub music_service: Option<String>,
+    #[serde(default)]
+    pub microphone: String,
+    #[serde(default)]
+    pub camera: String,
+    #[serde(default)]
+    pub clipboard: String,
+    #[serde(default)]
+    pub notifications: String,
+    #[serde(default)]
+    pub apple_lyrics: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickFolderReply {
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub cancelled: bool,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountsProgressEvent {
+    #[serde(default)]
+    pub store: String,
+    #[serde(default)]
+    pub line: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupStoppedEvent {
+    #[serde(default)]
+    pub sentence: String,
+    #[serde(default)]
+    pub since: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentsFailedEvent {
+    #[serde(default)]
+    pub feature: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deserializes_store_accounts_and_steam_step() {
+        let json = r#"{
+            "ok": true,
+            "steam": {
+                "current": "alice",
+                "offline": false,
+                "canOffline": true,
+                "accounts": [{"key": "76561198", "name": "alice", "current": true, "remembered": true}]
+            },
+            "riot": null,
+            "epic": {
+                "signedIn": true,
+                "name": "AliceEpic",
+                "launcherDiffers": false,
+                "canImport": true,
+                "canSwitchLauncher": true,
+                "added": [{"key": "e1", "name": "Alt"}]
+            },
+            "gog": {"signedIn": true, "canSignOut": true},
+            "amazon": {"signedIn": false, "name": null}
+        }"#;
+        let parsed: StoreAccounts = serde_json::from_str(json).expect("store accounts");
+        assert!(parsed.ok);
+        assert_eq!(
+            parsed.steam.as_ref().unwrap().current.as_deref(),
+            Some("alice")
+        );
+        assert!(parsed.steam.as_ref().unwrap().can_offline);
+        assert_eq!(parsed.epic.added.len(), 1);
+        assert!(parsed.gog.can_sign_out);
+
+        let step_json =
+            r#"{"state":"waiting","challengeUrl":"https://s.team/q/1/999","intervalSeconds":5}"#;
+        let step: SteamSignInStep = serde_json::from_str(step_json).expect("steam step");
+        assert_eq!(step.state, "waiting");
+        assert_eq!(
+            step.challenge_url.as_deref(),
+            Some("https://s.team/q/1/999")
+        );
+        assert_eq!(step.interval_seconds, Some(5));
+    }
+}

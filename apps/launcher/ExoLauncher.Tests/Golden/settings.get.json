@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "id": "<REQUEST_ID>",
+  "ok": true,
+  "result": {
+    "appVersion": "3.29.0",
+    "reduceMotion": false,
+    "sendUsageData": false,
+    "sendCrashReports": false,
+    "sendDiagnosticLogs": false,
+    "privacyChoiceMade": false,
+    "startWithWindows": false,
+    "closeToTray": true,
+    "framelessPinTop": false,
+    "framelessPinSide": false,
+    "textColour": "white",
+    "textSize": "default",
+    "background": "void",
+    "musicService": "spotify",
+    "uiPrefs": {
+      "exo.musicWebService": "spotify"
+    },
+    "sortMode": "recent",
+    "defaultInstallRoot": "<PATH>",
+    "preferredGameSources": {
+      "portal 2": "steam"
+    },
+    "recent": [
+      "steam:620"
+    ],
+    "onboardingComplete": true,
+    "showLibraryTools": true,
+    "achievementBanners": true,
+    "achievementVolume": 75,
+    "achievementInClips": false,
+    "pauseDownloadsWhilePlaying": true,
+    "autoUpdateGames": true,
+    "keepAwakeDownloads": true,
+    "hiddenGames": [],
+    "discordHostEnabled": true,
+    "discordHostMode": "overlay"
+  }
+}

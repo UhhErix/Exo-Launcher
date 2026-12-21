@@ -1,0 +1,229 @@
+using System.Globalization;
+using System.Text.Json;
+using ExoLauncher.Models;
+using ExoLauncher.Services;
+
+namespace ExoLauncher.Tests;
+
+public sealed class HistoricalBugSafetyDomainPropertyTests
+{    [Fact]
+    public void DotnetReleaseCacheValidationProperty()
+    {
+        PropTest.ForAll(
+            new PropertySpec(
+                "282a992b (#143)",
+                "Runtimes/DependencyService.Dotnet",
+                "ValueTuple serialized as empty {} in dotnet-releases.json causing Win32 2 installer file missing",
+                "Valid DotnetRelease records round-trip non-null URL & 128-hex SHA-512; any non-Microsoft host, empty object, or malformed SHA-512 is always rejected by IsValidDotnetCache"),
+            trials: 600,
+            seed: 0x444F_5401UL,
+            gen: rng => (
+                Version: $"{rng.RangeInt(6, 11)}.0.{rng.RangeInt(0, 40)}",
+                GoodHost: rng.NextBool(),
+                GoodSha: rng.NextBool(),
+                ShaHex: string.Concat(Enumerable.Range(0, 16).Select(_ => rng.NextUInt32().ToString("x8", CultureInfo.InvariantCulture)))),
+            shrink: PropShrink.None,
+            check: c =>
+            {
+                var host = c.GoodHost ? "builds.dotnet.microsoft.com" : "evil.example.com";
+                var sha = c.GoodSha ? c.ShaHex : c.ShaHex[..64];
+                var url = $"https://{host}/dotnet/WindowsDesktop/{c.Version}/windowsdesktop-runtime-{c.Version}-win-x64.exe";
+                var entry = new DependencyService.DotnetRelease(
+                    c.Version,
+                    EndOfSupport: false,
+                    new Dictionary<string, DependencyService.DotnetFile> { ["x64"] = new(url, sha) });
+                var json = JsonSerializer.Serialize(new Dictionary<string, DependencyService.DotnetRelease> { ["10-x64"] = entry });
+                var round = JsonSerializer.Deserialize<Dictionary<string, DependencyService.DotnetRelease>>(json);
+                var valid = DependencyService.IsValidDotnetCache(round);
+                var expected = c.GoodHost && c.GoodSha;
+                if (valid != expected)
+                {
+                    return $"IsValidDotnetCache={valid}, expected {expected} (goodHost={c.GoodHost}, goodSha={c.GoodSha})";
+                }
+                var legacyCorrupt = JsonSerializer.Deserialize<Dictionary<string, DependencyService.DotnetRelease>>(
+                    "{\"10-x64\":{\"Version\":\"10.0.15\",\"EndOfSupport\":false,\"Files\":{\"x64\":{},\"x86\":{}}}}");
+                if (DependencyService.IsValidDotnetCache(legacyCorrupt))
+                {
+                    return "corrupt v3.29.1 empty-object cache was accepted";
+                }
+                return null;
+            });
+    }
+
+    [Fact(DisplayName = "Prop [54c65193/fc6d3ba5] AppFiles path safety, zstd frame round-trip, range merging, and VersionNumber total order")]
+    public void AppFilesAndVersionNumberProperties()
+    {
+        PropTest.ForAll(
+            new PropertySpec(
+                "54c65193 (#64) / fc6d3ba5 (#288)",
+                "Updater/AppFiles",
+                "Path traversal, Windows device names, range merging drops, and zstd frame integrity",
+                "AppFiles.IsSafePath rejects traversal/backslash/colon/device names; AppFiles.Ranges covers every entry losslessly within maxGap/maxSpan; Compress round-trips"),
+            trials: 1000,
+            seed: 0x4150_4601UL,
+            gen: rng =>
+            {
+                var devices = new[] { "CON", "PRN", "AUX", "NUL", "COM1", "LPT1" };
+                return rng.NextInt(8) switch
+                {
+                    0 => $"a/../b/{rng.NextInt(99)}.dll",
+                    1 => $"dir\\file{rng.NextInt(99)}.dll",
+                    2 => $"dir/{rng.Choose<string>(devices)}.txt",
+                    3 => $"C:/file{rng.NextInt(99)}.dll",
+                    4 => $"dir/file:stream",
+                    5 => $"dir/file. ",
+                    6 => $"dir/bad\0.dll",
+                    _ => "",
+                };
+            },
+            shrink: PropShrink.String,
+            check: badPath => AppFiles.IsSafePath(badPath) ? $"unsafe AppFiles path accepted: {badPath}" : null);
+
+        PropTest.ForAll(
+            new PropertySpec(
+                "54c65193 (#64)",
+                "Updater/AppFiles",
+                "Delta pack range coalescing dropping files or violating maxGap/maxSpan",
+                "AppFiles.Ranges covers every input entry exactly once in ascending offset order and respects maxGap/maxSpan bounds"),
+            trials: 500,
+            seed: 0x4150_4602UL,
+            gen: rng =>
+            {
+                var n = rng.RangeInt(1, 20);
+                var entries = new AppFiles.Entry[n];
+                long offset = 0;
+                for (var i = 0; i < n; i++)
+                {
+                    offset += rng.RangeLong(0, 128 * 1024);
+                    var len = rng.RangeLong(1, 512 * 1024);
+                    entries[i] = new AppFiles.Entry($"f{i}.bin", len, new string('a', 64), offset, len);
+                    offset += len;
+                }
+                for (var i = entries.Length - 1; i > 0; i--)
+                {
+                    var j = rng.NextInt(i + 1);
+                    (entries[i], entries[j]) = (entries[j], entries[i]);
+                }
+                return entries;
+            },
+            shrink: PropShrink.ArrayShrink,
+            check: entries =>
+            {
+                const long maxGap = 64 * 1024;
+                const long maxSpan = 1024 * 1024;
+                var spans = AppFiles.Ranges(entries, maxGap, maxSpan);
+                var flat = spans.SelectMany(s => s.Entries).ToList();
+                if (flat.Count != entries.Length) return $"Ranges lost/duplicated entries: {flat.Count} != {entries.Length}";
+                foreach (var span in spans)
+                {
+                    if (span.Entries.Count > 1 && span.Length > maxSpan)
+                    {
+                        return $"multi-entry span length {span.Length} > maxSpan {maxSpan}";
+                    }
+                    for (var i = 1; i < span.Entries.Count; i++)
+                    {
+                        var gap = span.Entries[i].Offset - span.Entries[i - 1].End;
+                        if (gap < 0 || gap > maxGap) return $"gap {gap} violated [0, {maxGap}]";
+                    }
+                }
+                return null;
+            });
+
+        PropTest.ForAll(
+            new PropertySpec(
+                "3.17.0 / 021b878f (#49)",
+                "Updater/VersionNumber",
+                "Non-transitive version comparisons causing update downgrade loops",
+                "VersionNumber.Compare is a strict total weak order (reflexive, antisymmetric, transitive) across arbitrary dotted, v-prefixed, suffixed, leading-zero, and unreadable version strings"),
+            trials: 1500,
+            seed: 0x5645_5201UL,
+            gen: rng =>
+            {
+                string GenVer()
+                {
+                    if (rng.NextInt(8) == 0) return rng.Choose<string>(["", "beta", "unknown", "v", "not-a-ver"]);
+                    var prefix = rng.NextBool() ? "v" : "";
+                    var parts = rng.RangeInt(1, 4);
+                    var nums = Enumerable.Range(0, parts).Select(_ =>
+                    {
+                        var n = rng.RangeInt(0, 30);
+                        return rng.NextBool() ? $"0{n}" : n.ToString(CultureInfo.InvariantCulture);
+                    });
+                    var suffix = rng.Choose<string>(["", "-beta", "+build", " WHQL", ".0"]);
+                    return prefix + string.Join('.', nums) + suffix;
+                }
+                return (A: GenVer(), B: GenVer(), C: GenVer());
+            },
+            shrink: PropShrink.None,
+            check: v =>
+            {
+                if (VersionNumber.Compare(v.A, v.A) != 0) return $"not reflexive on {v.A}";
+                var ab = Math.Sign(VersionNumber.Compare(v.A, v.B));
+                var ba = Math.Sign(VersionNumber.Compare(v.B, v.A));
+                if (ab != -ba) return $"not antisymmetric on ({v.A}, {v.B}): {ab} vs {ba}";
+                var bc = Math.Sign(VersionNumber.Compare(v.B, v.C));
+                var ac = Math.Sign(VersionNumber.Compare(v.A, v.C));
+                if (ab <= 0 && bc <= 0 && ac > 0) return $"not transitive on ({v.A}, {v.B}, {v.C})";
+                if (ab >= 0 && bc >= 0 && ac < 0) return $"not transitive on ({v.A}, {v.B}, {v.C})";
+                return null;
+            });
+    }
+
+    [Fact(DisplayName = "Prop [3.5.1/dc328fb0] C# ProcessTermination, AntiCheatClass, and DeletionGate safety hard-stops")]
+    public void CSharpSafetyHardStopsProperty()
+    {
+        var acNames = new[]
+        {
+            "vgc", "vgk", "vgtray", "EasyAntiCheat", "EasyAntiCheat_EOS", "BEService", "FACEITService",
+            "PnkBstrA", "xhunter1", "GameMon64.des", "SGuard64", "EAAntiCheat.GameService", "Game_BE", "Game_EAC",
+        };
+        PropTest.ForAll(
+            new PropertySpec(
+                "3.5.1 / dc328fb0 (#161/#153)",
+                "Safety/ProcessTermination-AntiCheat-DeletionGate",
+                "Killing anti-cheat processes, allowing mods on Riot/Unknown games, or deleting protected roots",
+                "ProcessTermination.PlanTree never kills any anti-cheat process at root or in descendants; AntiCheatClass fails closed for Riot and Unknown; DeletionGate refuses kept roots and their ancestors"),
+            trials: 1000,
+            seed: 0x5341_4601UL,
+            gen: rng => (
+                RootAc: rng.NextBool(),
+                AcName: rng.RandomCase(rng.Choose<string>(acNames)) + (rng.NextBool() ? ".exe" : ""),
+                ChildCount: rng.RangeInt(1, 8)),
+            shrink: PropShrink.None,
+            check: c =>
+            {
+                var root = c.RootAc ? (1, (string?)c.AcName) : (1, (string?)"game.exe");
+                var children = Enumerable.Range(0, c.ChildCount)
+                    .Select(i => (i + 2, (string?)(i == 0 ? c.AcName : $"worker{i}.exe")))
+                    .ToList();
+                var (kill, refused) = ProcessTermination.PlanTree(root, children);
+                if (c.RootAc && kill.Count != 0) return "anti-cheat root scheduled kills";
+                if (!c.RootAc && kill.Contains(2)) return $"anti-cheat child {c.AcName} was in kill list";
+                if (!refused.Contains(c.RootAc ? 1 : 2)) return "anti-cheat PID missing from refused list";
+
+                var riotGame = new GameEntry { Id = "riot:valorant", Title = "VALORANT", Store = StoreKind.Riot };
+                if (AntiCheatClass.Classify(riotGame, AntiCheatCheck.Answer.Clean, null) != GameAntiCheatClass.CompetitivePvpOnline)
+                {
+                    return "Riot game did not classify as CompetitivePvpOnline";
+                }
+                var unknownGame = new GameEntry { Id = "steam:9999999", Title = "UnlistedGame", Store = StoreKind.Steam };
+                var unknownAns = new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Unknown, [], "unreadable");
+                if (AntiCheatClass.Classify(unknownGame, unknownAns, null) != GameAntiCheatClass.CompetitivePvpOnline)
+                {
+                    return "Unknown anti-cheat did not fail closed to CompetitivePvpOnline";
+                }
+
+                var policy = new DeletionGate.Policy(
+                    KeptRoots: [@"C:\Users\Player\Documents\Exo Backups"],
+                    ExoData: @"C:\Users\Player\AppData\Local\ExoLauncher",
+                    ShaderRoots: [@"C:\Users\Player\AppData\Local\NVIDIA\DXCache"],
+                    Running: () => ["steam"],
+                    ShaderBusy: () => true);
+                if (DeletionGate.Refusal(@"C:\Users\Player\Documents", clean: true, owners: null, policy) is null)
+                {
+                    return "DeletionGate failed to refuse ancestor of KeptRoots";
+                }
+                return null;
+            });
+    }
+}

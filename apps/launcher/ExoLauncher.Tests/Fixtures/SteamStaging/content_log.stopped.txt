@@ -1,0 +1,3 @@
+[2026-12-10 13:01:00] AppID 3768760 App update changed : None
+[2026-12-10 13:01:00] AppID 3768760 state changed : Update Required,Fully Installed,
+[2026-12-10 13:01:00] AppID 3768760 update canceled : Disk space

@@ -1,0 +1,22 @@
+/_cf/
+/.cloudflare/
+.cloudflare/
+/.wrangler/
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+!.dev.vars.example
+!.env.example
+node_modules/
+bin/
+obj/
+target/
+*.user
+*.pfx
+*.exe
+*.msi
+*.bundle
+# tear's saved failures and replay tokens
+.tear-failures/

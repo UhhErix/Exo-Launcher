@@ -1,0 +1,14 @@
+"AppState"
+{
+	"appid"		"2073850"
+	"name"		"THE FINALS"
+	"StateFlags"		"6"
+	"installdir"		"THE FINALS"
+	"buildid"		"18174646"
+	"UpdateResult"		"0"
+	"BytesToDownload"		"5000000000"
+	"BytesDownloaded"		"0"
+	"BytesToStage"		"3000000000"
+	"BytesStaged"		"0"
+	"TargetBuildID"		"18602715"
+}

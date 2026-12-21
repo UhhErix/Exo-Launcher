@@ -1,0 +1,34 @@
+{
+  "ok": true,
+  "held": null,
+  "pausedByPlayer": false,
+  "autoUpdateGames": true,
+  "lines": [
+    {
+      "gameId": "epic:007-on-epic",
+      "title": "007 on Epic",
+      "store": "epic",
+      "state": "running",
+      "canPause": true,
+      "external": false,
+      "phase": null,
+      "percent": null,
+      "bytesDownloaded": null,
+      "bytesToDownload": null,
+      "autoUpdate": false
+    },
+    {
+      "gameId": "steam:3768760",
+      "title": "007 First Light",
+      "store": "steam",
+      "state": "installing",
+      "canPause": false,
+      "external": true,
+      "phase": "installing",
+      "percent": 52.04230527600214,
+      "bytesDownloaded": 30000000000,
+      "bytesToDownload": 57645409520,
+      "autoUpdate": false
+    }
+  ]
+}

@@ -1,0 +1,1014 @@
+{
+  "commit": "72b64d1bd",
+  "profile": "debug",
+  "role_filter": "all",
+  "frames": 200,
+  "startup": {
+    "runs": 3,
+    "process_start_to_exit": {
+      "median_ms": 399.221,
+      "p99_ms": 408.657,
+      "max_ms": 408.657,
+      "mean_ms": 396.694
+    },
+    "main_to_first_frame": {
+      "median_ms": 357.357,
+      "p99_ms": 367.364,
+      "max_ms": 367.364,
+      "mean_ms": 355.277
+    },
+    "last_breakdown": {
+      "state_init_ms": 0.357,
+      "stub_apply_ms": 0.134,
+      "runtime_setup_ms": 2.65,
+      "first_build_ms": 9.463,
+      "gpu_init_ms": 217.824,
+      "first_paint_ms": 136.936,
+      "first_frame_total_ms": 367.364,
+      "working_set_mb": 141.652,
+      "private_mb": 187.746
+    }
+  },
+  "scenes": [
+    {
+      "name": "library-home-1080",
+      "role": "core",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 1.152,
+        "p99_ms": 1.274,
+        "max_ms": 1.305,
+        "mean_ms": 1.166
+      },
+      "paint": {
+        "median_ms": 0.763,
+        "p99_ms": 0.829,
+        "max_ms": 1.056,
+        "mean_ms": 0.769
+      },
+      "total": {
+        "median_ms": 1.916,
+        "p99_ms": 2.124,
+        "max_ms": 2.267,
+        "mean_ms": 1.935
+      },
+      "allocs_per_frame": {
+        "median_ops": 1211,
+        "p99_ops": 1221,
+        "median_bytes": 241946,
+        "p99_bytes": 243538
+      },
+      "tree": {
+        "layout_nodes": 180,
+        "instances": 158,
+        "glyphs": 72,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 149.359,
+        "private": 195.723
+      }
+    },
+    {
+      "name": "library-home-1440",
+      "role": "core",
+      "size": [
+        2560,
+        1440
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 1.273,
+        "p99_ms": 1.355,
+        "max_ms": 1.367,
+        "mean_ms": 1.276
+      },
+      "paint": {
+        "median_ms": 0.926,
+        "p99_ms": 1.009,
+        "max_ms": 1.012,
+        "mean_ms": 0.929
+      },
+      "total": {
+        "median_ms": 2.2,
+        "p99_ms": 2.292,
+        "max_ms": 2.296,
+        "mean_ms": 2.205
+      },
+      "allocs_per_frame": {
+        "median_ops": 1361,
+        "p99_ops": 1370,
+        "median_bytes": 254294,
+        "p99_bytes": 255386
+      },
+      "tree": {
+        "layout_nodes": 181,
+        "instances": 164,
+        "glyphs": 78,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 173.477,
+        "private": 253.949
+      }
+    },
+    {
+      "name": "library-list-scroll-1440",
+      "role": "core",
+      "size": [
+        2560,
+        1440
+      ],
+      "mode": "scroll",
+      "frames": 200,
+      "build": {
+        "median_ms": 1.34,
+        "p99_ms": 3.756,
+        "max_ms": 3.902,
+        "mean_ms": 1.715
+      },
+      "paint": {
+        "median_ms": 0.693,
+        "p99_ms": 1.032,
+        "max_ms": 1.11,
+        "mean_ms": 0.714
+      },
+      "total": {
+        "median_ms": 2.045,
+        "p99_ms": 4.787,
+        "max_ms": 4.931,
+        "mean_ms": 2.429
+      },
+      "allocs_per_frame": {
+        "median_ops": 633,
+        "p99_ops": 2247,
+        "median_bytes": 133207,
+        "p99_bytes": 648612
+      },
+      "tree": {
+        "layout_nodes": 665,
+        "instances": 564,
+        "glyphs": 500,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 0,
+        "has_wake_deadline": false
+      },
+      "memory_after_mb": {
+        "working_set": 179.371,
+        "private": 273.188
+      }
+    },
+    {
+      "name": "game-page-installed-1080",
+      "role": "core",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 1.68,
+        "p99_ms": 1.777,
+        "max_ms": 1.796,
+        "mean_ms": 1.653
+      },
+      "paint": {
+        "median_ms": 0.674,
+        "p99_ms": 0.704,
+        "max_ms": 0.734,
+        "mean_ms": 0.665
+      },
+      "total": {
+        "median_ms": 2.356,
+        "p99_ms": 2.445,
+        "max_ms": 2.464,
+        "mean_ms": 2.318
+      },
+      "allocs_per_frame": {
+        "median_ops": 2218,
+        "p99_ops": 2224,
+        "median_bytes": 459933,
+        "p99_bytes": 461397
+      },
+      "tree": {
+        "layout_nodes": 341,
+        "instances": 570,
+        "glyphs": 480,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 180.316,
+        "private": 272.176
+      }
+    },
+    {
+      "name": "game-page-installed-1440",
+      "role": "core",
+      "size": [
+        2560,
+        1440
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 1.725,
+        "p99_ms": 1.822,
+        "max_ms": 1.893,
+        "mean_ms": 1.725
+      },
+      "paint": {
+        "median_ms": 0.778,
+        "p99_ms": 0.819,
+        "max_ms": 0.894,
+        "mean_ms": 0.78
+      },
+      "total": {
+        "median_ms": 2.504,
+        "p99_ms": 2.605,
+        "max_ms": 2.787,
+        "mean_ms": 2.505
+      },
+      "allocs_per_frame": {
+        "median_ops": 2329,
+        "p99_ops": 2338,
+        "median_bytes": 471877,
+        "p99_bytes": 473037
+      },
+      "tree": {
+        "layout_nodes": 342,
+        "instances": 576,
+        "glyphs": 486,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 179.867,
+        "private": 271.086
+      }
+    },
+    {
+      "name": "game-page-not-installed-1080",
+      "role": "core",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 1.106,
+        "p99_ms": 1.23,
+        "max_ms": 1.326,
+        "mean_ms": 1.113
+      },
+      "paint": {
+        "median_ms": 0.645,
+        "p99_ms": 0.79,
+        "max_ms": 0.855,
+        "mean_ms": 0.656
+      },
+      "total": {
+        "median_ms": 1.773,
+        "p99_ms": 1.97,
+        "max_ms": 1.995,
+        "mean_ms": 1.769
+      },
+      "allocs_per_frame": {
+        "median_ops": 1490,
+        "p99_ops": 1503,
+        "median_bytes": 289586,
+        "p99_bytes": 291294
+      },
+      "tree": {
+        "layout_nodes": 197,
+        "instances": 279,
+        "glyphs": 221,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 179.102,
+        "private": 270.754
+      }
+    },
+    {
+      "name": "captures-grid-1080",
+      "role": "core",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 2.248,
+        "p99_ms": 2.334,
+        "max_ms": 2.392,
+        "mean_ms": 2.222
+      },
+      "paint": {
+        "median_ms": 0.718,
+        "p99_ms": 0.763,
+        "max_ms": 0.853,
+        "mean_ms": 0.712
+      },
+      "total": {
+        "median_ms": 2.97,
+        "p99_ms": 3.091,
+        "max_ms": 3.115,
+        "mean_ms": 2.934
+      },
+      "allocs_per_frame": {
+        "median_ops": 1341,
+        "p99_ops": 1351,
+        "median_bytes": 331457,
+        "p99_bytes": 336877
+      },
+      "tree": {
+        "layout_nodes": 640,
+        "instances": 409,
+        "glyphs": 270,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 182.727,
+        "private": 279.262
+      }
+    },
+    {
+      "name": "captures-grid-scroll-1440",
+      "role": "core",
+      "size": [
+        2560,
+        1440
+      ],
+      "mode": "scroll",
+      "frames": 200,
+      "build": {
+        "median_ms": 1.826,
+        "p99_ms": 1.915,
+        "max_ms": 1.927,
+        "mean_ms": 1.794
+      },
+      "paint": {
+        "median_ms": 0.902,
+        "p99_ms": 1.437,
+        "max_ms": 2.087,
+        "mean_ms": 0.943
+      },
+      "total": {
+        "median_ms": 2.721,
+        "p99_ms": 3.364,
+        "max_ms": 3.967,
+        "mean_ms": 2.737
+      },
+      "allocs_per_frame": {
+        "median_ops": 769,
+        "p99_ops": 1707,
+        "median_bytes": 210897,
+        "p99_bytes": 404789
+      },
+      "tree": {
+        "layout_nodes": 1097,
+        "instances": 480,
+        "glyphs": 253,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 0,
+        "has_wake_deadline": false
+      },
+      "memory_after_mb": {
+        "working_set": 188.758,
+        "private": 270.855
+      }
+    },
+    {
+      "name": "downloads-active-1080",
+      "role": "core",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 2.13,
+        "p99_ms": 2.405,
+        "max_ms": 2.462,
+        "mean_ms": 2.174
+      },
+      "paint": {
+        "median_ms": 0.714,
+        "p99_ms": 0.895,
+        "max_ms": 1.096,
+        "mean_ms": 0.728
+      },
+      "total": {
+        "median_ms": 2.843,
+        "p99_ms": 3.222,
+        "max_ms": 3.263,
+        "mean_ms": 2.901
+      },
+      "allocs_per_frame": {
+        "median_ops": 2730,
+        "p99_ops": 2745,
+        "median_bytes": 581850,
+        "p99_bytes": 583518
+      },
+      "tree": {
+        "layout_nodes": 433,
+        "instances": 826,
+        "glyphs": 679,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 190.258,
+        "private": 263.359
+      }
+    },
+    {
+      "name": "downloads-empty-1080",
+      "role": "core",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 1.838,
+        "p99_ms": 1.958,
+        "max_ms": 2.152,
+        "mean_ms": 1.841
+      },
+      "paint": {
+        "median_ms": 0.707,
+        "p99_ms": 0.815,
+        "max_ms": 0.871,
+        "mean_ms": 0.708
+      },
+      "total": {
+        "median_ms": 2.547,
+        "p99_ms": 2.735,
+        "max_ms": 2.967,
+        "mean_ms": 2.549
+      },
+      "allocs_per_frame": {
+        "median_ops": 2402,
+        "p99_ops": 2414,
+        "median_bytes": 518244,
+        "p99_bytes": 520008
+      },
+      "tree": {
+        "layout_nodes": 366,
+        "instances": 638,
+        "glyphs": 540,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 189.324,
+        "private": 262.027
+      }
+    },
+    {
+      "name": "shell-bar-rest-1080",
+      "role": "shell",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 1.703,
+        "p99_ms": 1.747,
+        "max_ms": 1.907,
+        "mean_ms": 1.675
+      },
+      "paint": {
+        "median_ms": 0.901,
+        "p99_ms": 0.94,
+        "max_ms": 1.15,
+        "mean_ms": 0.896
+      },
+      "total": {
+        "median_ms": 2.605,
+        "p99_ms": 2.708,
+        "max_ms": 2.839,
+        "mean_ms": 2.57
+      },
+      "allocs_per_frame": {
+        "median_ops": 1298,
+        "p99_ops": 1308,
+        "median_bytes": 303713,
+        "p99_bytes": 305845
+      },
+      "tree": {
+        "layout_nodes": 323,
+        "instances": 699,
+        "glyphs": 588,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 189.59,
+        "private": 262.723
+      }
+    },
+    {
+      "name": "shell-bar-playing-1080",
+      "role": "shell",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 1.865,
+        "p99_ms": 2.1,
+        "max_ms": 2.462,
+        "mean_ms": 1.877
+      },
+      "paint": {
+        "median_ms": 0.929,
+        "p99_ms": 1.003,
+        "max_ms": 1.438,
+        "mean_ms": 0.934
+      },
+      "total": {
+        "median_ms": 2.794,
+        "p99_ms": 3.079,
+        "max_ms": 3.649,
+        "mean_ms": 2.811
+      },
+      "allocs_per_frame": {
+        "median_ops": 1435,
+        "p99_ops": 1449,
+        "median_bytes": 331296,
+        "p99_bytes": 334556
+      },
+      "tree": {
+        "layout_nodes": 362,
+        "instances": 721,
+        "glyphs": 599,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 189.461,
+        "private": 262.25
+      }
+    },
+    {
+      "name": "shell-bar-in-call-1080",
+      "role": "shell",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 1.965,
+        "p99_ms": 2.147,
+        "max_ms": 2.169,
+        "mean_ms": 1.97
+      },
+      "paint": {
+        "median_ms": 0.953,
+        "p99_ms": 1.1,
+        "max_ms": 1.126,
+        "mean_ms": 0.96
+      },
+      "total": {
+        "median_ms": 2.924,
+        "p99_ms": 3.137,
+        "max_ms": 3.162,
+        "mean_ms": 2.93
+      },
+      "allocs_per_frame": {
+        "median_ops": 1517,
+        "p99_ops": 1530,
+        "median_bytes": 356774,
+        "p99_bytes": 358906
+      },
+      "tree": {
+        "layout_nodes": 373,
+        "instances": 737,
+        "glyphs": 610,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 189.801,
+        "private": 259.824
+      }
+    },
+    {
+      "name": "shell-palette-open-1080",
+      "role": "shell",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 2.292,
+        "p99_ms": 2.507,
+        "max_ms": 2.85,
+        "mean_ms": 2.3
+      },
+      "paint": {
+        "median_ms": 0.224,
+        "p99_ms": 0.281,
+        "max_ms": 0.371,
+        "mean_ms": 0.221
+      },
+      "total": {
+        "median_ms": 2.515,
+        "p99_ms": 2.711,
+        "max_ms": 3.173,
+        "mean_ms": 2.521
+      },
+      "allocs_per_frame": {
+        "median_ops": 2335,
+        "p99_ops": 2349,
+        "median_bytes": 535704,
+        "p99_bytes": 537672
+      },
+      "tree": {
+        "layout_nodes": 465,
+        "instances": 715,
+        "glyphs": 592,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 190.832,
+        "private": 257.789
+      }
+    },
+    {
+      "name": "shell-settings-library-1080",
+      "role": "shell",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 2.707,
+        "p99_ms": 2.907,
+        "max_ms": 3.159,
+        "mean_ms": 2.647
+      },
+      "paint": {
+        "median_ms": 0.563,
+        "p99_ms": 0.601,
+        "max_ms": 0.663,
+        "mean_ms": 0.558
+      },
+      "total": {
+        "median_ms": 3.275,
+        "p99_ms": 3.479,
+        "max_ms": 3.728,
+        "mean_ms": 3.205
+      },
+      "allocs_per_frame": {
+        "median_ops": 1959,
+        "p99_ops": 1967,
+        "median_bytes": 504472,
+        "p99_bytes": 506864
+      },
+      "tree": {
+        "layout_nodes": 548,
+        "instances": 1226,
+        "glyphs": 1059,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 192.711,
+        "private": 260.242
+      }
+    },
+    {
+      "name": "shell-settings-general-1080",
+      "role": "shell",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 2.257,
+        "p99_ms": 2.432,
+        "max_ms": 2.652,
+        "mean_ms": 2.302
+      },
+      "paint": {
+        "median_ms": 0.538,
+        "p99_ms": 0.578,
+        "max_ms": 0.624,
+        "mean_ms": 0.543
+      },
+      "total": {
+        "median_ms": 2.794,
+        "p99_ms": 3.008,
+        "max_ms": 3.193,
+        "mean_ms": 2.846
+      },
+      "allocs_per_frame": {
+        "median_ops": 1738,
+        "p99_ops": 1749,
+        "median_bytes": 448362,
+        "p99_bytes": 451110
+      },
+      "tree": {
+        "layout_nodes": 476,
+        "instances": 1113,
+        "glyphs": 971,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 192.848,
+        "private": 260.293
+      }
+    },
+    {
+      "name": "music-home-1080",
+      "role": "music",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 1.71,
+        "p99_ms": 1.762,
+        "max_ms": 1.789,
+        "mean_ms": 1.715
+      },
+      "paint": {
+        "median_ms": 0.6,
+        "p99_ms": 0.654,
+        "max_ms": 0.784,
+        "mean_ms": 0.602
+      },
+      "total": {
+        "median_ms": 2.31,
+        "p99_ms": 2.426,
+        "max_ms": 2.52,
+        "mean_ms": 2.317
+      },
+      "allocs_per_frame": {
+        "median_ops": 779,
+        "p99_ops": 788,
+        "median_bytes": 229974,
+        "p99_bytes": 232638
+      },
+      "tree": {
+        "layout_nodes": 696,
+        "instances": 658,
+        "glyphs": 553,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": false
+      },
+      "memory_after_mb": {
+        "working_set": 209.527,
+        "private": 271.594
+      }
+    },
+    {
+      "name": "music-home-scroll-1440",
+      "role": "music",
+      "size": [
+        2560,
+        1440
+      ],
+      "mode": "scroll",
+      "frames": 200,
+      "build": {
+        "median_ms": 1.392,
+        "p99_ms": 1.59,
+        "max_ms": 1.998,
+        "mean_ms": 1.406
+      },
+      "paint": {
+        "median_ms": 0.721,
+        "p99_ms": 1.111,
+        "max_ms": 3.817,
+        "mean_ms": 0.754
+      },
+      "total": {
+        "median_ms": 2.126,
+        "p99_ms": 2.751,
+        "max_ms": 5.399,
+        "mean_ms": 2.16
+      },
+      "allocs_per_frame": {
+        "median_ops": 607,
+        "p99_ops": 1069,
+        "median_bytes": 191165,
+        "p99_bytes": 366392
+      },
+      "tree": {
+        "layout_nodes": 713,
+        "instances": 830,
+        "glyphs": 734,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 0,
+        "has_wake_deadline": false
+      },
+      "memory_after_mb": {
+        "working_set": 214.672,
+        "private": 286.34
+      }
+    },
+    {
+      "name": "music-album-1080",
+      "role": "music",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 2.131,
+        "p99_ms": 2.281,
+        "max_ms": 2.808,
+        "mean_ms": 2.145
+      },
+      "paint": {
+        "median_ms": 0.944,
+        "p99_ms": 1.088,
+        "max_ms": 1.126,
+        "mean_ms": 0.953
+      },
+      "total": {
+        "median_ms": 3.068,
+        "p99_ms": 3.367,
+        "max_ms": 3.911,
+        "mean_ms": 3.098
+      },
+      "allocs_per_frame": {
+        "median_ops": 1535,
+        "p99_ops": 1542,
+        "median_bytes": 304975,
+        "p99_bytes": 309959
+      },
+      "tree": {
+        "layout_nodes": 735,
+        "instances": 710,
+        "glyphs": 611,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 0,
+        "commits_60": 1,
+        "has_wake_deadline": false
+      },
+      "memory_after_mb": {
+        "working_set": 215.305,
+        "private": 295.73
+      }
+    },
+    {
+      "name": "music-immersive-1080",
+      "role": "music",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "rebuild",
+      "frames": 200,
+      "build": {
+        "median_ms": 0.831,
+        "p99_ms": 1.556,
+        "max_ms": 1.705,
+        "mean_ms": 0.865
+      },
+      "paint": {
+        "median_ms": 0.658,
+        "p99_ms": 0.731,
+        "max_ms": 0.826,
+        "mean_ms": 0.658
+      },
+      "total": {
+        "median_ms": 1.49,
+        "p99_ms": 2.287,
+        "max_ms": 2.451,
+        "mean_ms": 1.522
+      },
+      "allocs_per_frame": {
+        "median_ops": 734,
+        "p99_ops": 2487,
+        "median_bytes": 161326,
+        "p99_bytes": 543487
+      },
+      "tree": {
+        "layout_nodes": 286,
+        "instances": 387,
+        "glyphs": 355,
+        "shaped_median": 0
+      },
+      "idle": {
+        "active_frames_60": 21,
+        "commits_60": 1,
+        "has_wake_deadline": true
+      },
+      "memory_after_mb": {
+        "working_set": 214.273,
+        "private": 294.621
+      }
+    }
+  ]
+}

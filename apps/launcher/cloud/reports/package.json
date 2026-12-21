@@ -1,0 +1,15 @@
+{
+  "name": "exo-reports",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:tear": "tear test test/report-alert.tear.ts test/telemetry-delete.tear.ts --runs 200"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "^0.4.0"
+  }
+}

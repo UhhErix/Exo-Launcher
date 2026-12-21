@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "Exo Shield",
+  "short_name": "Exo Shield",
+  "version": "2026.1119.1",
+  "description": "Exo's blocker for the music players: ads and trackers on YouTube Music, Spotify and Apple Music.",
+  "author": "Exo",
+  "minimum_chrome_version": "122",
+  "permissions": [
+    "declarativeNetRequest"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "exo-shield",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "youtube-music.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://music.youtube.com/*"
+      ],
+      "css": [
+        "youtube-music.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://open.spotify.com/*"
+      ],
+      "css": [
+        "spotify.css"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

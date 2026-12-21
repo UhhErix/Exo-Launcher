@@ -1,0 +1,41 @@
+"AppState"
+{
+	"appid"		"2073850"
+	"Universe"		"1"
+	"LauncherPath"		"C:\\\\Program Files (x86)\\\\Steam\\\\steam.exe"
+	"name"		"THE FINALS"
+	"StateFlags"		"4"
+	"installdir"		"THE FINALS"
+	"LastUpdated"		"1796628000"
+	"LastPlayed"		"0"
+	"SizeOnDisk"		"63000000000"
+	"StagingSize"		"0"
+	"buildid"		"18602715"
+	"LastOwner"		"76561190000000000"
+	"DownloadType"		"1"
+	"UpdateResult"		"0"
+	"BytesToDownload"		"5000000000"
+	"BytesDownloaded"		"5000000000"
+	"BytesToStage"		"3000000000"
+	"BytesStaged"		"3000000000"
+	"TargetBuildID"		"18602715"
+	"AutoUpdateBehavior"		"0"
+	"AllowOtherDownloadsWhileRunning"		"0"
+	"ScheduledAutoUpdate"		"0"
+	"InstalledDepots"
+	{
+		"2073851"
+		{
+			"manifest"		"7123456789012345679"
+			"size"		"63000000000"
+		}
+	}
+	"UserConfig"
+	{
+		"language"		"english"
+	}
+	"MountedConfig"
+	{
+		"language"		"english"
+	}
+}

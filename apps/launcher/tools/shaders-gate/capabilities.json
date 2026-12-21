@@ -1,0 +1,83 @@
+[
+  {
+    "id": "driver-cache",
+    "label": "Driver cache inventory and cleanup",
+    "group": "core"
+  },
+  {
+    "id": "scheduling",
+    "label": "Scheduling and pause",
+    "group": "core"
+  },
+  {
+    "id": "verification",
+    "label": "Driver cache verification",
+    "group": "core"
+  },
+  {
+    "id": "unreal-find",
+    "label": "Unreal Engine: find",
+    "group": "engine",
+    "family": "unreal",
+    "phase": "find"
+  },
+  {
+    "id": "unreal-compile",
+    "label": "Unreal Engine: compile",
+    "group": "engine",
+    "family": "unreal",
+    "phase": "compile"
+  },
+  {
+    "id": "vulkan-find",
+    "label": "Vulkan / Fossilize: find",
+    "group": "engine",
+    "family": "vulkan",
+    "phase": "find"
+  },
+  {
+    "id": "vulkan-compile",
+    "label": "Vulkan / Fossilize: compile",
+    "group": "engine",
+    "family": "vulkan",
+    "phase": "compile"
+  },
+  {
+    "id": "unity-find",
+    "label": "Unity: find",
+    "group": "engine",
+    "family": "unity",
+    "phase": "find"
+  },
+  {
+    "id": "unity-compile",
+    "label": "Unity: compile",
+    "group": "engine",
+    "family": "unity",
+    "phase": "compile"
+  },
+  {
+    "id": "source2-find",
+    "label": "Source 2: find",
+    "group": "engine",
+    "family": "source2",
+    "phase": "find"
+  },
+  {
+    "id": "source2-compile",
+    "label": "Source 2: compile",
+    "group": "engine",
+    "family": "source2",
+    "phase": "compile"
+  },
+  {
+    "id": "asd",
+    "label": "Microsoft Advanced Shader Delivery",
+    "group": "engine"
+  },
+  {
+    "id": "recording",
+    "label": "Opt-in clean-game recording",
+    "group": "recording"
+  }
+]

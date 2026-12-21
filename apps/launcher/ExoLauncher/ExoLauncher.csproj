@@ -1,0 +1,178 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <TargetPlatformMinVersion>10.0.22000.0</TargetPlatformMinVersion>
+    <RootNamespace>ExoLauncher</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <Platforms>x64</Platforms>
+    <Platform Condition="'$(Platform)' == '' or '$(Platform)' == 'AnyCPU'">x64</Platform>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+
+    <UseWinUI>false</UseWinUI>
+    <UseWindowsForms>false</UseWindowsForms>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <WebView2EnableCsWinRTProjection>true</WebView2EnableCsWinRTProjection>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <NoWarn>$(NoWarn);EnableGenerateDocumentationFile</NoWarn>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <WindowsPackageType>None</WindowsPackageType>
+    <PublishSelfContained>true</PublishSelfContained>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Release'">true</PublishReadyToRun>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <SatelliteResourceLanguages>en-US</SatelliteResourceLanguages>
+    <DebuggerSupport>false</DebuggerSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+    <MetricsSupport>false</MetricsSupport>
+    <XmlResolverIsNetworkingEnabledByDefault>false</XmlResolverIsNetworkingEnabledByDefault>
+    <TieredPGO>false</TieredPGO>
+    <ApplicationIcon Condition="Exists('Assets\ExoLauncher.ico')">Assets\ExoLauncher.ico</ApplicationIcon>
+    <AssemblyName>ExoLauncher</AssemblyName>
+    <Product>$(ExoLauncherProductName)</Product>
+    <AssemblyTitle>Exo Launcher</AssemblyTitle>
+    <Company>Exo</Company>
+    <Copyright>Copyright (c) 2026 Erix (UhhErix)</Copyright>
+    <Description>One calm Windows library UI. Other store clients become invisible backends.</Description>
+    <DefineConstants>$(DefineConstants);EXO_HEADLESS_HOST</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+    <InternalsVisibleTo Include="ExoLauncher.Tests" />
+    <InternalsVisibleTo Include="SteamTransferProbe" />
+    <AssemblyMetadata Include="EXO_OAUTH_SPOTIFY_CLIENT_ID" Value="$(EXO_OAUTH_SPOTIFY_CLIENT_ID)" Condition="'$(EXO_OAUTH_SPOTIFY_CLIENT_ID)' != ''" />
+    <AssemblyMetadata Include="EXO_OAUTH_GOOGLE_CLIENT_ID" Value="$(EXO_OAUTH_GOOGLE_CLIENT_ID)" Condition="'$(EXO_OAUTH_GOOGLE_CLIENT_ID)' != ''" />
+    <AssemblyMetadata Include="EXO_OAUTH_TWITCH_CLIENT_ID" Value="$(EXO_OAUTH_TWITCH_CLIENT_ID)" Condition="'$(EXO_OAUTH_TWITCH_CLIENT_ID)' != ''" />
+    <AssemblyMetadata Include="EXO_OAUTH_BATTLENET_CLIENT_ID" Value="$(EXO_OAUTH_BATTLENET_CLIENT_ID)" Condition="'$(EXO_OAUTH_BATTLENET_CLIENT_ID)' != ''" />
+    <AssemblyMetadata Include="EXO_OAUTH_MICROSOFT_CLIENT_ID" Value="$(EXO_OAUTH_MICROSOFT_CLIENT_ID)" Condition="'$(EXO_OAUTH_MICROSOFT_CLIENT_ID)' != ''" />
+    <AssemblyMetadata Include="EXO_OAUTH_RIOT_CLIENT_ID" Value="$(EXO_OAUTH_RIOT_CLIENT_ID)" Condition="'$(EXO_OAUTH_RIOT_CLIENT_ID)' != ''" />
+    <AssemblyMetadata Include="EXO_OAUTH_EPIC_CLIENT_ID" Value="$(EXO_OAUTH_EPIC_CLIENT_ID)" Condition="'$(EXO_OAUTH_EPIC_CLIENT_ID)' != ''" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
+    <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\native-ui\crates\exo-kit\assets\fonts\ExoLauncherSans-Variable.ttf;..\native-ui\crates\exo-kit\assets\fonts\OFL.txt;..\native-ui\crates\exo-kit\assets\fonts\FONTLOG.txt;..\native-ui\crates\exo-ui\assets\fonts\NotoSansSC-Regular.otf;..\native-ui\crates\exo-ui\assets\fonts\LICENSE-NotoSansCJK.txt" Link="Assets\Fonts\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+    </Content>
+    <Content Include="Assets\**\*">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\VERSION" Link="VERSION" Condition="Exists('..\VERSION')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
+  <Target Name="RejectUnsupportedPublishAot" BeforeTargets="BeforeBuild;BeforePublish" Condition="'$(PublishAot)' == 'true'">
+    <Error Text="ExoLauncher.csproj does not support PublishAot=true until all System.Text.Json call sites are migrated to source-generated JsonSerializerContext. Build or publish without -p:PublishAot=true (ReadyToRun)." />
+  </Target>
+
+  <Target Name="TrimUnusedWebView2UiWrappers" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
+
+  <PropertyGroup>
+    <_SteamIpcPub>$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\bin\x64\$(Configuration)\native-publish\</_SteamIpcPub>
+  </PropertyGroup>
+  <Target Name="CollectSteamIpcInputs">
+    <PropertyGroup>
+      <_SteamIpcRoot>$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\</_SteamIpcRoot>
+    </PropertyGroup>
+    <XmlPeek XmlInputPath="$(_SteamIpcRoot)ExoLauncher.SteamIpc.csproj" Query="/Project/ItemGroup/Compile/@Include">
+      <Output TaskParameter="Result" ItemName="_SteamIpcLinked" />
+    </XmlPeek>
+    <ItemGroup>
+      <_SteamIpcInputs Include="$(_SteamIpcRoot)*.cs;$(_SteamIpcRoot)*.csproj;$(_SteamIpcRoot)app.manifest" />
+      <_SteamIpcInputs Include="@(_SteamIpcLinked->'$(_SteamIpcRoot)%(Identity)')" />
+      <_SteamIpcInputs Include="$(MSBuildThisFileDirectory)Assets\ExoLauncher.ico;$(MSBuildThisFileDirectory)..\Directory.Build.props;$(MSBuildThisFileDirectory)..\Directory.Build.targets;$(MSBuildThisFileDirectory)..\global.json;$(MSBuildThisFileDirectory)..\VERSION" />
+    </ItemGroup>
+  </Target>
+  <Target Name="PrepareSteamIpc" DependsOnTargets="CollectSteamIpcInputs" Inputs="@(_SteamIpcInputs)" Outputs="$(_SteamIpcPub)ExoLauncher.SteamIpc.exe" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="dotnet publish &quot;$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\ExoLauncher.SteamIpc.csproj&quot; -c $(Configuration) -r win-x64 -p:Platform=x64 --self-contained true -p:PublishAot=true --output &quot;$(_SteamIpcPub).&quot;"
+          EnvironmentVariables="PATH=$(MSBuildProgramFiles32)\Microsoft Visual Studio\Installer%3B$([MSBuild]::Escape($(PATH)))" />
+  </Target>
+  <Target Name="BuildSteamIpc" AfterTargets="Build" DependsOnTargets="PrepareSteamIpc" Condition="'$(DesignTimeBuild)' != 'true'">
+    <MakeDir Directories="$(OutDir)steam-ipc" />
+    <Copy SourceFiles="$(_SteamIpcPub)ExoLauncher.SteamIpc.exe" DestinationFolder="$(OutDir)steam-ipc" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishSteamIpc" AfterTargets="Publish" DependsOnTargets="PrepareSteamIpc" Condition="'$(DesignTimeBuild)' != 'true'">
+    <MakeDir Directories="$(PublishDir)steam-ipc" />
+    <Copy SourceFiles="$(_SteamIpcPub)ExoLauncher.SteamIpc.exe" DestinationFolder="$(PublishDir)steam-ipc" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="TrimUnusedPublishFiles" AfterTargets="Publish" Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_UnusedLocaleMui Include="$(PublishDir)*\*.mui" Exclude="$(PublishDir)en-US\*.mui;$(PublishDir)en-us\*.mui" />
+      <_UnusedPublishFiles Include="$(PublishDir)Microsoft.DiaSymReader.Native.amd64.dll;$(PublishDir)mscordaccore*.dll;$(PublishDir)mscordbi.dll;$(PublishDir)createdump.exe" />
+    </ItemGroup>
+    <Delete Files="@(_UnusedLocaleMui);@(_UnusedPublishFiles)" />
+    <RemoveDir Directories="@(_UnusedLocaleMui->'%(RootDir)%(Directory)')" />
+  </Target>
+
+  <PropertyGroup>
+    <_ExoCaptureRoot>$(MSBuildThisFileDirectory)..\capture\</_ExoCaptureRoot>
+    <_ExoCaptureExe>$(_ExoCaptureRoot)out\ExoCapture.exe</_ExoCaptureExe>
+  </PropertyGroup>
+  <ItemGroup>
+    <_ExoCaptureSources Include="$(_ExoCaptureRoot)ExoCapture\**\*.cs;$(_ExoCaptureRoot)ExoCapture\ExoCapture.csproj;$(_ExoCaptureRoot)ExoCapture\app.manifest;$(_ExoCaptureRoot)Directory.Build.props;$(_ExoCaptureRoot)build.ps1;$(_ExoCaptureRoot)third_party\obs\*.*" Exclude="$(_ExoCaptureRoot)ExoCapture\bin\**;$(_ExoCaptureRoot)ExoCapture\obj\**" />
+  </ItemGroup>
+  <Target Name="BuildExoCapture" BeforeTargets="PublishExoCapture" Condition="'$(DesignTimeBuild)' != 'true' and '$(ExoSkipCapture)' != 'true'" Inputs="@(_ExoCaptureSources)" Outputs="$(_ExoCaptureExe)">
+    <Message Importance="high" Text="Exo Capture is missing or older than its source: building it (capture\build.ps1) so the publish carries addons\capture." />
+    <Exec Command="pwsh -NoProfile -ExecutionPolicy Bypass -File &quot;$(_ExoCaptureRoot)build.ps1&quot;" />
+    <Touch Files="$(_ExoCaptureExe)" />
+  </Target>
+  <Target Name="CopyExoCapture" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Message Condition="!Exists('$(_ExoCaptureExe)')" Importance="high" Text="Exo Capture is not built, so this build has no capture add-on and Exo will say it is missing. Run capture\build.ps1, or publish (which builds it)." />
+    <ItemGroup Condition="Exists('$(_ExoCaptureExe)')">
+      <_ExoCaptureBuildFiles Include="$(_ExoCaptureExe)" />
+      <_ExoCaptureBuildObsFiles Include="$(_ExoCaptureRoot)out\obs\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ExoCaptureBuildFiles)" DestinationFolder="$(OutDir)addons\capture" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_ExoCaptureBuildObsFiles)" DestinationFiles="@(_ExoCaptureBuildObsFiles->'$(OutDir)addons\capture\obs\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishExoCapture" AfterTargets="Publish" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(_ExoCaptureExe)') and '$(ExoSkipCapture)' != 'true'" Text="Exo Capture was not built, so the published app would say it is missing. Run capture\build.ps1 (it needs the Visual Studio C++ tools for Native AOT), or pass -p:ExoSkipCapture=true to publish without recording, instant replay and snips." />
+    <ItemGroup Condition="Exists('$(_ExoCaptureExe)')">
+      <_ExoCaptureFiles Include="$(_ExoCaptureExe);$(_ExoCaptureRoot)LICENSE" />
+      <_ExoCaptureObsFiles Include="$(_ExoCaptureRoot)out\obs\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ExoCaptureFiles)" DestinationFolder="$(PublishDir)addons\capture" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_ExoCaptureObsFiles)" DestinationFiles="@(_ExoCaptureObsFiles->'$(PublishDir)addons\capture\obs\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+
+  <ItemGroup>
+    <Content Include="..\native-ui\target\release\exo-ui.exe" Condition="Exists('..\native-ui\target\release\exo-ui.exe')" Link="exo-ui.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+
+    <Content Include="..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\PRIVACY.md" Link="PRIVACY.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="ExoLauncher.Helpers" />
+  </ItemGroup>
+</Project>

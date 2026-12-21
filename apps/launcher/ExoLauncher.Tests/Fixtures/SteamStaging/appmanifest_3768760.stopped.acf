@@ -1,0 +1,54 @@
+"AppState"
+{
+	"appid"		"3768760"
+	"Universe"		"1"
+	"LauncherPath"		"C:\\Program Files (x86)\\Steam\\steam.exe"
+	"name"		"007 First Light"
+	"StateFlags"		"6"
+	"installdir"		"007 First Light"
+	"LastUpdated"		"1796627757"
+	"LastPlayed"		"0"
+	"SizeOnDisk"		"57296773253"
+	"StagingSize"		"57645365692"
+	"buildid"		"26430236"
+	"LastOwner"		"76561190000000000"
+	"DownloadType"		"1"
+	"UpdateResult"		"12"
+	"BytesToDownload"		"8418686032"
+	"BytesDownloaded"		"8418686032"
+	"BytesToStage"		"57645409520"
+	"BytesStaged"		"10682210004"
+	"TargetBuildID"		"27254960"
+	"AutoUpdateBehavior"		"0"
+	"AllowOtherDownloadsWhileRunning"		"0"
+	"ScheduledAutoUpdate"		"0"
+	"InstalledDepots"
+	{
+		"3768761"
+		{
+			"manifest"		"1478322893789026911"
+			"size"		"57296773253"
+		}
+	}
+	"SharedDepots"
+	{
+		"228989"		"228980"
+	}
+	"StagedDepots"
+	{
+		"3768761"
+		{
+			"manifest"		"1982968940736342957"
+			"size"		"57796253264"
+			"dlcappid"		"0"
+		}
+	}
+	"UserConfig"
+	{
+		"language"		"english"
+	}
+	"MountedConfig"
+	{
+		"language"		"english"
+	}
+}

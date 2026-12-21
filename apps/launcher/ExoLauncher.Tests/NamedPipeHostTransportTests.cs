@@ -1,0 +1,581 @@
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using ExoLauncher.Services;
+
+namespace ExoLauncher.Tests;
+
+[Collection("CaptureRecording")]
+public sealed class NamedPipeHostTransportTests
+{
+    private sealed class StubWebTransport : IHostTransport
+    {
+        public event Action<string>? MessageReceived { add { } remove { } }
+        public event Action? SessionReset { add { } remove { } }
+        public void PostJson(string json) { }
+        public void Detach() { }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public void PipeSecurityGrantsAccessOnlyToCurrentUserSid()
+    {
+        var currentSid = WindowsIdentity.GetCurrent().User!;
+        var worldSid = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+        var authSid = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
+
+        var security = NamedPipeHostTransport.CreateCurrentUserPipeSecurity();
+        var rules = security.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier))
+            .Cast<PipeAccessRule>()
+            .ToList();
+
+        Assert.Single(rules);
+        var rule = rules[0];
+        Assert.Equal(currentSid, rule.IdentityReference);
+        Assert.Equal(AccessControlType.Allow, rule.AccessControlType);
+        Assert.True((rule.PipeAccessRights & PipeAccessRights.FullControl) == PipeAccessRights.FullControl);
+        Assert.DoesNotContain(rules, r => Equals(r.IdentityReference, worldSid) || Equals(r.IdentityReference, authSid));
+    }
+
+    [Fact]
+    public async Task RoundTripsNdjsonMessagesAndBinaryFramesOverNamedPipe()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var pipeName = $"exo-test-pipe-{Guid.NewGuid():N}";
+        using var transport = new NamedPipeHostTransport(pipeName);
+
+        var received = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.MessageReceived += msg => received.TrySetResult(msg);
+        transport.Start();
+
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(5000, ct);
+
+        using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        using var reader = new StreamReader(client, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+
+        await writer.WriteLineAsync("""{"id":"1","method":"library.get"}""".AsMemory(), ct);
+        var gotInbound = await received.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.Equal("""{"id":"1","method":"library.get"}""", gotInbound);
+
+        transport.PostJson("""{"id":"1","result":{"ok":true}}""");
+        var gotOutbound = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.Equal("""{"id":"1","result":{"ok":true}}""", gotOutbound);
+    }
+
+    [Fact]
+    public async Task StartDelaysListeningUntilCalledAndDropsZeroStartupMessages()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var pipeName = $"exo-test-pipe-{Guid.NewGuid():N}";
+        using var transport = new NamedPipeHostTransport(pipeName);
+
+        using (var earlyClient = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous))
+        {
+            await Assert.ThrowsAsync<TimeoutException>(() => earlyClient.ConnectAsync(100, ct));
+        }
+
+        var firstMessage = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.MessageReceived += msg =>
+        {
+            firstMessage.TrySetResult(msg);
+            transport.PostJson("""{"version":1,"id":"probe-0","ok":true}""");
+        };
+
+        var connectTask = Task.Run(async () =>
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline)
+            {
+                var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+                try
+                {
+                    await client.ConnectAsync(150, ct);
+                    return client;
+                }
+                catch (TimeoutException)
+                {
+                    client.Dispose();
+                    await Task.Delay(20, ct);
+                }
+            }
+            throw new TimeoutException("Client failed to connect after Start().");
+        }, ct);
+
+        await Task.Delay(60, ct);
+        transport.Start();
+        transport.Start();
+
+        using var connected = await connectTask.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        using var writer = new StreamWriter(connected, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        using var reader = new StreamReader(connected, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+
+        await writer.WriteLineAsync("""{"version":1,"id":"probe-0","method":"shell.heartbeat"}""".AsMemory(), ct);
+        var inbound = await firstMessage.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        var reply = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        Assert.Equal("""{"version":1,"id":"probe-0","method":"shell.heartbeat"}""", inbound);
+        Assert.Equal("""{"version":1,"id":"probe-0","ok":true}""", reply);
+
+        transport.Detach();
+        transport.Start();
+    }
+
+    [Fact]
+    public async Task SlowSynchronousMessageHandlerDoesNotBlockConcurrentHeartbeat()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var pipeName = $"exo-test-pipe-{Guid.NewGuid():N}";
+        using var transport = new NamedPipeHostTransport(pipeName);
+
+        using var slowEntered = new ManualResetEventSlim(false);
+        using var releaseSlow = new ManualResetEventSlim(false);
+
+        transport.MessageReceived += msg =>
+        {
+            using var doc = JsonDocument.Parse(msg);
+            var id = doc.RootElement.GetProperty("id").GetString();
+            var method = doc.RootElement.GetProperty("method").GetString();
+            if (method == "settings.get")
+            {
+                slowEntered.Set();
+                releaseSlow.Wait(TimeSpan.FromSeconds(5), ct);
+                transport.PostJson($"{{\"version\":1,\"id\":\"{id}\",\"ok\":true}}");
+                return;
+            }
+            transport.PostJson($"{{\"version\":1,\"id\":\"{id}\",\"ok\":true}}");
+        };
+        transport.Start();
+
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(5000, ct);
+        using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        using var reader = new StreamReader(client, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+
+        await writer.WriteLineAsync("""{"version":1,"id":"slow-1","method":"settings.get"}""".AsMemory(), ct);
+        Assert.True(slowEntered.Wait(TimeSpan.FromSeconds(5), ct));
+
+        var sw = Stopwatch.StartNew();
+        await writer.WriteLineAsync("""{"version":1,"id":"hb-1","method":"shell.heartbeat"}""".AsMemory(), ct);
+        var firstReply = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(2), ct);
+        sw.Stop();
+
+        Assert.NotNull(firstReply);
+        using (var doc = JsonDocument.Parse(firstReply!))
+            Assert.Equal("hb-1", doc.RootElement.GetProperty("id").GetString());
+        Assert.True(sw.ElapsedMilliseconds < 1000, $"Heartbeat waited {sw.ElapsedMilliseconds} ms behind blocked handler.");
+
+        releaseSlow.Set();
+        var secondReply = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.NotNull(secondReply);
+        using (var doc = JsonDocument.Parse(secondReply!))
+            Assert.Equal("slow-1", doc.RootElement.GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task BatchedOutboundWritesPreserveFifoOrderAcrossSmallAndLargeFrames()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var pipeName = $"exo-test-pipe-{Guid.NewGuid():N}";
+        using var transport = new NamedPipeHostTransport(pipeName);
+        transport.Start();
+
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(5000, ct);
+        using var reader = new StreamReader(client, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+
+        var largePayload = new string('x', 80 * 1024);
+        var expected = new List<string>(82);
+        for (var i = 0; i < 40; i++)
+            expected.Add($"{{\"version\":1,\"id\":\"s-{i}\",\"ok\":true}}");
+        expected.Add($"{{\"version\":1,\"id\":\"big-1\",\"payload\":\"{largePayload}\"}}");
+        for (var i = 40; i < 80; i++)
+            expected.Add($"{{\"version\":1,\"id\":\"s-{i}\",\"ok\":true}}");
+        expected.Add($"{{\"version\":1,\"id\":\"big-2\",\"payload\":\"{largePayload}\"}}");
+
+        foreach (var line in expected)
+            transport.PostJson(line);
+
+        for (var i = 0; i < expected.Count; i++)
+        {
+            var actual = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);
+            Assert.Equal(expected[i], actual);
+        }
+    }
+
+    [Fact]
+    public async Task OversizedFrameDisconnectsClientAndAllowsCleanReconnect()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var pipeName = $"exo-test-pipe-{Guid.NewGuid():N}";
+        const int testLimit = 64 * 1024;
+        using var transport = new NamedPipeHostTransport(pipeName, testLimit);
+
+        var reset = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.SessionReset += () => reset.TrySetResult();
+        transport.Start();
+
+        using (var client1 = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous))
+        {
+            await client1.ConnectAsync(5000, ct);
+            var oversize = new byte[testLimit + 128];
+            Array.Fill(oversize, (byte)'a');
+            oversize[^1] = (byte)'\n';
+            try { await client1.WriteAsync(oversize, ct); } catch (IOException) { }
+            await reset.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        }
+
+        var received = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.MessageReceived += msg => received.TrySetResult(msg);
+
+        using var client2 = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client2.ConnectAsync(5000, ct);
+        using var writer2 = new StreamWriter(client2, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        await writer2.WriteLineAsync("""{"id":"2","method":"ping"}""".AsMemory(), ct);
+
+        var msg2 = await received.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.Equal("""{"id":"2","method":"ping"}""", msg2);
+    }
+
+    [Fact]
+    public async Task LargeFrameAboveFourMegabytesSucceedsWithinItsTransportLimit()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var pipeName = $"exo-test-pipe-{Guid.NewGuid():N}";
+        using var transport = new NamedPipeHostTransport(pipeName, 6 * 1024 * 1024);
+
+        var received = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.MessageReceived += msg => received.TrySetResult(msg);
+        transport.Start();
+
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(5000, ct);
+        var largePayload = "{\"id\":\"big\",\"method\":\"fixture.largeFrame\",\"data\":\"" + new string('x', 5 * 1024 * 1024) + "\"}";
+        using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        await writer.WriteLineAsync(largePayload.AsMemory(), ct);
+
+        var got = await received.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.Equal(largePayload.Length, got.Length);
+    }
+
+    [Fact]
+    public async Task DetachClosesPipeCleanly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var pipeName = $"exo-test-pipe-{Guid.NewGuid():N}";
+        var transport = new NamedPipeHostTransport(pipeName);
+        transport.Start();
+
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(5000, ct);
+
+        transport.Detach();
+        transport.Detach();
+        transport.Dispose();
+    }
+
+
+
+    [Fact]
+    public void EarlyCancelTrackerCancelsOutOfOrderRequestsExpiresStaleEntriesAndClearsOnReset()
+    {
+        var now = 1_000L;
+        var tracker = new WebHostBridge.EarlyCancelTracker(ttlMs: 500, clockMs: () => now);
+
+        tracker.Record("req-1");
+        Assert.True(tracker.Consume("req-1"));
+        Assert.False(tracker.Consume("req-1"));
+
+        tracker.Record("req-expired");
+        now += 501;
+        Assert.False(tracker.Consume("req-expired"));
+
+        tracker.Record("req-reset");
+        tracker.Clear();
+        Assert.False(tracker.Consume("req-reset"));
+
+        for (var i = 0; i < 260; i++)
+            tracker.Record($"old-{i}");
+        now += 600;
+        tracker.Record("fresh-1");
+        Assert.True(tracker.Consume("fresh-1"));
+        Assert.False(tracker.Consume("old-0"));
+    }
+
+    [Fact]
+    public void RuneHostSessionParsesCliAndRejectsUnsafePipeNames()
+    {
+        var pipeOnly = RuneHostSession.TryParse(["--host-pipe", "exo-dev-123"], _ => null, _ => false);
+        Assert.NotNull(pipeOnly);
+        Assert.Equal("exo-dev-123", pipeOnly!.PipeName);
+        Assert.False(pipeOnly.SpawnUi);
+
+        var uiMode = RuneHostSession.TryParse(["--ui=rune"], _ => null, _ => false);
+        Assert.NotNull(uiMode);
+        Assert.True(uiMode!.SpawnUi);
+
+        var envMode = RuneHostSession.TryParse([], key => key == "EXO_UI" ? "rune" : null, _ => false);
+        Assert.NotNull(envMode);
+        Assert.True(envMode!.SpawnUi);
+
+        var defaultWithBundled = RuneHostSession.TryParse([], _ => null, path => path.EndsWith("exo-ui.exe", StringComparison.OrdinalIgnoreCase));
+        Assert.NotNull(defaultWithBundled);
+        Assert.True(defaultWithBundled!.SpawnUi);
+
+        var defaultWithoutBundled = RuneHostSession.TryParse([], _ => null, _ => false);
+        Assert.NotNull(defaultWithoutBundled);
+        Assert.True(defaultWithoutBundled!.SpawnUi);
+        Assert.Null(RuneHostSession.ResolveUiExecutable(null, Path.Combine(Path.GetTempPath(), "exo-no-ui-" + Guid.NewGuid().ToString("N"))));
+        Assert.Equal("Exo is missing a file. Reinstall Exo to repair it.", RuneHostSession.MissingFileMessage);
+
+        var retiredWarnings = new List<string>();
+        var webArg = RuneHostSession.TryParse(["--ui=web"], _ => null, _ => true, retiredWarnings.Add);
+        Assert.NotNull(webArg);
+        Assert.Contains(retiredWarnings, w => w.Contains("retired", StringComparison.Ordinal));
+        Assert.True(webArg!.SpawnUi);
+
+        var webEnv = RuneHostSession.TryParse([], key => key == "EXO_UI" ? "webview2" : null, _ => true);
+        Assert.NotNull(webEnv);
+        Assert.True(webEnv!.SpawnUi);
+
+        var envNative = RuneHostSession.TryParse([], key => key == "EXO_UI" ? "native" : null, _ => true);
+        Assert.NotNull(envNative);
+        Assert.True(envNative!.SpawnUi);
+
+        var warnings = new List<string>();
+        Assert.Null(RuneHostSession.TryParse(["--host-pipe", "../escape"], _ => null, _ => false, warnings.Add));
+        Assert.Single(warnings);
+
+        var fakeExe = Path.Combine(Path.GetTempPath(), "exo-app-dir", "exo-ui.exe");
+        var psi = RuneHostSession.BuildUiStartInfo(fakeExe, "exo-dev-123");
+        Assert.Equal(PathHelper.AppDataDir, psi.WorkingDirectory);
+        Assert.NotEqual(Path.GetDirectoryName(fakeExe), psi.WorkingDirectory);
+        Assert.Equal(["--pipe", "exo-dev-123"], psi.ArgumentList);
+        Assert.False(psi.Environment.ContainsKey(RuneHostSession.StartInTrayVariable));
+        var tray = RuneHostSession.BuildUiStartInfo(fakeExe, "exo-dev-123", startInTray: true);
+        Assert.Equal("1", tray.Environment[RuneHostSession.StartInTrayVariable]);
+        Assert.True(psi.RedirectStandardError);
+#pragma warning disable RS0030
+        Assert.True(psi.KillOnParentExit);
+#pragma warning restore RS0030
+
+        Assert.Equal("ExoLauncher.Main", PackagedSmoke.ResolveInstanceKey([], isDisposable: false, @"C:\Users\Test\AppData\Local\ExoLauncher"));
+        Assert.Equal("ExoLauncher.Dev.data", PackagedSmoke.ResolveInstanceKey([], isDisposable: true, @"C:\Users\Test\Exo-Rune-Local\data"));
+    }
+
+    [Fact]
+    public void RuneHostSessionTryParseNeverThrowsOnInvalidOrForeignInputs()
+    {
+        string[]?[] badPipeCases =
+        [
+            ["--host-pipe", "../escape"],
+            ["--host-pipe", @"\\.\pipe\exo-dev"],
+            ["--host-pipe", ""],
+            ["--host-pipe", "   "],
+            ["--host-pipe", "bad pipe name"],
+            ["--host-pipe", "--ui=rune"],
+            ["--host-pipe", new string('a', 121)],
+            ["--host-pipe"],
+            ["--host-pipe="],
+            ["--host-pipe=../escape"],
+            ["--host-pipe=bad=value"],
+        ];
+
+        foreach (var args in badPipeCases)
+        {
+            var warnings = new List<string>();
+            var parsed = RuneHostSession.TryParse(args, _ => "rune", _ => true, warnings.Add);
+            Assert.Null(parsed);
+            Assert.NotEmpty(warnings);
+        }
+
+        Assert.True(RuneHostSession.TryParse(null, _ => null, _ => false) is { SpawnUi: true });
+        Assert.True(RuneHostSession.TryParse([null!, "", "--unknown", "exolauncher://library", "-Embedding"], _ => null, _ => false) is { SpawnUi: true });
+        Assert.True(RuneHostSession.TryParse(["--ui"], _ => null, _ => false) is { SpawnUi: true });
+        Assert.True(RuneHostSession.TryParse(["--rune-ui-path"], _ => null, _ => false) is { SpawnUi: true });
+        Assert.True(RuneHostSession.TryParse([], key => key == "EXO_UI" ? "unexpected-value" : null, _ => false) is { SpawnUi: true });
+
+        var envWarnings = new List<string>();
+        Assert.True(RuneHostSession.TryParse([], _ => throw new InvalidOperationException("env failure"), _ => false, envWarnings.Add) is { SpawnUi: true });
+        Assert.NotEmpty(envWarnings);
+
+        var overrideEq = RuneHostSession.TryParse(["--ui=rune", "--rune-ui-path=C:\\exo\\exo-ui.exe"], _ => null, _ => false);
+        Assert.NotNull(overrideEq);
+        Assert.True(overrideEq!.SpawnUi);
+        Assert.Equal(@"C:\exo\exo-ui.exe", overrideEq.UiExecutableOverride);
+    }
+
+    [Fact]
+    public void HostWindowTracksNativeHwndAndFocusWithoutWinUiWindow()
+    {
+        HostWindow.ClearNativeState();
+        try
+        {
+            Assert.Equal((nint)0, HostWindow.OwnerHwnd);
+            Assert.False(HostWindow.IsActive);
+
+            HostWindow.SetNativeState((nint)0x12345, true);
+            Assert.Equal((nint)0x12345, HostWindow.OwnerHwnd);
+            Assert.True(HostWindow.IsActive);
+
+            HostWindow.SetNativeState(0, false);
+            Assert.Equal((nint)0x12345, HostWindow.OwnerHwnd);
+            Assert.False(HostWindow.IsActive);
+
+            HostWindow.ClearNativeState();
+            Assert.Equal((nint)0, HostWindow.OwnerHwnd);
+        }
+        finally
+        {
+            HostWindow.ClearNativeState();
+        }
+    }
+
+    [Fact]
+    public async Task APreviousClientCannotQueueAReplyOnTheReplacementConnection()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var transport = new NamedPipeHostTransport("exo-gen-" + Guid.NewGuid().ToString("N"));
+        var reset = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.SessionReset += () => reset.TrySetResult();
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.MessageReceived += raw => (raw == "first" ? first : second).TrySetResult();
+        transport.Start();
+        long prior;
+        using (var client = new NamedPipeClientStream(".", transport.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous))
+        {
+            await client.ConnectAsync(5_000, ct);
+            await client.WriteAsync("first\n"u8.ToArray(), ct);
+            await first.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            prior = transport.SessionGeneration;
+            Assert.True(transport.IsConnected(prior));
+        }
+        await reset.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.False(transport.IsConnected(prior));
+        using var next = new NamedPipeClientStream(".", transport.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await next.ConnectAsync(5_000, ct);
+        await next.WriteAsync("second\n"u8.ToArray(), ct);
+        await second.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        var generation = transport.SessionGeneration;
+        Assert.NotEqual(prior, generation);
+        Assert.True(transport.IsConnected(generation));
+        Assert.False(transport.TryPostJsonUtf8("stale"u8.ToArray(), generation: prior));
+        Assert.False(transport.TryPostJsonUtf8("control"u8.ToArray(), control: true, generation: prior));
+        Assert.False(transport.PostWireEvent("library.updated", new LibraryResponseDto(), generation));
+        Assert.True(transport.TryPostJsonUtf8("fresh"u8.ToArray(), generation: generation));
+        using var reader = new StreamReader(next);
+        Assert.Equal("fresh", await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct));
+        transport.Detach();
+        Assert.False(transport.TryPostJsonUtf8("late"u8.ToArray(), generation: generation));
+    }
+
+    [Fact]
+    public void ReliableQueueIsBoundedAgainstStalledClient()
+    {
+        using var transport = new NamedPipeHostTransport($"exo-test-bound-{Guid.NewGuid():N}");
+        var payload = System.Text.Encoding.UTF8.GetBytes("{\"event\":\"ping\"}");
+        for (var i = 0; i < NamedPipeHostTransport.ReliableQueueCapacity; i++)
+            Assert.True(transport.TryPostJsonUtf8(payload));
+        Assert.False(transport.TryPostJsonUtf8(payload));
+        Assert.False(transport.PostWireEvent("library.updated", new LibraryResponseDto()));
+    }
+
+
+
+    [Fact]
+    public void ExoBridgeProtocolUtf8MatchesStringSerializationAndHandlesNulls()
+    {
+        var okUtf8 = ExoBridgeProtocol.SerializeResponseUtf8("42", true, new { count = 3, label = "ok" }, null);
+        Assert.Equal(ExoBridgeProtocol.SerializeResponse("42", true, new { count = 3, label = "ok" }, null), Encoding.UTF8.GetString(okUtf8));
+
+        var errUtf8 = ExoBridgeProtocol.SerializeResponseUtf8("43", false, null, "boom");
+        using (var errDoc = JsonDocument.Parse(errUtf8))
+        {
+            Assert.Equal("43", errDoc.RootElement.GetProperty("id").GetString());
+            Assert.False(errDoc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal("boom", errDoc.RootElement.GetProperty("error").GetString());
+            Assert.False(errDoc.RootElement.TryGetProperty("result", out _));
+        }
+
+        var evNullUtf8 = ExoBridgeProtocol.SerializeEventUtf8("music.level", null);
+        using var evDoc = JsonDocument.Parse(evNullUtf8);
+        Assert.Equal("music.level", evDoc.RootElement.GetProperty("event").GetString());
+        Assert.Equal(JsonValueKind.Null, evDoc.RootElement.GetProperty("data").ValueKind);
+    }
+
+
+
+    [Fact]
+    public void HeadlessMusicTransitionHelperSuppressesDuplicateIdleAndEmitsRealChanges()
+    {
+        var lastHadPlayback = false;
+        Assert.False(HeadlessMusicService.ShouldPublishPlaybackTransition(false, ref lastHadPlayback));
+        Assert.False(lastHadPlayback);
+        Assert.True(HeadlessMusicService.ShouldPublishPlaybackTransition(true, ref lastHadPlayback));
+        Assert.True(lastHadPlayback);
+        Assert.True(HeadlessMusicService.ShouldPublishPlaybackTransition(true, ref lastHadPlayback));
+        Assert.True(HeadlessMusicService.ShouldPublishPlaybackTransition(false, ref lastHadPlayback));
+        Assert.False(lastHadPlayback);
+        Assert.False(HeadlessMusicService.ShouldPublishPlaybackTransition(false, ref lastHadPlayback));
+        Assert.Equal("spotify", HeadlessMusicService.DetectProvider("Spotify.exe"));
+        Assert.Equal("apple", HeadlessMusicService.DetectProvider("AppleInc.AppleMusicWin"));
+        Assert.Equal("youtube", HeadlessMusicService.DetectProvider("ytmusic.exe"));
+        Assert.Equal("system", HeadlessMusicService.DetectProvider("vlc.exe"));
+    }
+
+    [Fact]
+    public void HeadlessCaptureForwardsStateAndSavedEventsWhenAttachedAndSuppressesAfterDetach()
+    {
+        using var capture = new HeadlessCaptureService(new SettingsService());
+        var events = new List<(string Name, object? Data)>();
+        capture.Attach((name, data) => events.Add((name, data)));
+
+        capture.HandleAddonEvent("state", System.Text.Json.Nodes.JsonNode.Parse("""{"replay":true,"buffering":true,"recording":false}"""));
+        capture.HandleAddonEvent("saved", System.Text.Json.Nodes.JsonNode.Parse("""{"path":"Exo Captures/clip.mp4"}"""));
+
+        Assert.Equal(3, events.Count);
+        Assert.Equal("capture.state", events[0].Name);
+        Assert.Equal("capture.saved", events[1].Name);
+        Assert.Equal("capture.libraryChanged", events[2].Name);
+
+        capture.Detach();
+        capture.HandleAddonEvent("state", System.Text.Json.Nodes.JsonNode.Parse("""{"replay":false,"buffering":false,"recording":false}"""));
+
+        Assert.Equal(3, events.Count);
+    }
+
+    [Fact]
+    public async Task FlushOutboundAsyncDeliversQueuedReliableFramesBeforeImmediateDetach()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var pipeName = $"exo-test-flush-{Guid.NewGuid():N}";
+        using var transport = new NamedPipeHostTransport(pipeName);
+        var inboundReady = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.MessageReceived += msg => inboundReady.TrySetResult(msg);
+        transport.Start();
+
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(5000, ct);
+        using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        using var reader = new StreamReader(client, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+
+        await writer.WriteLineAsync("""{"id":"upd-1","method":"app.installUpdate"}""".AsMemory(), ct);
+        await inboundReady.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        transport.PostJson("""{"event":"app.updateProgress","data":{"status":"Restarting..."}}""");
+        transport.PostJson("""{"id":"upd-1","ok":true,"result":{"shouldExit":true}}""");
+
+        await transport.FlushOutboundAsync(TimeSpan.FromSeconds(2), ct);
+        transport.Detach();
+
+        var first = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);
+        var second = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        Assert.Equal("""{"event":"app.updateProgress","data":{"status":"Restarting..."}}""", first);
+        Assert.Equal("""{"id":"upd-1","ok":true,"result":{"shouldExit":true}}""", second);
+    }
+}

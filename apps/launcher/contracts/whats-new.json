@@ -1,0 +1,37 @@
+[
+  {
+    "version": "0.1.0",
+    "items": [
+      {
+        "icon": "Controller",
+        "title": "Your games in one Library",
+        "detail": "Pin favorites, organize folders and select a game to see its details, playtime and recent unlocks."
+      },
+      {
+        "icon": "Chats",
+        "title": "Discord in its own tab",
+        "detail": "Use the official Discord desktop app inside Exo and return to a call from the timer in the top bar."
+      },
+      {
+        "icon": "Library",
+        "title": "Music that keeps your place",
+        "detail": "Switch rooms without losing your queue, or open the player for synced lyrics when available."
+      },
+      {
+        "icon": "Record",
+        "title": "Clips and screenshots",
+        "detail": "Click the camera to record, save a replay or take a snip, then choose Open captures to see what you saved."
+      },
+      {
+        "icon": "Info",
+        "title": "Downloads and updates",
+        "detail": "Track game installs and Steam updates from the top bar."
+      },
+      {
+        "icon": "Members",
+        "title": "No Exo account required",
+        "detail": "Sign in directly with your stores, Discord and music service."
+      }
+    ]
+  }
+]

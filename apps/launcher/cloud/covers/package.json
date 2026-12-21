@@ -1,0 +1,20 @@
+{
+  "name": "exo-covers",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/match.test.mjs test/apple-music-token.test.mjs test/signal.test.mjs && vitest run"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "workerd": true
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.13.0",
+    "vitest": "5.1.2",
+    "wrangler": "4.176.0"
+  }
+}

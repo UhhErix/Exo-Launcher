@@ -1,0 +1,15 @@
+[package]
+name = "exo-recovery-model"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Its own workspace on purpose: tear-pbt turns on serde_json's preserve_order, which would unify into every crate of
+# native-ui's build and change the key order of the JSON those tests compare. Keeping the model here leaves the
+# shipping workspace exactly as it is.
+[workspace]
+
+[dev-dependencies]
+exo-installer = { path = "../crates/exo-installer" }
+serde_json = "1"
+tear-pbt = { git = "https://github.com/anomalyco/tear" }

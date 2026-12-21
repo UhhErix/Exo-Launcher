@@ -1,0 +1,318 @@
+name: Native UI (Rune) CI
+
+on:
+  pull_request:
+    paths:
+      - 'apps/launcher/native-ui/**'
+      - 'apps/launcher/contracts/host-v1.json'
+      - 'apps/launcher/contracts/keyboard-layouts.json'
+      - 'apps/launcher/contracts/whats-new.json'
+      - 'apps/launcher/docs/media/logo.png'
+      - 'apps/launcher/CHANGELOG.md'
+      - 'apps/launcher/tools/check-bench.mjs'
+      - 'apps/launcher/tools/check-proofs.mjs'
+      - 'apps/launcher/tools/run-rust-tests.mjs'
+      - 'apps/launcher/tools/ci-baselines/**'
+      - '.github/workflows/native-ui-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/launcher/native-ui/**'
+      - 'apps/launcher/contracts/host-v1.json'
+      - 'apps/launcher/contracts/keyboard-layouts.json'
+      - 'apps/launcher/contracts/whats-new.json'
+      - 'apps/launcher/docs/media/logo.png'
+      - 'apps/launcher/CHANGELOG.md'
+      - 'apps/launcher/tools/check-bench.mjs'
+      - 'apps/launcher/tools/check-proofs.mjs'
+      - 'apps/launcher/tools/run-rust-tests.mjs'
+      - 'apps/launcher/tools/ci-baselines/**'
+      - '.github/workflows/native-ui-ci.yml'
+
+permissions: {}
+
+concurrency:
+  group: native-ui-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  rust-fmt:
+    name: Native UI — rustfmt
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: apps/launcher/native-ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            apps/launcher/native-ui
+          persist-credentials: false
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+  rust-clippy:
+    name: Native UI — clippy
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_INCREMENTAL: '0'
+      EXO_OAUTH_SPOTIFY_CLIENT_ID: ${{ vars.EXO_OAUTH_SPOTIFY_CLIENT_ID }}
+      EXO_OAUTH_GOOGLE_CLIENT_ID: ${{ vars.EXO_OAUTH_GOOGLE_CLIENT_ID }}
+      EXO_OAUTH_TWITCH_CLIENT_ID: ${{ vars.EXO_OAUTH_TWITCH_CLIENT_ID }}
+      EXO_OAUTH_BATTLENET_CLIENT_ID: ${{ vars.EXO_OAUTH_BATTLENET_CLIENT_ID }}
+      EXO_OAUTH_MICROSOFT_CLIENT_ID: ${{ vars.EXO_OAUTH_MICROSOFT_CLIENT_ID }}
+      EXO_OAUTH_RIOT_CLIENT_ID: ${{ vars.EXO_OAUTH_RIOT_CLIENT_ID }}
+      EXO_OAUTH_EPIC_CLIENT_ID: ${{ vars.EXO_OAUTH_EPIC_CLIENT_ID }}
+    defaults:
+      run:
+        working-directory: apps/launcher/native-ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            apps/launcher/native-ui
+            apps/launcher/contracts
+            apps/launcher/docs/media
+            apps/launcher/CHANGELOG.md
+            apps/launcher/VERSION
+            apps/launcher/ExoLauncher/Assets/ExoLauncher.ico
+          persist-credentials: false
+
+      - name: Compute Rust toolchain key
+        id: rust-key
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $info = (rustc -Vv) -join "`n"
+          $bytes = [System.Text.Encoding]::UTF8.GetBytes($info)
+          $hash = ([System.Security.Cryptography.SHA256]::HashData($bytes) | ForEach-Object { $_.ToString('x2') }) -join ''
+          "toolchain=$($hash.Substring(0, 16))" >> $env:GITHUB_OUTPUT
+
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/launcher/native-ui/target
+          key: ${{ runner.os }}-rune-clippy-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/Cargo.lock', 'apps/launcher/native-ui/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-rune-clippy-${{ steps.rust-key.outputs.toolchain }}-
+            ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-
+
+      - name: Cargo clippy
+        shell: pwsh
+        run: cargo clippy --workspace --locked -- -D warnings
+
+      - name: Prune stale target artifacts before cache save
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'SilentlyContinue'
+          $target = 'target'
+          if (Test-Path $target) {
+            foreach ($dir in @('debug/incremental', 'release/incremental', 'doc', 'package', 'tmp')) {
+              $p = Join-Path $target $dir
+              if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+            }
+            $cutoff = (Get-Date).AddDays(-7)
+            Get-ChildItem -Path $target -Recurse -File | Where-Object {
+              $_.Extension -in @('.pdb') -or ($_.LastWriteTime -lt $cutoff -and $_.DirectoryName -match '(\\deps|\\build|\\.fingerprint)' -and $_.DirectoryName -notmatch '\\build\\.+\\out(\\|$)')
+            } | Remove-Item -Force
+          }
+
+      - name: Save clippy cache (main only)
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/launcher/native-ui/target
+          key: ${{ runner.os }}-rune-clippy-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/Cargo.lock', 'apps/launcher/native-ui/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
+
+  rune-check:
+    name: Native UI (Rune)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_INCREMENTAL: '0'
+      EXO_OAUTH_SPOTIFY_CLIENT_ID: ${{ vars.EXO_OAUTH_SPOTIFY_CLIENT_ID }}
+      EXO_OAUTH_GOOGLE_CLIENT_ID: ${{ vars.EXO_OAUTH_GOOGLE_CLIENT_ID }}
+      EXO_OAUTH_TWITCH_CLIENT_ID: ${{ vars.EXO_OAUTH_TWITCH_CLIENT_ID }}
+      EXO_OAUTH_BATTLENET_CLIENT_ID: ${{ vars.EXO_OAUTH_BATTLENET_CLIENT_ID }}
+      EXO_OAUTH_MICROSOFT_CLIENT_ID: ${{ vars.EXO_OAUTH_MICROSOFT_CLIENT_ID }}
+      EXO_OAUTH_RIOT_CLIENT_ID: ${{ vars.EXO_OAUTH_RIOT_CLIENT_ID }}
+      EXO_OAUTH_EPIC_CLIENT_ID: ${{ vars.EXO_OAUTH_EPIC_CLIENT_ID }}
+    defaults:
+      run:
+        working-directory: apps/launcher/native-ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            apps/launcher/native-ui
+            apps/launcher/contracts
+            apps/launcher/docs/media
+            apps/launcher/CHANGELOG.md
+            apps/launcher/VERSION
+            apps/launcher/ExoLauncher/Assets/ExoLauncher.ico
+            apps/launcher/tools
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Compute Rust toolchain key
+        id: rust-key
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $info = (rustc -Vv) -join "`n"
+          $bytes = [System.Text.Encoding]::UTF8.GetBytes($info)
+          $hash = ([System.Security.Cryptography.SHA256]::HashData($bytes) | ForEach-Object { $_.ToString('x2') }) -join ''
+          "toolchain=$($hash.Substring(0, 16))" >> $env:GITHUB_OUTPUT
+
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/launcher/native-ui/target
+          key: ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/Cargo.lock', 'apps/launcher/native-ui/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-
+
+      - name: Cargo workspace tests (parallel binaries)
+        shell: pwsh
+        run: node ../tools/run-rust-tests.mjs
+
+      - name: Prune stale target artifacts before cache save
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'SilentlyContinue'
+          $target = 'target'
+          if (Test-Path $target) {
+            foreach ($dir in @('debug/incremental', 'release/incremental', 'doc', 'package', 'tmp')) {
+              $p = Join-Path $target $dir
+              if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+            }
+            $cutoff = (Get-Date).AddDays(-7)
+            Get-ChildItem -Path $target -Recurse -File | Where-Object {
+              $_.Extension -in @('.pdb') -or ($_.LastWriteTime -lt $cutoff -and $_.DirectoryName -match '(\\deps|\\build|\\.fingerprint)' -and $_.DirectoryName -notmatch '\\build\\.+\\out(\\|$)')
+            } | Remove-Item -Force
+          }
+
+      - name: Save cache (main only)
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/launcher/native-ui/target
+          key: ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/Cargo.lock', 'apps/launcher/native-ui/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
+
+  rust-proofs-and-bench:
+    name: Native UI — proofs & bench gate
+    needs: [rune-check]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_INCREMENTAL: '0'
+    defaults:
+      run:
+        working-directory: apps/launcher/native-ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            apps/launcher/native-ui
+            apps/launcher/contracts
+            apps/launcher/docs/media
+            apps/launcher/CHANGELOG.md
+            apps/launcher/VERSION
+            apps/launcher/ExoLauncher/Assets/ExoLauncher.ico
+            apps/launcher/tools
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Compute Rust toolchain key
+        id: rust-key
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $info = (rustc -Vv) -join "`n"
+          $bytes = [System.Text.Encoding]::UTF8.GetBytes($info)
+          $hash = ([System.Security.Cryptography.SHA256]::HashData($bytes) | ForEach-Object { $_.ToString('x2') }) -join ''
+          "toolchain=$($hash.Substring(0, 16))" >> $env:GITHUB_OUTPUT
+
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/launcher/native-ui/target
+          key: ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/Cargo.lock', 'apps/launcher/native-ui/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-
+
+      - name: Render and compare deterministic proof images
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $proofDir = Join-Path $env:RUNNER_TEMP 'ci-proofs'
+          New-Item -ItemType Directory -Force -Path $proofDir | Out-Null
+          $env:EXO_PROOF_DIR = $proofDir
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'proof-profile'
+          cargo test -p exo-ui --locked --bin exo-ui library::tests::render_v3_library_proofs -- --ignored --exact
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p exo-ui --locked --bin exo-ui captures_proof::render_captures_proofs -- --ignored --exact
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p exo-ui --locked --bin exo-ui shell_proof::render_v3_downloads_captures_proofs -- --ignored --exact
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node ../tools/check-proofs.mjs --manifest ../tools/ci-baselines/proof-baseline.json --current-dir "$proofDir" --max-tile-channel-diff 3 --max-diff-tiles-pct 1.0
+
+      - name: Run headless bench and enforce baseline tolerances
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $benchOut = Join-Path $env:RUNNER_TEMP 'ci-bench.json'
+          $env:EXO_BENCH_ROLE = 'all'
+          $baseline = '../tools/ci-baselines/bench-baseline.json'
+          $env:EXO_BENCH_FRAMES = [string]((Get-Content -Raw -LiteralPath $baseline | ConvertFrom-Json).frames)
+          $env:EXO_BENCH_STARTUP_RUNS = '3'
+          $env:EXO_BENCH_OUT = $benchOut
+          cargo test -p exo-ui --locked --bin exo-ui bench_harness::run_v4_bench -- --ignored --exact --quiet
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node ../tools/check-bench.mjs --ci --baseline "$baseline" --current "$benchOut" --require-all

@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "id": "<REQUEST_ID>",
+  "ok": true,
+  "result": {
+    "ok": true,
+    "artBase": {
+      "covers": "https://covers.exo-launcher.local/<TOKEN>/",
+      "coversDir": "<PATH>",
+      "devicesDir": "<PATH>",
+      "notesDir": "<PATH>"
+    },
+    "settings": {
+      "appVersion": "3.29.0",
+      "reduceMotion": false,
+      "sendUsageData": false,
+      "sendCrashReports": false,
+      "sendDiagnosticLogs": false,
+      "privacyChoiceMade": false,
+      "startWithWindows": false,
+      "closeToTray": true,
+      "framelessPinTop": false,
+      "framelessPinSide": false,
+      "textColour": "white",
+      "textSize": "default",
+      "background": "void",
+      "musicService": "spotify",
+      "uiPrefs": {
+        "exo.musicWebService": "spotify"
+      },
+      "sortMode": "recent",
+      "defaultInstallRoot": "<PATH>",
+      "preferredGameSources": {
+        "portal 2": "steam"
+      },
+      "recent": [
+        "steam:620"
+      ],
+      "onboardingComplete": true,
+      "showLibraryTools": true,
+      "achievementBanners": true,
+      "achievementVolume": 75,
+      "achievementInClips": false,
+      "pauseDownloadsWhilePlaying": true,
+      "autoUpdateGames": true,
+      "keepAwakeDownloads": true,
+      "hiddenGames": [],
+      "discordHostEnabled": true,
+      "discordHostMode": "overlay"
+    },
+    "library": {
+      "accountRevision": 0,
+      "sequence": 0,
+      "games": [
+        {
+          "id": "steam:620",
+          "title": "Portal 2",
+          "store": "steam",
+          "stores": [
+            "steam"
+          ],
+          "selectedVariantId": "steam:620",
+          "variants": [],
+          "installed": true,
+          "owned": true,
+          "entitlementState": "unknown",
+          "updateAvailable": false,
+          "canInstall": false,
+          "primaryAction": "play",
+          "artRevision": 0,
+          "playtimeMinutes": 245,
+          "playtimeKind": "exact",
+          "sizeBytes": 12884901888,
+          "sizeApproximate": false,
+          "status": "Ready",
+          "deps": [],
+          "launchNote": "",
+          "familyShared": false,
+          "launchTarget": "620",
+          "isAddPortable": false,
+          "isRunning": false,
+          "canStop": false,
+          "tags": [],
+          "antiCheatClass": "unknown"
+        },
+        {
+          "id": "gog:1308320804",
+          "title": "Hollow Knight",
+          "store": "gog",
+          "stores": [
+            "gog"
+          ],
+          "selectedVariantId": "gog:1308320804",
+          "variants": [],
+          "installed": false,
+          "owned": true,
+          "entitlementState": "unknown",
+          "updateAvailable": false,
+          "canInstall": false,
+          "primaryAction": "install",
+          "artRevision": 0,
+          "playtimeMinutes": 0,
+          "playtimeKind": "exact",
+          "sizeApproximate": false,
+          "status": "Not installed",
+          "deps": [],
+          "launchNote": "",
+          "familyShared": false,
+          "launchTarget": "1308320804",
+          "isAddPortable": false,
+          "isRunning": false,
+          "canStop": false,
+          "tags": [],
+          "antiCheatClass": "unknown"
+        }
+      ],
+      "count": 2,
+      "stores": [
+        {
+          "store": "steam",
+          "displayName": "Steam",
+          "agentPresent": true,
+          "clientPresent": true,
+          "backendPresent": true,
+          "signedIn": true,
+          "cachePresent": true,
+          "detail": "Ready",
+          "checkCode": "ok",
+          "checkSequence": 0,
+          "checkedAtUtc": "<TIMESTAMP>"
+        },
+        {
+          "store": "gog",
+          "displayName": "GOG",
+          "agentPresent": true,
+          "clientPresent": false,
+          "backendPresent": true,
+          "signedIn": true,
+          "cachePresent": true,
+          "detail": "Ready",
+          "checkCode": "ok",
+          "checkSequence": 0,
+          "checkedAtUtc": "<TIMESTAMP>"
+        }
+      ],
+      "progress": {
+        "gameId": "",
+        "phase": "idle",
+        "status": "",
+        "canCancel": false,
+        "canPause": false,
+        "control": "none",
+        "isActive": false
+      },
+      "queuedGameIds": [],
+      "pausedDownloads": [],
+      "sortMode": "recent",
+      "recent": [
+        "steam:620"
+      ]
+    },
+    "musicPlayback": {
+      "ok": true,
+      "playback": {
+        "provider": "spotify",
+        "source": "session",
+        "status": "playing",
+        "title": "Still Alive",
+        "artist": "Jonathan Coulton",
+        "album": "Portal Soundtrack",
+        "positionMs": 42000,
+        "durationMs": 176000,
+        "canPlay": true,
+        "canPause": true,
+        "canPrev": true,
+        "canNext": true,
+        "canSeek": true
+      }
+    }
+  }
+}

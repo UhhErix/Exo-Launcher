@@ -1,0 +1,11 @@
+[package]
+name = "exo-discord-host-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The rules for hosting Discord's window in Exo's Discord tab, as a model the random-sequence tests drive"
+
+[dependencies]
+
+[dev-dependencies]
+tear-pbt.workspace = true

@@ -1,0 +1,21 @@
+{
+  "ok": true,
+  "held": null,
+  "pausedByPlayer": false,
+  "autoUpdateGames": true,
+  "lines": [
+    {
+      "gameId": "steam:3768760",
+      "title": "007 First Light",
+      "store": "steam",
+      "state": "installing",
+      "canPause": false,
+      "external": true,
+      "phase": "installing",
+      "percent": 18.53130717416573,
+      "bytesDownloaded": 10682210004,
+      "bytesToDownload": 57645409520,
+      "autoUpdate": true
+    }
+  ]
+}

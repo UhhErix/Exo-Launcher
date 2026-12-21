@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a885e5df48d04fec9f65133422c3749cce2d4dccc3eb201a98fbb4871aada532 # shrinks to pos_ms = None, dur_ms = None, rate = None, anchor_s = 0.0, now_s = 0.0, playing = false, slider_w = 2.0425999e38, slider_frac = 2.9029343e22, slider_h = 0.0, start_ms = 0, wall_now_ms = 0, latency_ms = 0.0, actual_ms = None, expected_ms = 0.0, since_seek = 0, ends_in = None
+cc 2c3506aa0ef1fbfc2f94bbf7acd26987cc0e164fc15b3fa48da86267ea92f9a4 # shrinks to pos_ms = None, dur_ms = None, rate = None, anchor_s = 0.0, now_s = 0.0, playing = false, slider_w = 2.8360056e38, slider_frac = 328.81375, slider_h = 0.0, start_ms = 0, wall_now_ms = 0, latency_ms = 0.0, actual_ms = None, expected_ms = 0.0, since_seek = 0, ends_in = None
+cc 964b2107e5cfdc8a1744fda1c0612dfed1de0bab4f07f54904a6fc01bf60dd22 # shrinks to pos_ms = None, dur_ms = None, rate = None, anchor_s = 0.0, now_s = 0.0, playing = false, slider_w = 2.3530112e38, slider_frac = 5.033605e33, slider_h = 0.0, start_ms = 0, wall_now_ms = 0, latency_ms = 0.0, actual_ms = None, expected_ms = 0.0, since_seek = 0, ends_in = None
+cc 353cac46659346ae5552e812f74544eeb4ac5080570d19778df7bfcf9bf51ffa # shrinks to pos_ms = None, dur_ms = None, rate = None, anchor_s = 0.0, now_s = 0.0, playing = false, slider_w = 2.183212e38, slider_frac = 436103.28, slider_h = 0.0, start_ms = 0, wall_now_ms = 0, latency_ms = 0.0, actual_ms = None, expected_ms = 0.0, since_seek = 0, ends_in = None
+cc b2b5a32c6439c0319d0e92f7d64f47156aff19619714a5a622773f89bb9a103b # shrinks to pos_ms = None, dur_ms = None, rate = None, anchor_s = -0.0, now_s = 0.0, playing = false, slider_w = 1.9235255e38, slider_frac = 515860.66, slider_h = 0.0, start_ms = 0, wall_now_ms = 0, latency_ms = 0.0, actual_ms = None, expected_ms = 0.0, since_seek = 0, ends_in = None

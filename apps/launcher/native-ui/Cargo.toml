@@ -1,0 +1,125 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/exo-wire",
+    "crates/exo-rpc",
+    "crates/exo-kit",
+    "crates/exo-ui",
+    "crates/exo-capture",
+    "crates/exo-delta",
+    "crates/exo-installer",
+    "crates/exo-handover",
+    "crates/exo-setup",
+    "crates/exo-launcher-setup",
+    "crates/exo-discord-standin",
+    "crates/exo-discord-host-model",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+tear-pbt = { version = "=0.1.0", git = "https://github.com/anomalyco/tear", rev = "943babb17c85230fad141a27c7b2ba7de0822684" }
+# Each crate asks Rune for what it uses: the app crate for Rune's whole default set, the kit and
+# Setup for less, so Setup's window stays small.
+rune = { version = "=0.0.1", git = "https://github.com/UhhErix/rune", rev = "abf6bb60400ade708c0f602bc79dec5f8bd711f8", default-features = false }
+rune-kit = { version = "=0.0.1", git = "https://github.com/UhhErix/rune", rev = "abf6bb60400ade708c0f602bc79dec5f8bd711f8", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+
+
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "packed"
+incremental = true
+codegen-units = 256
+
+[profile.dev.build-override]
+opt-level = 0
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = 0
+
+[profile.dev.package.exo-kit]
+opt-level = 2
+debug = 0
+
+[profile.test]
+debug = "line-tables-only"
+incremental = true
+codegen-units = 256
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+# Unwind so a room that panics while building shows its error card (boot::render_room_guarded)
+# instead of ending the app; the panic hook still ends the process for any other thread.
+panic = "unwind"
+
+[profile.release.package.rune-alloc]
+opt-level = 3
+[profile.release.package.rune-core]
+opt-level = 3
+[profile.release.package.rune-deflate]
+opt-level = 3
+[profile.release.package.rune-el]
+opt-level = 3
+[profile.release.package.rune-gpu]
+opt-level = 3
+[profile.release.package.rune-image]
+opt-level = 3
+[profile.release.package.rune-jpeg]
+opt-level = 3
+[profile.release.package.rune-kit]
+opt-level = 3
+[profile.release.package.rune-kit-core]
+opt-level = 3
+[profile.release.package.rune-layout]
+opt-level = 3
+[profile.release.package.rune-motion]
+opt-level = 3
+[profile.release.package.rune-paint]
+opt-level = 3
+[profile.release.package.rune-render-core]
+opt-level = 3
+[profile.release.package.rune-render-fx]
+opt-level = 3
+[profile.release.package.rune-runtime]
+opt-level = 3
+[profile.release.package.rune-runtime-paint]
+opt-level = 3
+[profile.release.package.rune-shape]
+opt-level = 3
+[profile.release.package.rune-text]
+opt-level = 3
+[profile.release.package.rune-text-raster]
+opt-level = 3
+[profile.release.package.rune-vector]
+opt-level = 3
+[profile.release.package.rune-webp]
+opt-level = 3
+[profile.release.package.exo-kit]
+opt-level = 3
+[profile.release.package.exo-ui]
+opt-level = 3
+
+[profile.release-cdylib]
+inherits = "release"
+panic = "unwind"
+
+[profile.release-fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+
+[profile.release-cdylib-fast]
+inherits = "release-cdylib"
+lto = false
+codegen-units = 16
+

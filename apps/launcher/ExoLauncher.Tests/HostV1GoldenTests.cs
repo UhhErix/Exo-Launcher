@@ -1,0 +1,381 @@
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using ExoLauncher.Models;
+using ExoLauncher.Services;
+
+namespace ExoLauncher.Tests;
+
+public sealed partial class HostV1GoldenTests
+{
+    private const string UpdateEnvVar = "EXO_UPDATE_GOLDEN";
+
+    private static readonly JsonSerializerOptions PrettyJson = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private static readonly HashSet<string> VolatilePathKeys = new(StringComparer.Ordinal)
+    {
+        "coversDir",
+        "devicesDir",
+        "notesDir",
+        "defaultInstallRoot",
+    };
+
+    private static readonly HashSet<string> VolatileTimestampKeys = new(StringComparer.Ordinal)
+    {
+        "checkedAtUtc",
+        "updatedAt",
+        "createdAt",
+        "timestamp",
+    };
+
+    private static readonly HashSet<string> VolatilePipeKeys = new(StringComparer.Ordinal)
+    {
+        "binaryMediaPipe",
+    };
+
+    internal static string FindGoldenDirectory()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var testsDir = Path.Combine(dir.FullName, "ExoLauncher.Tests");
+            if (File.Exists(Path.Combine(testsDir, "ExoLauncher.Tests.csproj")))
+                return Path.Combine(testsDir, "Golden");
+            if (File.Exists(Path.Combine(dir.FullName, "ExoLauncher.Tests.csproj")))
+                return Path.Combine(dir.FullName, "Golden");
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate ExoLauncher.Tests project directory for Golden files.");
+    }
+
+    internal static string NormalizeGoldenJson(string rawJson)
+    {
+        var root = JsonNode.Parse(rawJson)
+            ?? throw new InvalidOperationException("Host reply was empty JSON.");
+        NormalizeNode(root, parentKey: null, isRoot: true);
+        return root.ToJsonString(PrettyJson).Replace("\r\n", "\n") + "\n";
+    }
+
+    private static void NormalizeNode(JsonNode? node, string? parentKey, bool isRoot)
+    {
+        if (node is JsonObject obj)
+        {
+            var keys = obj.Select(kv => kv.Key).ToList();
+            foreach (var key in keys)
+            {
+                var child = obj[key];
+                if (isRoot && key == "id" && child is JsonValue)
+                {
+                    obj[key] = "<REQUEST_ID>";
+                    continue;
+                }
+                if (child is JsonValue val && val.TryGetValue<string>(out var str))
+                {
+                    obj[key] = NormalizeString(key, str);
+                }
+                else
+                {
+                    NormalizeNode(child, key, isRoot: false);
+                }
+            }
+        }
+        else if (node is JsonArray arr)
+        {
+            for (var i = 0; i < arr.Count; i++)
+            {
+                if (arr[i] is JsonValue val && val.TryGetValue<string>(out var str))
+                    arr[i] = NormalizeString(parentKey, str);
+                else
+                    NormalizeNode(arr[i], parentKey, isRoot: false);
+            }
+        }
+    }
+
+    private static string NormalizeString(string? key, string value)
+    {
+        if (key is not null && VolatilePipeKeys.Contains(key))
+            return "<PIPE_NAME>";
+        if (key is not null && VolatilePathKeys.Contains(key) && value.Length > 0)
+            return "<PATH>";
+        if (key is not null && VolatileTimestampKeys.Contains(key) && IsoTimestampRegex().IsMatch(value))
+            return "<TIMESTAMP>";
+
+        var normalized = LocalFileTokenRegex().Replace(value, "$1<TOKEN>/");
+        if (IsoTimestampRegex().IsMatch(normalized))
+            return "<TIMESTAMP>";
+        if (WindowsPathRegex().IsMatch(normalized))
+            return "<PATH>";
+        if (GuidRegex().IsMatch(normalized))
+            return GuidRegex().Replace(normalized, "<GUID>");
+        return normalized;
+    }
+
+    private static AppSettings FixedSettings() => new()
+    {
+        ReduceMotion = false,
+        StartWithWindows = false,
+        FramelessPinTop = false,
+        FramelessPinSide = false,
+        TextColour = "white",
+        TextSize = "default",
+        Background = "void",
+        SortMode = "recent",
+        DefaultInstallRoot = @"C:\Games\ExoLibrary",
+        PreferredGameSources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["portal 2"] = "steam",
+        },
+        Recent = ["steam:620"],
+        OnboardingComplete = true,
+        ShowLibraryTools = true,
+        AchievementBanners = true,
+        AchievementVolume = 75,
+        PauseDownloadsWhilePlaying = true,
+        DownloadHoursStart = null,
+        DownloadHoursEnd = null,
+        AutoUpdateGames = true,
+        KeepAwakeDownloads = true,
+        StoreClientsQuiet = true,
+        HiddenGames = [],
+    };
+
+    private static object FixedSettingsResponse() =>
+        WebHostBridge.BuildSettingsResponse(
+            FixedSettings(),
+            appVersion: "3.29.0",
+            musicService: "spotify");
+
+    private static object FixedLibraryResponse()
+    {
+        var portal = new GameEntry
+        {
+            Id = "steam:620",
+            Title = "Portal 2",
+            Store = StoreKind.Steam,
+            Installed = true,
+            Owned = true,
+            LaunchTarget = "620",
+            Status = "Ready",
+            PlaytimeMinutes = 245,
+            SizeBytes = 12_884_901_888,
+        };
+        var hollow = new GameEntry
+        {
+            Id = "gog:1308320804",
+            Title = "Hollow Knight",
+            Store = StoreKind.Gog,
+            Installed = false,
+            Owned = true,
+            LaunchTarget = "1308320804",
+            Status = "Not installed",
+            PlaytimeMinutes = 0,
+        };
+        var games = new List<GameEntry> { portal, hollow };
+        var mapped = games
+            .Select(g => WebHostBridge.GameForPage(g, new GameRunState(false, false), _ => new GameRunState(false, false)))
+            .ToList();
+        var stores = new List<LibraryService.StoreBackendStatus>
+        {
+            new(
+                store: "steam",
+                displayName: "Steam",
+                agentPresent: true,
+                clientPresent: true,
+                backendPresent: true,
+                signedIn: true,
+                cachePresent: true,
+                detail: "Ready",
+                checkCode: "ok",
+                checkedAtUtc: new DateTimeOffset(2026, 11, 22, 18, 30, 0, TimeSpan.Zero)),
+            new(
+                store: "gog",
+                displayName: "GOG",
+                agentPresent: true,
+                clientPresent: false,
+                backendPresent: true,
+                signedIn: true,
+                cachePresent: true,
+                detail: "Ready",
+                checkCode: "ok",
+                checkedAtUtc: new DateTimeOffset(2026, 11, 22, 18, 30, 0, TimeSpan.Zero)),
+        };
+        var progress = new InstallProgress
+        {
+            GameId = "",
+            Phase = InstallPhase.Idle,
+            Status = "",
+            CanCancel = false,
+        };
+        return WebHostBridge.BuildLibraryResponse(
+            mapped,
+            games.Count,
+            stores,
+            progress,
+            queuedGameIds: [],
+            pausedDownloads: [],
+            sortMode: "recent",
+            recent: ["steam:620"]);
+    }
+
+
+    private static object FixedMusicPlaybackResponse() =>
+        HeadlessMusicService.BuildPlaybackResponse(
+            HeadlessMusicService.BuildPlaybackDto(
+                provider: "spotify",
+                status: "playing",
+                title: "Still Alive",
+                artist: "Jonathan Coulton",
+                album: "Portal Soundtrack",
+                positionMs: 42_000,
+                durationMs: 176_000,
+                canPlay: true,
+                canPause: true,
+                canPrev: true,
+                canNext: true,
+                canSeek: true));
+
+    private static object FixedArtBaseResponse() =>
+        WebHostBridge.BuildArtBaseResponse(
+            isNamedPipe: true,
+            covers: WebHostBridge.CoverArtBaseUrl,
+            coversDir: @"C:\Users\Fixture\AppData\Local\ExoLauncher\covers",
+            devicesDir: @"C:\Users\Fixture\AppData\Local\ExoLauncher\devices",
+            notesDir: @"C:\Users\Fixture\AppData\Local\ExoLauncher\notes");
+
+    private static object DispatchFixed(NamedPipeHostTransport pipe, string method, JsonElement paramsEl, bool hasParams) =>
+        method switch
+        {
+            "shell.bootstrap" => WebHostBridge.BuildShellBootstrapResponse(
+                FixedArtBaseResponse(),
+                FixedSettingsResponse(),
+                FixedLibraryResponse(),
+                FixedMusicPlaybackResponse()),
+            "library.get" => FixedLibraryResponse(),
+            "music.playback" => FixedMusicPlaybackResponse(),
+            "settings.get" => FixedSettingsResponse(),
+            _ => throw new InvalidOperationException($"Unsupported test method: {method}"),
+        };
+
+    private static async Task<string> RoundTripPipeAsync(string method, object? parameters, CancellationToken ct)
+    {
+        var pipeName = $"exo-golden-{Guid.NewGuid():N}";
+        using var transport = new NamedPipeHostTransport(pipeName);
+        transport.MessageReceived += raw =>
+        {
+            if (!ExoBridgeProtocol.TryParseRequest(raw, out var req))
+                return;
+            try
+            {
+                var result = DispatchFixed(transport, req.Method, req.Params, req.HasParams);
+                transport.PostJsonUtf8(ExoBridgeProtocol.SerializeResponseUtf8(req.Id, ok: true, result, error: null));
+            }
+            catch (Exception ex)
+            {
+                transport.PostJsonUtf8(ExoBridgeProtocol.SerializeResponseUtf8(req.Id, ok: false, result: null, error: ex.Message));
+            }
+        };
+        transport.Start();
+
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(5000, ct);
+
+        using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        using var reader = new StreamReader(client, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+
+        var requestId = $"req-{Guid.NewGuid():N}";
+        var requestJson = parameters is null
+            ? JsonSerializer.Serialize(new { version = ExoBridgeProtocol.Version, id = requestId, method })
+            : JsonSerializer.Serialize(new { version = ExoBridgeProtocol.Version, id = requestId, method, @params = parameters });
+
+        await writer.WriteLineAsync(requestJson.AsMemory(), ct);
+        var reply = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.NotNull(reply);
+        return reply!;
+    }
+
+    private static async Task AssertMatchesGoldenAsync(string method, object? parameters = null)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rawReply = await RoundTripPipeAsync(method, parameters, ct);
+        var actual = NormalizeGoldenJson(rawReply);
+
+        var goldenDir = FindGoldenDirectory();
+        var goldenPath = Path.Combine(goldenDir, $"{method}.json");
+        var update = string.Equals(Environment.GetEnvironmentVariable(UpdateEnvVar), "1", StringComparison.Ordinal);
+
+        if (update)
+        {
+            Directory.CreateDirectory(goldenDir);
+            await File.WriteAllTextAsync(goldenPath, actual, new UTF8Encoding(false), ct);
+            return;
+        }
+
+        Assert.True(
+            File.Exists(goldenPath),
+            $"Golden file missing: {goldenPath}. Run tests with {UpdateEnvVar}=1 to generate it.");
+
+        var expected = (await File.ReadAllTextAsync(goldenPath, ct)).Replace("\r\n", "\n");
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public Task ShellBootstrapMatchesGolden() => AssertMatchesGoldenAsync("shell.bootstrap");
+
+    [Fact]
+    public Task LibraryGetMatchesGolden() => AssertMatchesGoldenAsync("library.get");
+
+
+
+    [Fact]
+    public Task MusicPlaybackMatchesGolden() => AssertMatchesGoldenAsync("music.playback");
+
+    [Fact]
+    public Task SettingsGetMatchesGolden() => AssertMatchesGoldenAsync("settings.get");
+
+    [Fact]
+    public void NormalizerScrubsVolatileIdsTimestampsPathsTokensAndPipes()
+    {
+        var sample = $$"""
+        {
+          "version": 1,
+          "id": "req-550e8400-e29b-41d4-a716-446655440000",
+          "ok": true,
+          "result": {
+            "checkedAtUtc": "2026-11-22T23:10:00.1234567+00:00",
+            "covers": "https://covers.exo-launcher.local/0123456789abcdef0123456789abcdef/",
+            "coversDir": "C:\\Users\\Alice\\AppData\\Local\\ExoLauncher\\covers",
+            "binaryMediaPipe": "exo-golden-abcdef123456-media"
+          }
+        }
+        """;
+
+        var normalized = NormalizeGoldenJson(sample);
+        using var doc = JsonDocument.Parse(normalized);
+        var root = doc.RootElement;
+        var res = root.GetProperty("result");
+
+        Assert.Equal("<REQUEST_ID>", root.GetProperty("id").GetString());
+        Assert.Equal("<TIMESTAMP>", res.GetProperty("checkedAtUtc").GetString());
+        Assert.Equal("https://covers.exo-launcher.local/<TOKEN>/", res.GetProperty("covers").GetString());
+        Assert.Equal("<PATH>", res.GetProperty("coversDir").GetString());
+        Assert.Equal("<PIPE_NAME>", res.GetProperty("binaryMediaPipe").GetString());
+    }
+
+    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$", RegexOptions.CultureInvariant)]
+    private static partial Regex IsoTimestampRegex();
+
+    [GeneratedRegex(@"(https://[a-z0-9.-]+\.exo-launcher\.local/)[0-9a-f]{32}/", RegexOptions.CultureInvariant)]
+    private static partial Regex LocalFileTokenRegex();
+
+    [GeneratedRegex(@"^(?:[A-Za-z]:\\|\\\\)", RegexOptions.CultureInvariant)]
+    private static partial Regex WindowsPathRegex();
+
+    [GeneratedRegex(@"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b", RegexOptions.CultureInvariant)]
+    private static partial Regex GuidRegex();
+}

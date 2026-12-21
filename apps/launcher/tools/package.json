@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "scripts": {
+    "test:tear": "tear test ../ExoLauncher.Tests/RuntimeHealth.tear.ts ../capture/ExoCapture.Tests/ClipJobs.tear.ts --runs 200",
+    "test:steam-transfers": "bun test steam-transfer.pbt.test.ts"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "0.4.0",
+    "canvaskit-wasm": "0.42.0",
+    "typescript": "6.0.3"
+  }
+}

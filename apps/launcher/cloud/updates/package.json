@@ -1,0 +1,31 @@
+{
+  "name": "exo-updates",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "node check-deploy.mjs && cf deploy --no-provision",
+    "test": "node --test test/*.test.mjs",
+    "test:tear": "tear test --runs 200 --concurrency 2"
+  },
+  "engines": {
+    "node": ">=22.23.0"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "workerd": true
+  },
+  "devDependencies": {
+    "@anomaly/tear": "^0.4.0",
+    "cf": "1.2.0",
+    "miniflare": "^5.20261216.0",
+    "wrangler": "4.176.0"
+  },
+  "overrides": {
+    "miniflare": {
+      "sharp": "0.35.5"
+    },
+    "undici": ">=7.30.1"
+  }
+}
