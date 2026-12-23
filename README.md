@@ -1,15 +1,15 @@
 <p align="center"><img src="apps/launcher/docs/media/logo.png" alt="Exo Launcher" width="88"></p>
-<h1 align="center">Exo Launcher Beta 0.1.0</h1>
+<h1 align="center">Exo Launcher</h1>
 <p align="center"><strong>Games from different stores in one library, plus Discord and Music rooms, on Windows 11.</strong></p>
 <p align="center">
-  <a href="https://getexo.app/download/launcher"><strong>Download for Windows 11</strong></a>
+  <a href="https://getexo.app/launcher"><strong>Not out yet: see what it does</strong></a>
   · <a href="https://getexo.app">getexo.app</a>
   · <a href="https://discord.gg/44mXWhaHP4">Discord</a>
 </p>
 
 ![Exo Launcher Library with THE FINALS selected above the game carousel](apps/launcher/docs/media/beta-0.1.0/library.jpg)
 
-Exo Launcher is a native Windows 11 app on pure AMOLED `#000000` black. Beta 0.1.0 is an early release, so expect some bugs.
+Exo Launcher is a native Windows 11 app on pure AMOLED `#000000` black. It isn't out yet.
 
 ## Screenshots
 
@@ -31,7 +31,7 @@ Exo Launcher is a native Windows 11 app on pure AMOLED `#000000` black. Beta 0.1
 
 ## Download
 
-Download the [Exo Launcher Beta 0.1.0 installer](https://getexo.app/download/launcher) for Windows 11 x64.
+Exo Launcher isn't out yet. The installer for Windows 11 x64 will be at [getexo.app/download](https://getexo.app/download).
 See [RELEASES.md](RELEASES.md) for how installer releases and checksums are published.
 
 ## What's in this snapshot
