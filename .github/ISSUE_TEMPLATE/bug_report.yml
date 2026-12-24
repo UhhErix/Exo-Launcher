@@ -23,7 +23,7 @@ body:
       description: >-
         If Exo showed an error, click **Copy logs** beside it and paste here. It copies Exo's and Windows' versions,
         the error and the log lines that explain it, with your Windows user name and secrets taken out.
-      placeholder: Exo Launcher 3.26.0 · Windows 10.0.26100 · ...
+      placeholder: Exo Launcher 0.1.0 · Windows 10.0.26100 · ...
       render: text
   - type: input
     id: version
@@ -32,7 +32,7 @@ body:
       description: >-
         Filled in for you when this form is opened with `?template=bug_report.yml&version=X.Y.Z`.
         Otherwise it's in Settings > About, or the first line of Copy logs.
-      placeholder: "3.26.0"
+      placeholder: "0.1.0"
     validations:
       required: true
   - type: input
