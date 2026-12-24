@@ -1,22 +1,16 @@
 # GitHub releases
 
-The Windows 11 x64 installer and its checksum are available as assets on the
-[Exo Launcher Beta 0.1.0 release](https://github.com/UhhErix/Exo-Launcher/releases/tag/v0.1.0-beta).
+Exo Launcher isn't out yet, so there is no release to download. When it is out, each release here will have
+`ExoLauncher-Setup.exe` and a `SHA256SUMS.txt`. Compare the installer with it by running
+`Get-FileHash -Algorithm SHA256 <path>` in PowerShell.
 
-| App | Version | Release asset |
-| --- | --- | --- |
-| Exo Launcher | Beta 0.1.0 | `ExoLauncher-Setup.exe` |
-
-Run `Get-FileHash -Algorithm SHA256 <path>` in PowerShell and compare the result
-with the SHA-256 in the `SHA256SUMS.txt` file attached to the release.
 ## The in-app updater
 
 Exo Launcher never asks GitHub for its own updates. It asks `updates.getexo.app` (Worker `exo-updates`), and that Worker
 reads this repository's releases itself, so publishing a `vMAJOR.MINOR.PATCH` release here is the whole release:
 there is no upload step, no workflow and no Cloudflare token in this repository.
 
-Exo Launcher uses a single update feed (`/v1/launcher/latest`, R2 `launcher/`). Beta `0.1.0` is published as the GitHub prerelease
-`v0.1.0-beta`, and updates follow plain numeric ordering through `0.1.1`, `0.2.0`, `1.0.0`, and beyond.
+Exo Launcher uses a single update feed (`/v1/launcher/latest`, R2 `launcher/`). Updates follow plain numeric ordering through `0.1.1`, `0.2.0`, `1.0.0`, and beyond.
 
 1. Within about five minutes the Worker sees the release (it asks GitHub's API for the newest stable release at most once
    every five minutes, without a token). It offers it only when the installer and its `.sha256` are attached, the
