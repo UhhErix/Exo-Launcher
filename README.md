@@ -9,13 +9,9 @@
 
 ![Exo Launcher Library with THE FINALS selected above the game carousel](apps/launcher/docs/media/beta-0.1.0/library.jpg)
 
-Exo Launcher is a native Windows 11 app on pure AMOLED `#000000` black. It isn't out yet.
+Exo Launcher is a native Windows 11 app with a black look. It isn't out yet.
 
 ## Screenshots
-
-**Discord.** The official Discord desktop app in its own room, with Friends and Active Now open.
-
-![Discord running inside Exo Launcher with Friends and Active Now open](apps/launcher/docs/media/beta-0.1.0/discord.jpg)
 
 **Music.** Exo's own player for Spotify, Apple Music or YouTube Music, with Home, search, library, queue and lyrics.
 
