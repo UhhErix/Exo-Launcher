@@ -11,19 +11,19 @@
   · <a href="https://discord.gg/44mXWhaHP4">Discord</a>
 </p>
 
-![The Exo Launcher library](docs/media/beta-0.1.0/library.jpg)
+![The Library in Exo Launcher, with a made-up game open between slanted strips of others](docs/media/library.jpg)
 
 Press **Ctrl+1** through **Ctrl+3** to switch between [Library](docs/rooms/library.md), [Discord](docs/rooms/discord.md) and [Music](docs/rooms/music.md). Use **Ctrl+K** to find a game or setting.
 
-## Screenshots
+## Rooms
 
-**Discord.** The official Discord desktop app in its own room, with Friends and Active Now open.
+**Discord.** The official Discord desktop app in its own room.
 
 **Music.** Exo's own player for Spotify, Apple Music or YouTube Music, with Home, search, library, queue and lyrics.
 
 **Lyrics.** Immersive view with synced lyrics beside the current cover.
 
-![Daft Punk playing in Immersive view with synced lyrics beside the Discovery cover](docs/media/beta-0.1.0/lyrics.jpg)
+![A made-up song in the Music room, with its lyrics beside the cover](docs/media/lyrics.jpg)
 
 ## Source
 

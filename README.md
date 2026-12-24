@@ -7,6 +7,10 @@
   · <a href="https://discord.gg/44mXWhaHP4">Join the Discord</a>
 </p>
 
+![The Library in Exo Launcher, with a made-up game open between slanted strips of others](apps/launcher/docs/media/library.jpg)
+
+![A made-up song in the Music room, with its lyrics beside the cover](apps/launcher/docs/media/lyrics.jpg)
+
 ## What it does
 
 - **One library.** It shows your games from Steam, Epic, GOG, Amazon, Riot, Xbox and more. You can add other games yourself.
