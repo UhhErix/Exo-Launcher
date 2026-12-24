@@ -1,11 +1,11 @@
 # Building Exo Launcher from source
 
-You may build and run Exo on your own devices to check it against the official release (see [LICENSE](LICENSE)). This page is the whole path from a clean Windows 11 PC to a running build.
+Exo Launcher's own code is under the [MIT license](LICENSE): you may build, change and share it. This page is the whole path from a clean Windows 11 PC to a running build.
 
 ## What you need
 
 - Windows 11 x64.
-- Visual Studio 2022 or newer, or its Build Tools, with the **.NET desktop development** workload and the Windows 11 SDK (10.0.26100). Add **Desktop development with C++** only if you build Exo Capture.
+- Visual Studio 2022 or newer, or its Build Tools, with the **.NET desktop development** workload and the Windows 11 SDK (10.0.26100). Add **Desktop development with C++**: the Steam helper and Exo Capture are built with Native AOT.
 - The .NET SDK named in `global.json` (11.0.x; stable releases only).
 - The stable Rust toolchain, for `native-ui/`.
 - Node.js 24.19 or newer (CI uses 26) with npm, for the contract and comment checks.
@@ -41,7 +41,7 @@ cargo clippy --workspace --locked
 cargo test --workspace --locked
 ```
 
-From the repository root:
+From `apps/launcher`:
 
 ```powershell
 dotnet build ExoLauncher.sln -c Release -p:Platform=x64
@@ -60,7 +60,7 @@ One program ships beside Exo as a separate process, and it is in this repository
 | --- | --- | --- | --- |
 | Exo Capture (instant replay, recording and snips), in `capture/` | MIT (`capture/LICENSE`); its bundled OBS game capture files are GPL-2.0-or-later (`capture/third_party/obs/README.md`) | `capture/` | `pwsh -File capture\build.ps1` (the .NET SDK and Visual Studio C++ tools for Native AOT) |
 
-That copyleft release's source is at [getexo.app/source](https://getexo.app/source); see the [third-party notices](THIRD_PARTY_NOTICES.md).
+OBS Studio's source for those files is at [obs-studio 33.0.3](https://github.com/obsproject/obs-studio/tree/33.0.3); see the [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Checking a build against the release
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 beta — December 1, 2026
+## 0.1.0 — not released yet
 - **Three rooms in one window.** Press Ctrl+1 through Ctrl+3 for Library, Discord and Music. Ctrl+K finds a game, setting or action. _Verified: on screen._
 - **Library and game pages.** Pin a game or drag it into a folder. Select it to see Play, its description, developer, playtime and recent achievements when available. All games opens the cover grid. _Verified: on screen._
 - **The official Discord desktop app.** Exo hosts Discord in its own tab and hides the duplicate taskbar button while it’s there. A call timer takes you back to Discord. _Checked in code only._

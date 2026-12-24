@@ -8,9 +8,9 @@ These run as their own programs. Exo talks to them only through messages, and Ex
 
 | Program | License | Source |
 | --- | --- | --- |
-| **Exo Capture** (instant replay, recording and snips; `addons\capture`), separate program in `capture/` | MIT (`capture/LICENSE`); versions up to Exo Launcher 3.17.1 were GPL-3.0-or-later | `capture/`; up to 3.17.1 at [github.com/UhhErix/exo-capture](https://github.com/UhhErix/exo-capture) |
+| **Exo Capture** (instant replay, recording and snips; `addons\capture`), separate program in `capture/` | MIT (`capture/LICENSE`); versions up to Exo Launcher 3.17.1 were GPL-3.0-or-later | `capture/` |
 | **OBS Studio game capture files** 33.0.3 (`graphics-hook`, `inject-helper`, `get-graphics-offsets`; 32- and 64-bit), OBS Project and contributors, unmodified and signed by OBS Project, LLC, used by Exo Capture only for a game Windows capture gets no picture from | GPL-2.0-or-later | [github.com/obsproject/obs-studio/tree/33.0.3](https://github.com/obsproject/obs-studio/tree/33.0.3) (`plugins/win-capture`) |
-| **Exo Shield** 2026.1026.1812.7267, Exo's blocker, made from [uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-home) 2026.1026.1812 (Raymond Hill and contributors) and [HaGeZi](https://github.com/hagezi/dns-blocklists)'s Multi PRO DNS blocklist, loaded into the embedded music browser | GPL-3.0 (full text in the extension's `LICENSE.txt`, its changes in `NOTICE.txt`) | [getexo.app/source](https://getexo.app/source) |
+| **Exo Shield** 2026.1119.1, Exo's own blocker, loaded into the embedded music browser | MIT ([LICENSE](LICENSE)); versions up to Exo Launcher 3.26.0 were GPL-3.0, made from [uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-home) (Raymond Hill and contributors) and [HaGeZi](https://github.com/hagezi/dns-blocklists)'s Multi PRO DNS blocklist | `shield/`; older source at [getexo.app/source](https://getexo.app/source) |
 | **SponsorBlock** 6.1.7, Ajay Ramachandran and contributors, unmodified, loaded into the embedded music browser for YouTube Music | GPL-3.0 | [github.com/ajayyy/SponsorBlock/tree/6.1.7](https://github.com/ajayyy/SponsorBlock/tree/6.1.7) |
 
 The source for every build of these programs that Exo ships is published at the links above, at the version in that release.

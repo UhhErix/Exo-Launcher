@@ -1,11 +1,10 @@
 <p align="center"><img src="docs/media/logo.png" alt="Exo" width="88"></p>
-<h1 align="center">Exo Launcher Beta 0.1.0</h1>
+<h1 align="center">Exo Launcher</h1>
 <p align="center"><strong>Your games, Discord and music in one window for Windows 11.</strong></p>
-<p align="center"><em>This release is Exo Launcher Beta 0.1.0, the new native app. Expect some bugs.</em></p>
+<p align="center"><strong>Not out yet.</strong></p>
 
 <p align="center">
-  <a href="https://getexo.app/download/launcher"><strong>Download for Windows 11</strong></a>
-  · <a href="https://getexo.app/launcher/changelog">What's new in Beta 0.1.0</a>
+  <a href="https://getexo.app/launcher"><strong>See what it does</strong></a>
   · <a href="CHANGELOG.md">Changelog</a>
   · <a href="PRIVACY.md">Privacy</a>
   · <a href="LICENSE">License</a>
@@ -20,15 +19,13 @@ Press **Ctrl+1** through **Ctrl+3** to switch between [Library](docs/rooms/libra
 
 **Discord.** The official Discord desktop app in its own room, with Friends and Active Now open.
 
-![Discord running inside Exo Launcher with Friends and Active Now open](docs/media/beta-0.1.0/discord.jpg)
-
 **Music.** Exo's own player for Spotify, Apple Music or YouTube Music, with Home, search, library, queue and lyrics.
 
 **Lyrics.** Immersive view with synced lyrics beside the current cover.
 
 ![Daft Punk playing in Immersive view with synced lyrics beside the Discovery cover](docs/media/beta-0.1.0/lyrics.jpg)
 
-## Release source
+## Source
 
 Source snapshot for Exo Launcher `0.1.0`.
 
@@ -39,13 +36,13 @@ First-party source is [MIT licensed](LICENSE).
 
 ## Download
 
-See [Exo Launcher Beta 0.1.0](docs/RELEASE_0.1.0.md) or [getexo.app](https://getexo.app/download/launcher) for release downloads.
+Exo Launcher isn't out yet. The installer will be at [getexo.app/download](https://getexo.app/download).
 Exo Launcher requires Windows 11 x64.
 
 **Open-source parts that ship with Exo** keep their own licenses, and their source is public:
 
 - OBS Studio's game capture hook (GPL-2.0-or-later), unchanged, which Exo Capture (MIT, in `capture/`) runs for a game in exclusive full screen.
-- [Exo Shield](https://getexo.app/source) (GPL-3.0), Exo's blocker, made from uBlock Origin Lite and HaGeZi's Multi PRO list, and SponsorBlock (GPL-3.0), in the music players' browser.
+- SponsorBlock (GPL-3.0), in the music players' browser.
 
 Every bundled library and tool is listed in [Third-party notices](THIRD_PARTY_NOTICES.md).
 

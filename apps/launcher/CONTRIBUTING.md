@@ -15,9 +15,7 @@ Don't put passwords, tokens, account exports or personal paths in an issue.
 By sending an issue, a suggestion, a translation or any other contribution you confirm that:
 
 1. you wrote it, or have the right to send it;
-2. you grant the copyright holder a perpetual, worldwide, royalty-free and irrevocable license to use, change and distribute it as part of Exo Launcher under any terms, which is the clause in [LICENSE](LICENSE). You keep your own copyright.
-
-**The open-source add-on is different.** Exo Shield (GPL-3.0) has its source public at [getexo.app/source](https://getexo.app/source); code for it is offered under its license, as its README says, through [getexo.app/help](https://getexo.app/help).
+2. you license it under the [MIT license](LICENSE). You keep your own copyright.
 
 ## The lines that do not move
 
