@@ -7,6 +7,6 @@
   "devDependencies": {
     "@anomaly/tear": "0.4.0",
     "canvaskit-wasm": "0.42.0",
-    "typescript": "6.0.3"
+    "typescript": "7.1.2"
   }
 }
