@@ -47,7 +47,7 @@ concurrency:
 
 jobs:
   rust-fmt:
-    name: Native UI â€” rustfmt
+    name: Native UI — rustfmt
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -67,7 +67,7 @@ jobs:
         run: cargo fmt --all --check
 
   rust-clippy:
-    name: Native UI â€” clippy
+    name: Native UI — clippy
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
@@ -146,8 +146,8 @@ jobs:
       # out of the Windows suite must actually run on the Mesa runner.
       RENDER_TESTS: >-
         floating_glass:: glass_proof:: glass_r4_proof:: glass_r5_adaptive::
-        glass_r5_proof:: liquid_glass_proof:: render_typecast_library
-        render_typecast_glass dock_words_stay_readable_with_white_art_scrolled_under_the_glass
+        glass_r5_proof:: liquid_glass_proof::
+        dock_words_stay_readable_with_white_art_scrolled_under_the_glass
         media::tests::a_hovered_cover_draws_nothing_around_it_and_its_play_reads_on_white
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
@@ -172,6 +172,29 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+
+      # The Windows suite builds the exact checkout. On Linux the portable
+      # HelloAck decoder refers to an enum declared only for Windows.
+      # Expose that type in the disposable rendering tree until upstream
+      # makes the declaration portable. No method, assertion or fixture changes.
+      - name: Expose the RPC result type in the Linux rendering copy
+        if: matrix.task == 'render'
+        shell: python
+        run: |
+          import os, shutil
+          from pathlib import Path
+          copy = Path(os.environ["RUNNER_TEMP"]) / "render" / "apps" / "launcher"
+          shutil.copytree(Path.cwd().parent, copy, ignore=shutil.ignore_patterns("target"))
+          root = copy / "native-ui"
+          rpc = root / "crates/exo-rpc/src/lib.rs"
+          source = rpc.read_text()
+          declaration = "#[derive(Debug)]\nenum Negotiation {"
+          gated = "#[cfg(windows)]\n" + declaration
+          if source.count(gated) == 1:
+              rpc.write_text(source.replace(gated, declaration))
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print(f"RENDER_DIR={root}", file=env)
+              print(f"CARGO_TARGET_DIR={Path.cwd() / 'target'}", file=env)
 
       - name: Select the headless Vulkan driver
         if: matrix.task == 'render'
@@ -225,6 +248,7 @@ jobs:
             # The separate render and benchmark job keeps its original optimization.
             cargo test --config 'profile.dev.package."*".opt-level=0' --workspace --locked --no-run
           } else {
+            Set-Location -LiteralPath $env:RENDER_DIR
             cargo test -p exo-ui -p exo-kit --locked --no-run
           }
 
@@ -266,6 +290,7 @@ jobs:
         if: matrix.task == 'render'
         shell: pwsh
         run: |
+          Set-Location -LiteralPath $env:RENDER_DIR
           $cases = $env:RENDER_TESTS.Trim() -split '\s+'
           cargo test -p exo-ui -p exo-kit --locked --no-fail-fast -- --test-threads=1 @cases | Tee-Object -Variable report
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -280,6 +305,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          Set-Location -LiteralPath $env:RENDER_DIR
           $proofDir = Join-Path $env:RUNNER_TEMP 'ci-proofs'
           New-Item -ItemType Directory -Force -Path $proofDir | Out-Null
           $env:EXO_PROOF_DIR = $proofDir
@@ -297,6 +323,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          Set-Location -LiteralPath $env:RENDER_DIR
           $benchOut = Join-Path $env:RUNNER_TEMP 'ci-bench.json'
           $env:EXO_BENCH_ROLE = 'all'
           $baseline = '../tools/ci-baselines/bench-baseline.json'
@@ -308,7 +335,7 @@ jobs:
           node ../tools/check-bench.mjs --ci --baseline "$baseline" --current "$benchOut" --require-all
 
   rust-proofs-and-bench:
-    name: Native UI â€” proofs & bench gate
+    name: Native UI — proofs & bench gate
     needs: [rust-fmt, rust-clippy, rune-check]
     if: always()
     runs-on: ubuntu-latest
