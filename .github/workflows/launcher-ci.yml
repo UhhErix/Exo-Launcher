@@ -225,7 +225,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [sessions, library, media, process, other]
+        suite: [sessions, library, media, process, files, other]
     needs: [changes]
     if: needs.changes.outputs.host == 'true'
     runs-on: windows-latest
@@ -313,7 +313,16 @@ jobs:
             'GameProcessTreeTests', 'GameStartDetectionTests', 'GameRunningSignalTests', 'GameProcessDiagnosticsTests',
             'HostKeptPerfTests', 'ExoWireCodecTests', 'HandOverBridgeTests', 'HandOverProcessTests',
             'SteamWatchLoopTests', 'SteamUpdateWatchTests', 'HostBugCatalogPropertyTests',
-            'HistoricalBugHostIpcPropertyTests', 'LiveFixV7HostTests', 'HostV1GoldenTests'
+            'HistoricalBugHostIpcPropertyTests', 'LiveFixV7HostTests', 'HostV1GoldenTests',
+            'NativeUiReportTests', 'CrashTriageLifetimeTests', 'CrashTriageRound2Tests', 'CrashTriageTests'
+          )
+          $files = @(
+            'SteamPutBackTests', 'AppUpdateServiceTests', 'DlssSwapServiceTests', 'SteamWritePassTests',
+            'AppUpdateSafetyTests', 'SteamQuietJournalTests', 'AppUpdateDeltaTests', 'SteamArtworkTitleTests',
+            'SteamAppInfoShardTests', 'LauncherBackupTests', 'SteamShortcutsTests', 'SteamFamilySharesTests',
+            'CaptureRecoveryTests', 'AntiCheatCheckTests', 'AtomicFileTests', 'UpdateStartTests',
+            'DiscordVoiceLinkTests', 'SteamSignInServiceTests', 'AppUpdateDeltaRustTests',
+            'DeletionGateJunctionTests', 'UpdateHealthLedgerTests', 'LibraryWatchersTests', 'EpicLauncherUpdateTests'
           )
           $exclude = @('DiscordHostTests', 'TaskbarHostTests', 'LockedFilesIntegrationTests')
           $include = @()
@@ -322,7 +331,8 @@ jobs:
             library { $include = $library }
             media { $include = $media }
             process { $include = $process }
-            other { $exclude += $sessions + $library + $media + $process }
+            files { $include = $files }
+            other { $exclude += $sessions + $library + $media + $process + $files }
             default { throw 'Unknown suite' }
           }
           $filters = @('--filter-not-class') + @($exclude | ForEach-Object { "ExoLauncher.Tests.$_" })
@@ -331,10 +341,23 @@ jobs:
           }
           $filters += @(
             '--filter-not-method',
+            'ExoLauncher.Tests.AppleMusicTokenProviderTests.CallerCancellationStillCancels',
             'ExoLauncher.Tests.RuneHostSessionReportAndLifecycleTests.ShutdownWaitsForADequeuedHangReportOrKeepsItWithoutWaitingForDiagnostics',
             'ExoLauncher.Tests.RuneHostSessionReportAndLifecycleTests.ChildCrashDuringRealFailedDownloadReturnsExactlyOneWindowAfterInstallReleasesGate'
           )
           dotnet test --project ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 --no-restore -nologo @filters
+
+      # This test cancels the caller, leaving a shared HTTP request alive.
+      # Its late failure can set the next test's backoff. Run it once, alone.
+      - name: Check token request cancellation in a fresh process
+        if: "!cancelled() && matrix.suite == 'media'"
+        shell: pwsh
+        run: |
+          dotnet test --project ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 --no-build -nologo --filter-method ExoLauncher.Tests.AppleMusicTokenProviderTests.CallerCancellationStillCancels | Tee-Object -Variable report
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!($report -match '^\s*succeeded:\s*1\s*$') -or !($report -match '^\s*total:\s*1\s*$')) {
+            throw 'Expected exactly one passing cancellation test'
+          }
 
       - name: .NET dependency vulnerability check
         if: matrix.suite == 'other'
