@@ -4,29 +4,41 @@ on:
   pull_request:
     paths:
       - 'apps/launcher/native-ui/**'
-      - 'apps/launcher/contracts/host-v1.json'
-      - 'apps/launcher/contracts/keyboard-layouts.json'
-      - 'apps/launcher/contracts/whats-new.json'
+      - 'apps/launcher/ExoLauncher.Tests/Fixtures/**'
+      - 'apps/launcher/ExoLauncher.Tests/Golden/**'
+      - 'apps/launcher/capture/ExoCapture/Ui/Ui.cs'
+      - 'apps/launcher/ExoLauncher/Assets/ExoLauncher.ico'
+      - 'apps/launcher/tools/installer/**'
+      - 'apps/launcher/tools/ExoLauncher.nsi'
+      - 'apps/launcher/VERSION'
+      - 'apps/launcher/contracts/**'
       - 'apps/launcher/docs/media/logo.png'
       - 'apps/launcher/CHANGELOG.md'
       - 'apps/launcher/tools/check-bench.mjs'
       - 'apps/launcher/tools/check-proofs.mjs'
       - 'apps/launcher/tools/run-rust-tests.mjs'
       - 'apps/launcher/tools/ci-baselines/**'
+      - '.github/ci/test-warp.*'
       - '.github/workflows/native-ui-ci.yml'
   push:
     branches: [main]
     paths:
       - 'apps/launcher/native-ui/**'
-      - 'apps/launcher/contracts/host-v1.json'
-      - 'apps/launcher/contracts/keyboard-layouts.json'
-      - 'apps/launcher/contracts/whats-new.json'
+      - 'apps/launcher/ExoLauncher.Tests/Fixtures/**'
+      - 'apps/launcher/ExoLauncher.Tests/Golden/**'
+      - 'apps/launcher/capture/ExoCapture/Ui/Ui.cs'
+      - 'apps/launcher/ExoLauncher/Assets/ExoLauncher.ico'
+      - 'apps/launcher/tools/installer/**'
+      - 'apps/launcher/tools/ExoLauncher.nsi'
+      - 'apps/launcher/VERSION'
+      - 'apps/launcher/contracts/**'
       - 'apps/launcher/docs/media/logo.png'
       - 'apps/launcher/CHANGELOG.md'
       - 'apps/launcher/tools/check-bench.mjs'
       - 'apps/launcher/tools/check-proofs.mjs'
       - 'apps/launcher/tools/run-rust-tests.mjs'
       - 'apps/launcher/tools/ci-baselines/**'
+      - '.github/ci/test-warp.*'
       - '.github/workflows/native-ui-ci.yml'
 
 permissions: {}
@@ -64,6 +76,8 @@ jobs:
       contents: read
     env:
       CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
       EXO_OAUTH_SPOTIFY_CLIENT_ID: ${{ vars.EXO_OAUTH_SPOTIFY_CLIENT_ID }}
       EXO_OAUTH_GOOGLE_CLIENT_ID: ${{ vars.EXO_OAUTH_GOOGLE_CLIENT_ID }}
       EXO_OAUTH_TWITCH_CLIENT_ID: ${{ vars.EXO_OAUTH_TWITCH_CLIENT_ID }}
@@ -78,14 +92,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            apps/launcher/native-ui
-            apps/launcher/contracts
-            apps/launcher/docs/media
-            apps/launcher/CHANGELOG.md
-            apps/launcher/VERSION
-            apps/launcher/ExoLauncher/Assets/ExoLauncher.ico
+          sparse-checkout: apps/launcher
           persist-credentials: false
 
       - name: Compute Rust toolchain key
@@ -115,23 +122,6 @@ jobs:
         shell: pwsh
         run: cargo clippy --workspace --locked -- -D warnings
 
-      - name: Prune stale target artifacts before cache save
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'SilentlyContinue'
-          $target = 'target'
-          if (Test-Path $target) {
-            foreach ($dir in @('debug/incremental', 'release/incremental', 'doc', 'package', 'tmp')) {
-              $p = Join-Path $target $dir
-              if (Test-Path $p) { Remove-Item -Recurse -Force $p }
-            }
-            $cutoff = (Get-Date).AddDays(-7)
-            Get-ChildItem -Path $target -Recurse -File | Where-Object {
-              $_.Extension -in @('.pdb') -or ($_.LastWriteTime -lt $cutoff -and $_.DirectoryName -match '(\\deps|\\build|\\.fingerprint)' -and $_.DirectoryName -notmatch '\\build\\.+\\out(\\|$)')
-            } | Remove-Item -Force
-          }
-
       - name: Save clippy cache (main only)
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -144,13 +134,55 @@ jobs:
           key: ${{ runner.os }}-rune-clippy-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/Cargo.lock', 'apps/launcher/native-ui/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
 
   rune-check:
-    name: Native UI (Rune)
+    name: Native UI (Rune) — ${{ matrix.task }}
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [workspace, render, adaptive, layers, floating, baselines]
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
+      TASK: ${{ matrix.task }}
+      CACHE_GROUP: ${{ (matrix.task == 'workspace' || matrix.task == 'baselines') && matrix.task || 'render' }}
+      # Use the same libtest substrings on all runners. Every group moved
+      # out of the workspace must actually pass in the rendering job.
+      RENDER_TESTS: >-
+        glass::compositor::scissor_test::
+        kit_proof::
+        proof::tests::
+        material::tests::ambient_haze_with_transparent_edge_art_is_opaque_and_continuous
+        achievement_overlay::tests::the_pop_up_reads_over_a_dark_and_a_bright_game
+        game_page_v2::tests::art::the_page_frames_wide_art_exactly_as_stage_does
+        game_page_v2::tests::stats::the_playtime_tile_draws_no_baseline_for_empty_weeks
+        library::tests::art::transparent_edge_hero_art_crops_to_visible_content_on_the_page
+        music::tests::playback::full_player_wash_is_visible_behind_art_fades_to_black_and_keeps_contrast
+        settings_shell::tests::settings_sheet_edge_wraps_both_columns_with_divider_between_them
+        floating_glass:: liquid_glass_proof:: glass_proof:: glass_r4_proof::
+        glass_r5_adaptive:: glass_r5_proof::
+        dock_words_stay_readable_with_white_art_scrolled_under_the_glass
+        media::tests::a_hovered_cover_draws_nothing_around_it_and_its_play_reads_on_white
+        options_beta_code_field_is_two_hundred_points_with_a_full_placeholder
+        preview_and_every_tile_have_fixed_16_9_bounds_and_visible_edge
+        mixed_aspect_tiles_share_one_16_9_card_with_centered_media_and_corner_badge
+        small_screenshot_preview_centers_unscaled_inside_gutter_card_with_hairline
+        clicking_a_tile_selects_it_into_preview_with_white_ring_and_pure_black_matting
+        real_decoded_captures_fit_contain_centered_without_clipping_in_tiles_and_hero
+        the_crop_scrim_and_handles_do_not_darken_when_an_annotation_is_added
+        library_and_game_page_words_read_over_pure_white_and_pure_black_art
+        capture_menu_hover_and_library_selection_have_no_internal_rules
+        each_room_has_flat_chrome_and_the_black_discord_edge_has_no_seam
+        the_capture_button_reads_open_while_its_menu_is
+        v6_surface_edges_and_palette_focus_ring_survive_rasterization
+        bar_glass_keeps_white_words_at_4_5_over_a_white_backdrop
+        a_cover_waiting_for_its_first_gpu_upload_still_shows_on_the_first_frame
+        evicted_covers_are_visible_on_the_first_frames_back_in_library_and_music
+        the_album_with_loaded_covers_never_blurs_the_backdrop
+        the_selected_card_keeps_its_tile_while_the_large_banner_uploads
       CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
       EXO_OAUTH_SPOTIFY_CLIENT_ID: ${{ vars.EXO_OAUTH_SPOTIFY_CLIENT_ID }}
       EXO_OAUTH_GOOGLE_CLIENT_ID: ${{ vars.EXO_OAUTH_GOOGLE_CLIENT_ID }}
       EXO_OAUTH_TWITCH_CLIENT_ID: ${{ vars.EXO_OAUTH_TWITCH_CLIENT_ID }}
@@ -165,15 +197,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
-          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            apps/launcher/native-ui
-            apps/launcher/contracts
-            apps/launcher/docs/media
-            apps/launcher/CHANGELOG.md
-            apps/launcher/VERSION
-            apps/launcher/ExoLauncher/Assets/ExoLauncher.ico
-            apps/launcher/tools
+            apps/launcher
+            .github/ci
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -198,33 +224,42 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             apps/launcher/native-ui/target
-          key: ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/Cargo.lock', 'apps/launcher/native-ui/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
+            apps/launcher/native-ui/recovery-model/target
+          key: ${{ runner.os }}-rune-${{ env.CACHE_GROUP }}-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/**/Cargo.lock', 'apps/launcher/native-ui/**/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
           restore-keys: |
-            ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-
+            ${{ runner.os }}-rune-${{ env.CACHE_GROUP }}-${{ steps.rust-key.outputs.toolchain }}-
 
-      - name: Cargo workspace tests (parallel binaries)
+      - name: Set up the test-only DX12 software renderer
+        if: matrix.task != 'workspace'
         shell: pwsh
-        run: node ../tools/run-rust-tests.mjs
+        run: ../../../.github/ci/test-warp.ps1
 
-      - name: Prune stale target artifacts before cache save
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      - name: Compile workspace tests
+        id: compile
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'SilentlyContinue'
-          $target = 'target'
-          if (Test-Path $target) {
-            foreach ($dir in @('debug/incremental', 'release/incremental', 'doc', 'package', 'tmp')) {
-              $p = Join-Path $target $dir
-              if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+          if ($env:TASK -ne 'baselines') {
+            # Keep Rune optimized for frame and interaction tests. Skip expensive
+            # optimization of the unrelated Windows bindings and build tools.
+            $config = Join-Path $env:RUNNER_TEMP 'host-tests.toml'
+            $packages = Get-Content Cargo.lock | Select-String '^name = "(rune(?:-[a-z0-9-]+)?)"$' |
+              ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique
+            if (!$packages) { throw 'Missing Rune packages' }
+            @('profile.dev.package."*".opt-level=0') + @($packages | ForEach-Object { "profile.dev.package.$_.opt-level=2" }) |
+              Set-Content -Encoding utf8 -LiteralPath $config
+            "HOST_PROFILE=$config" >> $env:GITHUB_ENV
+            if ($env:TASK -eq 'workspace') {
+              cargo test --config $config --workspace --locked --no-run
+            } else {
+              cargo test --config $config -p exo-ui -p exo-kit --locked --no-run
             }
-            $cutoff = (Get-Date).AddDays(-7)
-            Get-ChildItem -Path $target -Recurse -File | Where-Object {
-              $_.Extension -in @('.pdb') -or ($_.LastWriteTime -lt $cutoff -and $_.DirectoryName -match '(\\deps|\\build|\\.fingerprint)' -and $_.DirectoryName -notmatch '\\build\\.+\\out(\\|$)')
-            } | Remove-Item -Force
+          } else {
+            # Use the original optimization profile for the benchmark.
+            cargo test -p exo-ui -p exo-kit --locked --no-run
           }
 
-      - name: Save cache (main only)
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      - name: Save cache (one writer per main build profile)
+        if: github.ref == 'refs/heads/main' && matrix.task == env.CACHE_GROUP && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -232,62 +267,69 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             apps/launcher/native-ui/target
-          key: ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/Cargo.lock', 'apps/launcher/native-ui/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
+            apps/launcher/native-ui/recovery-model/target
+          key: ${{ runner.os }}-rune-${{ env.CACHE_GROUP }}-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/**/Cargo.lock', 'apps/launcher/native-ui/**/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
 
-  rust-proofs-and-bench:
-    name: Native UI — proofs & bench gate
-    needs: [rune-check]
-    runs-on: windows-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    env:
-      CARGO_INCREMENTAL: '0'
-    defaults:
-      run:
-        working-directory: apps/launcher/native-ui
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          filter: blob:none
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            apps/launcher/native-ui
-            apps/launcher/contracts
-            apps/launcher/docs/media
-            apps/launcher/CHANGELOG.md
-            apps/launcher/VERSION
-            apps/launcher/ExoLauncher/Assets/ExoLauncher.ico
-            apps/launcher/tools
-          persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-
-      - name: Compute Rust toolchain key
-        id: rust-key
+      - name: Cargo workspace tests
+        if: matrix.task == 'workspace'
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $info = (rustc -Vv) -join "`n"
-          $bytes = [System.Text.Encoding]::UTF8.GetBytes($info)
-          $hash = ([System.Security.Cryptography.SHA256]::HashData($bytes) | ForEach-Object { $_.ToString('x2') }) -join ''
-          "toolchain=$($hash.Substring(0, 16))" >> $env:GITHUB_OUTPUT
+          # Print progress as each test finishes, including on a later timeout.
+          $omit = foreach ($name in ($env:RENDER_TESTS.Trim() -split '\s+')) { '--skip'; $name }
+          cargo test --config $env:HOST_PROFILE --workspace --locked --no-fail-fast -- --test-threads=1 @omit | Tee-Object -Variable report
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!($report -match '^test result: ok\. [1-9][0-9]* passed; 0 failed;')) {
+            throw 'Missing or empty workspace test summary'
+          }
 
-      - id: cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            apps/launcher/native-ui/target
-          key: ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/Cargo.lock', 'apps/launcher/native-ui/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-
+      - name: Recovery model tests
+        timeout-minutes: 8
+        if: "!cancelled() && matrix.task == 'workspace' && steps.compile.outcome == 'success'"
+        shell: pwsh
+        run: |
+          # Disk-backed recovery trials can exhaust the PR profile's 30s
+          # generation clock. Keep all 100 trials under a separate step limit.
+          $env:PBT_PROFILE = 'nightly'
+          $env:PBT_MAX_RUNS = '100'
+          cargo test --manifest-path recovery-model/Cargo.toml --locked -- --test-threads=1 | Tee-Object -Variable report
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!($report -match '^test result: ok\. [1-9][0-9]* passed; 0 failed;')) {
+            throw 'Missing or empty recovery model test summary'
+          }
+
+      - name: Run offscreen groups in separate Windows processes
+        if: matrix.task != 'workspace' && matrix.task != 'baselines'
+        shell: pwsh
+        run: |
+          # libtest uses substring matches. Run longer patterns first, then
+          # skip them in subsequent groups (liquid_glass_proof vs glass_proof).
+          $failed = @()
+          $done = @()
+          if (!$env:RENDER_TESTS.Trim()) { throw 'Empty render list' }
+          foreach ($case in ($env:RENDER_TESTS.Trim() -split '\s+' | Sort-Object Length -Descending)) {
+            # One group took 819s, another 461s. Balance by measured cost.
+            $owner = switch ($case) {
+              'glass_r5_adaptive::' { 'adaptive' }
+              'floating_glass::' { 'floating' }
+              'glass_r4_proof::' { 'layers' }
+              'glass_r5_proof::' { 'layers' }
+              'liquid_glass_proof::' { 'layers' }
+              'glass_proof::' { 'layers' }
+              default { 'render' }
+            }
+            if ($owner -ne $env:TASK) { continue }
+            Write-Host "Checking $case"
+            cargo test --config $env:HOST_PROFILE -p exo-ui -p exo-kit --locked --no-fail-fast -- $case --test-threads=1 @done | Tee-Object -Variable report
+            if ($LASTEXITCODE -or !($report -match ('^test .*' + [regex]::Escape($case) + '.* \.\.\. ok$'))) {
+              $failed += $case
+            }
+            $done += @('--skip', $case)
+          }
+          if (!$done) { throw "No groups for $env:TASK" }
+          if ($failed) { throw "Missing or failed render checks: $failed" }
 
       - name: Render and compare deterministic proof images
+        if: "!cancelled() && matrix.task == 'baselines' && steps.compile.outcome == 'success'"
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -295,15 +337,16 @@ jobs:
           New-Item -ItemType Directory -Force -Path $proofDir | Out-Null
           $env:EXO_PROOF_DIR = $proofDir
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'proof-profile'
-          cargo test -p exo-ui --locked --bin exo-ui library::tests::render_v3_library_proofs -- --ignored --exact
+          cargo test -p exo-ui -p exo-kit --locked library::tests::render_v3_library_proofs -- --ignored --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test -p exo-ui --locked --bin exo-ui captures_proof::render_captures_proofs -- --ignored --exact
+          cargo test -p exo-ui -p exo-kit --locked captures_proof::render_captures_proofs -- --ignored --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test -p exo-ui --locked --bin exo-ui shell_proof::render_v3_downloads_captures_proofs -- --ignored --exact
+          cargo test -p exo-ui -p exo-kit --locked shell_proof::render_v3_downloads_captures_proofs -- --ignored --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node ../tools/check-proofs.mjs --manifest ../tools/ci-baselines/proof-baseline.json --current-dir "$proofDir" --max-tile-channel-diff 3 --max-diff-tiles-pct 1.0
 
       - name: Run headless bench and enforce baseline tolerances
+        if: "!cancelled() && matrix.task == 'baselines' && steps.compile.outcome == 'success'"
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -313,6 +356,18 @@ jobs:
           $env:EXO_BENCH_FRAMES = [string]((Get-Content -Raw -LiteralPath $baseline | ConvertFrom-Json).frames)
           $env:EXO_BENCH_STARTUP_RUNS = '3'
           $env:EXO_BENCH_OUT = $benchOut
-          cargo test -p exo-ui --locked --bin exo-ui bench_harness::run_v4_bench -- --ignored --exact --quiet
+          cargo test -p exo-ui -p exo-kit --locked bench_harness::run_v4_bench -- --ignored --exact --quiet
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node ../tools/check-bench.mjs --ci --baseline "$baseline" --current "$benchOut" --require-all
+
+  rust-proofs-and-bench:
+    name: Native UI — proofs & bench gate
+    needs: [rust-fmt, rust-clippy, rune-check]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check results
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
