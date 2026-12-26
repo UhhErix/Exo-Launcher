@@ -203,7 +203,11 @@ jobs:
         run: |
           cargo test --workspace --locked --no-run
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node ../tools/run-rust-tests.mjs -- --test-threads=2
+          node ../tools/run-rust-tests.mjs -- --test-threads=2 | Tee-Object -Variable report
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!($report -match '^Rust tests: [1-9][0-9]* passed, 0 failed, .* across [1-9][0-9]* binaries')) {
+            throw 'Missing or empty workspace test summary'
+          }
 
       - name: Prune stale target artifacts before cache save
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
