@@ -136,20 +136,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [workspace, render]
-    runs-on: ${{ matrix.task == 'render' && 'ubuntu-24.04' || 'windows-latest' }}
+        task: [workspace, render, baselines]
+    runs-on: windows-2022
     timeout-minutes: 45
     permissions:
       contents: read
     env:
       # Use the same libtest substrings on both runners. Every group moved
-      # out of the Windows suite must actually run on the Mesa runner.
+      # out of the workspace must actually pass in the rendering job.
       RENDER_TESTS: >-
         floating_glass:: glass_proof:: glass_r4_proof:: glass_r5_adaptive::
         glass_r5_proof:: liquid_glass_proof::
         dock_words_stay_readable_with_white_art_scrolled_under_the_glass
         media::tests::a_hovered_cover_draws_nothing_around_it_and_its_play_reads_on_white
         options_beta_code_field_is_two_hundred_points_with_a_full_placeholder
+        preview_and_every_tile_have_fixed_16_9_bounds_and_visible_edge
         library_and_game_page_words_read_over_pure_white_and_pure_black_art
         capture_menu_hover_and_library_selection_have_no_internal_rules
         each_room_has_flat_chrome_and_the_black_discord_edge_has_no_seam
@@ -184,50 +185,6 @@ jobs:
         with:
           node-version: '24'
 
-      # The Windows suite builds the exact checkout. On Linux the portable
-      # HelloAck decoder refers to an enum declared only for Windows.
-      # Expose that type in the disposable rendering tree until upstream
-      # makes the declaration portable. No method, assertion or fixture changes.
-      - name: Expose the RPC result type in the Linux rendering copy
-        if: matrix.task == 'render'
-        shell: python
-        run: |
-          import os, shutil
-          from pathlib import Path
-          copy = Path(os.environ["RUNNER_TEMP"]) / "render" / "apps" / "launcher"
-          shutil.copytree(Path.cwd().parent, copy, ignore=shutil.ignore_patterns("target"))
-          root = copy / "native-ui"
-          rpc = root / "crates/exo-rpc/src/lib.rs"
-          source = rpc.read_text()
-          declaration = "#[derive(Debug)]\nenum Negotiation {"
-          gated = "#[cfg(windows)]\n" + declaration
-          if source.count(gated) == 1:
-              rpc.write_text(source.replace(gated, declaration))
-          with open(os.environ["GITHUB_ENV"], "a") as env:
-              print(f"RENDER_DIR={root}", file=env)
-              print(f"CARGO_TARGET_DIR={Path.cwd() / 'target'}", file=env)
-
-      - name: Select the headless Vulkan driver
-        if: matrix.task == 'render'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -m 700 "$RUNNER_TEMP/runtime"
-          echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/runtime" >> "$GITHUB_ENV"
-          driver=$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit 2>/dev/null || true)
-          if [[ -z "$driver" ]]; then
-            cd "$RUNNER_TEMP"
-            apt-get download mesa-vulkan-drivers libvulkan1
-            for pkg in *.deb; do dpkg-deb -x "$pkg" mesa; done
-            lib="$RUNNER_TEMP/mesa/usr/lib/x86_64-linux-gnu"
-            driver=$(find mesa/usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)
-            jq --arg lib "$lib/libvulkan_lvp.so" '.ICD.library_path = $lib' "$driver" > lvp.json
-            driver="$RUNNER_TEMP/lvp.json"
-            echo "LD_LIBRARY_PATH=$lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
-          fi
-          test -s "$driver"
-          echo "VK_DRIVER_FILES=$driver" >> "$GITHUB_ENV"
-
       - name: Compute Rust toolchain key
         id: rust-key
         shell: pwsh
@@ -255,7 +212,7 @@ jobs:
         id: compile
         shell: pwsh
         run: |
-          if ($IsWindows) {
+          if ("${{ matrix.task }}" -ne 'baselines') {
             # Keep Rune optimized for frame and interaction tests. Skip expensive
             # optimization of the unrelated Windows bindings and build tools.
             $config = Join-Path $env:RUNNER_TEMP 'host-tests.toml'
@@ -265,10 +222,13 @@ jobs:
             @('profile.dev.package."*".opt-level=0') + @($packages | ForEach-Object { "profile.dev.package.$_.opt-level=2" }) |
               Set-Content -Encoding utf8 -LiteralPath $config
             "HOST_PROFILE=$config" >> $env:GITHUB_ENV
-            # The separate render and benchmark job keeps its original optimization.
-            cargo test --config $config --workspace --locked --no-run
+            if ("${{ matrix.task }}" -eq 'workspace') {
+              cargo test --config $config --workspace --locked --no-run
+            } else {
+              cargo test --config $config -p exo-ui -p exo-kit --locked --no-run
+            }
           } else {
-            Set-Location -LiteralPath $env:RENDER_DIR
+            # Use the original optimization profile for the benchmark.
             cargo test -p exo-ui -p exo-kit --locked --no-run
           }
 
@@ -290,42 +250,46 @@ jobs:
         run: |
           # Print progress as each test finishes, including on a later timeout.
           $omit = foreach ($name in ($env:RENDER_TESTS.Trim() -split '\s+')) { '--skip'; $name }
-          cargo test --config $env:HOST_PROFILE --workspace --locked --no-fail-fast -- --test-threads=2 @omit | Tee-Object -Variable report
+          cargo test --config $env:HOST_PROFILE --workspace --locked --no-fail-fast -- --test-threads=1 @omit | Tee-Object -Variable report
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (!($report -match '^test result: ok\. [1-9][0-9]* passed; 0 failed;')) {
             throw 'Missing or empty workspace test summary'
           }
 
       - name: Recovery model tests
+        timeout-minutes: 8
         if: "!cancelled() && matrix.task == 'workspace' && steps.compile.outcome == 'success'"
         shell: pwsh
         run: |
-          cargo test --manifest-path recovery-model/Cargo.toml --locked | Tee-Object -Variable report
+          # Disk-backed recovery trials can exhaust the PR profile's 30s
+          # generation clock. Keep all 100 trials under a separate step limit.
+          $env:PBT_PROFILE = 'nightly'
+          $env:PBT_MAX_RUNS = '100'
+          cargo test --manifest-path recovery-model/Cargo.toml --locked -- --test-threads=1 | Tee-Object -Variable report
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (!($report -match '^test result: ok\. [1-9][0-9]* passed; 0 failed;')) {
             throw 'Missing or empty recovery model test summary'
           }
 
-      - name: Run headless rendering tests on Mesa
+      - name: Run offscreen groups in separate Windows processes
         if: matrix.task == 'render'
         shell: pwsh
         run: |
-          Set-Location -LiteralPath $env:RENDER_DIR
-          $cases = $env:RENDER_TESTS.Trim() -split '\s+'
-          cargo test -p exo-ui -p exo-kit --locked --no-fail-fast -- --test-threads=1 @cases | Tee-Object -Variable report
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($case in $cases) {
-            if (!($report -match ('^test .*' + [regex]::Escape($case) + '.* \.\.\. ok$'))) {
-              throw "Missing rendering result for $case"
+          $failed = @()
+          foreach ($case in ($env:RENDER_TESTS.Trim() -split '\s+')) {
+            Write-Host "Checking $case"
+            cargo test --config $env:HOST_PROFILE -p exo-ui -p exo-kit --locked --no-fail-fast -- $case --test-threads=1 | Tee-Object -Variable report
+            if ($LASTEXITCODE -or !($report -match ('^test .*' + [regex]::Escape($case) + '.* \.\.\. ok$'))) {
+              $failed += $case
             }
           }
+          if ($failed) { throw "Missing or failed render checks: $failed" }
 
       - name: Render and compare deterministic proof images
-        if: matrix.task == 'render'
+        if: "!cancelled() && matrix.task == 'baselines' && steps.compile.outcome == 'success'"
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Set-Location -LiteralPath $env:RENDER_DIR
           $proofDir = Join-Path $env:RUNNER_TEMP 'ci-proofs'
           New-Item -ItemType Directory -Force -Path $proofDir | Out-Null
           $env:EXO_PROOF_DIR = $proofDir
@@ -339,11 +303,10 @@ jobs:
           node ../tools/check-proofs.mjs --manifest ../tools/ci-baselines/proof-baseline.json --current-dir "$proofDir" --max-tile-channel-diff 3 --max-diff-tiles-pct 1.0
 
       - name: Run headless bench and enforce baseline tolerances
-        if: matrix.task == 'render'
+        if: "!cancelled() && matrix.task == 'baselines' && steps.compile.outcome == 'success'"
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Set-Location -LiteralPath $env:RENDER_DIR
           $benchOut = Join-Path $env:RUNNER_TEMP 'ci-bench.json'
           $env:EXO_BENCH_ROLE = 'all'
           $baseline = '../tools/ci-baselines/bench-baseline.json'
