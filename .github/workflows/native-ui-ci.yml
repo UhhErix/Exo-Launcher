@@ -18,6 +18,7 @@ on:
       - 'apps/launcher/tools/check-proofs.mjs'
       - 'apps/launcher/tools/run-rust-tests.mjs'
       - 'apps/launcher/tools/ci-baselines/**'
+      - '.github/ci/test-warp.*'
       - '.github/workflows/native-ui-ci.yml'
   push:
     branches: [main]
@@ -37,6 +38,7 @@ on:
       - 'apps/launcher/tools/check-proofs.mjs'
       - 'apps/launcher/tools/run-rust-tests.mjs'
       - 'apps/launcher/tools/ci-baselines/**'
+      - '.github/ci/test-warp.*'
       - '.github/workflows/native-ui-ci.yml'
 
 permissions: {}
@@ -137,7 +139,7 @@ jobs:
       fail-fast: false
       matrix:
         task: [workspace, render, baselines]
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 45
     permissions:
       contents: read
@@ -145,12 +147,27 @@ jobs:
       # Use the same libtest substrings on both runners. Every group moved
       # out of the workspace must actually pass in the rendering job.
       RENDER_TESTS: >-
-        floating_glass:: glass_proof:: glass_r4_proof:: glass_r5_adaptive::
-        glass_r5_proof:: liquid_glass_proof::
+        glass::compositor::scissor_test::
+        kit_proof::
+        proof::tests::
+        material::tests::ambient_haze_with_transparent_edge_art_is_opaque_and_continuous
+        achievement_overlay::tests::the_pop_up_reads_over_a_dark_and_a_bright_game
+        game_page_v2::tests::art::the_page_frames_wide_art_exactly_as_stage_does
+        game_page_v2::tests::stats::the_playtime_tile_draws_no_baseline_for_empty_weeks
+        library::tests::art::transparent_edge_hero_art_crops_to_visible_content_on_the_page
+        music::tests::playback::full_player_wash_is_visible_behind_art_fades_to_black_and_keeps_contrast
+        settings_shell::tests::settings_sheet_edge_wraps_both_columns_with_divider_between_them
+        floating_glass:: liquid_glass_proof:: glass_proof:: glass_r4_proof::
+        glass_r5_adaptive:: glass_r5_proof::
         dock_words_stay_readable_with_white_art_scrolled_under_the_glass
         media::tests::a_hovered_cover_draws_nothing_around_it_and_its_play_reads_on_white
         options_beta_code_field_is_two_hundred_points_with_a_full_placeholder
         preview_and_every_tile_have_fixed_16_9_bounds_and_visible_edge
+        mixed_aspect_tiles_share_one_16_9_card_with_centered_media_and_corner_badge
+        small_screenshot_preview_centers_unscaled_inside_gutter_card_with_hairline
+        clicking_a_tile_selects_it_into_preview_with_white_ring_and_pure_black_matting
+        real_decoded_captures_fit_contain_centered_without_clipping_in_tiles_and_hero
+        the_crop_scrim_and_handles_do_not_darken_when_an_annotation_is_added
         library_and_game_page_words_read_over_pure_white_and_pure_black_art
         capture_menu_hover_and_library_selection_have_no_internal_rules
         each_room_has_flat_chrome_and_the_black_discord_edge_has_no_seam
@@ -178,7 +195,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
-          sparse-checkout: apps/launcher
+          sparse-checkout: |
+            apps/launcher
+            .github/ci
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -207,6 +226,11 @@ jobs:
           key: ${{ runner.os }}-rune-${{ matrix.task }}-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/**/Cargo.lock', 'apps/launcher/native-ui/**/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
           restore-keys: |
             ${{ runner.os }}-rune-${{ matrix.task }}-${{ steps.rust-key.outputs.toolchain }}-
+
+      - name: Set up the test-only DX12 software renderer
+        if: matrix.task != 'workspace'
+        shell: pwsh
+        run: ../../../.github/ci/test-warp.ps1
 
       - name: Compile workspace tests
         id: compile
@@ -275,13 +299,18 @@ jobs:
         if: matrix.task == 'render'
         shell: pwsh
         run: |
+          # libtest uses substring matches. Run longer patterns first, then
+          # skip them in subsequent groups (liquid_glass_proof vs glass_proof).
           $failed = @()
-          foreach ($case in ($env:RENDER_TESTS.Trim() -split '\s+')) {
+          $done = @()
+          if (!$env:RENDER_TESTS.Trim()) { throw 'Empty render list' }
+          foreach ($case in ($env:RENDER_TESTS.Trim() -split '\s+' | Sort-Object Length -Descending)) {
             Write-Host "Checking $case"
-            cargo test --config $env:HOST_PROFILE -p exo-ui -p exo-kit --locked --no-fail-fast -- $case --test-threads=1 | Tee-Object -Variable report
+            cargo test --config $env:HOST_PROFILE -p exo-ui -p exo-kit --locked --no-fail-fast -- $case --test-threads=1 @done | Tee-Object -Variable report
             if ($LASTEXITCODE -or !($report -match ('^test .*' + [regex]::Escape($case) + '.* \.\.\. ok$'))) {
               $failed += $case
             }
+            $done += @('--skip', $case)
           }
           if ($failed) { throw "Missing or failed render checks: $failed" }
 

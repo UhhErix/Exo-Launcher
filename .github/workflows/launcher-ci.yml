@@ -264,9 +264,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
+          key: ${{ runner.os }}-host-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
           restore-keys: |
-            ${{ runner.os }}-nuget-
+            ${{ runner.os }}-host-nuget-
 
       - name: Restore host packages alongside native helper compilation
         shell: pwsh
@@ -365,12 +365,14 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File tools/Test-DependencySecurity.ps1
 
-      - name: Save cache (main only)
-        if: matrix.suite == 'other' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      # GitHub isolates pull request saves under refs/pull/<number>/merge.
+      # Only one host job writes this cache, including the model's dependencies.
+      - name: Save host packages for subsequent runs on this ref
+        if: matrix.suite == 'process' && (github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository) && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
+          key: ${{ runner.os }}-host-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
 
   capture:
     name: Capture and Windows tools (${{ matrix.side }})
@@ -428,9 +430,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-capture-${{ matrix.side }}-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
+          key: ${{ runner.os }}-${{ matrix.side == 'clip-model' && 'clip' || 'host' }}-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
           restore-keys: |
-            ${{ runner.os }}-capture-${{ matrix.side }}-nuget-
+            ${{ runner.os }}-${{ matrix.side == 'clip-model' && 'clip' || 'host' }}-nuget-
 
       - name: Capture add-on tests
         if: matrix.side == 'clip-model'
@@ -474,12 +476,12 @@ jobs:
         if: matrix.side == 'clip-model'
         run: node --test tools/build-exo.test.mjs tools/swap-dev.test.mjs tools/measure-memory.test.mjs
 
-      - name: Save cache (main only)
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      - name: Save packages when no other job writes this key
+        if: (matrix.side == 'clip-model' || needs.changes.outputs.host != 'true') && (github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository) && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-capture-${{ matrix.side }}-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
+          key: ${{ runner.os }}-${{ matrix.side == 'clip-model' && 'clip' || 'host' }}-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
 
   test:
     name: test
