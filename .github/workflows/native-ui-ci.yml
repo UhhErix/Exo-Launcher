@@ -4,9 +4,14 @@ on:
   pull_request:
     paths:
       - 'apps/launcher/native-ui/**'
-      - 'apps/launcher/contracts/host-v1.json'
-      - 'apps/launcher/contracts/keyboard-layouts.json'
-      - 'apps/launcher/contracts/whats-new.json'
+      - 'apps/launcher/ExoLauncher.Tests/Fixtures/**'
+      - 'apps/launcher/ExoLauncher.Tests/Golden/**'
+      - 'apps/launcher/capture/ExoCapture/Ui/Ui.cs'
+      - 'apps/launcher/ExoLauncher/Assets/ExoLauncher.ico'
+      - 'apps/launcher/tools/installer/**'
+      - 'apps/launcher/tools/ExoLauncher.nsi'
+      - 'apps/launcher/VERSION'
+      - 'apps/launcher/contracts/**'
       - 'apps/launcher/docs/media/logo.png'
       - 'apps/launcher/CHANGELOG.md'
       - 'apps/launcher/tools/check-bench.mjs'
@@ -18,9 +23,14 @@ on:
     branches: [main]
     paths:
       - 'apps/launcher/native-ui/**'
-      - 'apps/launcher/contracts/host-v1.json'
-      - 'apps/launcher/contracts/keyboard-layouts.json'
-      - 'apps/launcher/contracts/whats-new.json'
+      - 'apps/launcher/ExoLauncher.Tests/Fixtures/**'
+      - 'apps/launcher/ExoLauncher.Tests/Golden/**'
+      - 'apps/launcher/capture/ExoCapture/Ui/Ui.cs'
+      - 'apps/launcher/ExoLauncher/Assets/ExoLauncher.ico'
+      - 'apps/launcher/tools/installer/**'
+      - 'apps/launcher/tools/ExoLauncher.nsi'
+      - 'apps/launcher/VERSION'
+      - 'apps/launcher/contracts/**'
       - 'apps/launcher/docs/media/logo.png'
       - 'apps/launcher/CHANGELOG.md'
       - 'apps/launcher/tools/check-bench.mjs'
@@ -78,14 +88,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            apps/launcher/native-ui
-            apps/launcher/contracts
-            apps/launcher/docs/media
-            apps/launcher/CHANGELOG.md
-            apps/launcher/VERSION
-            apps/launcher/ExoLauncher/Assets/ExoLauncher.ico
+          sparse-checkout: apps/launcher
           persist-credentials: false
 
       - name: Compute Rust toolchain key
@@ -146,7 +149,7 @@ jobs:
   rune-check:
     name: Native UI (Rune)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -165,15 +168,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            apps/launcher/native-ui
-            apps/launcher/contracts
-            apps/launcher/docs/media
-            apps/launcher/CHANGELOG.md
-            apps/launcher/VERSION
-            apps/launcher/ExoLauncher/Assets/ExoLauncher.ico
-            apps/launcher/tools
+          sparse-checkout: apps/launcher
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -204,7 +199,10 @@ jobs:
 
       - name: Cargo workspace tests (parallel binaries)
         shell: pwsh
-        run: node ../tools/run-rust-tests.mjs
+        run: |
+          cargo test --workspace --locked --no-run
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node ../tools/run-rust-tests.mjs -- --test-threads=2
 
       - name: Prune stale target artifacts before cache save
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
@@ -233,59 +231,6 @@ jobs:
             ~/.cargo/git/db
             apps/launcher/native-ui/target
           key: ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/Cargo.lock', 'apps/launcher/native-ui/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
-
-  rust-proofs-and-bench:
-    name: Native UI — proofs & bench gate
-    needs: [rune-check]
-    runs-on: windows-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    env:
-      CARGO_INCREMENTAL: '0'
-    defaults:
-      run:
-        working-directory: apps/launcher/native-ui
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          filter: blob:none
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            apps/launcher/native-ui
-            apps/launcher/contracts
-            apps/launcher/docs/media
-            apps/launcher/CHANGELOG.md
-            apps/launcher/VERSION
-            apps/launcher/ExoLauncher/Assets/ExoLauncher.ico
-            apps/launcher/tools
-          persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-
-      - name: Compute Rust toolchain key
-        id: rust-key
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $info = (rustc -Vv) -join "`n"
-          $bytes = [System.Text.Encoding]::UTF8.GetBytes($info)
-          $hash = ([System.Security.Cryptography.SHA256]::HashData($bytes) | ForEach-Object { $_.ToString('x2') }) -join ''
-          "toolchain=$($hash.Substring(0, 16))" >> $env:GITHUB_OUTPUT
-
-      - id: cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            apps/launcher/native-ui/target
-          key: ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/Cargo.lock', 'apps/launcher/native-ui/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-
 
       - name: Render and compare deterministic proof images
         shell: pwsh
@@ -316,3 +261,15 @@ jobs:
           cargo test -p exo-ui --locked --bin exo-ui bench_harness::run_v4_bench -- --ignored --exact --quiet
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node ../tools/check-bench.mjs --ci --baseline "$baseline" --current "$benchOut" --require-all
+
+  rust-proofs-and-bench:
+    name: Native UI — proofs & bench gate
+    needs: [rune-check]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check results
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
