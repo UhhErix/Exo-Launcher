@@ -267,6 +267,21 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
 
+      - name: Warm rustc in RUNNER_TEMP
+        if: matrix.suite == 'sessions'
+        shell: pwsh
+        run: |
+          $rustc = Get-Command rustc -CommandType Application -ErrorAction Stop | Select-Object -First 1
+          if (-not $rustc) { throw 'The session test requires rustc on PATH' }
+          $warm = Join-Path $env:RUNNER_TEMP 'exo-rustc-warm'
+          New-Item -ItemType Directory -Force -Path $warm | Out-Null
+          $src = Join-Path $warm 'warm.rs'
+          $out = Join-Path $warm 'warm.exe'
+          Set-Content -Path $src -Value 'fn main() {}' -Encoding ascii
+          & $rustc.Source $src -O -o $out
+          if ($LASTEXITCODE -ne 0) { throw "rustc warmup failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath $out)) { throw 'rustc warmup produced no output' }
+
       - name: .NET tests
         shell: pwsh
         env:
@@ -313,7 +328,15 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
 
   capture:
-    name: Capture and Windows tools
+    name: Capture and Windows tools (${{ matrix.side }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: host-model
+            target: ExoLauncher.Tests/RuntimeHealth.tear.ts
+          - side: clip-model
+            target: capture/ExoCapture.Tests/ClipJobs.tear.ts
     needs: [changes]
     if: needs.changes.outputs.capture == 'true'
     runs-on: windows-latest
@@ -360,22 +383,27 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-capture-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
+          key: ${{ runner.os }}-capture-${{ matrix.side }}-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
           restore-keys: |
-            ${{ runner.os }}-capture-nuget-
+            ${{ runner.os }}-capture-${{ matrix.side }}-nuget-
 
       - name: Capture add-on tests
+        if: matrix.side == 'clip-model'
         run: dotnet test --project capture/ExoCapture.Tests/ExoCapture.Tests.csproj -c Release -p:Platform=x64
 
       - name: Capture add-on dependency vulnerability check
+        if: matrix.side == 'clip-model'
         shell: pwsh
         run: pwsh -NoProfile -File tools/Test-DependencySecurity.ps1 -Project capture/ExoCapture.Tests/ExoCapture.Tests.csproj
 
       - name: Build the host model bridge
+        if: matrix.side == 'host-model'
         run: dotnet build ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 -nologo
 
-      - name: Runtime health and Capture clip job models
+      - name: Runtime health and Capture clip job models (${{ matrix.side }})
         shell: pwsh
+        env:
+          MODEL: ${{ matrix.target }}
         run: |
           npm ci --prefix tools --no-audit --no-fund --prefer-offline
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -383,9 +411,17 @@ jobs:
           npm ci --prefix $bunDir --ignore-scripts --no-audit --no-fund --prefer-offline
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:PATH = "$bunDir\node_modules\@oven\bun-windows-x64\bin;$env:PATH"
-          npm run --prefix tools test:tear
+          Set-Location tools
+          $script = (Get-Content package.json -Raw | ConvertFrom-Json).scripts.'test:tear'
+          $models = @($script -split '\s+' | Where-Object { $_.EndsWith('.tear.ts') })
+          if ($models.Count -ne 2 -or "../$env:MODEL" -notin $models -or $script -notmatch ' --runs 200$') {
+            throw 'Update both model jobs to match test:tear'
+          }
+          & .\node_modules\.bin\tear.cmd test "../$env:MODEL" --runs 200
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Windows tooling tests
+        if: matrix.side == 'host-model'
         run: node --test tools/build-exo.test.mjs tools/swap-dev.test.mjs tools/measure-memory.test.mjs
 
       - name: Save cache (main only)
@@ -393,7 +429,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-capture-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
+          key: ${{ runner.os }}-capture-${{ matrix.side }}-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
 
   test:
     name: test
