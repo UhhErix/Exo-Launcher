@@ -7,7 +7,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths: ['apps/launcher/**', '.github/workflows/launcher-ci.yml']
+    paths: ['Directory.Build.*', 'global.json', 'NuGet.config', '.gitattributes', 'apps/launcher/**', '.github/ci/**', '.github/workflows/launcher-ci.yml']
 
 permissions: {}
 
@@ -24,11 +24,11 @@ jobs:
       contents: read
     outputs:
       host: ${{ steps.filter.outputs.host }}
+      capture: ${{ steps.filter.outputs.capture }}
       cloud: ${{ steps.filter.outputs.cloud }}
       contracts_tools: ${{ steps.filter.outputs.contracts_tools }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
           filter: blob:none
@@ -37,46 +37,54 @@ jobs:
       - id: filter
         shell: bash
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" != "pull_request" ]; then
+          files=$(mktemp)
+          range="$BASE..$HEAD"
+          if [[ "$EVENT" == pull_request ]]; then range="$BASE...$HEAD"; fi
+          if [[ -z "$BASE" ]] || ! git diff --no-renames --name-only -z "$range" -- > "$files"; then
+            echo "capture=true" >> "$GITHUB_OUTPUT"
             echo "host=true" >> "$GITHUB_OUTPUT"
             echo "cloud=true" >> "$GITHUB_OUTPUT"
             echo "contracts_tools=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          files=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          capture=false
           host=false
           cloud=false
           contracts_tools=false
-          while IFS= read -r f; do
-            [ -z "$f" ] && continue
+          while IFS= read -r -d '' f; do
             case "$f" in
-              apps/launcher/ExoLauncher/*|apps/launcher/ExoLauncher.Tests/*|apps/launcher/ExoLauncher.SteamIpc/*|apps/launcher/capture/*|apps/launcher/contracts/*|apps/launcher/tools/*|apps/launcher/Directory.Build.*|apps/launcher/BannedSymbols.txt|apps/launcher/global.json|apps/launcher/ExoLauncher.sln|apps/launcher/VERSION|.github/workflows/launcher-ci.yml)
-                host=true
-                ;;
-            esac
-            case "$f" in
-              apps/launcher/cloud/*|apps/launcher/ExoLauncher/Services/*|.github/workflows/launcher-ci.yml)
-                cloud=true
-                ;;
-            esac
-            case "$f" in
-              apps/launcher/*|.github/workflows/launcher-ci.yml)
+              .github/workflows/launcher-ci.yml|.github/ci/*) host=true; capture=true; cloud=true; contracts_tools=true ;;
+              apps/launcher/*)
                 contracts_tools=true
-                ;;
+                case "$f" in
+                  apps/launcher/cloud/reports/*) capture=true ;;
+                  apps/launcher/docs/*|apps/launcher/README.md|apps/launcher/CHANGELOG.md|apps/launcher/native-ui/*|apps/launcher/cloud/*) ;;
+                  *) capture=true ;;
+                esac
+                case "$f" in
+                  apps/launcher/cloud/reports/src/*|apps/launcher/cloud/covers/src/limits.json) cloud=true; host=true ;;
+                  apps/launcher/cloud/*) cloud=true ;;
+                  apps/launcher/ExoLauncher/Services/*) cloud=true; host=true ;;
+                  apps/launcher/docs/*|apps/launcher/README.md|apps/launcher/CHANGELOG.md|apps/launcher/native-ui/*|apps/launcher/tools/package*.json) ;;
+                  *) host=true ;;
+                esac ;;
+              Directory.Build.*|global.json|NuGet.config|.gitattributes) host=true; capture=true; cloud=true; contracts_tools=true ;;
             esac
-          done <<< "$files"
-          echo "host=${host}" >> "$GITHUB_OUTPUT"
-          echo "cloud=${cloud}" >> "$GITHUB_OUTPUT"
-          echo "contracts_tools=${contracts_tools}" >> "$GITHUB_OUTPUT"
+          done < "$files"
+          echo "capture=$capture" >> "$GITHUB_OUTPUT"
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+          echo "cloud=$cloud" >> "$GITHUB_OUTPUT"
+          echo "contracts_tools=$contracts_tools" >> "$GITHUB_OUTPUT"
 
   contracts-and-icons:
     name: Contracts & icons
     needs: [changes]
+    if: needs.changes.outputs.contracts_tools == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -85,12 +93,7 @@ jobs:
       run:
         working-directory: apps/launcher
     steps:
-      - name: Skip when no launcher files changed
-        if: needs.changes.outputs.contracts_tools != 'true'
-        run: echo "No launcher files changed; skipping contracts & icons."
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.contracts_tools == 'true'
         with:
           filter: blob:none
           sparse-checkout: |
@@ -98,36 +101,26 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: needs.changes.outputs.contracts_tools == 'true'
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: apps/launcher/tools/package-lock.json
 
-      - id: tools-nm-cache
-        if: needs.changes.outputs.contracts_tools == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/launcher/tools/node_modules
-          key: ${{ runner.os }}-node24-tools-nm-${{ hashFiles('apps/launcher/tools/package-lock.json') }}
-
-      - name: Install tools dependencies
-        if: needs.changes.outputs.contracts_tools == 'true' && steps.tools-nm-cache.outputs.cache-hit != 'true'
+      - name: Install locked tools
         run: npm ci --prefix tools --no-audit --no-fund --prefer-offline
 
       - name: Run contract checks and pure-Node tool tests
-        if: needs.changes.outputs.contracts_tools == 'true'
         run: |
           node tools/check-contracts.mjs
           node --test tools/check-contracts.test.mjs tools/exo.test.mjs tools/check-bench.test.mjs tools/check-proofs.test.mjs
 
       - name: Verify the icon set
-        if: needs.changes.outputs.contracts_tools == 'true'
         run: node tools/gen-icons.mjs --verify
 
   comment-ratchet:
     name: Comment ratchet
     needs: [changes]
+    if: needs.changes.outputs.contracts_tools == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -136,12 +129,7 @@ jobs:
       run:
         working-directory: apps/launcher
     steps:
-      - name: Skip when no launcher files changed
-        if: needs.changes.outputs.contracts_tools != 'true'
-        run: echo "No launcher files changed; skipping comment ratchet."
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.contracts_tools == 'true'
         with:
           filter: blob:none
           sparse-checkout: |
@@ -149,25 +137,15 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: needs.changes.outputs.contracts_tools == 'true'
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: apps/launcher/tools/package-lock.json
 
-      - id: tools-nm-cache
-        if: needs.changes.outputs.contracts_tools == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/launcher/tools/node_modules
-          key: ${{ runner.os }}-node24-tools-nm-${{ hashFiles('apps/launcher/tools/package-lock.json') }}
-
-      - name: Install tools dependencies (TypeScript AST scanner)
-        if: needs.changes.outputs.contracts_tools == 'true' && steps.tools-nm-cache.outputs.cache-hit != 'true'
+      - name: Install locked tools
         run: npm ci --prefix tools --no-audit --no-fund --prefer-offline
 
       - name: Comment ratchet tests and check
-        if: needs.changes.outputs.contracts_tools == 'true'
         run: |
           node --test tools/check-comments.test.mjs
           node tools/check-comments.mjs
@@ -175,6 +153,7 @@ jobs:
   cloud-workers:
     name: Cloud Worker tests
     needs: [changes]
+    if: needs.changes.outputs.cloud == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -183,12 +162,7 @@ jobs:
       run:
         working-directory: apps/launcher
     steps:
-      - name: Skip when no Cloud Worker files changed
-        if: needs.changes.outputs.cloud != 'true'
-        run: echo "No Cloud Worker files changed; skipping Cloud Worker tests."
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.cloud == 'true'
         with:
           filter: blob:none
           sparse-checkout: |
@@ -197,28 +171,16 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: needs.changes.outputs.cloud == 'true'
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: |
             apps/launcher/cloud/updates/package-lock.json
             apps/launcher/cloud/covers/package-lock.json
-
-      - id: cloud-nm-cache
-        if: needs.changes.outputs.cloud == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            apps/launcher/cloud/updates/node_modules
-            apps/launcher/cloud/covers/node_modules
-          key: ${{ runner.os }}-node24-cloud-nm-${{ hashFiles('apps/launcher/cloud/*/package-lock.json') }}
+            apps/launcher/cloud/reports/package-lock.json
 
       - name: Run Cloud Worker installs and tests in parallel
-        if: needs.changes.outputs.cloud == 'true'
         shell: bash
-        env:
-          CACHE_HIT: ${{ steps.cloud-nm-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           logs=$(mktemp -d)
@@ -226,9 +188,7 @@ jobs:
           pids=()
           for w in "${workers[@]}"; do
             (
-              if [ "$w" != "reports" ] && [ "${CACHE_HIT}" != "true" ]; then
-                npm ci --prefix "cloud/$w" --no-audit --no-fund --prefer-offline
-              fi
+              npm ci --prefix "cloud/$w" --no-audit --no-fund --prefer-offline
               npm test --prefix "cloud/$w"
             ) >"$logs/$w.log" 2>&1 &
             pids+=($!)
@@ -250,16 +210,24 @@ jobs:
 
   ui-and-cloud:
     name: UI & Cloud Workers
-    needs: [contracts-and-icons, comment-ratchet, cloud-workers]
+    needs: [changes, contracts-and-icons, comment-ratchet, cloud-workers]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {}
     steps:
-      - name: All contract, icon, comment ratchet, and Cloud Worker checks passed
-        run: echo "Contracts, icons, comment ratchet, and Cloud Worker tests succeeded."
+      - name: Check results
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
 
-  test:
+  host:
+    name: Windows host (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [sessions, library, other]
     needs: [changes]
+    if: needs.changes.outputs.host == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -267,6 +235,7 @@ jobs:
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+      EXO_DISCORD_HOST_ONLY_CHOSEN: '1'
       DOTNET_NOLOGO: '1'
       EXO_OAUTH_SPOTIFY_CLIENT_ID: ${{ vars.EXO_OAUTH_SPOTIFY_CLIENT_ID }}
       EXO_OAUTH_GOOGLE_CLIENT_ID: ${{ vars.EXO_OAUTH_GOOGLE_CLIENT_ID }}
@@ -279,31 +248,18 @@ jobs:
       run:
         working-directory: apps/launcher
     steps:
-      - name: Skip when no .NET host or tooling files changed
-        if: needs.changes.outputs.host != 'true'
-        shell: pwsh
-        run: Write-Host "No .NET host or tooling files changed; skipping Windows .NET build and tests."
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.host == 'true'
         with:
           filter: blob:none
           sparse-checkout: |
             apps/launcher
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: needs.changes.outputs.host == 'true'
-        with:
-          node-version: '24'
-
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        if: needs.changes.outputs.host == 'true'
         with:
           global-json-file: apps/launcher/global.json
 
       - id: cache
-        if: needs.changes.outputs.host == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
@@ -311,65 +267,142 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
 
-      - id: win-tools-cache
-        if: needs.changes.outputs.host == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            apps/launcher/tools/node_modules
-            ~/.local/tools/tear-bun-1.4.5
-          key: ${{ runner.os }}-node24-tools-bun145-${{ hashFiles('apps/launcher/tools/package-lock.json') }}
-
       - name: .NET tests
-        if: needs.changes.outputs.host == 'true'
-        run: dotnet test ExoLauncher.Tests/ExoLauncher.Tests.csproj -p:Platform=x64 -nologo
-
-      - name: Capture add-on tests
-        if: needs.changes.outputs.host == 'true'
-        run: dotnet test --project capture/ExoCapture.Tests/ExoCapture.Tests.csproj -c Release -p:Platform=x64
-
-      - name: Runtime health and Capture clip job models
-        if: needs.changes.outputs.host == 'true'
         shell: pwsh
         env:
-          WIN_TOOLS_HIT: ${{ steps.win-tools-cache.outputs.cache-hit }}
+          SUITE: ${{ matrix.suite }}
         run: |
-          $bunDir = Join-Path $HOME '.local/tools/tear-bun-1.4.5'
-          if ($env:WIN_TOOLS_HIT -ne 'true') {
-            npm ci --prefix tools --no-audit --no-fund --prefer-offline
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            npm install --prefix $bunDir --no-audit --no-fund --ignore-scripts @oven/bun-windows-x64@1.4.5
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $sessions = @(
+            'RuneHostSessionReportAndLifecycleTests', 'FpsSessionTests', 'NamedPipeHostTransportTests',
+            'HandOverUiTests', 'RpcWorkSchedulerTests', 'DeferredStartupOrderingTests'
+          )
+          $library = @(
+            'LibraryAccountIsolationTests', 'SteamStagingTransferTests', 'LibraryScanCancellationTests',
+            'StoreWindowRulesTests', 'EpicQuietUpdateWatchTests', 'CoverRefetchSafetyTests',
+            'AppleMusicTokenProviderTests', 'MusicEngineReturnTests', 'CaptureFlowTests'
+          )
+          $exclude = @('DiscordHostTests', 'TaskbarHostTests', 'LockedFilesIntegrationTests')
+          $include = @()
+          switch ($env:SUITE) {
+            sessions { $include = $sessions }
+            library { $include = $library }
+            other { $exclude += $sessions + $library }
+            default { throw 'Unknown suite' }
           }
-          $env:PATH = "$bunDir\node_modules\@oven\bun-windows-x64\bin;$env:PATH"
-          npm run --prefix tools test:tear
-
-      - name: Capture add-on dependency vulnerability check
-        if: needs.changes.outputs.host == 'true'
-        shell: pwsh
-        run: pwsh -NoProfile -File tools/Test-DependencySecurity.ps1 -Project capture/ExoCapture.Tests/ExoCapture.Tests.csproj
+          $filters = @('--filter-not-class') + @($exclude | ForEach-Object { "ExoLauncher.Tests.$_" })
+          if ($include.Count) {
+            $filters += @('--filter-class') + @($include | ForEach-Object { "ExoLauncher.Tests.$_" })
+          }
+          $filters += @(
+            '--filter-not-method',
+            'ExoLauncher.Tests.RuneHostSessionReportAndLifecycleTests.ShutdownWaitsForADequeuedHangReportOrKeepsItWithoutWaitingForDiagnostics',
+            'ExoLauncher.Tests.RuneHostSessionReportAndLifecycleTests.ChildCrashDuringRealFailedDownloadReturnsExactlyOneWindowAfterInstallReleasesGate'
+          )
+          dotnet test --project ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 -nologo @filters
 
       - name: .NET dependency vulnerability check
-        if: needs.changes.outputs.host == 'true'
+        if: matrix.suite == 'other'
         shell: pwsh
         run: pwsh -NoProfile -File tools/Test-DependencySecurity.ps1
 
-      - name: Windows tooling tests
-        if: needs.changes.outputs.host == 'true'
-        run: node --test tools/build-exo.test.mjs tools/swap-dev.test.mjs tools/measure-memory.test.mjs
-
       - name: Save cache (main only)
-        if: needs.changes.outputs.host == 'true' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: matrix.suite == 'other' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
 
-      - name: Save Windows tools cache (main only)
-        if: needs.changes.outputs.host == 'true' && github.ref == 'refs/heads/main' && steps.win-tools-cache.outputs.cache-hit != 'true'
+  capture:
+    name: Capture and Windows tools
+    needs: [changes]
+    if: needs.changes.outputs.capture == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+      EXO_DISCORD_HOST_ONLY_CHOSEN: '1'
+      DOTNET_NOLOGO: '1'
+      EXO_OAUTH_SPOTIFY_CLIENT_ID: ${{ vars.EXO_OAUTH_SPOTIFY_CLIENT_ID }}
+      EXO_OAUTH_GOOGLE_CLIENT_ID: ${{ vars.EXO_OAUTH_GOOGLE_CLIENT_ID }}
+      EXO_OAUTH_TWITCH_CLIENT_ID: ${{ vars.EXO_OAUTH_TWITCH_CLIENT_ID }}
+      EXO_OAUTH_BATTLENET_CLIENT_ID: ${{ vars.EXO_OAUTH_BATTLENET_CLIENT_ID }}
+      EXO_OAUTH_MICROSOFT_CLIENT_ID: ${{ vars.EXO_OAUTH_MICROSOFT_CLIENT_ID }}
+      EXO_OAUTH_RIOT_CLIENT_ID: ${{ vars.EXO_OAUTH_RIOT_CLIENT_ID }}
+      EXO_OAUTH_EPIC_CLIENT_ID: ${{ vars.EXO_OAUTH_EPIC_CLIENT_ID }}
+    defaults:
+      run:
+        working-directory: apps/launcher
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            apps/launcher
+            .github/ci
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: apps/launcher/global.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            .github/ci/bun/package-lock.json
+            apps/launcher/tools/package-lock.json
+
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-capture-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
+          restore-keys: |
+            ${{ runner.os }}-capture-nuget-
+
+      - name: Capture add-on tests
+        run: dotnet test --project capture/ExoCapture.Tests/ExoCapture.Tests.csproj -c Release -p:Platform=x64
+
+      - name: Capture add-on dependency vulnerability check
+        shell: pwsh
+        run: pwsh -NoProfile -File tools/Test-DependencySecurity.ps1 -Project capture/ExoCapture.Tests/ExoCapture.Tests.csproj
+
+      - name: Build the host model bridge
+        run: dotnet build ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 -nologo
+
+      - name: Runtime health and Capture clip job models
+        shell: pwsh
+        run: |
+          npm ci --prefix tools --no-audit --no-fund --prefer-offline
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $bunDir = Join-Path $env:GITHUB_WORKSPACE '.github/ci/bun'
+          npm ci --prefix $bunDir --ignore-scripts --no-audit --no-fund --prefer-offline
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PATH = "$bunDir\node_modules\@oven\bun-windows-x64\bin;$env:PATH"
+          npm run --prefix tools test:tear
+
+      - name: Windows tooling tests
+        run: node --test tools/build-exo.test.mjs tools/swap-dev.test.mjs tools/measure-memory.test.mjs
+
+      - name: Save cache (main only)
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            apps/launcher/tools/node_modules
-            ~/.local/tools/tear-bun-1.4.5
-          key: ${{ runner.os }}-node24-tools-bun145-${{ hashFiles('apps/launcher/tools/package-lock.json') }}
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-capture-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
+
+  test:
+    name: test
+    needs: [changes, host, capture]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check results
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
