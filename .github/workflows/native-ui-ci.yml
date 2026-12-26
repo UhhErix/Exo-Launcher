@@ -149,6 +149,17 @@ jobs:
         glass_r5_proof:: liquid_glass_proof::
         dock_words_stay_readable_with_white_art_scrolled_under_the_glass
         media::tests::a_hovered_cover_draws_nothing_around_it_and_its_play_reads_on_white
+        options_beta_code_field_is_two_hundred_points_with_a_full_placeholder
+        library_and_game_page_words_read_over_pure_white_and_pure_black_art
+        capture_menu_hover_and_library_selection_have_no_internal_rules
+        each_room_has_flat_chrome_and_the_black_discord_edge_has_no_seam
+        the_capture_button_reads_open_while_its_menu_is
+        v6_surface_edges_and_palette_focus_ring_survive_rasterization
+        bar_glass_keeps_white_words_at_4_5_over_a_white_backdrop
+        a_cover_waiting_for_its_first_gpu_upload_still_shows_on_the_first_frame
+        evicted_covers_are_visible_on_the_first_frames_back_in_library_and_music
+        the_album_with_loaded_covers_never_blurs_the_backdrop
+        the_selected_card_keeps_its_tile_while_the_large_banner_uploads
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -245,8 +256,17 @@ jobs:
         shell: pwsh
         run: |
           if ($IsWindows) {
+            # Keep Rune optimized for frame and interaction tests. Skip expensive
+            # optimization of the unrelated Windows bindings and build tools.
+            $config = Join-Path $env:RUNNER_TEMP 'host-tests.toml'
+            $packages = Get-Content Cargo.lock | Select-String '^name = "(rune(?:-[a-z0-9-]+)?)"$' |
+              ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique
+            if (!$packages) { throw 'Missing Rune packages' }
+            @('profile.dev.package."*".opt-level=0') + @($packages | ForEach-Object { "profile.dev.package.$_.opt-level=2" }) |
+              Set-Content -Encoding utf8 -LiteralPath $config
+            "HOST_PROFILE=$config" >> $env:GITHUB_ENV
             # The separate render and benchmark job keeps its original optimization.
-            cargo test --config 'profile.dev.package."*".opt-level=0' --workspace --locked --no-run
+            cargo test --config $config --workspace --locked --no-run
           } else {
             Set-Location -LiteralPath $env:RENDER_DIR
             cargo test -p exo-ui -p exo-kit --locked --no-run
@@ -270,7 +290,7 @@ jobs:
         run: |
           # Print progress as each test finishes, including on a later timeout.
           $omit = foreach ($name in ($env:RENDER_TESTS.Trim() -split '\s+')) { '--skip'; $name }
-          cargo test --config 'profile.dev.package."*".opt-level=0' --workspace --locked --no-fail-fast -- --test-threads=2 @omit | Tee-Object -Variable report
+          cargo test --config $env:HOST_PROFILE --workspace --locked --no-fail-fast -- --test-threads=2 @omit | Tee-Object -Variable report
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (!($report -match '^test result: ok\. [1-9][0-9]* passed; 0 failed;')) {
             throw 'Missing or empty workspace test summary'
