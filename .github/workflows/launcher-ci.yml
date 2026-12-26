@@ -294,10 +294,11 @@ jobs:
         run: |
           $sessions = @(
             'RuneHostSessionReportAndLifecycleTests', 'FpsSessionTests', 'NamedPipeHostTransportTests',
-            'HandOverUiTests', 'RpcWorkSchedulerTests', 'DeferredStartupOrderingTests'
+            'HandOverUiTests', 'RpcWorkSchedulerTests', 'DeferredStartupOrderingTests',
+            'LibraryScanCancellationTests', 'SteamStagingTransferTests'
           )
           $library = @(
-            'LibraryAccountIsolationTests', 'SteamStagingTransferTests', 'LibraryScanCancellationTests',
+            'LibraryAccountIsolationTests',
             'StoreWindowRulesTests', 'EpicQuietUpdateWatchTests', 'CoverRefetchSafetyTests',
             'CaptureFlowTests'
           )
@@ -345,7 +346,11 @@ jobs:
             'ExoLauncher.Tests.RuneHostSessionReportAndLifecycleTests.ShutdownWaitsForADequeuedHangReportOrKeepsItWithoutWaitingForDiagnostics',
             'ExoLauncher.Tests.RuneHostSessionReportAndLifecycleTests.ChildCrashDuringRealFailedDownloadReturnsExactlyOneWindowAfterInstallReleasesGate'
           )
-          dotnet test --project ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 --no-restore -nologo @filters
+          # Every group builds the entire project before filtering tests. Run
+          # all analyzers on that complete compilation once, in sessions.
+          $build = @()
+          if ($env:SUITE -ne 'sessions') { $build += '-p:RunAnalyzersDuringBuild=false' }
+          dotnet test --project ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 --no-restore -nologo @build @filters
 
       # This test cancels the caller, leaving a shared HTTP request alive.
       # Its late failure can set the next test's backoff. Run it once, alone.
@@ -450,7 +455,14 @@ jobs:
 
       - name: Build the host model bridge
         if: matrix.side == 'host-model'
-        run: dotnet build ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 --no-restore -nologo
+        shell: pwsh
+        env:
+          HOST_SUITE: ${{ needs.changes.outputs.host }}
+        run: |
+          # Tools-only edits have no sessions job. Analyze the bridge here then.
+          $build = @()
+          if ($env:HOST_SUITE -eq 'true') { $build += '-p:RunAnalyzersDuringBuild=false' }
+          dotnet build ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 --no-restore -nologo @build
 
       - name: Runtime health and Capture clip job models (${{ matrix.side }})
         shell: pwsh

@@ -138,13 +138,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [workspace, render, baselines]
+        task: [workspace, render, adaptive, layers, floating, baselines]
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
       contents: read
     env:
-      # Use the same libtest substrings on both runners. Every group moved
+      TASK: ${{ matrix.task }}
+      CACHE_GROUP: ${{ (matrix.task == 'workspace' || matrix.task == 'baselines') && matrix.task || 'render' }}
+      # Use the same libtest substrings on all runners. Every group moved
       # out of the workspace must actually pass in the rendering job.
       RENDER_TESTS: >-
         glass::compositor::scissor_test::
@@ -223,9 +225,9 @@ jobs:
             ~/.cargo/git/db
             apps/launcher/native-ui/target
             apps/launcher/native-ui/recovery-model/target
-          key: ${{ runner.os }}-rune-${{ matrix.task }}-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/**/Cargo.lock', 'apps/launcher/native-ui/**/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
+          key: ${{ runner.os }}-rune-${{ env.CACHE_GROUP }}-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/**/Cargo.lock', 'apps/launcher/native-ui/**/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
           restore-keys: |
-            ${{ runner.os }}-rune-${{ matrix.task }}-${{ steps.rust-key.outputs.toolchain }}-
+            ${{ runner.os }}-rune-${{ env.CACHE_GROUP }}-${{ steps.rust-key.outputs.toolchain }}-
 
       - name: Set up the test-only DX12 software renderer
         if: matrix.task != 'workspace'
@@ -236,7 +238,7 @@ jobs:
         id: compile
         shell: pwsh
         run: |
-          if ("${{ matrix.task }}" -ne 'baselines') {
+          if ($env:TASK -ne 'baselines') {
             # Keep Rune optimized for frame and interaction tests. Skip expensive
             # optimization of the unrelated Windows bindings and build tools.
             $config = Join-Path $env:RUNNER_TEMP 'host-tests.toml'
@@ -246,7 +248,7 @@ jobs:
             @('profile.dev.package."*".opt-level=0') + @($packages | ForEach-Object { "profile.dev.package.$_.opt-level=2" }) |
               Set-Content -Encoding utf8 -LiteralPath $config
             "HOST_PROFILE=$config" >> $env:GITHUB_ENV
-            if ("${{ matrix.task }}" -eq 'workspace') {
+            if ($env:TASK -eq 'workspace') {
               cargo test --config $config --workspace --locked --no-run
             } else {
               cargo test --config $config -p exo-ui -p exo-kit --locked --no-run
@@ -256,8 +258,8 @@ jobs:
             cargo test -p exo-ui -p exo-kit --locked --no-run
           }
 
-      - name: Save cache (main only)
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      - name: Save cache (one writer per main build profile)
+        if: github.ref == 'refs/heads/main' && matrix.task == env.CACHE_GROUP && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -266,7 +268,7 @@ jobs:
             ~/.cargo/git/db
             apps/launcher/native-ui/target
             apps/launcher/native-ui/recovery-model/target
-          key: ${{ runner.os }}-rune-${{ matrix.task }}-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/**/Cargo.lock', 'apps/launcher/native-ui/**/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
+          key: ${{ runner.os }}-rune-${{ env.CACHE_GROUP }}-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/**/Cargo.lock', 'apps/launcher/native-ui/**/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
 
       - name: Cargo workspace tests
         if: matrix.task == 'workspace'
@@ -296,7 +298,7 @@ jobs:
           }
 
       - name: Run offscreen groups in separate Windows processes
-        if: matrix.task == 'render'
+        if: matrix.task != 'workspace' && matrix.task != 'baselines'
         shell: pwsh
         run: |
           # libtest uses substring matches. Run longer patterns first, then
@@ -305,6 +307,17 @@ jobs:
           $done = @()
           if (!$env:RENDER_TESTS.Trim()) { throw 'Empty render list' }
           foreach ($case in ($env:RENDER_TESTS.Trim() -split '\s+' | Sort-Object Length -Descending)) {
+            # One group took 819s, another 461s. Balance by measured cost.
+            $owner = switch ($case) {
+              'glass_r5_adaptive::' { 'adaptive' }
+              'floating_glass::' { 'floating' }
+              'glass_r4_proof::' { 'layers' }
+              'glass_r5_proof::' { 'layers' }
+              'liquid_glass_proof::' { 'layers' }
+              'glass_proof::' { 'layers' }
+              default { 'render' }
+            }
+            if ($owner -ne $env:TASK) { continue }
             Write-Host "Checking $case"
             cargo test --config $env:HOST_PROFILE -p exo-ui -p exo-kit --locked --no-fail-fast -- $case --test-threads=1 @done | Tee-Object -Variable report
             if ($LASTEXITCODE -or !($report -match ('^test .*' + [regex]::Escape($case) + '.* \.\.\. ok$'))) {
@@ -312,6 +325,7 @@ jobs:
             }
             $done += @('--skip', $case)
           }
+          if (!$done) { throw "No groups for $env:TASK" }
           if ($failed) { throw "Missing or failed render checks: $failed" }
 
       - name: Render and compare deterministic proof images

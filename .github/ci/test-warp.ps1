@@ -21,7 +21,8 @@ try {
 
 # Only the CI test executables link this initializer. An explicit Cargo
 # target keeps these linker flags off host build scripts and procedural macros.
-$obj = Join-Path $dir 'warp.obj'
+$id = (Get-FileHash "$PSScriptRoot/test-warp.c").Hash.Substring(0,12)
+$obj = Join-Path $dir "warp-$id.obj"
 if ($obj -match '\s') { throw 'Cargo linker arguments require a path without spaces' }
 clang-cl /nologo /MD /c "$PSScriptRoot/test-warp.c" "/Fo$obj"
 if ($LASTEXITCODE) { throw 'Could not compile test rasterizer setup' }
