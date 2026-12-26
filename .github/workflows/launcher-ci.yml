@@ -355,6 +355,7 @@ jobs:
         run: |
           dotnet test --project ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 --no-build -nologo --filter-method ExoLauncher.Tests.AppleMusicTokenProviderTests.CallerCancellationStillCancels | Tee-Object -Variable report
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $report = $report -replace '\x1b\[[0-9;]*m', ''
           if (!($report -match '^\s*succeeded:\s*1\s*$') -or !($report -match '^\s*total:\s*1\s*$')) {
             throw 'Expected exactly one passing cancellation test'
           }
