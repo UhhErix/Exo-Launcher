@@ -220,7 +220,11 @@ jobs:
         run: test "$FAILED" = false
 
   host:
-    name: Windows host
+    name: Windows host (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [sessions, library, other]
     needs: [changes]
     if: needs.changes.outputs.host == 'true'
     runs-on: windows-latest
@@ -263,20 +267,45 @@ jobs:
             ${{ runner.os }}-nuget-
 
       - name: .NET tests
-        run: >-
-          dotnet test --project ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 -nologo
-          --filter-not-class ExoLauncher.Tests.DiscordHostTests
-          --filter-not-class ExoLauncher.Tests.TaskbarHostTests
-          --filter-not-class ExoLauncher.Tests.LockedFilesIntegrationTests
-          --filter-not-method ExoLauncher.Tests.RuneHostSessionReportAndLifecycleTests.ShutdownWaitsForADequeuedHangReportOrKeepsItWithoutWaitingForDiagnostics
-          --filter-not-method ExoLauncher.Tests.RuneHostSessionReportAndLifecycleTests.ChildCrashDuringRealFailedDownloadReturnsExactlyOneWindowAfterInstallReleasesGate
+        shell: pwsh
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          $sessions = @(
+            'RuneHostSessionReportAndLifecycleTests', 'FpsSessionTests', 'NamedPipeHostTransportTests',
+            'HandOverUiTests', 'RpcWorkSchedulerTests', 'DeferredStartupOrderingTests'
+          )
+          $library = @(
+            'LibraryAccountIsolationTests', 'SteamStagingTransferTests', 'LibraryScanCancellationTests',
+            'StoreWindowRulesTests', 'EpicQuietUpdateWatchTests', 'CoverRefetchSafetyTests',
+            'AppleMusicTokenProviderTests', 'MusicEngineReturnTests', 'CaptureFlowTests'
+          )
+          $exclude = @('DiscordHostTests', 'TaskbarHostTests', 'LockedFilesIntegrationTests')
+          $include = @()
+          switch ($env:SUITE) {
+            sessions { $include = $sessions }
+            library { $include = $library }
+            other { $exclude += $sessions + $library }
+            default { throw 'Unknown suite' }
+          }
+          $filters = @('--filter-not-class') + @($exclude | ForEach-Object { "ExoLauncher.Tests.$_" })
+          if ($include.Count) {
+            $filters += @('--filter-class') + @($include | ForEach-Object { "ExoLauncher.Tests.$_" })
+          }
+          $filters += @(
+            '--filter-not-method',
+            'ExoLauncher.Tests.RuneHostSessionReportAndLifecycleTests.ShutdownWaitsForADequeuedHangReportOrKeepsItWithoutWaitingForDiagnostics',
+            'ExoLauncher.Tests.RuneHostSessionReportAndLifecycleTests.ChildCrashDuringRealFailedDownloadReturnsExactlyOneWindowAfterInstallReleasesGate'
+          )
+          dotnet test --project ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 -nologo @filters
 
       - name: .NET dependency vulnerability check
+        if: matrix.suite == 'other'
         shell: pwsh
         run: pwsh -NoProfile -File tools/Test-DependencySecurity.ps1
 
       - name: Save cache (main only)
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: matrix.suite == 'other' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
