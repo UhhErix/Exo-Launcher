@@ -67,6 +67,7 @@ jobs:
                   *) capture=true ;;
                 esac
                 case "$f" in
+                  apps/launcher/cloud/reports/src/*|apps/launcher/cloud/covers/src/limits.json) cloud=true; host=true ;;
                   apps/launcher/cloud/*) cloud=true ;;
                   apps/launcher/ExoLauncher/Services/*) cloud=true; host=true ;;
                   apps/launcher/docs/*|apps/launcher/README.md|apps/launcher/CHANGELOG.md|apps/launcher/native-ui/*|apps/launcher/tools/package*.json) ;;
