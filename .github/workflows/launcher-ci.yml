@@ -225,7 +225,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [sessions, library, other]
+        suite: [sessions, library, media, process, other]
     needs: [changes]
     if: needs.changes.outputs.host == 'true'
     runs-on: windows-latest
@@ -253,6 +253,7 @@ jobs:
           filter: blob:none
           sparse-checkout: |
             apps/launcher
+            .github/ci
           persist-credentials: false
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -266,6 +267,10 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('apps/launcher/**/*.csproj', 'apps/launcher/global.json', 'apps/launcher/Directory.Build.props', 'apps/launcher/Directory.Build.targets') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
+
+      - name: Restore host packages alongside native helper compilation
+        shell: pwsh
+        run: ../../.github/ci/prepare-host.ps1
 
       - name: Warm rustc in RUNNER_TEMP
         if: matrix.suite == 'sessions'
@@ -294,14 +299,30 @@ jobs:
           $library = @(
             'LibraryAccountIsolationTests', 'SteamStagingTransferTests', 'LibraryScanCancellationTests',
             'StoreWindowRulesTests', 'EpicQuietUpdateWatchTests', 'CoverRefetchSafetyTests',
-            'AppleMusicTokenProviderTests', 'MusicEngineReturnTests', 'CaptureFlowTests'
+            'CaptureFlowTests'
+          )
+          $media = @(
+            'AppleMusicTokenProviderTests', 'MusicEngineReturnTests', 'AppleMusicApiClientTests',
+            'AppleMusicPageTests', 'AppleSignInGateTests', 'MusicEngineDietTests',
+            'WebViewEnvironmentLifetimeTests', 'CoverCacheClientTests', 'GameDetailsTests',
+            'StartupReceiptTests', 'DownloadAccountSwitchTests', 'RiotClientCloseTests',
+            'LatestCacheTests', 'InstallLaunchTests', 'PlayerDataTests'
+          )
+          $process = @(
+            'ProcessOutputTests', 'ProcessTerminationTests', 'ProcessSnapshotTests', 'GameHelperProcessTests',
+            'GameProcessTreeTests', 'GameStartDetectionTests', 'GameRunningSignalTests', 'GameProcessDiagnosticsTests',
+            'HostKeptPerfTests', 'ExoWireCodecTests', 'HandOverBridgeTests', 'HandOverProcessTests',
+            'SteamWatchLoopTests', 'SteamUpdateWatchTests', 'HostBugCatalogPropertyTests',
+            'HistoricalBugHostIpcPropertyTests', 'LiveFixV7HostTests', 'HostV1GoldenTests'
           )
           $exclude = @('DiscordHostTests', 'TaskbarHostTests', 'LockedFilesIntegrationTests')
           $include = @()
           switch ($env:SUITE) {
             sessions { $include = $sessions }
             library { $include = $library }
-            other { $exclude += $sessions + $library }
+            media { $include = $media }
+            process { $include = $process }
+            other { $exclude += $sessions + $library + $media + $process }
             default { throw 'Unknown suite' }
           }
           $filters = @('--filter-not-class') + @($exclude | ForEach-Object { "ExoLauncher.Tests.$_" })
@@ -313,7 +334,7 @@ jobs:
             'ExoLauncher.Tests.RuneHostSessionReportAndLifecycleTests.ShutdownWaitsForADequeuedHangReportOrKeepsItWithoutWaitingForDiagnostics',
             'ExoLauncher.Tests.RuneHostSessionReportAndLifecycleTests.ChildCrashDuringRealFailedDownloadReturnsExactlyOneWindowAfterInstallReleasesGate'
           )
-          dotnet test --project ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 -nologo @filters
+          dotnet test --project ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 --no-restore -nologo @filters
 
       - name: .NET dependency vulnerability check
         if: matrix.suite == 'other'
@@ -396,9 +417,14 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File tools/Test-DependencySecurity.ps1 -Project capture/ExoCapture.Tests/ExoCapture.Tests.csproj
 
+      - name: Restore host packages alongside native helper compilation
+        if: matrix.side == 'host-model'
+        shell: pwsh
+        run: ../../.github/ci/prepare-host.ps1
+
       - name: Build the host model bridge
         if: matrix.side == 'host-model'
-        run: dotnet build ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 -nologo
+        run: dotnet build ExoLauncher.Tests/ExoLauncher.Tests.csproj -c Release -p:Platform=x64 --no-restore -nologo
 
       - name: Runtime health and Capture clip job models (${{ matrix.side }})
         shell: pwsh
@@ -421,7 +447,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Windows tooling tests
-        if: matrix.side == 'host-model'
+        if: matrix.side == 'clip-model'
         run: node --test tools/build-exo.test.mjs tools/swap-dev.test.mjs tools/measure-memory.test.mjs
 
       - name: Save cache (main only)
