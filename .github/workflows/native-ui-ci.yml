@@ -186,6 +186,7 @@ jobs:
             ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-
 
       - name: Compile workspace tests
+        id: compile
         shell: pwsh
         run: cargo test --workspace --locked --no-run
 
@@ -201,13 +202,24 @@ jobs:
             apps/launcher/native-ui/recovery-model/target
           key: ${{ runner.os }}-rune-${{ steps.rust-key.outputs.toolchain }}-${{ hashFiles('apps/launcher/native-ui/**/Cargo.lock', 'apps/launcher/native-ui/**/Cargo.toml', 'apps/launcher/native-ui/.cargo/config.toml') }}
 
-      - name: Cargo workspace tests (parallel binaries)
+      - name: Cargo workspace tests
         shell: pwsh
         run: |
-          node ../tools/run-rust-tests.mjs -- --test-threads=2 | Tee-Object -Variable report
+          # Print progress as each test finishes, including on a later timeout.
+          cargo test --workspace --locked --no-fail-fast -- --test-threads=2 | Tee-Object -Variable report
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (!($report -match '^Rust tests: [1-9][0-9]* passed, 0 failed, .* across [1-9][0-9]* binaries')) {
+          if (!($report -match '^test result: ok\. [1-9][0-9]* passed; 0 failed;')) {
             throw 'Missing or empty workspace test summary'
+          }
+
+      - name: Recovery model tests
+        if: "!cancelled() && steps.compile.outcome == 'success'"
+        shell: pwsh
+        run: |
+          cargo test --manifest-path recovery-model/Cargo.toml --locked | Tee-Object -Variable report
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!($report -match '^test result: ok\. [1-9][0-9]* passed; 0 failed;')) {
+            throw 'Missing or empty recovery model test summary'
           }
 
       - name: Render and compare deterministic proof images
