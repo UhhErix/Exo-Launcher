@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   changes:
-    name: Security — changed areas
+    name: Security â€” changed areas
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -63,7 +63,7 @@ jobs:
           echo "dotnet=${dotnet}" >> "$GITHUB_OUTPUT"
 
   zizmor:
-    name: Security — zizmor
+    name: Security â€” zizmor
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -127,7 +127,7 @@ jobs:
         run: exit "${ZIZMOR_EXIT}"
 
   osv-scanner:
-    name: Security — OSV-Scanner
+    name: Security â€” OSV-Scanner
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -181,7 +181,7 @@ jobs:
           category: osv-scanner
 
   trivy-secrets:
-    name: Security — Trivy Secrets
+    name: Security â€” Trivy Secrets
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -232,7 +232,7 @@ jobs:
           category: trivy-secrets
 
   semgrep:
-    name: Security — Semgrep (PR diff)
+    name: Security â€” Semgrep (PR diff)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -275,7 +275,7 @@ jobs:
           category: semgrep-pr-diff
 
   cargo-deny:
-    name: Security — cargo-deny
+    name: Security â€” cargo-deny
     needs: [changes]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
@@ -325,7 +325,7 @@ jobs:
             advisories bans licenses sources
 
   dotnet-dependency-security:
-    name: Security — .NET dependencies
+    name: Security â€” .NET dependencies
     needs: [changes]
     if: needs.changes.outputs.dotnet == 'true'
     runs-on: windows-latest
